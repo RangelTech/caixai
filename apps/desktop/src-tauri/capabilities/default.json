@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "A janela só mostra o servidor local; nenhuma permissão extra para a página.",
+  "windows": ["principal"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Caixaí",
+  "version": "0.1.0",
+  "identifier": "net.rangeltech.caixai",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Business",
+    "shortDescription": "ERP simples para comércio",
+    "longDescription": "Frente de caixa, estoque, pedidos, ordens de serviço e financeiro, funcionando com ou sem internet.",
+    "publisher": "Rangel Tech",
+    "copyright": "Rangel Tech",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "externalBin": ["binaries/caixai-local"],
+    "resources": {
+      "../../web/dist/": "web/"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "languages": ["PortugueseBR"], "displayLanguageSelector": false }
+    },
+    "linux": {
+      "deb": { "depends": [] }
+    },
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}

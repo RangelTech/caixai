@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { ALVOS, alvoAtual, nomeDoBinario } from "../scripts/sidecar.mjs";
+
+const aqui = dirname(fileURLToPath(import.meta.url));
+const tauri = join(aqui, "..", "src-tauri");
+const conf = JSON.parse(readFileSync(join(tauri, "tauri.conf.json"), "utf-8"));
+
+test("nome do sidecar segue o padrão do Tauri", () => {
+  assert.equal(nomeDoBinario("x86_64-pc-windows-msvc"), "caixai-local-x86_64-pc-windows-msvc.exe");
+  assert.equal(nomeDoBinario("aarch64-apple-darwin"), "caixai-local-aarch64-apple-darwin");
+  assert.throws(() => nomeDoBinario("sparc-sun-solaris"));
+  assert.equal(alvoAtual("win32", "x64"), "x86_64-pc-windows-msvc");
+  assert.equal(alvoAtual("darwin", "arm64"), "aarch64-apple-darwin");
+  assert.equal(alvoAtual("linux", "x64"), "x86_64-unknown-linux-gnu");
+});
+
+test("todo alvo do CI tem alvo do Bun", () => {
+  const ci = readFileSync(join(aqui, "..", "..", "..", ".github", "workflows", "desktop.yml"), "utf-8");
+  const alvos = [...ci.matchAll(/rust:\s*([\w-]+)/g)].map((m) => m[1]);
+  assert.ok(alvos.length >= 4, "matriz do CI sem os 4 alvos");
+  for (const a of alvos) assert.ok(ALVOS[a], `alvo sem Bun: ${a}`);
+});
+
+test("configuração do Tauri: sidecar, telas e ícones", () => {
+  assert.deepEqual(conf.bundle.externalBin, ["binaries/caixai-local"]);
+  assert.equal(conf.bundle.resources["../../web/dist/"], "web/");
+  for (const i of conf.bundle.icon) assert.ok(existsSync(join(tauri, i)), `ícone faltando: ${i}`);
+  assert.ok(existsSync(join(tauri, conf.build.frontendDist, "index.html")), "página de erro faltando");
+  assert.match(conf.identifier, /^[a-z]+(\.[a-z0-9]+)+$/);
+});
+
+test("a porta do Rust é a mesma que o servidor local usa por padrão", () => {
+  const rs = readFileSync(join(tauri, "src", "main.rs"), "utf-8");
+  const main = readFileSync(join(aqui, "..", "..", "local", "src", "main.ts"), "utf-8");
+  const portaRs = /const PORTA: u16 = (\d+);/.exec(rs)?.[1];
+  const portaTs = /CAIXAI_PORTA \?\? (\d+)/.exec(main)?.[1];
+  assert.ok(portaRs && portaRs === portaTs, `${portaRs} != ${portaTs}`);
+});

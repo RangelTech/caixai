@@ -1,0 +1,13 @@
+{
+  "name": "@caixai/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "icones": "tauri icon src-tauri/icons/fonte.png -o src-tauri/icons",
+    "test": "node --test test/config.test.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0"
+  }
+}
