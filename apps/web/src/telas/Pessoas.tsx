@@ -17,9 +17,19 @@ interface PessoaApi {
   ativo: boolean;
   limite_credito?: number;
   bloqueado?: boolean;
+  endereco?: Record<string, string | null> | null;
 }
 
-type Rascunho = { id?: string; nome: string; documento: string; telefone: string; email: string; observacao: string; ativo: boolean; limite_credito: number | null; bloqueado: boolean };
+type Rascunho = { id?: string; nome: string; documento: string; telefone: string; email: string; observacao: string; ativo: boolean; limite_credito: number | null; bloqueado: boolean; end: Record<string, string> };
+
+const CAMPOS_END = ["logradouro", "numero", "complemento", "bairro", "municipio", "uf", "cep", "cMun", "ie"] as const;
+
+/** Endereço do formulário para a API: tudo vazio = sem endereço; UF em maiúsculas; opcionais vazios saem como null. */
+export function enderecoParaApi(end: Record<string, string>): Record<string, string | null> | null {
+  const limpo = Object.fromEntries(CAMPOS_END.map((k) => [k, (end[k] ?? "").trim()]));
+  if (Object.values(limpo).every((v) => !v)) return null;
+  return { ...limpo, uf: limpo.uf!.toUpperCase(), complemento: limpo.complemento || null, ie: limpo.ie || null };
+}
 
 /** CPF/CNPJ e telefone formatados para leitura. */
 export function formatarDocumento(d: string | null): string {
@@ -53,7 +63,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
   const salvar = useMutation({
     mutationFn: (r: Rascunho) => {
       const corpo: Record<string, unknown> = { nome: r.nome, documento: r.documento, telefone: r.telefone, email: r.email, observacao: r.observacao.trim() || null, ativo: r.ativo };
-      if (ehCliente) Object.assign(corpo, { limite_credito: r.limite_credito ?? 0, bloqueado: r.bloqueado });
+      if (ehCliente) Object.assign(corpo, { limite_credito: r.limite_credito ?? 0, bloqueado: r.bloqueado, endereco: enderecoParaApi(r.end) });
       return r.id ? api("PATCH", `/v1/${tipo}/${r.id}`, corpo) : api("POST", `/v1/${tipo}`, corpo);
     },
     onSuccess: () => {
@@ -67,8 +77,8 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
     setErro(null);
     setEdicao(
       p
-        ? { id: p.id, nome: p.nome, documento: formatarDocumento(p.documento), telefone: formatarTelefone(p.telefone), email: p.email ?? "", observacao: p.observacao ?? "", ativo: p.ativo, limite_credito: p.limite_credito ?? 0, bloqueado: !!p.bloqueado }
-        : { nome: "", documento: "", telefone: "", email: "", observacao: "", ativo: true, limite_credito: 0, bloqueado: false },
+        ? { id: p.id, nome: p.nome, documento: formatarDocumento(p.documento), telefone: formatarTelefone(p.telefone), email: p.email ?? "", observacao: p.observacao ?? "", ativo: p.ativo, limite_credito: p.limite_credito ?? 0, bloqueado: !!p.bloqueado, end: Object.fromEntries(CAMPOS_END.map((k) => [k, p.endereco?.[k] ?? ""])) }
+        : { nome: "", documento: "", telefone: "", email: "", observacao: "", ativo: true, limite_credito: 0, bloqueado: false, end: {} },
     );
   };
 
@@ -130,6 +140,27 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
               <>
                 <CampoDinheiro rotulo="Limite de crédito" valor={edicao.limite_credito} aoMudar={(v) => setEdicao({ ...edicao, limite_credito: v })} ajuda="Quanto este cliente pode dever no crediário. Zero = não compra fiado." />
                 <Interruptor rotulo="Bloqueado" ajuda="Não compra no crediário enquanto estiver bloqueado." marcado={edicao.bloqueado} aoMudar={(v) => setEdicao({ ...edicao, bloqueado: v })} />
+                <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 p-4">
+                  <div>
+                    <div className="text-[15px] font-medium">Endereço</div>
+                    <div className="text-sm text-zinc-500">Opcional. Necessário para emitir NF-e para este cliente.</div>
+                  </div>
+                  {(
+                    [
+                      [["logradouro", "Rua"], ["numero", "Número"]],
+                      [["complemento", "Complemento"], ["bairro", "Bairro"]],
+                      [["municipio", "Cidade"], ["uf", "UF"]],
+                      [["cep", "CEP"], ["cMun", "Código IBGE"]],
+                      [["ie", "Inscrição estadual (se for contribuinte)"]],
+                    ] as const
+                  ).map((linha, n) => (
+                    <div key={n} className={linha.length === 2 ? "grid gap-4 sm:grid-cols-2" : ""}>
+                      {linha.map(([k, rot]) => (
+                        <Campo key={k} rotulo={rot} value={edicao.end[k] ?? ""} onChange={(e) => setEdicao({ ...edicao, end: { ...edicao.end, [k]: e.target.value } })} />
+                      ))}
+                    </div>
+                  ))}
+                </div>
               </>
             )}
             <div className="flex flex-col gap-2">

@@ -260,6 +260,21 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     bloqueado: z.boolean().default(false),
     observacao: z.string().max(500).nullable().default(null),
     ativo: z.boolean().default(true),
+    /** Endereço (necessário para NF-e); ie = inscrição estadual de cliente contribuinte. */
+    endereco: z
+      .object({
+        logradouro: z.string().trim().min(2).max(60),
+        numero: z.string().trim().min(1).max(60),
+        complemento: z.string().trim().max(60).nullable().optional(),
+        bairro: z.string().trim().min(2).max(60),
+        cMun: z.string().regex(/^\d{7}$/, "Código do município (IBGE) tem 7 números."),
+        municipio: z.string().trim().min(2).max(60),
+        uf: z.string().regex(/^[A-Z]{2}$/, "UF com 2 letras maiúsculas."),
+        cep: z.string().regex(/^\d{5}-?\d{3}$/, "CEP inválido."),
+        ie: z.string().trim().max(20).nullable().optional(),
+      })
+      .nullable()
+      .default(null),
   });
 
   const EntradaFornecedor = z.object({ nome: z.string().trim().min(2).max(120), documento, telefone, email, observacao: z.string().max(500).nullable().default(null), ativo: z.boolean().default(true) });
@@ -280,7 +295,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       return c.json(
         r.map((x) => {
           const { busca: _b, sinc: _s, versao: _v, origem: _o, apagado_em: _a, ...limpo } = x as Record<string, unknown>;
-          return { ...limpo, ativo: x.ativo === 1, ...("bloqueado" in x ? { bloqueado: x.bloqueado === 1 } : {}) };
+          const { endereco_json, ...semJson } = limpo as Record<string, unknown>;
+          return { ...semJson, ativo: x.ativo === 1, ...("bloqueado" in x ? { bloqueado: x.bloqueado === 1, endereco: endereco_json ? JSON.parse(String(endereco_json)) : null } : {}) };
         }),
       );
     });
@@ -295,7 +311,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
           if (dup) throw new ErroApi(409, "documento_em_uso", `Esse documento já está cadastrado para ${dup.nome}.`);
         }
         const base = { id, tenant_id: s.tenantId, nome: e.nome, documento: e.documento, telefone: e.telefone, email: e.email, observacao: e.observacao, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.nome, e.documento, e.telefone), ...a.controle() };
-        if (tabela === "cliente") await tx.insertInto("cliente").values({ ...base, endereco_json: null, limite_credito: e.limite_credito, bloqueado: e.bloqueado ? 1 : 0 }).execute();
+        if (tabela === "cliente") await tx.insertInto("cliente").values({ ...base, endereco_json: e.endereco ? JSON.stringify(e.endereco) : null, limite_credito: e.limite_credito, bloqueado: e.bloqueado ? 1 : 0 }).execute();
         else await tx.insertInto("fornecedor").values(base).execute();
         await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela, acao: "criar", entidade: tabela, entidadeId: id, depois: e });
       });
@@ -318,7 +334,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         if (tabela !== "cliente") {
           delete novo.limite_credito;
           delete novo.bloqueado;
-        }
+        } else if ("endereco" in novo) novo.endereco_json = novo.endereco ? JSON.stringify(novo.endereco) : null;
+        delete novo.endereco;
         if (novo.documento && novo.documento !== atual.documento) {
           const dup = await tx.selectFrom(tabela).select("nome").where("tenant_id", "=", s.tenantId).where("documento", "=", String(novo.documento)).where("id", "<>", id).where("apagado_em", "is", null).executeTakeFirst();
           if (dup) throw new ErroApi(409, "documento_em_uso", `Esse documento já está cadastrado para ${dup.nome}.`);

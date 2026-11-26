@@ -88,11 +88,11 @@ export function Vendas() {
   });
 
   const emitir = useMutation({
-    mutationFn: () => api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${aberta}/nfce`),
-    onSuccess: async (r) => {
+    mutationFn: (modelo: "nfce" | "nfe") => api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${aberta}/${modelo}`),
+    onSuccess: async (r, modelo) => {
       if (r.status === "autorizada") {
-        setMsg({ tipo: "ok", texto: "NFC-e autorizada." });
-        if (instalado) await api("POST", `/v1/impressao/venda/${aberta}`, { abrir_gaveta: false }).catch(() => undefined);
+        setMsg({ tipo: "ok", texto: `${modelo === "nfe" ? "NF-e" : "NFC-e"} autorizada.` });
+        if (instalado && modelo === "nfce") await api("POST", `/v1/impressao/venda/${aberta}`, { abrir_gaveta: false }).catch(() => undefined);
       } else setMsg({ tipo: "erro", texto: r.motivo ?? "A nota ficou pendente." });
       void qc.invalidateQueries({ queryKey: ["venda", aberta] });
     },
@@ -103,7 +103,8 @@ export function Vendas() {
   });
 
   const v = detalhe.data;
-  const podeEmitir = !!v && v.status !== "cancelada" && (!v.nota || ["rejeitada", "pendente"].includes(v.nota.status)) && eu.telas.includes("pdv");
+  const semNota = !!v && v.status !== "cancelada" && (!v.nota || ["rejeitada", "pendente"].includes(v.nota.status));
+  const podeEmitir = semNota && eu.telas.includes("pdv");
   const formas = Object.entries(resumo.data?.por_forma ?? {}).filter(([, val]) => val > 0);
 
   return (
@@ -171,8 +172,13 @@ export function Vendas() {
           v && v.status !== "cancelada" && !cancelando ? (
             <>
               {podeEmitir && (
-                <Botao carregando={emitir.isPending} onClick={() => (setMsg(null), emitir.mutate())}>
-                  {v.nota ? "Tentar a NFC-e de novo" : "Emitir NFC-e"}
+                <Botao carregando={emitir.isPending && emitir.variables === "nfce"} onClick={() => (setMsg(null), emitir.mutate("nfce"))}>
+                  {v.nota?.modelo === 65 ? "Tentar a NFC-e de novo" : "Emitir NFC-e"}
+                </Botao>
+              )}
+              {semNota && v.cliente && eu.telas.includes("notas") && (
+                <Botao variante="secundario" carregando={emitir.isPending && emitir.variables === "nfe"} onClick={() => (setMsg(null), emitir.mutate("nfe"))}>
+                  {v.nota?.modelo === 55 ? "Tentar a NF-e de novo" : "Emitir NF-e"}
                 </Botao>
               )}
               {instalado && eu.telas.includes("pdv") && (
@@ -192,7 +198,7 @@ export function Vendas() {
             {v.status === "cancelada" && <Aviso>Cancelada: {v.motivo_cancelamento}</Aviso>}
             {v.nota && (
               <div className="flex items-center gap-3 text-sm">
-                <Selo tom={SITUACAO[v.nota.status]?.tom ?? "neutro"}>NFC-e {SITUACAO[v.nota.status]?.nome.toLowerCase() ?? v.nota.status}</Selo>
+                <Selo tom={SITUACAO[v.nota.status]?.tom ?? "neutro"}>{v.nota.modelo === 55 ? "NF-e" : "NFC-e"} {SITUACAO[v.nota.status]?.nome.toLowerCase() ?? v.nota.status}</Selo>
                 <span className="text-zinc-500">
                   nº {v.nota.numero}
                   {v.nota.status === "rejeitada" && v.nota.motivo ? ` · ${v.nota.motivo}` : ""}

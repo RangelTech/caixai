@@ -173,6 +173,29 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("GET", "/v1/notas?status=pendente")).json).toHaveLength(1);
     });
 
+    it("NF-e para cliente identificado: exige documento e endereço, numera na série da NF-e e bloqueia a NFC-e", async () => {
+      const cli = (await req("POST", "/v1/clientes", { nome: "Bar do Zé Ltda", documento: "11.222.333/0001-81" })).json.id;
+      const v = await vender([{ produto_id: refri, quantidade: 4000 }], 2200, { cliente_id: cli });
+      expect((await req("POST", `/v1/vendas/${v}/nfe`)).json.erro).toBe("cliente_sem_endereco");
+      const end = { logradouro: "Rua Augusta", numero: "100", bairro: "Consolacao", cMun: "3550308", municipio: "Sao Paulo", uf: "SP", cep: "01305-000", ie: "110.042.490.114" };
+      expect((await req("PATCH", `/v1/clientes/${cli}`, { endereco: end })).status).toBe(200);
+      expect((await req("GET", "/v1/clientes?q=bar")).json[0].endereco).toMatchObject({ uf: "SP", ie: "110.042.490.114" });
+      const r = await req("POST", `/v1/vendas/${v}/nfe`);
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      expect(r.json.status).toBe("autorizada");
+      expect(r.json.qrcode).toBeUndefined();
+      expect(r.json.chave.slice(20, 34)).toBe("55001000000001");
+      const xml = sefaz.f.recebidos.at(-1)!;
+      expect(xml).toContain("<mod>55</mod>");
+      expect(xml).toContain("<idDest>2</idDest>");
+      expect(xml).toContain("<CFOP>6102</CFOP>");
+      expect(xml).toContain("<dest><CNPJ>11222333000181</CNPJ><xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome>");
+      expect(xml).toContain("<indIEDest>1</indIEDest><IE>110042490114</IE>");
+      expect(xml).not.toContain("infNFeSupl");
+      expect((await req("POST", `/v1/vendas/${v}/nfce`)).json.erro).toBe("ja_tem_nota");
+      expect((await req("GET", "/v1/fiscal/config")).json).toMatchObject({ proximo_nfe: 2 });
+    });
+
     it("cancela a nota autorizada", async () => {
       expect((await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "curto" })).status).toBe(422);
       const r = await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "Cliente desistiu da compra no caixa" });

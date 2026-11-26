@@ -81,3 +81,14 @@ describe("percentuais dos modelos tributários", () => {
     expect(chaveEmBlocos("52261165505647000110650010000000421123456785")).toBe("5226 1165 5056 4700 0110 6500 1000 0000 4211 2345 6785");
   });
 });
+
+import { enderecoParaApi } from "../src/telas/Pessoas";
+describe("endereço do cliente", () => {
+  it("vazio vira null; UF maiúscula; opcionais vazios null", () => {
+    expect(enderecoParaApi({})).toBeNull();
+    expect(enderecoParaApi({ logradouro: " ", uf: "" })).toBeNull();
+    expect(enderecoParaApi({ logradouro: "Rua A", numero: "1", bairro: "Centro", municipio: "Goiania", uf: "go", cep: "74000-000", cMun: "5208707" })).toEqual({
+      logradouro: "Rua A", numero: "1", complemento: null, bairro: "Centro", municipio: "Goiania", uf: "GO", cep: "74000-000", cMun: "5208707", ie: null,
+    });
+  });
+});
