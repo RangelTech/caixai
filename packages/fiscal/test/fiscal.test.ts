@@ -132,7 +132,8 @@ describe("cálculo por regime", () => {
 
   it("IBS/CBS de 2026 só no regime normal", () => {
     const r = calcularItem(ctx("real", { reforma: REFORMA_2026 }), item(simplesTributado, { valor_unitario: 10000, quantidade: 1000 }));
-    expect(r.ibscbs).toMatchObject({ vBC: 10000, vCBS: 90, vIBSUF: 10, vIBSMun: 0 });
+    // Real: 100,00 − ICMS 19,00 − PIS 1,34 − COFINS 6,16 = 73,50
+    expect(r.ibscbs).toMatchObject({ vBC: 7350, vCBS: 66, vIBSUF: 7, vIBSMun: 0 });
     expect(calcularItem(ctx("simples", { reforma: REFORMA_2026 }), item(simplesTributado)).ibscbs).toBeNull();
   });
 
@@ -152,5 +153,29 @@ describe("nota inteira", () => {
     expect(n.totais.vPIS).toBe(n.itens[0]!.pis.v + n.itens[1]!.pis.v);
     expect(n.totais.vTotTrib).toBe(583 + 487);
     expect(() => calcularNota(ctx("simples"), [])).toThrow(/sem itens/);
+  });
+});
+
+describe("reforma tributária (IBS/CBS)", () => {
+  it("cronograma: 2026 teste com destaque, 2027+ exige alíquota informada", async () => {
+    const { anoReforma, aliquotasReforma, ErroReforma } = await import("../src/index.js");
+    expect(anoReforma(2026)).toMatchObject({ fase: "teste", soDestaque: true, pisCofins: true, aliquotas: { cbs_bp: 90, ibs_uf_bp: 10, ibs_mun_bp: 0 } });
+    expect(anoReforma(2027)).toMatchObject({ fase: "cbs_plena", pisCofins: false, aliquotas: null });
+    expect(anoReforma(2030)).toMatchObject({ fase: "transicao", icmsIssRestante: 0.8 });
+    expect(anoReforma(2033)).toMatchObject({ fase: "pleno", icmsIssRestante: 0 });
+    expect(aliquotasReforma(2025)).toBeNull();
+    expect(() => aliquotasReforma(2027)).toThrow(ErroReforma);
+    expect(aliquotasReforma(2027, { "2027": { cbs_bp: 880, ibs_uf_bp: 5, ibs_mun_bp: 5 } })).toEqual({ cbs_bp: 880, ibs_uf_bp: 5, ibs_mun_bp: 5 });
+  });
+
+  it("base sem ICMS/PIS/COFINS, redução de alíquota e CST de imunidade", () => {
+    const c = ctx("presumido", { reforma: REFORMA_2026 });
+    const cheio = calcularItem(c, item(simplesTributado, { valor_unitario: 10000, quantidade: 1000 }));
+    // 100,00 − ICMS 19,00 − PIS 0,53 − COFINS 2,43 = 78,04
+    expect(cheio.ibscbs).toMatchObject({ cst: "000", cClassTrib: "000001", vBC: 7804, vIBSUF: 8, vCBS: 70, pRed: 0 });
+    const red = calcularItem(c, item({ ...simplesTributado, cst_ibscbs: "200", cclass_trib: "200003", reducao_ibscbs_bp: 6000 }, { valor_unitario: 10000, quantidade: 1000 }));
+    expect(red.ibscbs).toMatchObject({ cst: "200", cClassTrib: "200003", efetCBS: 36, efetIBSUF: 4, vCBS: 28, vIBSUF: 3 });
+    const imune = calcularItem(c, item({ ...simplesTributado, cst_ibscbs: "410", cclass_trib: "410001" }));
+    expect(imune.ibscbs).toMatchObject({ vBC: 0, vCBS: 0, vIBSUF: 0 });
   });
 });

@@ -214,6 +214,24 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("GET", "/v1/fiscal/config")).json.tem_csc).toBe(true); // salvar sem CSC mantém o CSC
     });
 
+    it("regime normal leva IBS/CBS de 2026 na nota", async () => {
+      const cfg = (await req("GET", "/v1/fiscal/config")).json;
+      expect(cfg.reforma_ano).toMatchObject({ ano: 2026, fase: "teste", soDestaque: true });
+      const base = { cnpj: cfg.cnpj, ie: cfg.ie, razao_social: cfg.razao_social, endereco: cfg.endereco, csc_id: cfg.csc_id };
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "presumido" })).status).toBe(200);
+      const v = await vender([{ produto_id: refri }], 550);
+      const r = await req("POST", `/v1/vendas/${v}/nfce`);
+      expect(r.json.status, JSON.stringify(r.json)).toBe("autorizada");
+      const xml = sefaz.f.recebidos.at(-1)!;
+      expect(xml).toContain("<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib>");
+      expect(xml).toContain("<IBSCBSTot>");
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "simples" })).status).toBe(200);
+      // salvar a configuração nunca volta a numeração; número já usado é recusado
+      const depois = (await req("GET", "/v1/fiscal/config")).json;
+      expect(depois.proximo_nfce).toBeGreaterThan(cfg.proximo_nfce);
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "simples", proximo_nfce: 1 })).json.erro).toBe("numeracao_usada");
+    });
+
     it("cancela a nota autorizada", async () => {
       expect((await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "curto" })).status).toBe(422);
       const r = await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "Cliente desistiu da compra no caixa" });

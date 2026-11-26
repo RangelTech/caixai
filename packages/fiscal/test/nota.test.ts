@@ -188,3 +188,14 @@ describe("resposta da SEFAZ em Latin-1", () => {
     expect(decodificarResposta(Buffer.from(txt, "utf8"), "application/soap+xml; charset=utf-8")).toBe(txt);
   });
 });
+
+describe("XML com IBS/CBS", () => {
+  it("grupo IBSCBS no item depois do COFINS e IBSCBSTot depois do ICMSTot", async () => {
+    const { aliquotasReforma } = await import("../src/index.js");
+    const n = gerarNota(nfce({ modelo: 55, emitente: { ...emitente, regime: "presumido" }, destinatario: { cnpj: "11222333000181", nome: "x", indIEDest: 9, endereco: emitente.endereco }, itens: [pao], pagamentos: [{ tPag: "15", valor: 592 }], reforma: aliquotasReforma(2026) }));
+    expect(n.xml).toMatch(/<\/COFINS><IBSCBS><CST>000<\/CST><cClassTrib>000001<\/cClassTrib><gIBSCBS><vBC>[\d.]+<\/vBC><gIBSUF><pIBSUF>0\.1000<\/pIBSUF>/);
+    expect(n.xml).toMatch(/<\/ICMSTot><IBSCBSTot><vBCIBSCBS>/);
+    // Simples: sem grupo em 2026
+    expect(gerarNota(nfce({ reforma: aliquotasReforma(2026) })).xml).not.toContain("IBSCBS");
+  });
+});

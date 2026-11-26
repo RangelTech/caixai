@@ -46,6 +46,11 @@ export interface PerfilTributario {
   /** Carga aproximada (Lei 12.741, tabela IBPT) para o "valor aproximado dos tributos". */
   aprox_federal_bp?: number;
   aprox_estadual_bp?: number;
+  /** Reforma (LC 214/2025): CST do IBS/CBS (3 dígitos) e classificação tributária (6 dígitos, tabela oficial). Padrão 000 / 000001. */
+  cst_ibscbs?: string;
+  cclass_trib?: string;
+  /** Redução de alíquota do IBS/CBS prevista para a classificação (ex.: 6000 = 60%). */
+  reducao_ibscbs_bp?: number;
 }
 
 export type Operacao = "venda" | "devolucao_compra" | "transferencia" | "remessa" | "devolucao_venda";
@@ -91,7 +96,23 @@ export interface ItemCalculado {
   pis: { cst: string; vBC: number; p: number; v: number };
   cofins: { cst: string; vBC: number; p: number; v: number };
   /** Reforma tributária (2026: CBS 0,9% e IBS 0,1%, informativos, só regime normal). */
-  ibscbs: { cst: string; cClassTrib: string; vBC: number; pIBSUF: number; vIBSUF: number; pIBSMun: number; vIBSMun: number; pCBS: number; vCBS: number } | null;
+  ibscbs: {
+    cst: string;
+    cClassTrib: string;
+    vBC: number;
+    /** Redução da alíquota (pontos-base) — vai no gRed de cada ente. */
+    pRed: number;
+    /** Alíquotas cheias (pontos-base) e efetivas depois da redução (pontos-base com 2 casas: 1 = 0,0001%). */
+    pIBSUF: number;
+    pIBSMun: number;
+    pCBS: number;
+    efetIBSUF: number;
+    efetIBSMun: number;
+    efetCBS: number;
+    vIBSUF: number;
+    vIBSMun: number;
+    vCBS: number;
+  } | null;
   vTotTrib: number;
   /** Quanto o item soma no total da nota. */
   vItem: number;
@@ -240,8 +261,29 @@ export function calcularItem(ctx: ContextoCalculo, i: ItemEntrada): ItemCalculad
   let ibscbs: ItemCalculado["ibscbs"] = null;
   if (ctx.reforma && CRT[ctx.regime] === 3) {
     const r = ctx.reforma;
-    const vBC = liquido;
-    ibscbs = { cst: "000", cClassTrib: "000001", vBC, pIBSUF: r.ibs_uf_bp, vIBSUF: pct(vBC, r.ibs_uf_bp), pIBSMun: r.ibs_mun_bp, vIBSMun: pct(vBC, r.ibs_mun_bp), pCBS: r.cbs_bp, vCBS: pct(vBC, r.cbs_bp) };
+    // base: valor da operação sem ICMS, PIS e COFINS (transição, LC 214/2025; conferir com a regra de validação da NT vigente)
+    // CST 4xx (imunidade, não incidência): sem base nem valor
+    const semIncidencia = (p.cst_ibscbs ?? "000").startsWith("4");
+    const vBC = semIncidencia ? 0 : Math.max(liquido - (destacaProprio ? icms.vICMS : 0) - pisCofins.pis.v - pisCofins.cofins.v, 0);
+    const red = p.reducao_ibscbs_bp ?? 0;
+    // alíquota efetiva em centésimos de ponto-base (4 casas no percentual): 90 bp com 60% de redução = 36 bp
+    const efet = (bp: number) => Math.round((bp * (10000 - red)) / 100) / 100;
+    const val = (bp: number) => Math.round((vBC * efet(bp)) / 10000);
+    ibscbs = {
+      cst: p.cst_ibscbs ?? "000",
+      cClassTrib: p.cclass_trib ?? "000001",
+      vBC,
+      pRed: red,
+      pIBSUF: r.ibs_uf_bp,
+      pIBSMun: r.ibs_mun_bp,
+      pCBS: r.cbs_bp,
+      efetIBSUF: efet(r.ibs_uf_bp),
+      efetIBSMun: efet(r.ibs_mun_bp),
+      efetCBS: efet(r.cbs_bp),
+      vIBSUF: val(r.ibs_uf_bp),
+      vIBSMun: val(r.ibs_mun_bp),
+      vCBS: val(r.cbs_bp),
+    };
   }
 
   const vTotTrib = pct(liquido, (p.aprox_federal_bp ?? 0) + (p.aprox_estadual_bp ?? 0));

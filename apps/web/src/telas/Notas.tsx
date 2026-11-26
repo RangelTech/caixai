@@ -466,6 +466,9 @@ interface Perfil {
   origem?: number;
   aprox_federal_bp?: number;
   aprox_estadual_bp?: number;
+  cst_ibscbs?: string;
+  cclass_trib?: string;
+  reducao_ibscbs_bp?: number;
 }
 interface Modelo {
   id: string;
@@ -503,6 +506,7 @@ const PCT: [keyof Perfil, string, string[]][] = [
   ["credito_sn_bp", "Crédito do Simples (%)", ["tributado", "reducao", "substituto"]],
   ["aprox_federal_bp", "Tributos federais aprox. (%)", []],
   ["aprox_estadual_bp", "Tributos estaduais aprox. (%)", []],
+  ["reducao_ibscbs_bp", "Redução IBS/CBS (%)", []],
 ];
 
 export function ModelosTributarios() {
@@ -514,6 +518,7 @@ export function ModelosTributarios() {
   const [pis, setPis] = useState("tributado");
   const [origem, setOrigem] = useState(0);
   const [padrao, setPadrao] = useState(false);
+  const [reforma, setReforma] = useState({ cst: "", cclass: "" });
   const [pcts, setPcts] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<string | null>(null);
 
@@ -525,6 +530,7 @@ export function ModelosTributarios() {
     setIcms(p.icms);
     setPis(p.pis_cofins);
     setOrigem(p.origem ?? 0);
+    setReforma({ cst: p.cst_ibscbs ?? "", cclass: p.cclass_trib ?? "" });
     setPadrao(m === "novo" ? (lista.data ?? []).length === 0 : m.padrao);
     setPcts(Object.fromEntries(PCT.map(([k]) => [k, bpParaPercentual(p[k] as number | undefined)])));
   };
@@ -543,6 +549,8 @@ export function ModelosTributarios() {
   const salvar = useMutation({
     mutationFn: () => {
       const perfil: Record<string, unknown> = { icms, pis_cofins: pis, origem };
+      if (reforma.cst.trim()) perfil.cst_ibscbs = reforma.cst.trim();
+      if (reforma.cclass.trim()) perfil.cclass_trib = reforma.cclass.trim();
       for (const [k, rot, quando] of PCT) {
         if (quando.length && !quando.includes(icms)) continue;
         const v = percentualParaBp(pcts[k] ?? "");
@@ -610,6 +618,16 @@ export function ModelosTributarios() {
             {PCT.filter(([, , q]) => !q.length).map(([k, rot]) => (
               <Campo key={k} rotulo={rot} inputMode="decimal" value={pcts[k] ?? ""} onChange={(e) => setPcts({ ...pcts, [k]: e.target.value })} />
             ))}
+          </div>
+          <div className="flex flex-col gap-4 rounded-2xl border border-violet-200 bg-violet-50/40 p-4">
+            <div className="flex items-center gap-2 text-[15px] font-medium">
+              Reforma tributária (IBS e CBS) <PerguntaCampo pergunta="Qual CST e cClassTrib de IBS/CBS eu uso para este tipo de produto? Tem redução de alíquota?" />
+            </div>
+            <p className="text-sm text-zinc-500">Vale para empresa no regime normal (em 2026, só destaque na nota). Em branco: tributação integral (CST 000, cClassTrib 000001).</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Campo rotulo="CST IBS/CBS" inputMode="numeric" maxLength={3} placeholder="000" value={reforma.cst} onChange={(e) => setReforma({ ...reforma, cst: e.target.value })} />
+              <Campo rotulo="cClassTrib" inputMode="numeric" maxLength={6} placeholder="000001" value={reforma.cclass} onChange={(e) => setReforma({ ...reforma, cclass: e.target.value })} />
+            </div>
           </div>
           <Seletor
             rotulo="Usar para produto sem modelo"

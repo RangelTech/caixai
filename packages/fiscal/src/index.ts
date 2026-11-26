@@ -10,3 +10,4 @@ export * from "./danfce.js";
 export * from "./entrada.js";
 export * from "./danfe.js";
 export * from "./sped.js";
+export * from "./reforma.js";

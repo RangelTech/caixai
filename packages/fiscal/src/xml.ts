@@ -184,6 +184,53 @@ function pisCofinsXml(nome: "PIS" | "COFINS", x: ItemCalculado["pis"]): string {
   return grupo(nome, grupo(`${s}Outr`, tag("CST", x.cst), tag("vBC", v2(x.vBC)), tag(`p${s}`, p2(x.p)), tag(`v${s}`, v2(x.v))));
 }
 
+/** Percentual com 4 casas a partir de pontos-base (90 → "0.9000"). */
+const p4 = (bp: number) => (bp / 100).toFixed(4);
+
+/** Grupo IBSCBS do item (NT 2025.002, leiaute PL_010): CST, cClassTrib e os valores de IBS UF, IBS município e CBS. */
+export function ibscbsXml(x: ItemCalculado["ibscbs"]): string {
+  if (!x) return "";
+  // CST 4xx (imunidade, não incidência) não leva o grupo de valores
+  if (x.cst.startsWith("4")) return grupo("IBSCBS", tag("CST", x.cst), tag("cClassTrib", x.cClassTrib));
+  const red = (efet: number) => (x.pRed ? grupo("gRed", tag("pRedAliq", p4(x.pRed)), tag("pAliqEfet", p4(efet))) : "");
+  return grupo(
+    "IBSCBS",
+    tag("CST", x.cst),
+    tag("cClassTrib", x.cClassTrib),
+    grupo(
+      "gIBSCBS",
+      tag("vBC", v2(x.vBC)),
+      grupo("gIBSUF", tag("pIBSUF", p4(x.pIBSUF)), red(x.efetIBSUF), tag("vIBSUF", v2(x.vIBSUF))),
+      grupo("gIBSMun", tag("pIBSMun", p4(x.pIBSMun)), red(x.efetIBSMun), tag("vIBSMun", v2(x.vIBSMun))),
+      tag("vIBS", v2(x.vIBSUF + x.vIBSMun)),
+      grupo("gCBS", tag("pCBS", p4(x.pCBS)), red(x.efetCBS), tag("vCBS", v2(x.vCBS))),
+    ),
+  );
+}
+
+/** Totais do IBS/CBS (IBSCBSTot), depois do ICMSTot. */
+export function ibscbsTotXml(itens: ItemCalculado[]): string {
+  const com = itens.filter((i) => i.ibscbs);
+  if (!com.length) return "";
+  const s = (f: (x: NonNullable<ItemCalculado["ibscbs"]>) => number) => com.reduce((t, i) => t + f(i.ibscbs!), 0);
+  const uf = s((x) => x.vIBSUF);
+  const mun = s((x) => x.vIBSMun);
+  const zero = "0.00";
+  return grupo(
+    "IBSCBSTot",
+    tag("vBCIBSCBS", v2(s((x) => x.vBC))),
+    grupo(
+      "gIBS",
+      grupo("gIBSUF", tag("vDif", zero), tag("vDevTrib", zero), tag("vIBSUF", v2(uf))),
+      grupo("gIBSMun", tag("vDif", zero), tag("vDevTrib", zero), tag("vIBSMun", v2(mun))),
+      tag("vIBS", v2(uf + mun)),
+      tag("vCredPres", zero),
+      tag("vCredPresCondSus", zero),
+    ),
+    grupo("gCBS", tag("vDif", zero), tag("vDevTrib", zero), tag("vCBS", v2(s((x) => x.vCBS))), tag("vCredPres", zero), tag("vCredPresCondSus", zero)),
+  );
+}
+
 export function gerarNota(d: DadosNota) {
   const tpEmis = d.tpEmis ?? 1;
   const operacao = d.operacao ?? "venda";
@@ -283,7 +330,7 @@ export function gerarNota(d: DadosNota) {
         tag("indTot", 1),
       );
       const ipi = c.ipi ? grupo("IPI", tag("cEnq", "999"), grupo("IPITrib", tag("CST", c.ipi.cst), tag("vBC", v2(c.ipi.vBC)), tag("pIPI", p2(c.ipi.pIPI)), tag("vIPI", v2(c.ipi.vIPI)))) : "";
-      const imposto = grupo("imposto", c.vTotTrib ? tag("vTotTrib", v2(c.vTotTrib)) : "", grupo("ICMS", icmsXml(c.icms)), ipi, pisCofinsXml("PIS", c.pis), pisCofinsXml("COFINS", c.cofins));
+      const imposto = grupo("imposto", c.vTotTrib ? tag("vTotTrib", v2(c.vTotTrib)) : "", grupo("ICMS", icmsXml(c.icms)), ipi, pisCofinsXml("PIS", c.pis), pisCofinsXml("COFINS", c.cofins), ibscbsXml(c.ibscbs));
       return `<det nItem="${n + 1}">${prod}${imposto}${tag("infAdProd", it.infAdProd ? limpar(it.infAdProd, 500) : null)}</det>`;
     })
     .join("");
@@ -314,6 +361,7 @@ export function gerarNota(d: DadosNota) {
       tag("vNF", v2(t.vNF)),
       t.vTotTrib ? tag("vTotTrib", v2(t.vTotTrib)) : "",
     ),
+    ibscbsTotXml(calc.itens),
   );
 
   const transp = grupo("transp", tag("modFrete", d.modFrete ?? 9));

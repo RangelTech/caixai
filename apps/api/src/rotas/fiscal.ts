@@ -9,6 +9,10 @@ import {
   ErroFiscal,
   ErroNota,
   gerarDanfePdf,
+  CRT,
+  ErroReforma,
+  aliquotasReforma,
+  anoReforma,
   gerarEfd,
   lerNotaCompra,
   type DocumentoEfd,
@@ -56,6 +60,9 @@ const EsquemaPerfil = z.object({
   aprox_federal_bp: z.number().int().min(0).max(10000).optional(),
   aprox_estadual_bp: z.number().int().min(0).max(10000).optional(),
   origem: z.number().int().min(0).max(8).optional(),
+  cst_ibscbs: z.string().regex(/^\d{3}$/, "CST do IBS/CBS tem 3 números.").optional(),
+  cclass_trib: z.string().regex(/^\d{6}$/, "cClassTrib tem 6 números.").optional(),
+  reducao_ibscbs_bp: z.number().int().min(0).max(10000).optional(),
 });
 
 const EsquemaEndereco = z.object({
@@ -118,6 +125,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       csc_id: cf?.csc_id ?? null,
       tem_csc: !!cf?.csc_cifrado,
       contador: cf?.contador_json ? JSON.parse(cf.contador_json) : null,
+      reforma: cf?.reforma_json ? JSON.parse(cf.reforma_json) : null,
+      reforma_ano: anoReforma(new Date(a.agora()).getUTCFullYear()),
       certificado: cf?.certificado_cifrado
         ? { titular: cf.certificado_titular, validade: cf.certificado_validade, dias_para_vencer: diasParaVencer({ validoAte: new Date(cf.certificado_validade ?? 0) }, new Date(a.agora())) }
         : null,
@@ -137,13 +146,16 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         razao_social: z.string().trim().min(2).max(60),
         endereco: EsquemaEndereco,
         ambiente: z.union([z.literal(1), z.literal(2)]).default(2),
-        serie_nfce: z.number().int().min(0).max(889).default(1),
-        proximo_nfce: z.number().int().min(1).max(999_999_999).default(1),
-        serie_nfe: z.number().int().min(0).max(889).default(1),
-        proximo_nfe: z.number().int().min(1).max(999_999_999).default(1),
+        // série e numeração só mudam quando enviadas (salvar outro campo nunca volta a numeração)
+        serie_nfce: z.number().int().min(0).max(889).optional(),
+        proximo_nfce: z.number().int().min(1).max(999_999_999).optional(),
+        serie_nfe: z.number().int().min(0).max(889).optional(),
+        proximo_nfe: z.number().int().min(1).max(999_999_999).optional(),
         csc_id: z.string().regex(/^\d{1,6}$/).nullable().default(null),
         csc: z.string().trim().min(16).max(36).optional(),
         /** Contador responsável (registro 0100 do SPED). */
+        /** Alíquotas de IBS/CBS por ano para anos ainda sem publicação oficial (o contador informa). */
+        reforma: z.record(z.string().regex(/^20\d{2}$/), z.object({ cbs_bp: z.number().int().min(0).max(5000), ibs_uf_bp: z.number().int().min(0).max(5000), ibs_mun_bp: z.number().int().min(0).max(5000) })).nullable().optional(),
         contador: z.object({ nome: z.string().trim().min(2).max(100), cpf: z.string().regex(/^\d{3}\.?\d{3}\.?\d{3}-?\d{2}$/), crc: z.string().trim().min(3).max(20), email: z.string().email().nullable().optional(), fone: z.string().max(20).nullable().optional() }).nullable().optional(),
       }),
     );
@@ -159,23 +171,33 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         .where("id", "=", loja)
         .execute();
       const atual = await configDaLoja(tx, s.tenantId, loja);
+      // numeração nunca volta para um número já usado na série
+      for (const [modelo, serieK, proxK] of [[65, "serie_nfce", "proximo_nfce"], [55, "serie_nfe", "proximo_nfe"]] as const) {
+        const prox = e[proxK];
+        if (prox === undefined) continue;
+        const serie = e[serieK] ?? atual?.[serieK] ?? 1;
+        const maior = await tx.selectFrom("nota_fiscal").select((eb) => eb.fn.max("numero").as("m")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("modelo", "=", modelo).where("serie", "=", serie).executeTakeFirst();
+        const ultimo = Number(maior?.m ?? 0);
+        if (prox <= ultimo) throw new ErroApi(422, "numeracao_usada", `O número ${prox} da série ${serie} já foi usado (último: ${ultimo}). Use ${ultimo + 1} ou mais.`);
+      }
       const dados = {
         ambiente: e.ambiente,
         razao_social: e.razao_social,
-        serie_nfce: e.serie_nfce,
-        proximo_nfce: e.proximo_nfce,
-        serie_nfe: e.serie_nfe,
-        proximo_nfe: e.proximo_nfe,
+        ...(e.serie_nfce !== undefined ? { serie_nfce: e.serie_nfce } : {}),
+        ...(e.proximo_nfce !== undefined ? { proximo_nfce: e.proximo_nfce } : {}),
+        ...(e.serie_nfe !== undefined ? { serie_nfe: e.serie_nfe } : {}),
+        ...(e.proximo_nfe !== undefined ? { proximo_nfe: e.proximo_nfe } : {}),
         csc_id: e.csc_id,
         ...(e.csc ? { csc_cifrado: cifrar(fs.chave, e.csc) } : {}),
         ...(e.contador !== undefined ? { contador_json: e.contador ? JSON.stringify(e.contador) : null } : {}),
+        ...(e.reforma !== undefined ? { reforma_json: e.reforma ? JSON.stringify(e.reforma) : null } : {}),
       };
       if (atual) {
         await tx.updateTable("config_fiscal").set({ ...dados, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", atual.id).execute();
       } else {
         await tx
           .insertInto("config_fiscal")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, contador_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
           .execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "notas", acao: "config_fiscal", entidade: "loja", entidadeId: loja, depois: { ...e, csc: e.csc ? "***" : undefined } });
@@ -359,6 +381,15 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         pagamentos: pags.map((p) => ({ tPag: TPAG[p.forma as Forma] ?? "99", valor: p.valor })),
         respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : null,
       };
+      // reforma tributária: IBS/CBS no regime normal, pelo cronograma (ou pela alíquota que a empresa informou)
+      if (CRT[l.regime as Regime] === 3) {
+        try {
+          dados.reforma = aliquotasReforma(Number(dados.dhEmi.slice(0, 4)), cf.reforma_json ? JSON.parse(cf.reforma_json) : null);
+        } catch (err) {
+          if (err instanceof ErroReforma) throw new ErroApi(422, "reforma_sem_aliquota", err.message);
+          throw err;
+        }
+      }
       let nota;
       try {
         nota = gerarNota(dados);
