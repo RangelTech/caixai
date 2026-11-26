@@ -1,0 +1,105 @@
+/**
+ * Cliente da API. No navegador fala com a nuvem (mesma origem); no app instalado,
+ * com o servidor local (mesma API). As telas não sabem a diferença.
+ */
+
+export const BASE = (import.meta.env.VITE_CAIXAI_API as string | undefined) ?? "";
+
+export class ErroApi extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly codigo: string,
+    mensagem: string,
+    public readonly detalhe?: unknown,
+    public readonly campos?: { campo: string; mensagem: string }[],
+  ) {
+    super(mensagem);
+    this.name = "ErroApi";
+  }
+}
+
+const CHAVE_TOKEN = "caixai.token";
+
+export const token = {
+  ler(): string | null {
+    try {
+      return localStorage.getItem(CHAVE_TOKEN);
+    } catch {
+      return null;
+    }
+  },
+  gravar(t: string | null) {
+    try {
+      if (t) localStorage.setItem(CHAVE_TOKEN, t);
+      else localStorage.removeItem(CHAVE_TOKEN);
+    } catch {
+      /* navegador sem armazenamento: a sessão vale só nesta aba */
+    }
+  },
+};
+
+let aoExpirar: (() => void) | null = null;
+export function quandoSessaoExpirar(fn: () => void) {
+  aoExpirar = fn;
+}
+
+export async function api<T = unknown>(metodo: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", caminho: string, corpo?: unknown): Promise<T> {
+  const t = token.ler();
+  let r: Response;
+  try {
+    r = await fetch(`${BASE}${caminho}`, {
+      method: metodo,
+      headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) },
+      ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}),
+    });
+  } catch {
+    throw new ErroApi(0, "sem_conexao", "Não foi possível falar com o servidor. Confira a conexão.");
+  }
+  if (r.status === 204) return undefined as T;
+  const json = (await r.json().catch(() => ({}))) as { erro?: string; mensagem?: string; detalhe?: unknown; campos?: { campo: string; mensagem: string }[] };
+  if (!r.ok) {
+    if (r.status === 401 && t && caminho !== "/v1/sessoes") aoExpirar?.();
+    throw new ErroApi(r.status, json.erro ?? "erro", json.mensagem ?? "Algo deu errado.", json.detalhe, json.campos);
+  }
+  return json as T;
+}
+
+// ---- formatos devolvidos pela API ----
+export interface Eu {
+  usuario: { id: string; nome: string; email: string; dono: boolean };
+  empresa: { id: string; nome: string; plano: string | null };
+  telas: string[];
+  lojas: string[];
+}
+export interface PerfilApi {
+  id: string;
+  nome: string;
+  padrao: boolean;
+  telas: string[];
+}
+export interface UsuarioApi {
+  id: string;
+  nome: string;
+  email: string;
+  dono: boolean;
+  ativo: boolean;
+  perfis: string[];
+  lojas: string[];
+}
+export interface LojaApi {
+  id: string;
+  nome: string;
+  cnpj: string | null;
+  telefone: string | null;
+  ativa: boolean;
+}
+export interface StatusLocal {
+  ativado: boolean;
+  online: boolean | null;
+  rodando: boolean;
+  pendentes: number;
+  ultimaSync: number | null;
+  ultimoErro: string | null;
+  diferencaRelogioMs: number | null;
+  empresa: string | null;
+}

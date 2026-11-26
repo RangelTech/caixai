@@ -1,0 +1,83 @@
+import { Cloud, CloudOff, Home, LogOut, Monitor, RefreshCw, Users } from "lucide-react";
+import type { ReactNode } from "react";
+import type { StatusLocal } from "../api";
+import { useCaminho, useSessao } from "../app";
+import { montarMenu } from "../menu";
+import { cn } from "../ui/base";
+
+const ICONES: Record<string, typeof Home> = { usuarios_perfis: Users, terminais: Monitor };
+
+/** Indicador fixo de conexão e fila de sincronização (spec §12). */
+export function IndicadorSync({ status }: { status: StatusLocal }) {
+  const relogio = status.diferencaRelogioMs !== null && Math.abs(status.diferencaRelogioMs) > 120_000;
+  const [Icone, texto, cor] =
+    status.online === false
+      ? [CloudOff, status.pendentes ? `Sem internet · ${status.pendentes} para enviar` : "Sem internet", "bg-amber-50 text-amber-800 border-amber-200"]
+      : status.pendentes > 0 || status.rodando
+        ? [RefreshCw, status.pendentes ? `Enviando ${status.pendentes}` : "Sincronizando", "bg-zinc-50 text-zinc-700 border-zinc-200"]
+        : [Cloud, "Tudo sincronizado", "bg-emerald-50 text-emerald-800 border-emerald-200"];
+  return (
+    <div className="flex flex-col gap-2">
+      <div title={status.ultimoErro ?? undefined} className={cn("flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium", cor)}>
+        <Icone className={cn("size-3.5", status.rodando && "animate-spin")} aria-hidden />
+        {texto}
+      </div>
+      {relogio && <p className="text-xs text-amber-700">A hora deste computador está errada. Acerte o relógio do sistema.</p>}
+    </div>
+  );
+}
+
+export function Layout({ children, status }: { children: ReactNode; status: StatusLocal | null }) {
+  const { eu, sair } = useSessao();
+  const caminho = useCaminho();
+  const grupos = montarMenu(eu.telas);
+  const ativo = (c: string) => caminho === c || caminho.startsWith(`${c}/`);
+
+  return (
+    <div className="flex min-h-full">
+      <aside className="sticky top-0 flex h-screen w-[248px] shrink-0 flex-col border-r border-zinc-200 bg-white px-4 py-6">
+        <div className="mb-8 flex items-center gap-3 px-2">
+          <div className="flex size-8 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white">C</div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold">{eu.empresa.nome || "Caixaí"}</div>
+            <div className="truncate text-xs text-zinc-500">{eu.usuario.nome}</div>
+          </div>
+        </div>
+        <nav className="flex flex-1 flex-col gap-6 overflow-y-auto" aria-label="Menu">
+          <a href="#/" className={cn("flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", caminho === "/" ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}>
+            <Home className="size-4" aria-hidden /> Início
+          </a>
+          {grupos.map((g) => (
+            <div key={g.grupo}>
+              <div className="mb-2 px-2 text-xs font-medium uppercase tracking-wide text-zinc-400">{g.nome}</div>
+              <div className="flex flex-col gap-1">
+                {g.itens.map((i) => {
+                  const Icone = ICONES[i.tela] ?? Home;
+                  return (
+                    <a
+                      key={i.tela}
+                      href={`#${i.caminho}`}
+                      aria-current={ativo(i.caminho) ? "page" : undefined}
+                      className={cn("flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", ativo(i.caminho) ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}
+                    >
+                      <Icone className="size-4" aria-hidden /> {i.nome}
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+        <div className="flex flex-col gap-3 pt-4">
+          {status && <IndicadorSync status={status} />}
+          <button onClick={() => void sair()} className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900">
+            <LogOut className="size-4" aria-hidden /> Sair
+          </button>
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 px-12 py-10">
+        <div className="entrar mx-auto max-w-[1040px]">{children}</div>
+      </main>
+    </div>
+  );
+}

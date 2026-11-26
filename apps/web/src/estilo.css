@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  /* fonte do sistema: o instalado funciona sem internet */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-marca: #0f766e;
+  --color-marca-escura: #115e59;
+  --color-marca-clara: #ccfbf1;
+}
+
+html,
+body,
+#raiz {
+  height: 100%;
+}
+
+body {
+  @apply bg-zinc-50 text-zinc-900 antialiased;
+  font-size: 15px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-marca);
+  outline-offset: 2px;
+}
+
+/* campos já mostram o foco com o anel próprio */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+@keyframes entrar {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.entrar {
+  animation: entrar 240ms ease-out both;
+}

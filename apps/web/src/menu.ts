@@ -1,0 +1,40 @@
+import { GRUPOS, TELAS, type Grupo, type Tela } from "@caixai/core";
+
+/** Telas que já têm página nesta versão, e o caminho de cada uma. */
+export const ROTAS_PRONTAS: Partial<Record<Tela, string>> = {
+  usuarios_perfis: "/usuarios",
+  terminais: "/terminais",
+};
+
+export interface ItemMenu {
+  tela: Tela;
+  nome: string;
+  caminho: string;
+}
+
+export interface GrupoMenu {
+  grupo: Grupo;
+  nome: string;
+  itens: ItemMenu[];
+}
+
+/** Menu = telas que o usuário tem ∩ telas prontas, agrupadas como no catálogo. Grupo vazio some. */
+export function montarMenu(telasDoUsuario: readonly string[], prontas: Partial<Record<Tela, string>> = ROTAS_PRONTAS): GrupoMenu[] {
+  const tem = new Set(telasDoUsuario);
+  const grupos: GrupoMenu[] = [];
+  for (const g of Object.keys(GRUPOS) as Grupo[]) {
+    const itens: ItemMenu[] = [];
+    for (const [tela, def] of Object.entries(TELAS) as [Tela, (typeof TELAS)[Tela]][]) {
+      const caminho = prontas[tela];
+      if (def.grupo === g && caminho && tem.has(tela)) itens.push({ tela, nome: def.nome, caminho });
+    }
+    if (itens.length) grupos.push({ grupo: g, nome: GRUPOS[g], itens });
+  }
+  return grupos;
+}
+
+/** Qual tela o caminho exige (para bloquear acesso direto pelo endereço). */
+export function telaDoCaminho(caminho: string, prontas: Partial<Record<Tela, string>> = ROTAS_PRONTAS): Tela | null {
+  for (const [tela, c] of Object.entries(prontas) as [Tela, string][]) if (caminho === c || caminho.startsWith(`${c}/`)) return tela;
+  return null;
+}

@@ -146,3 +146,29 @@ describe("servidor local do instalado", () => {
     expect((await noLocal("POST", "/v1/empresas", { empresa: "X", nome: "X", email: "x@x.com", senha: "senha-forte-1" })).status).toBe(403);
   });
 });
+
+describe("telas servidas pelo servidor local", async () => {
+  const { mkdtempSync, writeFileSync, mkdirSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { servirEstaticos } = await import("../src/estaticos.js");
+  const pasta = mkdtempSync(join(tmpdir(), "caixai-web-"));
+  mkdirSync(join(pasta, "assets"));
+  writeFileSync(join(pasta, "index.html"), "<html>caixai</html>");
+  writeFileSync(join(pasta, "assets", "a.js"), "console.log(1)");
+  const servir = servirEstaticos(pasta);
+
+  it("serve arquivo e index, com cache certo", async () => {
+    const js = servir("/assets/a.js")!;
+    expect(js.headers.get("content-type")).toContain("javascript");
+    expect(js.headers.get("cache-control")).toContain("immutable");
+    const idx = servir("/")!;
+    expect(await idx.text()).toBe("<html>caixai</html>");
+    expect(idx.headers.get("cache-control")).toBe("no-cache");
+    expect(await servir("/qualquer/coisa")!.text()).toBe("<html>caixai</html>");
+  });
+  it("não sai da pasta", () => {
+    expect(servir("/../../etc/passwd")!.status).toBe(404);
+    expect(servir("/%2e%2e/%2e%2e/segredo")!.status).toBe(404);
+  });
+});

@@ -3,6 +3,7 @@
  *   CAIXAI_DADOS  pasta de dados (banco e configuração)    padrão: ./dados
  *   CAIXAI_PORTA  porta local                               padrão: 4517
  *   CAIXAI_HOST   127.0.0.1 (só este computador); 0.0.0.0 quando for o servidor da loja
+ *   CAIXAI_WEB    pasta das telas compiladas (apps/web/dist); o app abre http://127.0.0.1:<porta>
  */
 import { serve } from "@hono/node-server";
 import { abrirSqlite, criarArmazem } from "@caixai/db";
@@ -10,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { configEmArquivo } from "./config.js";
+import { servirEstaticos } from "./estaticos.js";
 import { criarServidorLocal } from "./servidor.js";
 
 const dados = resolve(process.env.CAIXAI_DADOS ?? "./dados");
@@ -23,6 +25,9 @@ const { db } = await abrirSqlite(join(dados, "caixai.db"));
 const no = config.ler()?.terminal_id.replace(/-/g, "") ?? `pre${randomBytes(6).toString("hex")}`;
 const armazem = criarArmazem("sqlite", db, { no });
 const { app, sincronizador } = criarServidorLocal({ armazem, config, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
+
+const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? join(dados, "..", "web")));
+app.get("*", (c, next) => estaticos(c.req.path) ?? next());
 
 const bun = (globalThis as { Bun?: { serve(o: { fetch: typeof app.fetch; port: number; hostname: string }): unknown } }).Bun;
 if (bun) bun.serve({ fetch: app.fetch, port: porta, hostname: host });

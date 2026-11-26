@@ -1,0 +1,110 @@
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, quandoSessaoExpirar, token, type Eu, type StatusLocal } from "./api";
+import { telaDoCaminho } from "./menu";
+import { AtivarComputador } from "./telas/AtivarComputador";
+import { CriarEmpresa } from "./telas/CriarEmpresa";
+import { Entrar } from "./telas/Entrar";
+import { Inicio } from "./telas/Inicio";
+import { Layout } from "./telas/Layout";
+import { Perfis } from "./telas/Perfis";
+import { Terminais } from "./telas/Terminais";
+import { Usuarios } from "./telas/Usuarios";
+import { Aviso } from "./ui/base";
+
+// ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
+function lerCaminho() {
+  return window.location.hash.replace(/^#/, "") || "/";
+}
+export function useCaminho() {
+  const [c, setC] = useState(lerCaminho);
+  useEffect(() => {
+    const f = () => setC(lerCaminho());
+    window.addEventListener("hashchange", f);
+    return () => window.removeEventListener("hashchange", f);
+  }, []);
+  return c;
+}
+export const ir = (c: string) => {
+  window.location.hash = c;
+};
+
+// ---------- sessão ----------
+interface CtxSessao {
+  eu: Eu;
+  sair: () => Promise<void>;
+  /** Rodando dentro do app instalado (servidor local responde /local/status). */
+  instalado: boolean;
+}
+const Sessao = createContext<CtxSessao | null>(null);
+export const useSessao = () => {
+  const s = useContext(Sessao);
+  if (!s) throw new Error("fora da sessão");
+  return s;
+};
+
+function useModoInstalado() {
+  return useQuery({
+    queryKey: ["local-status"],
+    queryFn: async () => {
+      try {
+        return await api<StatusLocal>("GET", "/local/status");
+      } catch {
+        return null; // navegador: não há servidor local
+      }
+    },
+    refetchInterval: (q) => (q.state.data ? 5000 : false),
+  });
+}
+
+function Raiz() {
+  const qc = useQueryClient();
+  const caminho = useCaminho();
+  const [tem, setTem] = useState(() => !!token.ler());
+  const local = useModoInstalado();
+  const instalado = !!local.data;
+
+  const sair = useCallback(async () => {
+    await api("DELETE", "/v1/sessoes/atual").catch(() => {});
+    token.gravar(null);
+    qc.clear();
+    setTem(false);
+    ir("/");
+  }, [qc]);
+
+  useEffect(() => quandoSessaoExpirar(() => (token.gravar(null), setTem(false))), []);
+
+  const eu = useQuery({ queryKey: ["eu"], queryFn: () => api<Eu>("GET", "/v1/eu"), enabled: tem, retry: false });
+  const ctx = useMemo(() => (eu.data ? { eu: eu.data, sair, instalado } : null), [eu.data, sair, instalado]);
+
+  if (local.isLoading) return null;
+  if (instalado && !local.data?.ativado) return <AtivarComputador aoAtivar={() => void local.refetch()} />;
+  if (!tem || eu.isError) {
+    if (caminho === "/criar-empresa" && !instalado) return <CriarEmpresa aoCriar={() => setTem(true)} />;
+    return <Entrar podeCriarEmpresa={!instalado} aoEntrar={() => setTem(true)} />;
+  }
+  if (!ctx) return null;
+
+  return (
+    <Sessao.Provider value={ctx}>
+      <Layout status={local.data ?? null}>
+        <Pagina caminho={caminho} telas={ctx.eu.telas} />
+      </Layout>
+    </Sessao.Provider>
+  );
+}
+
+function Pagina({ caminho, telas }: { caminho: string; telas: string[] }) {
+  const exigida = telaDoCaminho(caminho);
+  if (exigida && !telas.includes(exigida)) return <Aviso>Seu perfil não tem acesso a esta tela. Peça ao responsável da empresa.</Aviso>;
+  if (caminho.startsWith("/usuarios/perfis")) return <Perfis />;
+  if (caminho.startsWith("/usuarios")) return <Usuarios />;
+  if (caminho.startsWith("/terminais")) return <Terminais />;
+  return <Inicio />;
+}
+
+const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } });
+
+export function App({ children }: { children?: ReactNode }) {
+  return <QueryClientProvider client={qc}>{children ?? <Raiz />}</QueryClientProvider>;
+}
