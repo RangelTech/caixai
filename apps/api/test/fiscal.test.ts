@@ -263,6 +263,14 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       const depois = (await req("GET", "/v1/fiscal/config")).json;
       expect(depois.proximo_nfce).toBeGreaterThan(cfg.proximo_nfce);
       expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "simples", proximo_nfce: 1 })).json.erro).toBe("numeracao_usada");
+      // Simples optante pelo regime regular do IBS/CBS (tpRegimeIBSCBS 1) destaca o grupo; MEI não pode optar
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "mei", tp_regime_ibscbs: 1 })).json.erro).toBe("tipo_regime_invalido");
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "simples", tp_regime_ibscbs: 1 })).status).toBe(200);
+      expect((await req("GET", "/v1/fiscal/config")).json.tp_regime_ibscbs).toBe(1);
+      const v2 = await vender([{ produto_id: refri }], 550);
+      expect((await req("POST", `/v1/vendas/${v2}/nfce`)).json.status).toBe("autorizada");
+      expect(sefaz.f.recebidos.at(-1)!).toMatch(/<CRT>1<\/CRT><tpRegimeIBSCBS>1<\/tpRegimeIBSCBS>[\s\S]*<IBSCBS><CST>000<\/CST>/);
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "simples", tp_regime_ibscbs: null })).status).toBe(200);
     });
 
     const saldo = async (produto: string) => {

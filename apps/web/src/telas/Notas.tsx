@@ -441,6 +441,7 @@ interface Config {
   csc_id: string | null;
   tem_csc: boolean;
   certificado: { titular: string; validade: number; dias_para_vencer: number } | null;
+  tp_regime_ibscbs: 1 | 2 | 3 | 4 | null;
   nfse: { im: string | null; serie_dps: number; proximo_dps: number; ctribnac_padrao: string | null; cnbs_padrao: string | null; aliq_iss_bp: number | null; ptottribsn_bp: number | null };
 }
 
@@ -452,12 +453,30 @@ const REGIMES = [
   { valor: "real", nome: "Lucro Real" },
 ] as const;
 
+/** tpRegimeIBSCBS (NT 2026.005): só aparece para quem tem escolha a fazer. */
+function opcoesTpRegime(regime: string) {
+  if (regime === "simples" || regime === "simples_excesso")
+    return [
+      { valor: "", nome: "Não: IBS/CBS dentro do DAS (padrão)" },
+      { valor: "1", nome: "Sim: optei pelo regime regular do IBS/CBS" },
+    ];
+  if (regime === "presumido" || regime === "real")
+    return [
+      { valor: "", nome: "Sem opção pendente (padrão)" },
+      { valor: "2", nome: "Opção pendente pelo Simples, sem regime regular" },
+      { valor: "3", nome: "Opção pendente pelo Simples (excesso), sem regime regular" },
+      { valor: "4", nome: "Opção pendente pelo Simples, com regime regular" },
+    ];
+  return null;
+}
+
 export function ConfigFiscal() {
   const { eu } = useSessao();
   const qc = useQueryClient();
   const cfg = useQuery({ queryKey: ["fiscal-config"], queryFn: () => api<Config>("GET", "/v1/fiscal/config") });
   const [f, setF] = useState<Record<string, string>>({});
   const [regime, setRegime] = useState("simples");
+  const [tpRegime, setTpRegime] = useState("");
   const [ambiente, setAmbiente] = useState<1 | 2>(2);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro" | "info"; texto: string } | null>(null);
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -490,6 +509,7 @@ export function ConfigFiscal() {
       ptottribsn: bpParaPercentual(c.nfse?.ptottribsn_bp),
     });
     setRegime(c.regime ?? "simples");
+    setTpRegime(c.tp_regime_ibscbs ? String(c.tp_regime_ibscbs) : "");
     setAmbiente(c.ambiente);
   }, [cfg.data]);
 
@@ -501,6 +521,7 @@ export function ConfigFiscal() {
         cnpj: f.cnpj,
         ie: f.ie ?? "",
         regime,
+        tp_regime_ibscbs: tpRegime && opcoesTpRegime(regime)?.some((o) => o.valor === tpRegime) ? Number(tpRegime) : null,
         razao_social: f.razao_social,
         endereco: { logradouro: f.logradouro, numero: f.numero, complemento: f.complemento || null, bairro: f.bairro, cMun: f.cMun, municipio: f.municipio, uf: (f.uf ?? "").toUpperCase(), cep: f.cep },
         ambiente,
@@ -579,7 +600,23 @@ export function ConfigFiscal() {
           <div className="flex items-center gap-2 text-sm text-zinc-500">
             Na dúvida sobre o regime? <PerguntaCampo pergunta={`Como sei se minha empresa é ${REGIMES.find((r) => r.valor === regime)?.nome} e o que isso muda nas notas e na reforma tributária?`} />
           </div>
-          <Seletor rotulo="Regime tributário" valor={regime} opcoes={REGIMES} aoMudar={setRegime} />
+          <Seletor
+            rotulo="Regime tributário"
+            valor={regime}
+            opcoes={REGIMES}
+            aoMudar={(r) => {
+              setRegime(r);
+              setTpRegime("");
+            }}
+          />
+          {opcoesTpRegime(regime) && (
+            <div className="flex flex-col gap-2">
+              <Seletor rotulo="Reforma: regime do IBS/CBS" valor={tpRegime} opcoes={opcoesTpRegime(regime)!} aoMudar={setTpRegime} />
+              <div className="flex items-center gap-2 text-sm text-zinc-500">
+                Vai na nota como tpRegimeIBSCBS. <PerguntaCampo pergunta={`Minha empresa é ${REGIMES.find((r) => r.valor === regime)?.nome}. Vale a pena optar pelo regime regular do IBS e da CBS? O que muda na nota e no crédito dos meus clientes?`} />
+              </div>
+            </div>
+          )}
           <Seletor
             rotulo="Ambiente"
             valor={ambiente}

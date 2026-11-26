@@ -3,7 +3,7 @@
  * Sai compacto (sem espaço entre tags), na ordem do XSD, pronto para assinar.
  */
 import { CODIGO_UF, montarChave, type ModeloNota, type TipoEmissao } from "./chave.js";
-import { CRT, calcularNota, type Destino, type ItemCalculado, type ItemEntrada, type Operacao, type Regime } from "./tributacao.js";
+import { CRT, calcularNota, conferirTipoRegime, type TipoRegimeIbsCbs, type Destino, type ItemCalculado, type ItemEntrada, type Operacao, type Regime } from "./tributacao.js";
 
 export const NS_NFE = "http://www.portalfiscal.inf.br/nfe";
 /** xProd do 1º item da NFC-e em homologação. */
@@ -55,6 +55,8 @@ export interface Emitente {
   fantasia?: string | null;
   ie: string;
   regime: Regime;
+  /** Reforma (NT 2026.005): tpRegimeIBSCBS; vazio no caso comum. */
+  tpRegimeIBSCBS?: TipoRegimeIbsCbs | null;
   endereco: Endereco;
 }
 
@@ -238,7 +240,9 @@ export function gerarNota(d: DadosNota) {
   if (d.modelo === 65 && destino !== "interna") throw new ErroNota("NFC-e só para operação dentro do estado");
   if (tpEmis !== 1 && !d.contingencia) throw new ErroNota("emissão em contingência precisa de data e justificativa");
   if (d.contingencia && (d.contingencia.xJust.length < 15 || d.contingencia.xJust.length > 256)) throw new ErroNota("justificativa da contingência precisa ter de 15 a 256 caracteres");
-  const calc = calcularNota({ regime: d.emitente.regime, operacao, destino, reforma: d.reforma ?? null }, d.itens.map((i) => i.entrada));
+  const erroRegime = conferirTipoRegime(d.emitente.regime, d.emitente.tpRegimeIBSCBS);
+  if (erroRegime) throw new ErroNota(erroRegime);
+  const calc = calcularNota({ regime: d.emitente.regime, operacao, destino, reforma: d.reforma ?? null, tpRegimeIBSCBS: d.emitente.tpRegimeIBSCBS ?? null }, d.itens.map((i) => i.entrada));
   const pago = d.pagamentos.reduce((s, p) => s + p.valor, 0);
   const semPagamento = d.pagamentos.length === 1 && d.pagamentos[0]!.tPag === "90";
   if (!semPagamento && pago < calc.totais.vNF) throw new ErroNota(`pagamentos (${v2(pago)}) não cobrem o total da nota (${v2(calc.totais.vNF)})`);
@@ -285,6 +289,7 @@ export function gerarNota(d: DadosNota) {
     endereco("enderEmit", d.emitente.endereco),
     tag("IE", so(d.emitente.ie) || "ISENTO"),
     tag("CRT", CRT[d.emitente.regime]),
+    tag("tpRegimeIBSCBS", d.emitente.tpRegimeIBSCBS ?? null),
   );
 
   let dest = "";

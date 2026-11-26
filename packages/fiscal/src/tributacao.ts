@@ -193,8 +193,28 @@ export interface ContextoCalculo {
   regime: Regime;
   operacao: Operacao;
   destino: Destino;
-  /** Grupo IBS/CBS (2026 em diante). Simples e MEI ficam fora em 2026. */
+  /** Grupo IBS/CBS (2026 em diante). Simples e MEI ficam fora, a não ser que optem pelo regime regular. */
   reforma?: { cbs_bp: number; ibs_uf_bp: number; ibs_mun_bp: number } | null;
+  /** tpRegimeIBSCBS (NT 2026.005): opção do Simples pelo regime regular, ou regime normal com opção pendente. */
+  tpRegimeIBSCBS?: TipoRegimeIbsCbs | null;
+}
+
+/** 1 Simples com regime regular do IBS/CBS; 2 e 3 regime normal com opção pendente pelo Simples (sem regime regular); 4 idem, com regime regular. */
+export type TipoRegimeIbsCbs = 1 | 2 | 3 | 4;
+
+/** O emitente destaca IBS/CBS pelo regime regular? Regime normal sim (menos 2 e 3); Simples/MEI só com a opção 1. */
+export function ibscbsRegular(regime: Regime, tp?: TipoRegimeIbsCbs | null): boolean {
+  if (CRT[regime] === 3) return tp !== 2 && tp !== 3;
+  return tp === 1;
+}
+
+/** Combinações válidas de CRT e tpRegimeIBSCBS (1 só com CRT 1 ou 2; 2 a 4 só com CRT 3). */
+export function conferirTipoRegime(regime: Regime, tp?: TipoRegimeIbsCbs | null): string | null {
+  if (!tp) return null;
+  const crt = CRT[regime];
+  if (tp === 1 && crt !== 1 && crt !== 2) return "a opção pelo regime regular do IBS/CBS (tipo 1) é só para empresa do Simples Nacional (MEI não pode)";
+  if (tp !== 1 && crt !== 3) return "os tipos 2, 3 e 4 são para empresa do regime normal com opção pendente pelo Simples";
+  return null;
 }
 
 export const REFORMA_2026 = { cbs_bp: 90, ibs_uf_bp: 10, ibs_mun_bp: 0 };
@@ -259,7 +279,7 @@ export function calcularItem(ctx: ContextoCalculo, i: ItemEntrada): ItemCalculad
 
   // IBS/CBS (informativo em 2026, regime normal)
   let ibscbs: ItemCalculado["ibscbs"] = null;
-  if (ctx.reforma && CRT[ctx.regime] === 3) {
+  if (ctx.reforma && ibscbsRegular(ctx.regime, ctx.tpRegimeIBSCBS)) {
     const r = ctx.reforma;
     // base: valor da operação sem ICMS, PIS e COFINS (transição, LC 214/2025; conferir com a regra de validação da NT vigente)
     // CST 4xx (imunidade, não incidência): sem base nem valor

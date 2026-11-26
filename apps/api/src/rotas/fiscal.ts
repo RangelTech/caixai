@@ -20,6 +20,9 @@ import {
   type TransporteRest,
   valorTag,
   CRT,
+  ibscbsRegular,
+  conferirTipoRegime,
+  type TipoRegimeIbsCbs,
   ErroReforma,
   aliquotasReforma,
   anoReforma,
@@ -141,6 +144,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       tem_csc: !!cf?.csc_cifrado,
       contador: cf?.contador_json ? JSON.parse(cf.contador_json) : null,
       reforma: cf?.reforma_json ? JSON.parse(cf.reforma_json) : null,
+      tp_regime_ibscbs: cf?.tp_regime_ibscbs ?? null,
       nfse: { im: cf?.im ?? null, serie_dps: cf?.serie_dps ?? 1, proximo_dps: cf?.proximo_dps ?? 1, ctribnac_padrao: cf?.ctribnac_padrao ?? null, cnbs_padrao: cf?.cnbs_padrao ?? null, aliq_iss_bp: cf?.aliq_iss_bp ?? null, ptottribsn_bp: cf?.ptottribsn_bp ?? null },
       reforma_ano: anoReforma(new Date(a.agora()).getUTCFullYear()),
       certificado: cf?.certificado_cifrado
@@ -171,6 +175,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         csc: z.string().trim().min(16).max(36).optional(),
         /** Contador responsável (registro 0100 do SPED). */
         /** Alíquotas de IBS/CBS por ano para anos ainda sem publicação oficial (o contador informa). */
+        /** tpRegimeIBSCBS (NT 2026.005): 1 Simples optante pelo regime regular; 2 a 4 regime normal com opção pendente. */
+        tp_regime_ibscbs: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).nullable().optional(),
         reforma: z.record(z.string().regex(/^20\d{2}$/), z.object({ cbs_bp: z.number().int().min(0).max(5000), ibs_uf_bp: z.number().int().min(0).max(5000), ibs_mun_bp: z.number().int().min(0).max(5000) })).nullable().optional(),
         // NFS-e (só mudam quando enviados)
         im: z.string().trim().max(15).nullable().optional(),
@@ -184,6 +190,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       }),
     );
     const loja = lojaDe(s, e.loja, "notas");
+    const erroTp = conferirTipoRegime(e.regime as Regime, e.tp_regime_ibscbs ?? null);
+    if (erroTp) throw new ErroApi(422, "tipo_regime_invalido", erroTp);
     // produção só com quem é dono: é a nota de verdade
     if (e.ambiente === 1 && !s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono liga a emissão em produção.");
     await a.emTenant(s.tenantId, async (tx) => {
@@ -215,6 +223,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         ...(e.csc ? { csc_cifrado: cifrar(fs.chave, e.csc) } : {}),
         ...(e.contador !== undefined ? { contador_json: e.contador ? JSON.stringify(e.contador) : null } : {}),
         ...(e.reforma !== undefined ? { reforma_json: e.reforma ? JSON.stringify(e.reforma) : null } : {}),
+        ...(e.tp_regime_ibscbs !== undefined ? { tp_regime_ibscbs: e.tp_regime_ibscbs } : {}),
         ...Object.fromEntries((["im", "serie_dps", "proximo_dps", "ctribnac_padrao", "cnbs_padrao", "aliq_iss_bp", "ptottribsn_bp"] as const).filter((k) => e[k] !== undefined).map((k) => [k, e[k]])),
       };
       if (atual) {
@@ -222,7 +231,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       } else {
         await tx
           .insertInto("config_fiscal")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
           .execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "notas", acao: "config_fiscal", entidade: "loja", entidadeId: loja, depois: { ...e, csc: e.csc ? "***" : undefined } });
@@ -398,7 +407,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         numero,
         cNF: sortearCNF(numero),
         dhEmi: dhBrasilia(a.agora()),
-        emitente: { cnpj: l.cnpj, razao: cf.razao_social ?? l.nome, fantasia: l.nome, ie: l.ie ?? "", regime: l.regime as Regime, endereco },
+        emitente: { cnpj: l.cnpj, razao: cf.razao_social ?? l.nome, fantasia: l.nome, ie: l.ie ?? "", regime: l.regime as Regime, tpRegimeIBSCBS: (cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null) ?? null, endereco },
         destinatario: nfce ? (cpf.length === 11 ? { cpf } : cpf.length === 14 ? { cnpj: cpf } : null) : destinatario,
         destino,
         ...(nfce ? {} : { indPres: 1 as const }),
@@ -407,7 +416,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : null,
       };
       // reforma tributária: IBS/CBS no regime normal, pelo cronograma (ou pela alíquota que a empresa informou)
-      if (CRT[l.regime as Regime] === 3) {
+      if (ibscbsRegular(l.regime as Regime, cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null)) {
         try {
           dados.reforma = aliquotasReforma(Number(dados.dhEmi.slice(0, 4)), cf.reforma_json ? JSON.parse(cf.reforma_json) : null);
         } catch (err) {
@@ -593,7 +602,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         operacao: devVenda ? "devolucao_venda" : "devolucao_compra",
         destino: destinatario.endereco!.uf === endLoja.uf ? "interna" : "interestadual",
         indPres: 1,
-        emitente: { cnpj: l.cnpj, razao: cf.razao_social ?? l.nome, fantasia: l.nome, ie: l.ie ?? "", regime: l.regime as Regime, endereco: endLoja },
+        emitente: { cnpj: l.cnpj, razao: cf.razao_social ?? l.nome, fantasia: l.nome, ie: l.ie ?? "", regime: l.regime as Regime, tpRegimeIBSCBS: (cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null) ?? null, endereco: endLoja },
         destinatario,
         itens: itensNota,
         pagamentos: [{ tPag: "90", valor: 0 }],
@@ -601,7 +610,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         infCpl: `Devolucao referente a NF-e ${orig.numero} serie ${orig.serie}, chave ${orig.chave}. Motivo: ${e.motivo}`,
         respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : null,
       };
-      if (CRT[l.regime as Regime] === 3) {
+      if (ibscbsRegular(l.regime as Regime, cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null)) {
         try {
           dados.reforma = aliquotasReforma(Number(dados.dhEmi.slice(0, 4)), cf.reforma_json ? JSON.parse(cf.reforma_json) : null);
         } catch (err) {

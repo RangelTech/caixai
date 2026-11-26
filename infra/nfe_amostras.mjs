@@ -41,13 +41,17 @@ for (const regime of REGIMES) {
   casos.push({ nome: `nfe_${regime}_devolucao`, modelo: 55, regime, operacao: "devolucao_venda", finNFe: 4, referencias: ["52261165505647000110550010000000011000000014"], itens: [item(1, perfil("tributado", "tributado"))], reforma: regime === "presumido" || regime === "real" ? REFORMA_2026 : null });
 }
 
+// tpRegimeIBSCBS (NT 2026.005): Simples optante pelo regime regular (1) e regime normal com opção pendente (2, 3, 4)
+for (const [regime, tp] of [["simples", 1], ["simples_excesso", 1], ["presumido", 2], ["real", 3], ["presumido", 4]])
+  for (const modelo of [65, 55]) casos.push({ nome: `${modelo === 65 ? "nfce" : "nfe"}_${regime}_tpregime${tp}`, modelo, regime, tp, reforma: REFORMA_2026, itens: [item(1, perfil("tributado", "tributado"))] });
+
 let ok = 0;
 for (const c of casos) {
   const numero = n++;
   const gerar = (valor) => gerarNota({
       ambiente: 2, modelo: c.modelo, serie: 1, numero, cNF: sortearCNF(numero), dhEmi,
       ...(c.finNFe ? { finNFe: c.finNFe } : {}), ...(c.operacao ? { operacao: c.operacao } : {}), ...(c.destino ? { destino: c.destino } : {}), ...(c.referencias ? { referencias: c.referencias } : {}),
-      emitente: { cnpj: cert.cnpj, razao: "RANGEL TECHNOLOGIA E INFORMACAO LTDA", fantasia: "RANGEL TECH", ie: "109876543", regime: c.regime, endereco: end },
+      emitente: { cnpj: cert.cnpj, razao: "RANGEL TECHNOLOGIA E INFORMACAO LTDA", fantasia: "RANGEL TECH", ie: "109876543", regime: c.regime, tpRegimeIBSCBS: c.tp ?? null, endereco: end },
       destinatario: c.dest ?? (c.modelo === 55 ? { cnpj: "11222333000181", nome: "Cliente GO", indIEDest: 9, endereco: end } : null),
       itens: c.itens,
       pagamentos: [{ tPag: c.finNFe === 4 ? "90" : "01", valor }],

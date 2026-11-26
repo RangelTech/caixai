@@ -198,4 +198,20 @@ describe("XML com IBS/CBS", () => {
     // Simples: sem grupo em 2026
     expect(gerarNota(nfce({ reforma: aliquotasReforma(2026) })).xml).not.toContain("IBSCBS");
   });
+
+  it("tpRegimeIBSCBS (NT 2026.005): Simples optante destaca IBS/CBS; combinações erradas barradas", async () => {
+    const { aliquotasReforma, ibscbsRegular } = await import("../src/index.js");
+    const r = aliquotasReforma(2026);
+    const x = gerarNota(nfce({ emitente: { ...emitente, tpRegimeIBSCBS: 1 }, reforma: r })).xml;
+    expect(x).toMatch(/<CRT>1<\/CRT><tpRegimeIBSCBS>1<\/tpRegimeIBSCBS><\/emit>/);
+    expect(x).toContain("<IBSCBS><CST>000</CST>");
+    // regime normal com opção pendente pelo Simples, sem regime regular: não destaca
+    const p = gerarNota(nfce({ emitente: { ...emitente, regime: "presumido", tpRegimeIBSCBS: 2 }, reforma: r })).xml;
+    expect(p).toContain("<tpRegimeIBSCBS>2</tpRegimeIBSCBS>");
+    expect(p).not.toContain("<IBSCBS>");
+    expect(ibscbsRegular("presumido", 4)).toBe(true);
+    expect(ibscbsRegular("real", null)).toBe(true);
+    expect(() => gerarNota(nfce({ emitente: { ...emitente, regime: "mei", tpRegimeIBSCBS: 1 } }))).toThrow(/MEI não pode/);
+    expect(() => gerarNota(nfce({ emitente: { ...emitente, tpRegimeIBSCBS: 3 } }))).toThrow(/regime normal/);
+  });
 });

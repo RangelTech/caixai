@@ -1,10 +1,15 @@
 OK     nfce_mei.xml
 OK     nfce_presumido.xml
 OK     nfce_presumido_reforma_classes.xml
+OK     nfce_presumido_tpregime2.xml
+OK     nfce_presumido_tpregime4.xml
 OK     nfce_real.xml
 OK     nfce_real_reforma_classes.xml
+OK     nfce_real_tpregime3.xml
 OK     nfce_simples.xml
 OK     nfce_simples_excesso.xml
+OK     nfce_simples_excesso_tpregime1.xml
+OK     nfce_simples_tpregime1.xml
 OK     nfe_mei.xml
 OK     nfe_mei_devolucao.xml
 OK     nfe_mei_interestadual.xml
@@ -12,14 +17,19 @@ OK     nfe_presumido.xml
 OK     nfe_presumido_devolucao.xml
 OK     nfe_presumido_interestadual.xml
 OK     nfe_presumido_reforma_classes.xml
+OK     nfe_presumido_tpregime2.xml
+OK     nfe_presumido_tpregime4.xml
 OK     nfe_real.xml
 OK     nfe_real_devolucao.xml
 OK     nfe_real_interestadual.xml
 OK     nfe_real_reforma_classes.xml
+OK     nfe_real_tpregime3.xml
 OK     nfe_simples.xml
 OK     nfe_simples_devolucao.xml
 OK     nfe_simples_excesso.xml
 OK     nfe_simples_excesso_devolucao.xml
 OK     nfe_simples_excesso_interestadual.xml
+OK     nfe_simples_excesso_tpregime1.xml
 OK     nfe_simples_interestadual.xml
-24/24 válidos no PL_010h_v1.03 oficial
+OK     nfe_simples_tpregime1.xml
+34/34 válidos no PL_010h_v1.03 oficial
