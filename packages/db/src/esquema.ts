@@ -100,6 +100,22 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "loja_id"]],
   },
+  login_indice: {
+    // sem RLS: o login precisa achar a empresa pelo e-mail antes de saber o tenant
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, email: c.texto, tenant_id: c.uuid, usuario_id: c.uuid, criado_em: c.momento },
+    unicos: [["email", "tenant_id"]],
+  },
+  sessao: {
+    porTenant: true,
+    controle: false,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, usuario_id: c.uuid, token_hash: c.texto, terminal_id: c.uuidNulo,
+      criado_em: c.momento, expira_em: c.momento, revogada_em: c.momentoNulo,
+    },
+    unicos: [["token_hash"]],
+  },
   evento_sync: {
     porTenant: true,
     controle: false,

@@ -1,0 +1,348 @@
+import { PERFIS_PADRAO, TELAS, TODAS_TELAS, exigirTela, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
+import type { Armazem } from "@caixai/db";
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import { carregarAcesso } from "./acesso.js";
+import { ErroApi, naoEncontrado, tratarErro } from "./erros.js";
+import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/empresa.js";
+import { conferirSenha, gerarToken, hashSenha, hashToken, tenantDoToken, validarSenhaNova } from "./seguranca.js";
+
+export interface Sessao {
+  tenantId: string;
+  usuarioId: string;
+  sessaoId: string;
+  acesso: UsuarioAcesso;
+}
+
+type Env = { Variables: { sessao: Sessao } };
+
+/** Quem pode chamar a rota: pública, qualquer usuário logado, ou quem tem a tela. */
+export type Guarda = { publica: true } | { autenticado: true } | { tela: Tela };
+
+export interface RotaRegistrada {
+  metodo: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  caminho: string;
+  guarda: Guarda;
+}
+
+export interface OpcoesApp {
+  /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
+  permiteCadastro: boolean;
+  duracaoSessaoMs?: number;
+}
+
+const SETE_DIAS = 7 * 24 * 60 * 60 * 1000;
+const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Id do caminho: inválido vira 404 (e nunca chega ao banco como uuid malformado). */
+function idDaRota(c: Context<Env>): string {
+  const id = c.req.param("id");
+  if (!id || !RE_UUID.test(id)) throw naoEncontrado();
+  return id;
+}
+
+export function criarApp(a: Armazem, o: OpcoesApp) {
+  const app = new Hono<Env>();
+  const rotas: RotaRegistrada[] = [];
+  const duracao = o.duracaoSessaoMs ?? SETE_DIAS;
+  app.onError(tratarErro);
+
+  async function autenticar(c: Context<Env>): Promise<Sessao> {
+    const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+    const tenantId = tenantDoToken(token);
+    if (!tenantId) throw new ErroApi(401, "nao_autenticado", "Entre novamente.");
+    const sessao = await a.emTenant(tenantId, async (tx) => {
+      const s = await tx
+        .selectFrom("sessao")
+        .select(["id", "usuario_id", "expira_em", "revogada_em"])
+        .where("tenant_id", "=", tenantId)
+        .where("token_hash", "=", hashToken(token))
+        .executeTakeFirst();
+      if (!s || s.revogada_em !== null || s.expira_em <= a.agora()) return null;
+      const acesso = await carregarAcesso(tx, tenantId, s.usuario_id);
+      if (!acesso || !acesso.ativo) return null;
+      return { tenantId, usuarioId: s.usuario_id, sessaoId: s.id, acesso };
+    });
+    if (!sessao) throw new ErroApi(401, "nao_autenticado", "Sua sessão terminou. Entre novamente.");
+    return sessao;
+  }
+
+  function rota(metodo: RotaRegistrada["metodo"], caminho: string, guarda: Guarda, fn: (c: Context<Env>) => Promise<Response>) {
+    rotas.push({ metodo, caminho, guarda });
+    app.on(metodo, caminho, async (c) => {
+      if (!("publica" in guarda)) {
+        const s = await autenticar(c);
+        if ("tela" in guarda) exigirTela(s.acesso, guarda.tela);
+        c.set("sessao", s);
+      }
+      return fn(c);
+    });
+  }
+
+  const corpo = async <T extends z.ZodType>(c: Context<Env>, esquema: T): Promise<z.infer<T>> => {
+    let bruto: unknown;
+    try {
+      bruto = await c.req.json();
+    } catch {
+      throw new ErroApi(400, "json_invalido", "Corpo da requisição inválido.");
+    }
+    return esquema.parse(bruto);
+  };
+
+  async function abrirSessao(tenantId: string, usuarioId: string, terminalId: string | null) {
+    const { token, hash } = gerarToken(tenantId);
+    await a.emTenant(tenantId, (tx) =>
+      tx
+        .insertInto("sessao")
+        .values({ id: uuidv7(), tenant_id: tenantId, usuario_id: usuarioId, token_hash: hash, terminal_id: terminalId, criado_em: a.agora(), expira_em: a.agora() + duracao, revogada_em: null })
+        .execute(),
+    );
+    return token;
+  }
+
+  // ---------------- saúde ----------------
+  rota("GET", "/v1/saude", { publica: true }, async (c) => c.json({ ok: true, dialeto: a.dialeto, no: a.no }));
+
+  // ---------------- empresa e sessão ----------------
+  rota("POST", "/v1/empresas", { publica: true }, async (c) => {
+    if (!o.permiteCadastro) throw new ErroApi(403, "cadastro_fechado", "Cadastre a empresa pelo site e entre com a sua conta.");
+    const e = await corpo(c, EntradaCadastro);
+    const r = await criarEmpresa(a, e);
+    const token = await abrirSessao(r.tenantId, r.usuarioId, null);
+    return c.json({ ...r, token }, 201);
+  });
+
+  rota("POST", "/v1/sessoes", { publica: true }, async (c) => {
+    const e = await corpo(
+      c,
+      z.object({ email: z.email().transform((x) => x.toLowerCase()), senha: z.string(), tenant_id: z.uuid().optional(), terminal_id: z.uuid().optional() }),
+    );
+    const indices = await a.semTenant((tx) =>
+      tx
+        .selectFrom("login_indice as li")
+        .innerJoin("tenant as t", "t.id", "li.tenant_id")
+        .select(["li.tenant_id", "li.usuario_id", "t.nome"])
+        .where("li.email", "=", e.email)
+        .where("t.ativo", "=", 1)
+        .execute(),
+    );
+    const candidatos = e.tenant_id ? indices.filter((i) => i.tenant_id === e.tenant_id) : indices;
+    if (candidatos.length > 1) {
+      throw new ErroApi(409, "escolher_empresa", "Este e-mail está em mais de uma empresa. Escolha qual.", candidatos.map((i) => ({ id: i.tenant_id, nome: i.nome })));
+    }
+    const alvo = candidatos[0];
+    const usuario = alvo
+      ? await a.emTenant(alvo.tenant_id, (tx) =>
+          tx.selectFrom("usuario").select(["id", "senha_hash", "ativo"]).where("tenant_id", "=", alvo.tenant_id).where("id", "=", alvo.usuario_id).where("apagado_em", "is", null).executeTakeFirst(),
+        )
+      : undefined;
+    const ok = await conferirSenha(e.senha, usuario?.senha_hash ?? null);
+    if (!alvo || !usuario || !ok || usuario.ativo !== 1) throw new ErroApi(401, "credenciais", "E-mail ou senha não conferem.");
+    const token = await abrirSessao(alvo.tenant_id, usuario.id, e.terminal_id ?? null);
+    return c.json({ token, tenant_id: alvo.tenant_id, usuario_id: usuario.id }, 201);
+  });
+
+  rota("DELETE", "/v1/sessoes/atual", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    await a.emTenant(s.tenantId, (tx) => tx.updateTable("sessao").set({ revogada_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("id", "=", s.sessaoId).execute());
+    return c.body(null, 204);
+  });
+
+  rota("GET", "/v1/eu", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const dados = await a.emTenant(s.tenantId, async (tx) => {
+      const u = await tx.selectFrom("usuario").select(["id", "nome", "email", "dono"]).where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).executeTakeFirstOrThrow();
+      const t = await tx.selectFrom("tenant").select(["id", "nome", "plano"]).where("id", "=", s.tenantId).executeTakeFirstOrThrow();
+      return { u, t };
+    });
+    return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), lojas: s.acesso.lojas });
+  });
+
+  rota("GET", "/v1/telas", { autenticado: true }, async (c) =>
+    c.json(TODAS_TELAS.map((id) => ({ id, ...TELAS[id] }))),
+  );
+
+  // ---------------- perfis ----------------
+  const EntradaPerfil = z.object({ nome: z.string().trim().max(60), telas: z.array(z.string()) });
+
+  rota("GET", "/v1/perfis", { tela: "usuarios_perfis" }, async (c) => {
+    const s = c.get("sessao");
+    const linhas = await a.emTenant(s.tenantId, (tx) =>
+      tx
+        .selectFrom("perfil as p")
+        .leftJoin("perfil_tela as pt", (j) => j.onRef("pt.perfil_id", "=", "p.id").on("pt.apagado_em", "is", null))
+        .select(["p.id", "p.nome", "p.padrao", "pt.tela"])
+        .where("p.tenant_id", "=", s.tenantId)
+        .where("p.apagado_em", "is", null)
+        .orderBy("p.nome")
+        .execute(),
+    );
+    const m = new Map<string, { id: string; nome: string; padrao: boolean; telas: string[] }>();
+    for (const l of linhas) {
+      const p = m.get(l.id) ?? { id: l.id, nome: l.nome, padrao: l.padrao === 1, telas: [] };
+      if (l.tela) p.telas.push(l.tela);
+      m.set(l.id, p);
+    }
+    return c.json([...m.values()].map((p) => ({ ...p, telas: p.telas.sort() })));
+  });
+
+  rota("POST", "/v1/perfis", { tela: "usuarios_perfis" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaPerfil);
+    const problemas = validarPerfil(e.nome, e.telas);
+    if (problemas.length) throw new ErroApi(422, "perfil_invalido", problemas.map((p) => p.mensagem).join(" "), problemas);
+    const id = uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      const existe = await tx.selectFrom("perfil").select("id").where("tenant_id", "=", s.tenantId).where("nome", "=", e.nome).where("apagado_em", "is", null).executeTakeFirst();
+      if (existe) throw new ErroApi(409, "perfil_existe", "Já existe um perfil com esse nome.");
+      await tx.insertInto("perfil").values({ id, tenant_id: s.tenantId, nome: e.nome, padrao: 0, ...a.controle() }).execute();
+      await gravarTelas(a, tx, s.tenantId, id, e.telas);
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "usuarios_perfis", acao: "criar", entidade: "perfil", entidadeId: id, depois: e });
+    });
+    return c.json({ id }, 201);
+  });
+
+  rota("PUT", "/v1/perfis/:id", { tela: "usuarios_perfis" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, EntradaPerfil);
+    const problemas = validarPerfil(e.nome, e.telas);
+    if (problemas.length) throw new ErroApi(422, "perfil_invalido", problemas.map((p) => p.mensagem).join(" "), problemas);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const p = await tx.selectFrom("perfil").select(["id", "padrao", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Perfil");
+      if (p.padrao === 1) throw new ErroApi(409, "perfil_padrao", "Perfis prontos não mudam. Copie e edite a cópia.");
+      const { criado_em: _, ...ctl } = a.controle();
+      await tx.updateTable("perfil").set({ nome: e.nome, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      await gravarTelas(a, tx, s.tenantId, id, e.telas);
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "usuarios_perfis", acao: "alterar", entidade: "perfil", entidadeId: id, antes: { nome: p.nome }, depois: e });
+    });
+    return c.json({ id });
+  });
+
+  // ---------------- usuários ----------------
+  const EntradaUsuario = z.object({
+    nome: z.string().trim().min(2).max(120),
+    email: z.email().transform((x) => x.toLowerCase()),
+    senha: z.string().optional(),
+    perfis: z.array(z.uuid()).min(1, "Escolha pelo menos um perfil."),
+    lojas: z.array(z.uuid()).min(1, "Escolha pelo menos uma loja."),
+    ativo: z.boolean().optional(),
+  });
+
+  rota("GET", "/v1/usuarios", { tela: "usuarios_perfis" }, async (c) => {
+    const s = c.get("sessao");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const us = await tx.selectFrom("usuario").select(["id", "nome", "email", "dono", "ativo"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute();
+      const up = await tx.selectFrom("usuario_perfil").select(["usuario_id", "perfil_id"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
+      const ul = await tx.selectFrom("usuario_loja").select(["usuario_id", "loja_id"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
+      return us.map((u) => ({
+        ...u,
+        dono: u.dono === 1,
+        ativo: u.ativo === 1,
+        perfis: up.filter((x) => x.usuario_id === u.id).map((x) => x.perfil_id),
+        lojas: ul.filter((x) => x.usuario_id === u.id).map((x) => x.loja_id),
+      }));
+    });
+    return c.json(r);
+  });
+
+  async function gravarVinculos(tx: Parameters<Parameters<Armazem["emTenant"]>[1]>[0], tenantId: string, usuarioId: string, perfis: string[], lojas: string[]) {
+    const pv = await tx.selectFrom("perfil").select("id").where("tenant_id", "=", tenantId).where("id", "in", perfis).where("apagado_em", "is", null).execute();
+    if (pv.length !== new Set(perfis).size) throw new ErroApi(422, "perfil_inexistente", "Algum perfil escolhido não existe.");
+    const lv = await tx.selectFrom("loja").select("id").where("tenant_id", "=", tenantId).where("id", "in", lojas).where("apagado_em", "is", null).execute();
+    if (lv.length !== new Set(lojas).size) throw new ErroApi(422, "loja_inexistente", "Alguma loja escolhida não existe.");
+    await tx.deleteFrom("usuario_perfil").where("tenant_id", "=", tenantId).where("usuario_id", "=", usuarioId).execute();
+    await tx.deleteFrom("usuario_loja").where("tenant_id", "=", tenantId).where("usuario_id", "=", usuarioId).execute();
+    for (const p of new Set(perfis)) await tx.insertInto("usuario_perfil").values({ id: uuidv7(), tenant_id: tenantId, usuario_id: usuarioId, perfil_id: p, ...a.controle() }).execute();
+    for (const l of new Set(lojas)) await tx.insertInto("usuario_loja").values({ id: uuidv7(), tenant_id: tenantId, usuario_id: usuarioId, loja_id: l, ...a.controle() }).execute();
+  }
+
+  rota("POST", "/v1/usuarios", { tela: "usuarios_perfis" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaUsuario);
+    if (!e.senha) throw new ErroApi(422, "senha_obrigatoria", "Defina uma senha inicial.");
+    const problema = validarSenhaNova(e.senha);
+    if (problema) throw new ErroApi(422, "senha_fraca", problema);
+    const senhaHash = await hashSenha(e.senha);
+    const id = uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      const existe = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", s.tenantId).where("email", "=", e.email).executeTakeFirst();
+      if (existe) throw new ErroApi(409, "email_existe", "Já existe um usuário com esse e-mail nesta empresa.");
+      await tx
+        .insertInto("usuario")
+        .values({ id, tenant_id: s.tenantId, nome: e.nome, email: e.email, senha_hash: senhaHash, pin_hash: null, dono: 0, ativo: e.ativo === false ? 0 : 1, ...a.controle() })
+        .execute();
+      await gravarVinculos(tx, s.tenantId, id, e.perfis, e.lojas);
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "usuarios_perfis", acao: "criar", entidade: "usuario", entidadeId: id, depois: { ...e, senha: undefined } });
+    });
+    await a.semTenant((tx) => tx.insertInto("login_indice").values({ id: uuidv7(), email: e.email, tenant_id: s.tenantId, usuario_id: id, criado_em: a.agora() }).execute());
+    return c.json({ id }, 201);
+  });
+
+  rota("PATCH", "/v1/usuarios/:id", { tela: "usuarios_perfis" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, EntradaUsuario.omit({ email: true }).partial());
+    await a.emTenant(s.tenantId, async (tx) => {
+      const u = await tx.selectFrom("usuario").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!u) throw naoEncontrado("Usuário");
+      if (u.dono === 1 && e.ativo === false) throw new ErroApi(409, "dono_ativo", "O dono da empresa não pode ser desativado.");
+      if (id === s.usuarioId && e.ativo === false) throw new ErroApi(409, "auto_desativar", "Você não pode desativar a si mesmo.");
+      const mudancas: Record<string, unknown> = {};
+      if (e.nome !== undefined) mudancas.nome = e.nome;
+      if (e.ativo !== undefined) mudancas.ativo = e.ativo ? 1 : 0;
+      if (e.senha !== undefined) {
+        const problema = validarSenhaNova(e.senha);
+        if (problema) throw new ErroApi(422, "senha_fraca", problema);
+        mudancas.senha_hash = await hashSenha(e.senha);
+      }
+      const ctl = a.controle();
+      await tx.updateTable("usuario").set({ ...mudancas, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      if (e.perfis || e.lojas) {
+        const atuais = await carregarAcesso(tx, s.tenantId, id);
+        await gravarVinculos(tx, s.tenantId, id, e.perfis ?? atuais?.perfis.map((p) => p.id) ?? [], e.lojas ?? [...(atuais?.lojas ?? [])]);
+      }
+      if (e.ativo === false || e.senha !== undefined) {
+        // desativar ou trocar senha derruba as sessões abertas dessa pessoa
+        await tx.updateTable("sessao").set({ revogada_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("usuario_id", "=", id).where("revogada_em", "is", null).execute();
+      }
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "usuarios_perfis", acao: "alterar", entidade: "usuario", entidadeId: id, antes: { nome: u.nome, ativo: u.ativo }, depois: { ...e, senha: e.senha ? "(alterada)" : undefined } });
+    });
+    return c.json({ id });
+  });
+
+  // ---------------- lojas ----------------
+  const EntradaLoja = z.object({
+    nome: z.string().trim().min(2).max(120),
+    cnpj: z.string().regex(/^\d{14}$/, "CNPJ com 14 dígitos, só números.").nullable().optional(),
+    telefone: z.string().max(30).nullable().optional(),
+  });
+
+  rota("GET", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
+    const s = c.get("sessao");
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
+    return c.json(r.map((l) => ({ ...l, ativa: l.ativa === 1 })));
+  });
+
+  rota("POST", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaLoja);
+    const id = uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      await tx
+        .insertInto("loja")
+        .values({ id, tenant_id: s.tenantId, nome: e.nome, cnpj: e.cnpj ?? null, ie: null, im: null, regime: null, endereco_json: null, telefone: e.telefone ?? null, ativa: 1, ...a.controle() })
+        .execute();
+      // o dono entra em toda loja nova
+      const donos = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", s.tenantId).where("dono", "=", 1).execute();
+      for (const d of donos) await tx.insertInto("usuario_loja").values({ id: uuidv7(), tenant_id: s.tenantId, usuario_id: d.id, loja_id: id, ...a.controle() }).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "criar", entidade: "loja", entidadeId: id, depois: e });
+    });
+    return c.json({ id }, 201);
+  });
+
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO });
+}
+
+export type AppCaixai = ReturnType<typeof criarApp>;
