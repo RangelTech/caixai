@@ -73,3 +73,16 @@ describe("NFS-e Nacional: envio à Sefin (transporte falso)", () => {
     expect(r).toMatchObject({ ok: false, status: 400, chaveAcesso: null, erros: [{ codigo: "E0244" }] });
   });
 });
+
+describe("NFS-e Nacional: cancelamento (e101101)", () => {
+  it("monta o pedido com Id PRE + chave + tipo e exige motivo", async () => {
+    const { gerarCancelamentoNfse } = await import("../src/index.js");
+    const chave = "52087072265505647000110000000000000226111791036770";
+    const p = gerarCancelamentoNfse({ ambiente: 2, dhEvento: "2026-11-26T18:00:00-03:00", cnpjAutor: "65.505.647/0001-10", chave, cMotivo: 1, xMotivo: "Nota de teste de homologação" });
+    expect(p.id).toBe(`PRE${chave}101101`);
+    expect(p.xml).toContain('<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">');
+    expect(p.xml).toContain(`<CNPJAutor>65505647000110</CNPJAutor><chNFSe>${chave}</chNFSe><e101101><xDesc>Cancelamento de NFS-e</xDesc><cMotivo>1</cMotivo>`);
+    expect(() => gerarCancelamentoNfse({ ambiente: 2, dhEvento: "2026-11-26T18:00:00-03:00", cnpjAutor: "65505647000110", chave, cMotivo: 9, xMotivo: "curto" })).toThrow(/15 letras/);
+    expect(() => gerarCancelamentoNfse({ ambiente: 2, dhEvento: "2026-11-26T18:00:00-03:00", cnpjAutor: "65505647000110", chave: "123", cMotivo: 9, xMotivo: "motivo comprido suficiente" })).toThrow(/50 dígitos/);
+  });
+});

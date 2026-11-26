@@ -70,7 +70,12 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       app = criarApp(a, { permiteCadastro: true, fiscal: {
           chave: CHAVE_CIFRA,
           transporte: sefaz.t,
-          transporteNfse: async (_url, corpo) => {
+          transporteNfse: async (url, corpo) => {
+            if (url.endsWith("/eventos")) {
+              const ped = gunzipSync(Buffer.from(JSON.parse(corpo).pedidoRegistroEventoXmlGZipB64, "base64")).toString();
+              dpsEnviadas.push(ped);
+              return { status: 201, corpo: JSON.stringify({ eventoXmlGZipB64: gzipSync(`<evento xmlns="http://www.sped.fazenda.gov.br/nfse">${ped}</evento>`).toString("base64") }) };
+            }
             const dps = gunzipSync(Buffer.from(JSON.parse(corpo).dpsXmlGZipB64, "base64")).toString();
             dpsEnviadas.push(dps);
             if (sefinErro) return { status: 400, corpo: JSON.stringify({ erros: [{ Codigo: sefinErro, Descricao: "Rejeitada no teste" }] }) };
@@ -332,6 +337,13 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       sefinErro = null;
       expect(rej.status).toBe(422);
       expect((await req("GET", `/v1/notas/${rej.json.id}`)).json).toMatchObject({ status: "rejeitada", cstat: "E0244" });
+      // cancelamento da NFS-e vai como evento à Sefin
+      const canc = await req("POST", `/v1/notas/${r.json.id}/cancelar`, { motivo: "Serviço lançado em duplicidade" });
+      expect(canc.status, JSON.stringify(canc.json)).toBe(200);
+      const ped = dpsEnviadas.at(-1)!;
+      expect(ped).toContain(`<infPedReg Id="PRE${"5208707".padEnd(50, "1")}101101">`);
+      expect(ped).toContain("<e101101><xDesc>Cancelamento de NFS-e</xDesc><cMotivo>9</cMotivo><xMotivo>Servico lancado em duplicidade</xMotivo></e101101>");
+      expect((await req("GET", `/v1/notas/${r.json.id}`)).json).toMatchObject({ status: "cancelada", eventos: [{ tipo: "cancelamento", cstat: "101101" }] });
     });
 
     it("cancela a nota autorizada", async () => {

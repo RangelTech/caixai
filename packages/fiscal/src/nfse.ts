@@ -216,3 +216,62 @@ export async function enviarDps(o: { ambiente: 1 | 2; cert: Pick<CertificadoA1, 
     bruto: r.corpo,
   };
 }
+
+// ---------------- eventos da NFS-e (cancelamento) ----------------
+
+/** 1 erro na emissão; 2 serviço não prestado; 9 outros. */
+export type MotivoCancelamentoNfse = 1 | 2 | 9;
+
+/** Pedido de registro do evento de cancelamento (e101101). Id = "PRE" + chave de acesso (50) + tipo do evento (6). */
+export function gerarCancelamentoNfse(o: { ambiente: 1 | 2; dhEvento: string; cnpjAutor: string; chave: string; cMotivo: MotivoCancelamentoNfse; xMotivo: string; verAplic?: string }): { id: string; xml: string } {
+  if (!/^\d{50}$/.test(o.chave)) throw new ErroNfse("chave de acesso da NFS-e tem 50 dígitos");
+  const motivo = limpar(o.xMotivo, 255);
+  if (motivo.length < 15) throw new ErroNfse("motivo do cancelamento precisa de pelo menos 15 letras");
+  const id = `PRE${o.chave}101101`;
+  const doc = so(o.cnpjAutor);
+  const inf =
+    `<infPedReg Id="${id}">` +
+    tag("tpAmb", o.ambiente) +
+    tag("verAplic", o.verAplic ?? "Caixai 0.1") +
+    tag("dhEvento", o.dhEvento) +
+    (doc.length === 11 ? tag("CPFAutor", doc) : tag("CNPJAutor", doc)) +
+    tag("chNFSe", o.chave) +
+    g("e101101", tag("xDesc", "Cancelamento de NFS-e"), tag("cMotivo", o.cMotivo), tag("xMotivo", motivo)) +
+    "</infPedReg>";
+  return { id, xml: `<pedRegEvento xmlns="${NS_NFSE}" versao="${VERSAO_DPS}">${inf}</pedRegEvento>` };
+}
+
+export interface RetornoEventoNfse {
+  ok: boolean;
+  status: number;
+  eventoXml: string | null;
+  erros: { codigo: string; descricao: string; complemento?: string }[];
+  bruto: string;
+}
+
+/** Registra o evento na Sefin Nacional: POST {base}/nfse/{chave}/eventos com o pedido em gzip+base64. */
+export async function enviarEventoNfse(o: { ambiente: 1 | 2; cert: Pick<CertificadoA1, "pfx" | "senha">; chave: string; pedidoAssinado: string; transporte?: TransporteRest }): Promise<RetornoEventoNfse> {
+  const xml = o.pedidoAssinado.startsWith("<?xml") ? o.pedidoAssinado : `<?xml version="1.0" encoding="UTF-8"?>${o.pedidoAssinado}`;
+  const corpo = JSON.stringify({ pedidoRegistroEventoXmlGZipB64: gzipSync(Buffer.from(xml, "utf8")).toString("base64") });
+  const url = `${o.ambiente === 1 ? URL_SEFIN.producao : URL_SEFIN.homologacao}/nfse/${o.chave}/eventos`;
+  const r = await (o.transporte ?? transporteRestHttps)(url, corpo, o.cert);
+  let j: Record<string, unknown> = {};
+  try {
+    j = JSON.parse(r.corpo) as Record<string, unknown>;
+  } catch {
+    /* corpo não JSON */
+  }
+  const b64 = (j.eventoXmlGZipB64 as string | undefined) ?? null;
+  const lista = (x: unknown) =>
+    (Array.isArray(x) ? x : x ? [x] : []).map((e) => {
+      const e2 = e as Record<string, unknown>;
+      return { codigo: String(e2.Codigo ?? e2.codigo ?? ""), descricao: String(e2.Descricao ?? e2.descricao ?? ""), ...(e2.Complemento || e2.complemento ? { complemento: String(e2.Complemento ?? e2.complemento) } : {}) };
+    });
+  return {
+    ok: r.status >= 200 && r.status < 300 && !!b64,
+    status: r.status,
+    eventoXml: b64 ? gunzipSync(Buffer.from(b64, "base64")).toString("utf8") : null,
+    erros: lista(j.erros ?? j.Erros ?? (r.status >= 400 && !j.erros ? [{ Codigo: String(r.status), Descricao: r.corpo.slice(0, 300) }] : [])),
+    bruto: r.corpo,
+  };
+}

@@ -10,6 +10,8 @@ import {
   ErroNota,
   gerarDanfePdf,
   enviarDps,
+  enviarEventoNfse,
+  gerarCancelamentoNfse,
   gerarDps,
   type TransporteRest,
   valorTag,
@@ -850,13 +852,29 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       const n = await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
       if (!n) throw naoEncontrado("Nota");
       exigirTela(s.acesso, "notas", n.loja_id);
-      if (n.status !== "autorizada" || !n.protocolo || !n.chave) throw new ErroApi(409, "nao_autorizada", "Só nota autorizada pode ser cancelada.");
+      if (n.status !== "autorizada" || !n.chave || (n.modelo !== 0 && !n.protocolo)) throw new ErroApi(409, "nao_autorizada", "Só nota autorizada pode ser cancelada.");
       const l = await tx.selectFrom("loja").select(["cnpj", "endereco_json"]).where("id", "=", n.loja_id).executeTakeFirst();
       const cf = await configDaLoja(tx, s.tenantId, n.loja_id);
       if (!cf?.certificado_cifrado || !cf.senha_cifrada || !l?.cnpj) throw new ErroApi(422, "sem_certificado", "Envie o certificado digital da loja.");
       const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
       return { n, cert, cnpj: l.cnpj, uf: (JSON.parse(l.endereco_json ?? "{}") as Endereco).uf ?? "GO" };
     });
+    // NFS-e: evento de cancelamento (e101101) na Sefin Nacional
+    if (prep.n.modelo === 0) {
+      const amb = prep.n.ambiente === 1 ? 1 : 2;
+      const ped = gerarCancelamentoNfse({ ambiente: amb, dhEvento: dhBrasilia(a.agora()), cnpjAutor: prep.cnpj, chave: prep.n.chave!, cMotivo: 9, xMotivo: e.motivo });
+      const assinado = assinarXml(ped.xml, "infPedReg", prep.cert);
+      const rn = await enviarEventoNfse({ ambiente: amb, cert: prep.cert, chave: prep.n.chave!, pedidoAssinado: assinado, ...(fs.transporteNfse ? { transporte: fs.transporteNfse } : {}) });
+      const motivoSefin = rn.erros.map((x) => `${x.codigo} - ${x.descricao}`).join("; ") || null;
+      await a.emTenant(s.tenantId, async (tx) => {
+        const ctl = a.controle();
+        await tx.insertInto("nota_evento").values({ id: uuidv7(), tenant_id: s.tenantId, nota_id: id, tipo: "cancelamento", seq: 1, cstat: rn.ok ? "101101" : (rn.erros[0]?.codigo ?? String(rn.status)), motivo: motivoSefin, protocolo: null, texto: e.motivo, xml: rn.eventoXml ?? assinado, usuario_id: s.usuarioId, momento: a.agora(), ...ctl }).execute();
+        if (rn.ok) await tx.updateTable("nota_fiscal").set({ status: "cancelada", cancelada_em: a.agora(), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+        await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "notas", acao: "cancelar_nfse", entidade: "nota_fiscal", entidadeId: id, depois: { ok: rn.ok, motivo: e.motivo } });
+      });
+      if (!rn.ok) throw new ErroApi(422, "cancelamento_recusado", `A Sefin Nacional recusou: ${motivoSefin ?? rn.status}`);
+      return c.json({ ok: true, protocolo: null });
+    }
     const r = await enviarEvento(
       { uf: prep.uf, ambiente: prep.n.ambiente === 1 ? 1 : 2, cert: prep.cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) },
       { tipo: "cancelamento", ambiente: prep.n.ambiente === 1 ? 1 : 2, cnpj: prep.cnpj, chave: prep.n.chave!, dhEvento: dhBrasilia(a.agora()), protocolo: prep.n.protocolo!, texto: e.motivo },
