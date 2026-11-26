@@ -1,0 +1,74 @@
+/**
+ * Catálogo de telas (spec 67 §9). A permissão é POR TELA: ter a tela é poder usar tudo o que está nela.
+ * Ações sensíveis moram numa tela própria (ex.: `autorizacoes_caixa`).
+ * Todo endpoint da API declara a tela a que pertence; o CI confere que nenhum fica sem tela.
+ */
+
+export const GRUPOS = {
+  vendas: "Vendas",
+  pedidos_food: "Pedidos e food",
+  servicos: "Serviços",
+  cadastros: "Cadastros",
+  financeiro: "Financeiro",
+  fiscal: "Fiscal",
+  gestao: "Gestão",
+  configuracao: "Configuração",
+} as const;
+
+export type Grupo = keyof typeof GRUPOS;
+
+interface DefTela {
+  nome: string;
+  grupo: Grupo;
+  descricao: string;
+}
+
+export const TELAS = {
+  pdv: { nome: "Frente de caixa", grupo: "vendas", descricao: "Vender no balcão, receber e imprimir" },
+  caixa_sessao: { nome: "Caixa do dia", grupo: "vendas", descricao: "Abrir, suprir e fechar o caixa" },
+  vendas: { nome: "Vendas", grupo: "vendas", descricao: "Histórico, reimpressão e cancelamento de venda" },
+  autorizacoes_caixa: { nome: "Autorizações do caixa", grupo: "vendas", descricao: "Liberar desconto acima do limite e sangria com o próprio PIN" },
+
+  pedidos: { nome: "Pedidos", grupo: "pedidos_food", descricao: "Orçamentos e pedidos de venda" },
+  mesas_comandas: { nome: "Mesas e comandas", grupo: "pedidos_food", descricao: "Abrir mesa, lançar e fechar comanda" },
+  cozinha: { nome: "Cozinha", grupo: "pedidos_food", descricao: "Tela de produção por setor" },
+  delivery: { nome: "Delivery", grupo: "pedidos_food", descricao: "Entregas e retiradas" },
+
+  ordens_servico: { nome: "Ordens de serviço", grupo: "servicos", descricao: "Abrir, orçar, executar e entregar OS" },
+
+  produtos: { nome: "Produtos", grupo: "cadastros", descricao: "Produtos, serviços, preços e tributação" },
+  estoque: { nome: "Estoque", grupo: "cadastros", descricao: "Entradas, ajustes e inventário" },
+  etiquetas: { nome: "Etiquetas", grupo: "cadastros", descricao: "Impressão de etiquetas de preço e balança" },
+  clientes: { nome: "Clientes", grupo: "cadastros", descricao: "Cadastro e limite de crédito" },
+  fornecedores: { nome: "Fornecedores", grupo: "cadastros", descricao: "Cadastro de fornecedores" },
+
+  contas_receber: { nome: "Contas a receber", grupo: "financeiro", descricao: "Crediário, títulos, cobrança e baixa" },
+  contas_pagar: { nome: "Contas a pagar", grupo: "financeiro", descricao: "Lançar, agendar e pagar contas" },
+  fluxo_caixa: { nome: "Fluxo de caixa", grupo: "financeiro", descricao: "Previsto e realizado por conta" },
+
+  notas: { nome: "Notas fiscais", grupo: "fiscal", descricao: "Emitir, consultar e cancelar notas" },
+
+  relatorios: { nome: "Relatórios", grupo: "gestao", descricao: "Vendas, margem, estoque e inadimplência" },
+  ia: { nome: "Assistente IA", grupo: "gestao", descricao: "Conversar com a IA do sistema" },
+  canais: { nome: "Canais", grupo: "gestao", descricao: "WhatsApp, Instagram e perfil de atendimento" },
+
+  empresa_lojas: { nome: "Empresa e lojas", grupo: "configuracao", descricao: "Dados da empresa e das lojas" },
+  usuarios_perfis: { nome: "Usuários e perfis", grupo: "configuracao", descricao: "Usuários, perfis e telas de cada perfil" },
+  terminais: { nome: "Terminais", grupo: "configuracao", descricao: "Computadores instalados e servidor da loja" },
+  config_fiscal: { nome: "Configuração fiscal", grupo: "configuracao", descricao: "Certificado, séries e ambiente" },
+  config_pagamentos: { nome: "Pagamentos online", grupo: "configuracao", descricao: "Contas de Pix e link de pagamento" },
+  perifericos: { nome: "Periféricos", grupo: "configuracao", descricao: "Impressoras, balanças e gaveta" },
+  assinatura: { nome: "Assinatura", grupo: "configuracao", descricao: "Plano e pagamento do Caixaí" },
+} as const satisfies Record<string, DefTela>;
+
+export type Tela = keyof typeof TELAS;
+
+export const TODAS_TELAS = Object.keys(TELAS) as Tela[];
+
+export function ehTela(v: unknown): v is Tela {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(TELAS, v);
+}
+
+export function telasDoGrupo(g: Grupo): Tela[] {
+  return TODAS_TELAS.filter((t) => TELAS[t].grupo === g);
+}
