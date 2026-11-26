@@ -89,13 +89,13 @@ export interface ClienteSefaz {
   transporte?: Transporte;
 }
 
-async function chamar(c: ClienteSefaz, servico: Servico, corpo: string) {
+export async function chamarSefaz(c: ClienteSefaz, servico: Servico, corpo: string) {
   const resp = await (c.transporte ?? transporteHttps)(urlServico(c.uf, c.ambiente, servico), envelope(servico, corpo), c.cert);
   return resp;
 }
 
 export async function statusServico(c: ClienteSefaz) {
-  const r = await chamar(c, "NFeStatusServico4", `<consStatServ xmlns="${NS_NFE}" versao="4.00"><tpAmb>${c.ambiente}</tpAmb><cUF>${CODIGO_UF[c.uf]}</cUF><xServ>STATUS</xServ></consStatServ>`);
+  const r = await chamarSefaz(c, "NFeStatusServico4", `<consStatServ xmlns="${NS_NFE}" versao="4.00"><tpAmb>${c.ambiente}</tpAmb><cUF>${CODIGO_UF[c.uf]}</cUF><xServ>STATUS</xServ></consStatServ>`);
   return { cStat: valorTag(r, "cStat"), xMotivo: valorTag(r, "xMotivo"), tMed: valorTag(r, "tMed"), bruto: r };
 }
 
@@ -105,7 +105,7 @@ export async function statusServico(c: ClienteSefaz) {
  */
 export async function autorizar(c: ClienteSefaz, nfeAssinada: string, idLote: number) {
   const semDecl = nfeAssinada.replace(/^<\?xml[^>]*>/, "");
-  const r = await chamar(c, "NFeAutorizacao4", `<enviNFe xmlns="${NS_NFE}" versao="4.00"><idLote>${idLote}</idLote><indSinc>1</indSinc>${semDecl}</enviNFe>`);
+  const r = await chamarSefaz(c, "NFeAutorizacao4", `<enviNFe xmlns="${NS_NFE}" versao="4.00"><idLote>${idLote}</idLote><indSinc>1</indSinc>${semDecl}</enviNFe>`);
   const prot = /<protNFe[\s\S]*?<\/protNFe>/.exec(r)?.[0] ?? null;
   const cStatLote = valorTag(r, "cStat");
   const cStat = prot ? valorTag(prot, "cStat") : cStatLote;
@@ -123,6 +123,6 @@ export async function autorizar(c: ClienteSefaz, nfeAssinada: string, idLote: nu
 }
 
 export async function consultarProtocolo(c: ClienteSefaz, chave: string) {
-  const r = await chamar(c, "NFeConsultaProtocolo4", `<consSitNFe xmlns="${NS_NFE}" versao="4.00"><tpAmb>${c.ambiente}</tpAmb><xServ>CONSULTAR</xServ><chNFe>${chave}</chNFe></consSitNFe>`);
+  const r = await chamarSefaz(c, "NFeConsultaProtocolo4", `<consSitNFe xmlns="${NS_NFE}" versao="4.00"><tpAmb>${c.ambiente}</tpAmb><xServ>CONSULTAR</xServ><chNFe>${chave}</chNFe></consSitNFe>`);
   return { cStat: valorTag(r, "cStat"), xMotivo: valorTag(r, "xMotivo"), protocolo: valorTag(r, "nProt"), bruto: r };
 }

@@ -19,6 +19,8 @@ export function limpar(t: string, max = 120): string {
   return t
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
+    .replace(/º/g, "o")
+    .replace(/ª/g, "a")
     .replace(/[\u0000-\u001f]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
