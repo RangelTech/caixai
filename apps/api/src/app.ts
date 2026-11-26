@@ -15,6 +15,8 @@ import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
+import { registrarIa } from "./rotas/ia.js";
+import type { ModeloIa } from "./servicos/ia.js";
 import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
 import { registrarReceber } from "./rotas/receber.js";
@@ -43,6 +45,8 @@ export interface OpcoesApp {
   aoGravar?: () => void;
   /** Emissão de notas (chave de cifra dos segredos fiscais). Sem ela, as rotas fiscais respondem 503. */
   fiscal?: OpcoesFiscal;
+  /** Modelo de IA (Hermes dos produtos na nuvem). Sem ele, /v1/ia/perguntar responde 503. */
+  ia?: ModeloIa;
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
   permiteCadastro: boolean;
   duracaoSessaoMs?: number;
@@ -573,6 +577,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarComercial(ctx);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null);
+  registrarIa(ctx, o.ia ?? null);
   registrarPdv(ctx);
   registrarImpressao(ctx);
 

@@ -8,6 +8,7 @@ import { serve } from "@hono/node-server";
 import { criarArmazem, gerarDdl, kyselyPglite, kyselyPostgres, migrarPostgres, type Armazem } from "@caixai/db";
 import { resolve } from "node:path";
 import { criarApp } from "./app.js";
+import { modeloOpenAi } from "./servicos/ia.js";
 import { servirEstaticos } from "./estaticos.js";
 
 const porta = Number(process.env.CAIXAI_PORTA ?? 8080);
@@ -28,7 +29,9 @@ if (process.env.PG_URL) {
 
 const chaveFiscal = process.env.CAIXAI_CHAVE_FISCAL;
 if (chaveFiscal && !/^[0-9a-f]{64}$/i.test(chaveFiscal)) throw new Error("CAIXAI_CHAVE_FISCAL precisa ter 64 caracteres hexadecimais");
-const app = criarApp(armazem, { permiteCadastro: true, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}) });
+// IA: Hermes dos produtos (spec 67 §22.5). CAIXAI_IA_URL ex.: http://rt-hermes-produtos:8642/v1
+const ia = process.env.CAIXAI_IA_URL && process.env.CAIXAI_IA_CHAVE ? modeloOpenAi({ url: process.env.CAIXAI_IA_URL, chave: process.env.CAIXAI_IA_CHAVE, modelo: process.env.CAIXAI_IA_MODELO ?? "hermes-produtos" }) : undefined;
+const app = criarApp(armazem, { permiteCadastro: true, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}) });
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? "../web/dist"));
 app.get("*", async (c, next) => {
   // caminho de API nunca vira tela: senão o navegador recebe o index.html no lugar de um 404

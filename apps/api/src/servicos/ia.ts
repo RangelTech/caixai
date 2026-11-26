@@ -1,0 +1,107 @@
+/**
+ * IA do Caixaí (spec 67 §22): o modelo é plugável. Na nuvem é o Hermes dos produtos (OpenAI compatível, em fluxo);
+ * nos testes, um modelo falso. O contexto da tela passa por filtro antes de ir ao modelo.
+ */
+
+export interface MensagemModelo {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface ModeloIa {
+  /** Devolve o texto em pedaços, à medida que o modelo gera. */
+  responder(mensagens: MensagemModelo[], sinal?: AbortSignal): AsyncIterable<string>;
+}
+
+/** Hermes dos produtos (ou qualquer endpoint /v1/chat/completions com stream). */
+export function modeloOpenAi(o: { url: string; chave: string; modelo: string; fetch?: typeof fetch }): ModeloIa {
+  const f = o.fetch ?? fetch;
+  return {
+    async *responder(mensagens, sinal) {
+      const r = await f(`${o.url.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${o.chave}` },
+        body: JSON.stringify({ model: o.modelo, messages: mensagens, stream: true, reasoning_effort: "none" }),
+        ...(sinal ? { signal: sinal } : {}),
+      });
+      if (!r.ok || !r.body) throw new Error(`IA respondeu HTTP ${r.status}`);
+      const leitor = r.body.getReader();
+      const dec = new TextDecoder();
+      let resto = "";
+      for (;;) {
+        const { value, done } = await leitor.read();
+        if (done) break;
+        resto += dec.decode(value, { stream: true });
+        const linhas = resto.split("\n");
+        resto = linhas.pop() ?? "";
+        for (const l of linhas) {
+          const t = l.trim();
+          if (!t.startsWith("data:")) continue;
+          const d = t.slice(5).trim();
+          if (d === "[DONE]") return;
+          try {
+            const j = JSON.parse(d) as { choices?: { delta?: { content?: string } }[] };
+            const pedaco = j.choices?.[0]?.delta?.content;
+            if (pedaco) yield pedaco;
+          } catch {
+            /* linha parcial ou comentário */
+          }
+        }
+      }
+    },
+  };
+}
+
+const SEGREDO = /senha|token|csc|certificad|pfx|chave_privada|secret|passphrase|cifrad|hash/i;
+
+/** Tira segredos (pela chave), corta texto longo e limita profundidade e tamanho do contexto da tela. */
+export function limparContexto(v: unknown, prof = 0): unknown {
+  if (prof > 5) return "…";
+  if (v === null || typeof v === "number" || typeof v === "boolean") return v;
+  if (typeof v === "string") return v.length > 600 ? `${v.slice(0, 600)}…` : v;
+  if (Array.isArray(v)) return v.slice(0, 40).map((x) => limparContexto(x, prof + 1));
+  if (typeof v === "object") {
+    const r: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (SEGREDO.test(k)) continue;
+      // XML de nota tem dados demais para o chat; a IA recebe o resumo da tela
+      if (k === "xml") continue;
+      r[k] = limparContexto(x, prof + 1);
+    }
+    return r;
+  }
+  return undefined;
+}
+
+export interface ContextoTela {
+  tela: string;
+  titulo?: string | undefined;
+  dados?: unknown;
+}
+
+export function textoContexto(c: ContextoTela | null, telasDoUsuario: readonly string[]): string {
+  if (!c) return "";
+  // tela que o usuário não tem: não manda os dados (só o nome)
+  const pode = c.tela === "ia" || telasDoUsuario.includes(c.tela);
+  const json = pode && c.dados !== undefined ? JSON.stringify(limparContexto(c.dados)) : "";
+  return `\n\nO usuário está na tela "${c.titulo ?? c.tela}" (${c.tela}).${json ? ` O que está na tela agora (JSON): ${json.slice(0, 8000)}` : ""}`;
+}
+
+export function instrucoesSistema(o: { empresa: string; usuario: string; hoje: string; telas: readonly string[]; contexto: string }): string {
+  return [
+    `Você é a IA do Caixaí, o sistema de gestão da empresa "${o.empresa}". Fala com ${o.usuario}. Hoje é ${o.hoje}.`,
+    "Responda em português do Brasil, simples e direto, como um colega que entende de comércio, de fiscal e do sistema. Frases curtas. Sem jargão sem explicar.",
+    "Quando o assunto for imposto ou nota fiscal: explique o motivo, cite a regra (ex.: LC 214/2025, nota técnica, código de rejeição da SEFAZ) e termine com 'confirme com seu contador' quando for decisão tributária.",
+    "Nunca invente alíquota, NCM, CST ou cClassTrib: se não tiver certeza, diga e mostre onde conferir.",
+    "Você ainda não executa ações no sistema: explique o caminho na tela (qual botão, qual campo).",
+    "Reforma tributária: 2026 é ano de teste (CBS 0,9% e IBS 0,1% destacados na nota); 2027 CBS plena e fim do PIS/COFINS; de 2029 a 2032 ICMS e ISS caem e o IBS sobe; 2033 regime pleno.",
+    `Telas que este usuário pode usar: ${o.telas.join(", ")}.`,
+    o.contexto,
+  ].join("\n");
+}
+
+/** Título curto da conversa a partir da primeira pergunta. */
+export function tituloConversa(pergunta: string): string {
+  const t = pergunta.replace(/\s+/g, " ").trim();
+  return t.length > 60 ? `${t.slice(0, 57)}…` : t;
+}

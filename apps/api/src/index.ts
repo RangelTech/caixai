@@ -3,3 +3,4 @@ export { ErroApi } from "./erros.js";
 export type { Contexto, Env, Metodo } from "./contexto.js";
 export { conferirSenha, hashSenha } from "./seguranca.js";
 export { servirEstaticos } from "./estaticos.js";
+export { modeloOpenAi, limparContexto, type ModeloIa, type MensagemModelo } from "./servicos/ia.js";

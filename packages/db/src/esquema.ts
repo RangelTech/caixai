@@ -351,6 +351,19 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, fornecedor_id: c.uuid, codigo: c.texto, produto_id: c.uuid, fator: { tipo: "inteiro", padrao: 1000 } },
     unicos: [["tenant_id", "fornecedor_id", "codigo"]],
   },
+  ia_conversa: {
+    // conversas com a IA (só na nuvem); cada usuário vê as suas
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, usuario_id: c.uuid, titulo: c.texto, tela: c.textoNulo, momento: c.momento, atualizada_em: c.momento },
+    indices: [["tenant_id", "usuario_id", "atualizada_em"]],
+  },
+  ia_mensagem: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, conversa_id: c.uuid, papel: c.texto, texto: c.texto, contexto_json: { tipo: "json", nulo: true }, momento: c.momento },
+    indices: [["conversa_id", "momento"]],
+  },
   impressora: {
     porTenant: true,
     controle: true,
