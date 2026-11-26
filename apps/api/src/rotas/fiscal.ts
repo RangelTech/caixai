@@ -11,6 +11,9 @@ import {
   gerarDanfePdf,
   gerarDanfsePdf,
   enviarDps,
+  consultarAliquotaIss,
+  consultarConvenio,
+  type TransporteGet,
   enviarEventoNfse,
   gerarCancelamentoNfse,
   gerarDps,
@@ -51,6 +54,8 @@ export interface OpcoesFiscal {
   transporte?: Transporte;
   /** Troca o HTTPS da Sefin Nacional da NFS-e (testes). */
   transporteNfse?: TransporteRest;
+  /** Troca o HTTPS das consultas ao ADN (parâmetros municipais) (testes). */
+  transporteAdn?: TransporteGet;
 }
 
 const REGIMES = ["mei", "simples", "simples_excesso", "presumido", "real"] as const;
@@ -642,6 +647,26 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   const regimeDps = (r: Regime): { opSimpNac: 1 | 2 | 3; regApTribSN: 1 | 2 | 3 | null } =>
     r === "mei" ? { opSimpNac: 2, regApTribSN: null } : r === "simples" ? { opSimpNac: 3, regApTribSN: 1 } : r === "simples_excesso" ? { opSimpNac: 3, regApTribSN: 2 } : { opSimpNac: 1, regApTribSN: null };
 
+  /** Alíquota do ISS do serviço no município e situação do convênio (API oficial de parâmetros municipais). */
+  rota("GET", "/v1/nfse/parametros", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = exigirFiscal();
+    const loja = lojaDe(s, c.req.query("loja"), "notas");
+    const ctribnac = c.req.query("ctribnac") ?? "";
+    if (!/^\d{6}$/.test(ctribnac)) throw new ErroApi(422, "codigo_invalido", "Informe o código de tributação nacional (6 números).");
+    const r = await a.emTenant(s.tenantId, async (tx) => ({ l: await tx.selectFrom("loja").select("endereco_json").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst(), cf: await configDaLoja(tx, s.tenantId, loja) }));
+    if (!r.cf?.certificado_cifrado || !r.cf.senha_cifrada || !r.l?.endereco_json) throw new ErroApi(422, "sem_certificado", "Configure a loja e o certificado digital.");
+    const cMun = c.req.query("cmun") ?? (JSON.parse(r.l.endereco_json) as Endereco).cMun;
+    const cert = lerPfx(decifrar(fs.chave, r.cf.certificado_cifrado), decifrar(fs.chave, r.cf.senha_cifrada).toString("utf8"));
+    const t = fs.transporteAdn ? { transporte: fs.transporteAdn } : {};
+    try {
+      const [aliq, conv] = await Promise.all([consultarAliquotaIss({ cMun, cTribNac: ctribnac, competencia: dhBrasilia(a.agora()).slice(0, 10), cert, ...t }), consultarConvenio({ cMun, cert, ...t })]);
+      return c.json({ cmun: cMun, aliquota_iss_bp: aliq?.aliquotaBp ?? null, incidencia: aliq?.incidencia ?? null, desde: aliq?.desde ?? null, aderente_emissor_nacional: conv.aderenteEmissorNacional, aderente_ambiente_nacional: conv.aderenteAmbienteNacional });
+    } catch (err) {
+      throw new ErroApi(422, "adn_indisponivel", `Não consegui consultar os parâmetros do município agora (${err instanceof Error ? err.message : "erro"}).`);
+    }
+  });
+
   rota("POST", "/v1/nfse", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
@@ -667,6 +692,19 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       }),
     );
     const loja = lojaDe(s, e.loja, "notas");
+    // regime normal sem alíquota de ISS cadastrada: busca a oficial do município (parâmetros municipais do ADN)
+    let aliqAuto: number | null = null;
+    {
+      const pre = await a.emTenant(s.tenantId, async (tx) => ({ l: await tx.selectFrom("loja").select(["regime", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst(), cf: await configDaLoja(tx, s.tenantId, loja) }));
+      const normal = pre.l?.regime === "presumido" || pre.l?.regime === "real";
+      const ct = e.ctribnac ?? pre.cf?.ctribnac_padrao;
+      if (normal && pre.cf && !pre.cf.aliq_iss_bp && ct && pre.cf.certificado_cifrado && pre.cf.senha_cifrada && pre.l?.endereco_json) {
+        const cert = lerPfx(decifrar(fs.chave, pre.cf.certificado_cifrado), decifrar(fs.chave, pre.cf.senha_cifrada).toString("utf8"));
+        const cMun = e.cmun_prestacao ?? (JSON.parse(pre.l.endereco_json) as Endereco).cMun;
+        const al = await consultarAliquotaIss({ cMun, cTribNac: ct, competencia: dhBrasilia(a.agora()).slice(0, 10), cert, ...(fs.transporteAdn ? { transporte: fs.transporteAdn } : {}) }).catch(() => null);
+        aliqAuto = al?.aliquotaBp ?? null;
+      }
+    }
     const prep = await a.emTenant(s.tenantId, async (tx) => {
       const l = await tx.selectFrom("loja").select(["cnpj", "regime", "endereco_json", "nome", "telefone"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
       const cf = await configDaLoja(tx, s.tenantId, loja);
@@ -706,7 +744,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
           tomador,
           servico: { cMunPrestacao: e.cmun_prestacao ?? end.cMun, cTribNac: ctribnac, cNBS: e.cnbs ?? cf.cnbs_padrao, descricao: e.descricao },
           valor: e.valor,
-          aliqIssBp: reg.opSimpNac === 1 ? cf.aliq_iss_bp : null,
+          aliqIssBp: reg.opSimpNac === 1 ? (cf.aliq_iss_bp ?? aliqAuto) : null,
           pTotTribSNBp: cf.ptottribsn_bp,
           tpRetISSQN: e.iss_retido ? 2 : 1,
           // regime normal: PIS/COFINS da operação (cumulativo no Presumido, não cumulativo no Real) e retenções informadas

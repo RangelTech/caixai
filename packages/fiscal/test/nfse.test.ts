@@ -121,3 +121,16 @@ describe("DANFSe", () => {
     expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe("%PDF-");
   });
 });
+
+describe("parâmetros municipais (ADN)", () => {
+  it("código do serviço no formato do ADN e leitura da alíquota", async () => {
+    const { codigoServicoAdn, consultarAliquotaIss } = await import("../src/index.js");
+    expect(codigoServicoAdn("010101")).toBe("01.01.01.000");
+    expect(codigoServicoAdn("140101", "2")).toBe("14.01.01.002");
+    let url = "";
+    const r = await consultarAliquotaIss({ cMun: "5208707", cTribNac: "010101", competencia: "2026-11-26", cert, transporte: async (u) => ((url = u), { status: 200, corpo: '{"aliquotas":{"01.01.01.000":[{"Incidencia":"SIM","Aliq":5.00,"DtIni":"2025-12-31T00:00:00"}]}}' }) });
+    expect(url).toBe("https://adn.nfse.gov.br/parametrizacao/5208707/01.01.01.000/2026-11-26/aliquota");
+    expect(r).toEqual({ aliquotaBp: 500, incidencia: true, desde: "2025-12-31" });
+    expect(await consultarAliquotaIss({ cMun: "3550308", cTribNac: "010101", competencia: "2026-11-26", cert, transporte: async () => ({ status: 404, corpo: "" }) })).toBeNull();
+  });
+});

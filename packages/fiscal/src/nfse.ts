@@ -311,3 +311,57 @@ export async function enviarEventoNfse(o: { ambiente: 1 | 2; cert: Pick<Certific
     bruto: r.corpo,
   };
 }
+
+// ---------------- parâmetros municipais (ADN, só consulta) ----------------
+
+/** A consulta de parâmetros usa o ADN de produção (é só leitura; a produção restrita não publica esse serviço). */
+export const URL_PARAMETROS = "https://adn.nfse.gov.br/parametrizacao";
+
+export type TransporteGet = (url: string, cert: Pick<CertificadoA1, "pfx" | "senha">) => Promise<{ status: number; corpo: string }>;
+
+export const transporteGetHttps: TransporteGet = (url, cert) =>
+  new Promise((ok, falha) => {
+    const ca = cas();
+    const req = https.request(url, { method: "GET", pfx: cert.pfx, passphrase: cert.senha, ...(ca ? { ca } : {}), headers: { accept: "application/json" }, timeout: 20_000 }, (r) => {
+      const partes: Buffer[] = [];
+      r.on("data", (p: Buffer) => partes.push(p));
+      r.on("end", () => ok({ status: r.statusCode ?? 0, corpo: Buffer.concat(partes).toString("utf8") }));
+    });
+    req.on("timeout", () => req.destroy(new Error("ADN não respondeu em 20 s")));
+    req.on("error", (e) => falha(new Error(`falha de conexão com o ADN: ${e.message}`)));
+    req.end();
+  });
+
+/** Código do serviço no formato do ADN: cTribNac "010101" + cTribMun "000" → "01.01.01.000". */
+export function codigoServicoAdn(cTribNac: string, cTribMun?: string | null): string {
+  if (!/^\d{6}$/.test(cTribNac)) throw new ErroNfse("código de tributação nacional tem 6 dígitos");
+  return `${cTribNac.slice(0, 2)}.${cTribNac.slice(2, 4)}.${cTribNac.slice(4, 6)}.${(cTribMun ?? "000").padStart(3, "0")}`;
+}
+
+export interface AliquotaIss {
+  /** Alíquota em pontos-base (5% = 500). */
+  aliquotaBp: number;
+  incidencia: boolean;
+  desde: string | null;
+}
+
+/** Alíquota de ISS do serviço no município, na competência (API oficial de parâmetros municipais). */
+export async function consultarAliquotaIss(o: { cMun: string; cTribNac: string; cTribMun?: string | null; competencia: string; cert: Pick<CertificadoA1, "pfx" | "senha">; transporte?: TransporteGet }): Promise<AliquotaIss | null> {
+  const cod = codigoServicoAdn(o.cTribNac, o.cTribMun);
+  const r = await (o.transporte ?? transporteGetHttps)(`${URL_PARAMETROS}/${o.cMun}/${cod}/${o.competencia}/aliquota`, o.cert);
+  if (r.status === 404) return null;
+  const j = JSON.parse(r.corpo || "{}") as { aliquotas?: Record<string, { Incidencia?: string; Aliq?: number; DtIni?: string }[]> | null; mensagem?: string };
+  if (r.status >= 400) throw new ErroNfse(j.mensagem ?? `ADN respondeu ${r.status}`);
+  const lista = j.aliquotas?.[cod] ?? Object.values(j.aliquotas ?? {})[0];
+  const a = lista?.[0];
+  if (!a || a.Aliq === undefined) return null;
+  return { aliquotaBp: Math.round(a.Aliq * 100), incidencia: (a.Incidencia ?? "SIM").toUpperCase() === "SIM", desde: a.DtIni?.slice(0, 10) ?? null };
+}
+
+/** O município aderiu ao ambiente e ao emissor nacional? */
+export async function consultarConvenio(o: { cMun: string; cert: Pick<CertificadoA1, "pfx" | "senha">; transporte?: TransporteGet }) {
+  const r = await (o.transporte ?? transporteGetHttps)(`${URL_PARAMETROS}/${o.cMun}/convenio`, o.cert);
+  const j = JSON.parse(r.corpo || "{}") as { parametrosConvenio?: { aderenteAmbienteNacional?: number; aderenteEmissorNacional?: number } | null; mensagem?: string };
+  const p = j.parametrosConvenio;
+  return { aderenteAmbienteNacional: p?.aderenteAmbienteNacional === 1, aderenteEmissorNacional: p?.aderenteEmissorNacional === 1, mensagem: j.mensagem ?? null };
+}

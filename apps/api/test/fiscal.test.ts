@@ -70,6 +70,10 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       app = criarApp(a, { permiteCadastro: true, fiscal: {
           chave: CHAVE_CIFRA,
           transporte: sefaz.t,
+          transporteAdn: async (url) =>
+            url.endsWith("/convenio")
+              ? { status: 200, corpo: JSON.stringify({ parametrosConvenio: { aderenteAmbienteNacional: 1, aderenteEmissorNacional: 1 } }) }
+              : { status: 200, corpo: JSON.stringify({ aliquotas: { [url.split("/")[5]!]: [{ Incidencia: "SIM", Aliq: 3.5, DtIni: "2025-12-31T00:00:00" }] } }) },
           transporteNfse: async (url, corpo) => {
             if (url.endsWith("/eventos")) {
               const ped = gunzipSync(Buffer.from(JSON.parse(corpo).pedidoRegistroEventoXmlGZipB64, "base64")).toString();
@@ -342,6 +346,11 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(rej.status).toBe(422);
       expect((await req("GET", `/v1/notas/${rej.json.id}`)).json).toMatchObject({ status: "rejeitada", cstat: "E0244" });
       // regime normal (Presumido): PIS/COFINS, retenções, ISS retido e IBS/CBS na DPS
+      // alíquota oficial do município (ADN) quando a empresa não cadastrou
+      expect((await req("GET", "/v1/nfse/parametros?ctribnac=010101")).json).toMatchObject({ cmun: "5208707", aliquota_iss_bp: 350, aderente_emissor_nacional: true });
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "presumido", aliq_iss_bp: null })).status).toBe(200);
+      await req("POST", "/v1/nfse", { tomador: { documento: "11.222.333/0001-81", nome: "Bar do Zé" }, descricao: "Consultoria em sistemas", valor: 10000 });
+      expect(dpsEnviadas.at(-1)!).toContain("<pAliq>3.50</pAliq>");
       expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "presumido", aliq_iss_bp: 500 })).status).toBe(200);
       const rn = await req("POST", "/v1/nfse", { tomador: { documento: "11.222.333/0001-81", nome: "Bar do Zé" }, descricao: "Consultoria em sistemas", valor: 100000, iss_retido: true, retencoes: { irrf: 1500, csll: 1000 }, ibscbs: { cst: "000", cclass_trib: "000001", cindop: "030101" } });
       expect(rn.status, JSON.stringify(rn.json)).toBe(201);

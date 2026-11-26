@@ -162,7 +162,17 @@ export function Notas() {
   const det = useQuery({ queryKey: ["nota", aberta], queryFn: () => api<NotaDetalhe>("GET", `/v1/notas/${aberta}`), enabled: !!aberta });
   const [cancelando, setCancelando] = useState(false);
   const [devolvendo, setDevolvendo] = useState(false);
-  const [servico, setServico] = useState<{ documento: string; nome: string; descricao: string; valor: number | null; ctribnac: string } | null>(null);
+  const [servico, setServico] = useState<{ documento: string; nome: string; descricao: string; valor: number | null; ctribnac: string; issRetido?: boolean; irrf?: number | null; csll?: number | null } | null>(null);
+  const [paramIss, setParamIss] = useState<string | null>(null);
+  const consultarIss = async () => {
+    setParamIss("Consultando a prefeitura…");
+    try {
+      const r = await api<{ aliquota_iss_bp: number | null; aderente_emissor_nacional: boolean }>("GET", `/v1/nfse/parametros?ctribnac=${servico?.ctribnac || ""}`);
+      setParamIss(r.aliquota_iss_bp !== null ? `ISS oficial do município: ${bpParaPercentual(r.aliquota_iss_bp)}%${r.aderente_emissor_nacional ? "" : " (município fora do emissor nacional)"}` : "O município não publicou alíquota para esse código.");
+    } catch (e) {
+      setParamIss(e instanceof ErroApi ? e.message : "Não foi possível consultar.");
+    }
+  };
   const [erroServico, setErroServico] = useState<string | null>(null);
   const emitirNfse = useMutation({
     mutationFn: () =>
@@ -171,6 +181,8 @@ export function Notas() {
         descricao: servico!.descricao,
         valor: servico!.valor ?? 0,
         ...(servico!.ctribnac.trim() ? { ctribnac: servico!.ctribnac.trim() } : {}),
+        iss_retido: !!servico!.issRetido,
+        ...(servico!.irrf || servico!.csll ? { retencoes: { ...(servico!.irrf ? { irrf: servico!.irrf } : {}), ...(servico!.csll ? { csll: servico!.csll } : {}) } } : {}),
       }),
     onSuccess: (r) => {
       setServico(null);
@@ -283,6 +295,31 @@ export function Notas() {
               </div>
               <div className="pb-3">
                 <PerguntaCampo pergunta={`Qual código de tributação nacional (cTribNac) da NFS-e uso para este serviço: "${servico.descricao || "descreva o serviço"}"?`} />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <Botao variante="secundario" disabled={!/^\d{6}$/.test(servico.ctribnac)} onClick={() => void consultarIss()}>
+                Consultar ISS da prefeitura
+              </Botao>
+              {paramIss && <span className="text-zinc-600">{paramIss}</span>}
+            </div>
+            <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 p-4">
+              <div className="text-[15px] font-medium">Retenções (quando o cliente é empresa)</div>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    [false, "ISS por minha conta"],
+                    [true, "Cliente retém o ISS"],
+                  ] as const
+                ).map(([v, n]) => (
+                  <button key={n} type="button" onClick={() => setServico({ ...servico, issRetido: v })} className={cn("h-10 rounded-xl border px-4 text-sm font-medium", !!servico.issRetido === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <CampoDinheiro rotulo="IRRF retido" valor={servico.irrf ?? null} aoMudar={(v) => setServico({ ...servico, irrf: v })} ajuda="Regime normal" />
+                <CampoDinheiro rotulo="CSLL retida" valor={servico.csll ?? null} aoMudar={(v) => setServico({ ...servico, csll: v })} ajuda="Regime normal" />
               </div>
             </div>
           </div>
