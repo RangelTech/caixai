@@ -1,0 +1,75 @@
+import { gunzipSync, gzipSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import { assinarXml, assinaturaConfere, certificadoDeTeste, enviarDps, gerarDps, idDps, lerPfx, type DadosDps, type TransporteRest } from "../src/index.js";
+
+const cert = lerPfx(certificadoDeTeste(), "teste");
+const dps = (extra: Partial<DadosDps> = {}): DadosDps => ({
+  ambiente: 2,
+  dhEmi: "2026-11-26T10:00:00-03:00",
+  competencia: "2026-11-26",
+  serie: 1,
+  numero: 42,
+  cMunEmissor: "5208707",
+  prestador: { cnpj: "65.505.647/0001-10", opSimpNac: 3, regApTribSN: 1 },
+  tomador: { cnpj: "11222333000181", nome: "Cliente & Filhos" },
+  servico: { cMunPrestacao: "5208707", cTribNac: "010101", descricao: "Desenvolvimento de software" },
+  valor: 150000,
+  ...extra,
+});
+
+describe("NFS-e Nacional: DPS", () => {
+  it("id com município, tipo de inscrição, CNPJ, série e número", () => {
+    expect(idDps("5208707", "65505647000110", 1, 42)).toBe("DPS520870726550564700011000001000000000000042");
+    expect(idDps("5208707", "52998224725", 900, 1)).toBe("DPS" + "5208707" + "1" + "00052998224725" + "00900" + "000000000000001");
+    expect(() => idDps("52087", "65505647000110", 1, 1)).toThrow(/IBGE/);
+  });
+
+  it("segue o leiaute vigente da Sefin (finNFSe depois de tpEmit, indDest depois de toma)", () => {
+    const { xml, id } = gerarDps(dps());
+    expect(xml.startsWith('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">')).toBe(true);
+    expect(xml).toContain(`<infDPS Id="${id}">`);
+    expect(xml).toMatch(/<tpEmit>1<\/tpEmit><finNFSe>0<\/finNFSe><cLocEmi>5208707<\/cLocEmi><prest>/);
+    expect(xml).toMatch(/<\/toma><indDest>0<\/indDest><serv>/);
+    expect(xml).toContain("<regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib>");
+    expect(xml).toContain("<xNome>Cliente &amp; Filhos</xNome>");
+    expect(xml).toContain("<cServ><cTribNac>010101</cTribNac><xDescServ>Desenvolvimento de software</xDescServ></cServ>");
+    expect(xml).toContain("<vServPrest><vServ>1500.00</vServ></vServPrest>");
+    // ME/EPP do Simples: percentual aproximado (E0712 proíbe o indicador)
+    expect(xml).toContain("<totTrib><pTotTribSN>0.00</pTotTribSN></totTrib>");
+    expect(gerarDps(dps({ prestador: { cnpj: "65505647000110", opSimpNac: 1 } })).xml).toContain("<totTrib><indTotTrib>0</indTotTrib></totTrib>");
+    expect(gerarDps(dps({ pTotTribSNBp: 600 })).xml).toContain("<pTotTribSN>6.00</pTotTribSN>");
+  });
+
+  it("recusa código de serviço e valor inválidos", () => {
+    expect(() => gerarDps(dps({ servico: { cMunPrestacao: "5208707", cTribNac: "0101", descricao: "x" } }))).toThrow(/6 dígitos/);
+    expect(() => gerarDps(dps({ valor: 0 }))).toThrow(/maior que zero/);
+  });
+
+  it("assina o infDPS", () => {
+    const ass = assinarXml(gerarDps(dps()).xml, "infDPS", cert);
+    expect(ass).toMatch(/<\/infDPS><Signature/);
+    expect(assinaturaConfere(ass)).toBe(true);
+  });
+});
+
+describe("NFS-e Nacional: envio à Sefin (transporte falso)", () => {
+  it("manda a DPS em gzip+base64 com declaração UTF-8 e lê a NFS-e devolvida", async () => {
+    let enviado: { url: string; corpo: string } | null = null;
+    const nfse = '<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe/></NFSe>';
+    const t: TransporteRest = async (url, corpo) => {
+      enviado = { url, corpo };
+      return { status: 201, corpo: JSON.stringify({ chaveAcesso: "5".repeat(50), nfseXmlGZipB64: gzipSync(nfse).toString("base64"), alertas: [{ Codigo: "A1", Descricao: "aviso" }] }) };
+    };
+    const r = await enviarDps({ ambiente: 2, cert, dpsAssinada: "<DPS/>", transporte: t });
+    expect(enviado!.url).toBe("https://sefin.producaorestrita.nfse.gov.br/SefinNacional/nfse");
+    const dpsEnviada = gunzipSync(Buffer.from(JSON.parse(enviado!.corpo).dpsXmlGZipB64, "base64")).toString();
+    expect(dpsEnviada).toBe('<?xml version="1.0" encoding="UTF-8"?><DPS/>');
+    expect(r).toMatchObject({ ok: true, status: 201, chaveAcesso: "5".repeat(50), nfseXml: nfse, erros: [], alertas: [{ codigo: "A1", descricao: "aviso" }] });
+  });
+
+  it("devolve os erros da Sefin", async () => {
+    const t: TransporteRest = async () => ({ status: 400, corpo: JSON.stringify({ erros: [{ Codigo: "E0244", Descricao: "Município do tomador diferente do cadastro" }] }) });
+    const r = await enviarDps({ ambiente: 1, cert, dpsAssinada: "<DPS/>", transporte: t });
+    expect(r).toMatchObject({ ok: false, status: 400, chaveAcesso: null, erros: [{ codigo: "E0244" }] });
+  });
+});

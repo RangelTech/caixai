@@ -1,0 +1,218 @@
+/**
+ * NFS-e Nacional (padrão nacional, Sefin/ADN): a empresa envia a DPS (Declaração de Prestação de Serviço) assinada,
+ * a Sefin Nacional devolve a NFS-e. Leiaute DPS v1.01 com a reforma (RTC): esquemas oficiais da produção restrita de
+ * 24/11/2026 (gov.br, esquemas-xsd-producao-restrita-20261124.zip), que são os que a Sefin aplica hoje
+ * (finNFSe logo após tpEmit e indDest logo após toma).
+ * Envio: POST {base}/nfse com {"dpsXmlGZipB64": base64(gzip(DPS assinada))}, TLS mútuo com o A1 do prestador.
+ */
+import https from "node:https";
+import tls from "node:tls";
+import { gzipSync, gunzipSync } from "node:zlib";
+import type { CertificadoA1 } from "./certificado.js";
+import { esc, limpar, type Endereco } from "./xml.js";
+
+export const NS_NFSE = "http://www.sped.fazenda.gov.br/nfse";
+export const VERSAO_DPS = "1.01";
+
+export const URL_SEFIN = {
+  /** produção restrita = homologação */
+  homologacao: "https://sefin.producaorestrita.nfse.gov.br/SefinNacional",
+  producao: "https://sefin.nfse.gov.br/SefinNacional",
+} as const;
+
+export class ErroNfse extends Error {
+  constructor(m: string) {
+    super(m);
+    this.name = "ErroNfse";
+  }
+}
+
+const so = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "");
+const tag = (n: string, v: string | number | null | undefined) => (v === null || v === undefined || v === "" ? "" : `<${n}>${typeof v === "number" ? v : esc(v)}</${n}>`);
+const g = (n: string, ...p: string[]) => `<${n}>${p.join("")}</${n}>`;
+const v2 = (c: number) => (c / 100).toFixed(2);
+
+export interface DadosDps {
+  ambiente: 1 | 2;
+  /** Data e hora com fuso (2026-11-26T10:00:00-03:00). */
+  dhEmi: string;
+  /** Competência (AAAA-MM-DD). */
+  competencia: string;
+  serie: number;
+  numero: number;
+  /** Município emissor (IBGE, 7 dígitos). */
+  cMunEmissor: string;
+  prestador: {
+    cnpj: string;
+    im?: string | null;
+    fone?: string | null;
+    email?: string | null;
+    /** 1 não optante; 2 MEI; 3 ME/EPP do Simples. */
+    opSimpNac: 1 | 2 | 3;
+    /** 1 tributos federais e municipais pelo Simples; 2 federais pelo SN e ISS pela NFS-e; 3 tudo fora (excesso). Só p/ opSimpNac 3. */
+    regApTribSN?: 1 | 2 | 3 | null;
+    /** 0 nenhum regime especial. */
+    regEspTrib?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 9;
+  };
+  tomador?: {
+    cpf?: string | null;
+    cnpj?: string | null;
+    nome: string;
+    endereco?: Endereco | null;
+    email?: string | null;
+    fone?: string | null;
+  } | null;
+  servico: {
+    /** Município onde o serviço foi prestado. */
+    cMunPrestacao: string;
+    /** Código de tributação nacional (6 dígitos, lista nacional da LC 116). */
+    cTribNac: string;
+    /** Código de tributação municipal (3 dígitos), quando o município exige. */
+    cTribMun?: string | null;
+    /** NBS (9 dígitos), exigida com a reforma. */
+    cNBS?: string | null;
+    descricao: string;
+  };
+  /** Valor do serviço em centavos. */
+  valor: number;
+  /** 1 operação tributável, 2 imunidade, 3 exportação, 4 não incidência. */
+  tribISSQN?: 1 | 2 | 3 | 4;
+  /** 1 não retido, 2 retido pelo tomador, 3 retido pelo intermediário. */
+  tpRetISSQN?: 1 | 2 | 3;
+  /** Alíquota do ISS (pontos-base, ex.: 500 = 5%). Para o Simples a Sefin usa a do município se omitida. */
+  aliqIssBp?: number | null;
+  /** Percentual aproximado de tributos do Simples (pontos-base) ou null para "não informar". */
+  pTotTribSNBp?: number | null;
+  verAplic?: string;
+}
+
+/** Id da DPS: "DPS" + município (7) + tipo de inscrição (1 = CPF, 2 = CNPJ) + inscrição (14) + série (5) + número (15). */
+export function idDps(cMun: string, cnpj: string, serie: number, numero: number): string {
+  const c = so(cnpj);
+  if (!/^\d{7}$/.test(cMun)) throw new ErroNfse("município do emissor precisa do código IBGE (7 dígitos)");
+  if (c.length !== 14 && c.length !== 11) throw new ErroNfse("documento do prestador inválido");
+  return `DPS${cMun}${c.length === 14 ? 2 : 1}${c.padStart(14, "0")}${String(serie).padStart(5, "0")}${String(numero).padStart(15, "0")}`;
+}
+
+function endereco(e: Endereco): string {
+  return g("end", g("endNac", tag("cMun", e.cMun), tag("CEP", so(e.cep))), tag("xLgr", limpar(e.logradouro, 255)), tag("nro", limpar(e.numero, 60)), tag("xCpl", e.complemento ? limpar(e.complemento, 156) : null), tag("xBairro", limpar(e.bairro, 60)));
+}
+
+export function gerarDps(d: DadosDps): { id: string; xml: string } {
+  if (d.numero < 1) throw new ErroNfse("número da DPS começa em 1");
+  if (!/^\d{6}$/.test(d.servico.cTribNac)) throw new ErroNfse("código de tributação nacional tem 6 dígitos");
+  if (d.valor <= 0) throw new ErroNfse("valor do serviço precisa ser maior que zero");
+  const id = idDps(d.cMunEmissor, d.prestador.cnpj, d.serie, d.numero);
+  const p = d.prestador;
+  const regTrib = g("regTrib", tag("opSimpNac", p.opSimpNac), p.opSimpNac === 3 && p.regApTribSN ? tag("regApTribSN", p.regApTribSN) : "", tag("regEspTrib", p.regEspTrib ?? 0));
+  const prest = g("prest", tag("CNPJ", so(p.cnpj)), tag("IM", p.im ? limpar(p.im, 15) : null), tag("fone", p.fone ? so(p.fone) : null), tag("email", p.email ?? null), regTrib);
+  const t = d.tomador;
+  const toma = t
+    ? g(
+        "toma",
+        t.cnpj ? tag("CNPJ", so(t.cnpj)) : t.cpf ? tag("CPF", so(t.cpf)) : tag("cNaoNIF", "0"),
+        tag("xNome", limpar(t.nome, 300)),
+        t.endereco ? endereco(t.endereco) : "",
+        tag("fone", t.fone ? so(t.fone) : null),
+        tag("email", t.email ?? null),
+      )
+    : "";
+  const serv = g(
+    "serv",
+    g("locPrest", tag("cLocPrestacao", d.servico.cMunPrestacao)),
+    g("cServ", tag("cTribNac", d.servico.cTribNac), tag("cTribMun", d.servico.cTribMun ?? null), tag("xDescServ", limpar(d.servico.descricao, 2000)), tag("cNBS", d.servico.cNBS ?? null)),
+  );
+  // ME/EPP do Simples (opSimpNac 3) informa o percentual aproximado do Simples (regra E0712: não pode usar o indicador);
+  // MEI e não optante informam o indicador "não informar".
+  const totTrib = p.opSimpNac === 3 ? tag("pTotTribSN", ((d.pTotTribSNBp ?? 0) / 100).toFixed(2)) : tag("indTotTrib", 0);
+  const tribMun = g("tribMun", tag("tribISSQN", d.tribISSQN ?? 1), tag("tpRetISSQN", d.tpRetISSQN ?? 1), d.aliqIssBp ? tag("pAliq", (d.aliqIssBp / 100).toFixed(2)) : "");
+  const valores = g("valores", g("vServPrest", tag("vServ", v2(d.valor))), g("trib", tribMun, g("totTrib", totTrib)));
+  const inf =
+    `<infDPS Id="${id}">` +
+    tag("tpAmb", d.ambiente) +
+    tag("dhEmi", d.dhEmi) +
+    tag("verAplic", d.verAplic ?? "Caixai 0.1") +
+    tag("serie", d.serie) +
+    tag("nDPS", d.numero) +
+    tag("dCompet", d.competencia) +
+    tag("tpEmit", 1) +
+    // finalidade da NFS-e (reforma): 0 = regular
+    tag("finNFSe", 0) +
+    tag("cLocEmi", d.cMunEmissor) +
+    prest +
+    toma +
+    // destinatário da operação (reforma): 0 = o próprio tomador
+    tag("indDest", 0) +
+    serv +
+    valores +
+    "</infDPS>";
+  return { id, xml: `<DPS xmlns="${NS_NFSE}" versao="${VERSAO_DPS}">${inf}</DPS>` };
+}
+
+export interface RetornoNfse {
+  ok: boolean;
+  status: number;
+  chaveAcesso: string | null;
+  nfseXml: string | null;
+  erros: { codigo: string; descricao: string; complemento?: string }[];
+  alertas: { codigo: string; descricao: string }[];
+  bruto: string;
+}
+
+export type TransporteRest = (url: string, corpo: string, cert: Pick<CertificadoA1, "pfx" | "senha">) => Promise<{ status: number; corpo: string }>;
+
+function cas(): string[] | undefined {
+  const fn = (tls as unknown as { getCACertificates?: (t: string) => string[] }).getCACertificates;
+  try {
+    return fn ? [...fn("bundled"), ...fn("system")] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const transporteRestHttps: TransporteRest = (url, corpo, cert) =>
+  new Promise((ok, falha) => {
+    const ca = cas();
+    const req = https.request(
+      url,
+      { method: "POST", pfx: cert.pfx, passphrase: cert.senha, ...(ca ? { ca } : {}), headers: { "content-type": "application/json", accept: "application/json", "content-length": Buffer.byteLength(corpo) }, timeout: 40_000 },
+      (r) => {
+        const partes: Buffer[] = [];
+        r.on("data", (p: Buffer) => partes.push(p));
+        r.on("end", () => ok({ status: r.statusCode ?? 0, corpo: Buffer.concat(partes).toString("utf8") }));
+      },
+    );
+    req.on("timeout", () => req.destroy(new Error("Sefin Nacional não respondeu em 40 s")));
+    req.on("error", (e) => falha(new Error(`falha de conexão com a Sefin Nacional: ${e.message}`)));
+    req.end(corpo);
+  });
+
+/** Envia a DPS assinada e devolve a NFS-e (ou os erros da Sefin). */
+export async function enviarDps(o: { ambiente: 1 | 2; cert: Pick<CertificadoA1, "pfx" | "senha">; dpsAssinada: string; transporte?: TransporteRest }): Promise<RetornoNfse> {
+  // a Sefin exige a declaração UTF-8 (erro E1229 sem ela)
+  const xml = o.dpsAssinada.startsWith("<?xml") ? o.dpsAssinada : `<?xml version="1.0" encoding="UTF-8"?>${o.dpsAssinada}`;
+  const corpo = JSON.stringify({ dpsXmlGZipB64: gzipSync(Buffer.from(xml, "utf8")).toString("base64") });
+  const url = `${o.ambiente === 1 ? URL_SEFIN.producao : URL_SEFIN.homologacao}/nfse`;
+  const r = await (o.transporte ?? transporteRestHttps)(url, corpo, o.cert);
+  let j: Record<string, unknown> = {};
+  try {
+    j = JSON.parse(r.corpo) as Record<string, unknown>;
+  } catch {
+    /* corpo não JSON (erro de borda) */
+  }
+  const lista = (x: unknown) =>
+    (Array.isArray(x) ? x : x ? [x] : []).map((e) => {
+      const o2 = e as Record<string, unknown>;
+      return { codigo: String(o2.Codigo ?? o2.codigo ?? ""), descricao: String(o2.Descricao ?? o2.descricao ?? ""), ...(o2.Complemento || o2.complemento ? { complemento: String(o2.Complemento ?? o2.complemento) } : {}) };
+    });
+  const nfseB64 = (j.nfseXmlGZipB64 as string | undefined) ?? null;
+  return {
+    ok: r.status >= 200 && r.status < 300 && !!nfseB64,
+    status: r.status,
+    chaveAcesso: (j.chaveAcesso as string | undefined) ?? null,
+    nfseXml: nfseB64 ? gunzipSync(Buffer.from(nfseB64, "base64")).toString("utf8") : null,
+    erros: lista(j.erros ?? j.Erros ?? (r.status >= 400 && !j.erros ? [{ Codigo: String(r.status), Descricao: r.corpo.slice(0, 300) }] : [])),
+    alertas: lista(j.alertas ?? j.Alertas),
+    bruto: r.corpo,
+  };
+}
