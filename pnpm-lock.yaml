@@ -83,6 +83,31 @@ importers:
         specifier: ^3.2.0
         version: 3.2.7(@types/node@24.19.4)
 
+  packages/sync:
+    dependencies:
+      '@caixai/core':
+        specifier: workspace:*
+        version: link:../core
+      '@caixai/db':
+        specifier: workspace:*
+        version: link:../db
+      kysely:
+        specifier: ^0.28.0
+        version: 0.28.20
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.6.0
+        version: 0.6.0
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.4
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(@types/node@24.19.4)
+
 packages:
 
   '@electric-sql/pglite@0.6.0':

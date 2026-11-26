@@ -152,6 +152,8 @@ export const COLUNAS_CONTROLE = {
   versao: c.texto,
   apagado_em: c.momentoNulo,
   origem: c.textoNulo,
+  /** Carimbo da NUVEM quando ela gravou a linha (nulo no instalado = ainda não subiu). A descida ordena por ele. */
+  sinc: c.textoNulo,
 } as const satisfies Record<string, Coluna>;
 
 // ---------- tipos inferidos (fonte única) ----------

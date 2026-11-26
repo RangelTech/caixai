@@ -39,7 +39,8 @@ export function ddlTabela(nome: NomeTabela, d: Dialeto): string[] {
   const linhas = Object.entries(cols).map(([n, c]) => "  " + definicaoColuna(n, c, d));
   for (const u of t.unicos ?? []) linhas.push(`  UNIQUE (${u.map(q).join(", ")})`);
   const sql = [`CREATE TABLE IF NOT EXISTS ${q(nome)} (\n${linhas.join(",\n")}\n)`];
-  for (const idx of t.indices ?? []) {
+  const indices = [...(t.indices ?? []), ...(t.controle ? [t.porTenant ? ["tenant_id", "sinc"] : ["sinc"]] : [])];
+  for (const idx of indices) {
     sql.push(`CREATE INDEX IF NOT EXISTS ${q(`ix_${nome}_${idx.join("_")}`)} ON ${q(nome)} (${idx.map(q).join(", ")})`);
   }
   if (d === "postgres" && t.porTenant) {

@@ -213,7 +213,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       if (!p) throw naoEncontrado("Perfil");
       if (p.padrao === 1) throw new ErroApi(409, "perfil_padrao", "Perfis prontos não mudam. Copie e edite a cópia.");
       const { criado_em: _, ...ctl } = a.controle();
-      await tx.updateTable("perfil").set({ nome: e.nome, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      await tx.updateTable("perfil").set({ nome: e.nome, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
       await gravarTelas(a, tx, s.tenantId, id, e.telas);
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "usuarios_perfis", acao: "alterar", entidade: "perfil", entidadeId: id, antes: { nome: p.nome }, depois: e });
     });
@@ -298,7 +298,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
         mudancas.senha_hash = await hashSenha(e.senha);
       }
       const ctl = a.controle();
-      await tx.updateTable("usuario").set({ ...mudancas, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      await tx.updateTable("usuario").set({ ...mudancas, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
       if (e.perfis || e.lojas) {
         const atuais = await carregarAcesso(tx, s.tenantId, id);
         await gravarVinculos(tx, s.tenantId, id, e.perfis ?? atuais?.perfis.map((p) => p.id) ?? [], e.lojas ?? [...(atuais?.lojas ?? [])]);

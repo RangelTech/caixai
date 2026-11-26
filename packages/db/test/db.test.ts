@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ESQUEMA, abrirSqliteNode, colunasDe, emTenant, gerarDdl, kyselyPostgres, migrarPostgres, type NomeTabela } from "../src/index.js";
 
 const agora = 1_764_000_000_000;
-const controle = { criado_em: agora, atualizado_em: agora, versao: "000001764000000-00000-t1", apagado_em: null, origem: null };
+const controle = { criado_em: agora, atualizado_em: agora, versao: "000001764000000-00000-t1", apagado_em: null, origem: null, sinc: null };
 
 describe("DDL", () => {
   it("toda tabela por tenant tem tenant_id; toda tabela tem id", () => {

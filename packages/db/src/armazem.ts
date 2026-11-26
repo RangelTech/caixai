@@ -23,12 +23,15 @@ export interface Armazem {
   /** Transação sem tenant: só cadastro de empresa e índice de login. */
   semTenant<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
   /** Colunas de controle para um registro novo ou alterado. */
-  controle(): { criado_em: number; atualizado_em: number; versao: string; apagado_em: null; origem: string };
+  /** "nuvem" carimba `sinc` em toda gravação; "local" deixa nulo (falta subir). */
+  readonly papel: "nuvem" | "local";
+  controle(): { criado_em: number; atualizado_em: number; versao: string; apagado_em: null; origem: string; sinc: string | null };
   fechar(): Promise<void>;
 }
 
 export interface OpcoesArmazem {
   no: string;
+  papel?: "nuvem" | "local";
   agora?: () => number;
   aoFechar?: () => Promise<void>;
 }
@@ -36,17 +39,20 @@ export interface OpcoesArmazem {
 export function criarArmazem(dialeto: Dialeto, db: Kysely<Banco>, o: OpcoesArmazem): Armazem {
   const agora = o.agora ?? Date.now;
   const rel = new RelogioHibrido(o.no, agora);
+  const papel = o.papel ?? (dialeto === "postgres" ? "nuvem" : "local");
   return {
     dialeto,
     db,
     no: o.no,
+    papel,
     relogio: rel,
     agora,
     emTenant: (tenantId, fn) => (dialeto === "postgres" ? emTenant(db, tenantId, fn) : db.transaction().execute(fn)),
     semTenant: (fn) => db.transaction().execute(fn),
     controle() {
       const t = agora();
-      return { criado_em: t, atualizado_em: t, versao: relogio.serializar(rel.tick()), apagado_em: null, origem: o.no };
+      const versao = relogio.serializar(rel.tick());
+      return { criado_em: t, atualizado_em: t, versao, apagado_em: null, origem: o.no, sinc: papel === "nuvem" ? versao : null };
     },
     async fechar() {
       await db.destroy();
