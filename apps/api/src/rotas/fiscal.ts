@@ -9,6 +9,9 @@ import {
   ErroFiscal,
   ErroNota,
   gerarDanfePdf,
+  enviarDps,
+  gerarDps,
+  type TransporteRest,
   valorTag,
   CRT,
   ErroReforma,
@@ -43,6 +46,8 @@ export interface OpcoesFiscal {
   chave: Uint8Array;
   /** Troca o HTTPS da SEFAZ (testes). */
   transporte?: Transporte;
+  /** Troca o HTTPS da Sefin Nacional da NFS-e (testes). */
+  transporteNfse?: TransporteRest;
 }
 
 const REGIMES = ["mei", "simples", "simples_excesso", "presumido", "real"] as const;
@@ -128,6 +133,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       tem_csc: !!cf?.csc_cifrado,
       contador: cf?.contador_json ? JSON.parse(cf.contador_json) : null,
       reforma: cf?.reforma_json ? JSON.parse(cf.reforma_json) : null,
+      nfse: { im: cf?.im ?? null, serie_dps: cf?.serie_dps ?? 1, proximo_dps: cf?.proximo_dps ?? 1, ctribnac_padrao: cf?.ctribnac_padrao ?? null, cnbs_padrao: cf?.cnbs_padrao ?? null, aliq_iss_bp: cf?.aliq_iss_bp ?? null, ptottribsn_bp: cf?.ptottribsn_bp ?? null },
       reforma_ano: anoReforma(new Date(a.agora()).getUTCFullYear()),
       certificado: cf?.certificado_cifrado
         ? { titular: cf.certificado_titular, validade: cf.certificado_validade, dias_para_vencer: diasParaVencer({ validoAte: new Date(cf.certificado_validade ?? 0) }, new Date(a.agora())) }
@@ -158,6 +164,14 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         /** Contador responsável (registro 0100 do SPED). */
         /** Alíquotas de IBS/CBS por ano para anos ainda sem publicação oficial (o contador informa). */
         reforma: z.record(z.string().regex(/^20\d{2}$/), z.object({ cbs_bp: z.number().int().min(0).max(5000), ibs_uf_bp: z.number().int().min(0).max(5000), ibs_mun_bp: z.number().int().min(0).max(5000) })).nullable().optional(),
+        // NFS-e (só mudam quando enviados)
+        im: z.string().trim().max(15).nullable().optional(),
+        serie_dps: z.number().int().min(1).max(89999).optional(),
+        proximo_dps: z.number().int().min(1).max(999_999_999).optional(),
+        ctribnac_padrao: z.string().regex(/^\d{6}$/, "Código de tributação nacional tem 6 números.").nullable().optional(),
+        cnbs_padrao: z.string().regex(/^\d{9}$/, "NBS tem 9 números.").nullable().optional(),
+        aliq_iss_bp: z.number().int().min(0).max(1000).nullable().optional(),
+        ptottribsn_bp: z.number().int().min(0).max(9999).nullable().optional(),
         contador: z.object({ nome: z.string().trim().min(2).max(100), cpf: z.string().regex(/^\d{3}\.?\d{3}\.?\d{3}-?\d{2}$/), crc: z.string().trim().min(3).max(20), email: z.string().email().nullable().optional(), fone: z.string().max(20).nullable().optional() }).nullable().optional(),
       }),
     );
@@ -193,13 +207,14 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         ...(e.csc ? { csc_cifrado: cifrar(fs.chave, e.csc) } : {}),
         ...(e.contador !== undefined ? { contador_json: e.contador ? JSON.stringify(e.contador) : null } : {}),
         ...(e.reforma !== undefined ? { reforma_json: e.reforma ? JSON.stringify(e.reforma) : null } : {}),
+        ...Object.fromEntries((["im", "serie_dps", "proximo_dps", "ctribnac_padrao", "cnbs_padrao", "aliq_iss_bp", "ptottribsn_bp"] as const).filter((k) => e[k] !== undefined).map((k) => [k, e[k]])),
       };
       if (atual) {
         await tx.updateTable("config_fiscal").set({ ...dados, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", atual.id).execute();
       } else {
         await tx
           .insertInto("config_fiscal")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
           .execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "notas", acao: "config_fiscal", entidade: "loja", entidadeId: loja, depois: { ...e, csc: e.csc ? "***" : undefined } });
@@ -617,6 +632,109 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
             .execute();
       },
     });
+  });
+
+  // ================= NFS-e Nacional (serviços) =================
+  /** opSimpNac / regApTribSN da DPS a partir do regime da empresa. */
+  const regimeDps = (r: Regime): { opSimpNac: 1 | 2 | 3; regApTribSN: 1 | 2 | 3 | null } =>
+    r === "mei" ? { opSimpNac: 2, regApTribSN: null } : r === "simples" ? { opSimpNac: 3, regApTribSN: 1 } : r === "simples_excesso" ? { opSimpNac: 3, regApTribSN: 2 } : { opSimpNac: 1, regApTribSN: null };
+
+  rota("POST", "/v1/nfse", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = exigirFiscal();
+    const e = await corpo(
+      c,
+      z.object({
+        loja: z.uuid().optional(),
+        cliente_id: z.uuid().optional(),
+        /** Tomador sem cadastro (CPF/CNPJ e nome). */
+        tomador: z.object({ documento: z.string().regex(/^[\d./-]{11,18}$/), nome: z.string().trim().min(2).max(150) }).optional(),
+        descricao: z.string().trim().min(5, "Descreva o serviço.").max(2000),
+        valor: z.number().int().min(1),
+        ctribnac: z.string().regex(/^\d{6}$/).optional(),
+        cnbs: z.string().regex(/^\d{9}$/).optional(),
+        /** Serviço prestado em outro município (padrão: o da loja). */
+        cmun_prestacao: z.string().regex(/^\d{7}$/).optional(),
+      }),
+    );
+    const loja = lojaDe(s, e.loja, "notas");
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await tx.selectFrom("loja").select(["cnpj", "regime", "endereco_json", "nome", "telefone"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, loja);
+      if (!l?.cnpj || !l.regime || !l.endereco_json || !cf) throw new ErroApi(422, "sem_config", "Preencha os dados fiscais da loja.");
+      if (!cf.certificado_cifrado || !cf.senha_cifrada) throw new ErroApi(422, "sem_certificado", "Envie o certificado digital da loja.");
+      const ctribnac = e.ctribnac ?? cf.ctribnac_padrao;
+      if (!ctribnac) throw new ErroApi(422, "sem_codigo_servico", "Informe o código de tributação nacional do serviço (ou cadastre um padrão na configuração fiscal).");
+      const end = JSON.parse(l.endereco_json) as Endereco;
+
+      let tomador: { cpf?: string; cnpj?: string; nome: string; endereco?: Endereco | null; email?: string | null } | null = null;
+      if (e.cliente_id) {
+        const cli = await tx.selectFrom("cliente").select(["nome", "documento", "email", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.cliente_id).executeTakeFirst();
+        if (!cli) throw naoEncontrado("Cliente");
+        const doc = soDigitos(cli.documento);
+        if (doc.length !== 11 && doc.length !== 14) throw new ErroApi(422, "cliente_sem_documento", `Cadastre o CPF ou CNPJ de ${cli.nome}.`);
+        tomador = { ...(doc.length === 14 ? { cnpj: doc } : { cpf: doc }), nome: cli.nome, email: cli.email, endereco: cli.endereco_json ? (JSON.parse(cli.endereco_json) as Endereco) : null };
+      } else if (e.tomador) {
+        const doc = soDigitos(e.tomador.documento);
+        tomador = { ...(doc.length === 14 ? { cnpj: doc } : { cpf: doc }), nome: e.tomador.nome };
+      }
+
+      const numero = cf.proximo_dps;
+      const ctl = a.controle();
+      await tx.updateTable("config_fiscal").set({ proximo_dps: numero + 1, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", cf.id).execute();
+      const dh = dhBrasilia(a.agora());
+      const reg = regimeDps(l.regime as Regime);
+      let dps;
+      try {
+        dps = gerarDps({
+          ambiente: cf.ambiente === 1 ? 1 : 2,
+          dhEmi: dh,
+          competencia: dh.slice(0, 10),
+          serie: cf.serie_dps,
+          numero,
+          cMunEmissor: end.cMun,
+          prestador: { cnpj: l.cnpj, im: cf.im, fone: l.telefone, opSimpNac: reg.opSimpNac, regApTribSN: reg.regApTribSN, regEspTrib: 0 },
+          tomador,
+          servico: { cMunPrestacao: e.cmun_prestacao ?? end.cMun, cTribNac: ctribnac, cNBS: e.cnbs ?? cf.cnbs_padrao, descricao: e.descricao },
+          valor: e.valor,
+          aliqIssBp: reg.opSimpNac === 1 ? cf.aliq_iss_bp : null,
+          pTotTribSNBp: cf.ptottribsn_bp,
+        });
+      } catch (err) {
+        throw new ErroApi(422, "nfse_invalida", err instanceof Error ? err.message : "DPS inválida.");
+      }
+      const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
+      const xml = assinarXml(dps.xml, "infDPS", cert);
+      const notaId = uuidv7();
+      await tx
+        .insertInto("nota_fiscal")
+        .values({
+          id: notaId, tenant_id: s.tenantId, loja_id: loja, venda_id: null, pedido_id: null, modelo: 0, serie: cf.serie_dps, numero, chave: null, ambiente: cf.ambiente === 1 ? 1 : 2, tp_emis: 1, status: "pendente",
+          cstat: null, motivo: null, protocolo: null, total: e.valor, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
+        })
+        .execute();
+      return { notaId, xml, ambiente: (cf.ambiente === 1 ? 1 : 2) as 1 | 2, cert, idDps: dps.id };
+    });
+
+    let r;
+    try {
+      r = await enviarDps({ ambiente: prep.ambiente, cert: prep.cert, dpsAssinada: prep.xml, ...(fs.transporteNfse ? { transporte: fs.transporteNfse } : {}) });
+    } catch (err) {
+      await a.emTenant(s.tenantId, (tx) => tx.updateTable("nota_fiscal").set({ motivo: err instanceof Error ? err.message.slice(0, 200) : "falha", atualizado_em: a.agora() }).where("id", "=", prep.notaId).execute());
+      return c.json({ id: prep.notaId, status: "pendente", motivo: "A Sefin Nacional não respondeu. A nota ficou pendente." }, 202);
+    }
+    const status = r.ok ? "autorizada" : "rejeitada";
+    const motivo = r.ok ? (r.alertas.map((x) => `${x.codigo} ${x.descricao}`).join("; ") || null) : r.erros.map((x) => `${x.codigo} - ${x.descricao}`).join("; ");
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ctl = a.controle();
+      await tx
+        .updateTable("nota_fiscal")
+        .set({ status, chave: r.chaveAcesso, cstat: r.ok ? "100" : (r.erros[0]?.codigo ?? String(r.status)), motivo, ...(r.nfseXml ? { xml: r.nfseXml } : {}), autorizada_em: r.ok ? a.agora() : null, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc })
+        .where("id", "=", prep.notaId)
+        .execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "notas", acao: "emitir_nfse", entidade: "nota_fiscal", entidadeId: prep.notaId, depois: { dps: prep.idDps, status, chave: r.chaveAcesso } });
+    });
+    return c.json({ id: prep.notaId, status, chave: r.chaveAcesso, erros: r.erros, alertas: r.alertas }, r.ok ? 201 : 422);
   });
 
   rota("POST", "/v1/vendas/:id/nfce", { tela: "pdv" }, (c) => emitirDaVenda(c, 65));

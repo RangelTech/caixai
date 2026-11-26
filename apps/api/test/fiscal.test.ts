@@ -3,6 +3,7 @@ import { uuidv7 } from "@caixai/core";
 import { abrirSqliteNode, criarArmazem, gerarDdl, kyselyPglite, type Armazem } from "@caixai/db";
 import { assinaturaConfere, certificadoDeTeste, gerarNota, type Transporte } from "@caixai/fiscal";
 import { decodificar } from "@caixai/impressao";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
 
@@ -43,6 +44,8 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     let refri: string;
     let semNcm: string;
     const impressos: Uint8Array[] = [];
+    const dpsEnviadas: string[] = [];
+    let sefinErro: string | null = null;
 
     const req = async (m: string, c: string, corpo?: unknown) => {
       const r = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: `Bearer ${tk}` }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
@@ -64,7 +67,17 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
 
     beforeAll(async () => {
       a = await fabrica();
-      app = criarApp(a, { permiteCadastro: true, fiscal: { chave: CHAVE_CIFRA, transporte: sefaz.t }, imprimir: async (_i, d) => void impressos.push(d) });
+      app = criarApp(a, { permiteCadastro: true, fiscal: {
+          chave: CHAVE_CIFRA,
+          transporte: sefaz.t,
+          transporteNfse: async (_url, corpo) => {
+            const dps = gunzipSync(Buffer.from(JSON.parse(corpo).dpsXmlGZipB64, "base64")).toString();
+            dpsEnviadas.push(dps);
+            if (sefinErro) return { status: 400, corpo: JSON.stringify({ erros: [{ Codigo: sefinErro, Descricao: "Rejeitada no teste" }] }) };
+            const nfse = `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe><nNFSe>1</nNFSe></infNFSe>${dps.replace(/^<\?xml[^>]*>/, "")}</NFSe>`;
+            return { status: 201, corpo: JSON.stringify({ chaveAcesso: "5208707".padEnd(50, "1"), nfseXmlGZipB64: gzipSync(nfse).toString("base64") }) };
+          },
+        }, imprimir: async (_i, d) => void impressos.push(d) });
       const r = await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Mercadinho", nome: "Ana", email: "ana@m.com", senha: "senha-forte-1" }) });
       tk = (await r.json()).token;
       await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
@@ -289,6 +302,36 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(xml).toContain("<dest><CNPJ>33444555000172</CNPJ>");
       expect(xml).toContain("<CFOP>5411</CFOP>");
       expect(await saldo(refri)).toBe(antes - 12000);
+    });
+
+    it("NFS-e Nacional: exige código do serviço, emite pela Sefin e guarda a NFS-e", async () => {
+      expect((await req("POST", "/v1/nfse", { tomador: { documento: "11.222.333/0001-81", nome: "Bar do Zé" }, descricao: "Instalação do sistema", valor: 25000 })).json.erro).toBe("sem_codigo_servico");
+      const cfg = (await req("GET", "/v1/fiscal/config")).json;
+      expect(cfg.nfse).toMatchObject({ serie_dps: 1, proximo_dps: 1, im: null });
+      const base = { cnpj: cfg.cnpj, ie: cfg.ie, regime: "simples", razao_social: cfg.razao_social, endereco: cfg.endereco, csc_id: cfg.csc_id };
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, im: "123456", ctribnac_padrao: "010101", ptottribsn_bp: 600 })).status).toBe(200);
+      const r = await req("POST", "/v1/nfse", { tomador: { documento: "11.222.333/0001-81", nome: "Bar do Zé" }, descricao: "Instalação e treinamento do sistema", valor: 25000 });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      expect(r.json).toMatchObject({ status: "autorizada", chave: "5208707".padEnd(50, "1") });
+      const dps = dpsEnviadas.at(-1)!;
+      expect(dps).toContain('<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">');
+      expect(dps).toContain("<serie>1</serie><nDPS>1</nDPS>");
+      expect(dps).toContain("<CNPJ>65505647000110</CNPJ><IM>123456</IM>");
+      expect(dps).toContain("<regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib>");
+      expect(dps).toContain("<toma><CNPJ>11222333000181</CNPJ><xNome>Bar do Ze</xNome></toma><indDest>0</indDest>");
+      expect(dps).toContain("<cTribNac>010101</cTribNac>");
+      expect(dps).toContain("<vServ>250.00</vServ>");
+      expect(dps).toContain("<pTotTribSN>6.00</pTotTribSN>");
+      expect(dps).toMatch(/<\/infDPS><Signature/);
+      const n = (await req("GET", `/v1/notas/${r.json.id}`)).json;
+      expect(n).toMatchObject({ modelo: 0, status: "autorizada", total: 25000, numero: 1 });
+      expect((await req("GET", "/v1/fiscal/config")).json.nfse.proximo_dps).toBe(2);
+      // rejeição guarda o motivo da Sefin
+      sefinErro = "E0244";
+      const rej = await req("POST", "/v1/nfse", { tomador: { documento: "52998224725", nome: "Maria" }, descricao: "Suporte técnico mensal", valor: 9900 });
+      sefinErro = null;
+      expect(rej.status).toBe(422);
+      expect((await req("GET", `/v1/notas/${rej.json.id}`)).json).toMatchObject({ status: "rejeitada", cstat: "E0244" });
     });
 
     it("cancela a nota autorizada", async () => {

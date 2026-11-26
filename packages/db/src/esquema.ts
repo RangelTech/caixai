@@ -310,6 +310,9 @@ export const ESQUEMA = {
       certificado_titular: c.textoNulo, certificado_validade: c.momentoNulo, resp_tec_json: { tipo: "json", nulo: true },
       contador_json: { tipo: "json", nulo: true },
       reforma_json: { tipo: "json", nulo: true },
+      /** NFS-e Nacional: inscrição municipal, numeração da DPS, código de serviço padrão, ISS e % aproximado do Simples. */
+      im: c.textoNulo, serie_dps: { tipo: "inteiro", padrao: 1 }, proximo_dps: { tipo: "inteiro", padrao: 1 }, ctribnac_padrao: c.textoNulo,
+      cnbs_padrao: c.textoNulo, aliq_iss_bp: c.inteiroNulo, ptottribsn_bp: c.inteiroNulo,
     },
     unicos: [["tenant_id", "loja_id"]],
   },
