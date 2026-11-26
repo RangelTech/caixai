@@ -178,3 +178,13 @@ describe("dados do DANFCE", () => {
     expect(d.qrCode).toMatch(/^https:\/\/nfewebhomolog.*\?p=\d{44}\|2\|2\|1\|[0-9A-F]{40}$/);
   });
 });
+
+describe("resposta da SEFAZ em Latin-1", () => {
+  it("decodifica acento certo nos dois casos", async () => {
+    const { decodificarResposta } = await import("../src/index.js");
+    const txt = "<xMotivo>Rejeição: Erro não catalogado</xMotivo>";
+    expect(decodificarResposta(Buffer.from(txt, "latin1"), "application/soap+xml")).toBe(txt);
+    expect(decodificarResposta(Buffer.from(txt, "latin1"), "text/xml; charset=ISO-8859-1")).toBe(txt);
+    expect(decodificarResposta(Buffer.from(txt, "utf8"), "application/soap+xml; charset=utf-8")).toBe(txt);
+  });
+});

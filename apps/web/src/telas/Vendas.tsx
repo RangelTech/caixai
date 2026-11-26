@@ -7,6 +7,7 @@ import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Linha, Vazio } from "../ui/busca";
 import { qtd, reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
+import { SITUACAO } from "./Notas";
 import { dataBr } from "./Receber";
 
 interface VendaLista {
@@ -27,6 +28,7 @@ interface VendaDetalhe extends VendaLista {
   itens: { id: string; descricao: string; quantidade: number; unidade: string; preco_unitario: number; total: number }[];
   pagamentos: { forma: string; valor: number }[];
   titulos: { parcela: number; parcelas: number; vencimento: string; valor: number; status: string }[];
+  nota: { id: string; modelo: number; numero: number; chave: string | null; status: string; motivo: string | null } | null;
 }
 interface Resumo {
   quantidade: number;
@@ -85,7 +87,23 @@ export function Vendas() {
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Falha ao imprimir." }),
   });
 
+  const emitir = useMutation({
+    mutationFn: () => api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${aberta}/nfce`),
+    onSuccess: async (r) => {
+      if (r.status === "autorizada") {
+        setMsg({ tipo: "ok", texto: "NFC-e autorizada." });
+        if (instalado) await api("POST", `/v1/impressao/venda/${aberta}`, { abrir_gaveta: false }).catch(() => undefined);
+      } else setMsg({ tipo: "erro", texto: r.motivo ?? "A nota ficou pendente." });
+      void qc.invalidateQueries({ queryKey: ["venda", aberta] });
+    },
+    onError: (e) => {
+      setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível emitir." });
+      void qc.invalidateQueries({ queryKey: ["venda", aberta] });
+    },
+  });
+
   const v = detalhe.data;
+  const podeEmitir = !!v && v.status !== "cancelada" && (!v.nota || ["rejeitada", "pendente"].includes(v.nota.status)) && eu.telas.includes("pdv");
   const formas = Object.entries(resumo.data?.por_forma ?? {}).filter(([, val]) => val > 0);
 
   return (
@@ -152,6 +170,11 @@ export function Vendas() {
         rodape={
           v && v.status !== "cancelada" && !cancelando ? (
             <>
+              {podeEmitir && (
+                <Botao carregando={emitir.isPending} onClick={() => (setMsg(null), emitir.mutate())}>
+                  {v.nota ? "Tentar a NFC-e de novo" : "Emitir NFC-e"}
+                </Botao>
+              )}
               {instalado && eu.telas.includes("pdv") && (
                 <Botao variante="secundario" carregando={reimprimir.isPending} onClick={() => (setMsg(null), reimprimir.mutate())}>
                   Reimprimir
@@ -167,6 +190,15 @@ export function Vendas() {
         {v && (
           <div className="flex flex-col gap-6">
             {v.status === "cancelada" && <Aviso>Cancelada: {v.motivo_cancelamento}</Aviso>}
+            {v.nota && (
+              <div className="flex items-center gap-3 text-sm">
+                <Selo tom={SITUACAO[v.nota.status]?.tom ?? "neutro"}>NFC-e {SITUACAO[v.nota.status]?.nome.toLowerCase() ?? v.nota.status}</Selo>
+                <span className="text-zinc-500">
+                  nº {v.nota.numero}
+                  {v.nota.status === "rejeitada" && v.nota.motivo ? ` · ${v.nota.motivo}` : ""}
+                </span>
+              </div>
+            )}
             <div className="text-sm text-zinc-500">
               {new Date(v.momento).toLocaleString("pt-BR")} · {v.operador}
               {v.cliente ? ` · ${(v.cliente as unknown as { nome: string }).nome ?? v.cliente}` : ""}

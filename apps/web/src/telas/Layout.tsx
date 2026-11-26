@@ -1,4 +1,4 @@
-import { Boxes, Building2, ClipboardList, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
+import { Boxes, Building2, ClipboardList, FileCheck2, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { StatusLocal } from "../api";
 import { useCaminho, useSessao } from "../app";
@@ -6,7 +6,7 @@ import { montarMenu } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
 
-const ICONES: Record<string, typeof Home> = { contas_pagar: Wallet, fluxo_caixa: TrendingUp, pedidos: ClipboardList, vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
+const ICONES: Record<string, typeof Home> = { notas: FileCheck2, contas_pagar: Wallet, fluxo_caixa: TrendingUp, pedidos: ClipboardList, vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
 
 /** Indicador fixo de conexão e fila de sincronização (spec §12). */
 export function IndicadorSync({ status }: { status: StatusLocal }) {

@@ -1,0 +1,573 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { BASE, api, ErroApi, token } from "../api";
+import { useSessao } from "../app";
+import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
+import { Linha, Seletor, Vazio } from "../ui/busca";
+import { reais } from "../ui/numeros";
+import { Abas, PainelLateral } from "../ui/painel";
+
+const ABAS = [
+  { caminho: "/notas", nome: "Notas emitidas" },
+  { caminho: "/notas/config", nome: "Configuração" },
+  { caminho: "/notas/modelos", nome: "Modelos tributários" },
+];
+
+// ---------- funções puras (testadas) ----------
+
+/** "18,5" → 1850 pontos-base; vazio → undefined; inválido → null. */
+export function percentualParaBp(t: string): number | null | undefined {
+  const s = t.trim().replace("%", "").replace(",", ".");
+  if (!s) return undefined;
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return null;
+  const n = Math.round(Number(s) * 100);
+  return n > 10000 ? null : n;
+}
+export const bpParaPercentual = (bp: number | undefined | null) => (bp === undefined || bp === null ? "" : String(bp / 100).replace(".", ","));
+
+export const SITUACAO: Record<string, { nome: string; tom: "neutro" | "marca" | "alerta" }> = {
+  autorizada: { nome: "Autorizada", tom: "marca" },
+  pendente: { nome: "Pendente", tom: "neutro" },
+  contingencia: { nome: "Contingência", tom: "neutro" },
+  rejeitada: { nome: "Rejeitada", tom: "alerta" },
+  denegada: { nome: "Denegada", tom: "alerta" },
+  cancelada: { nome: "Cancelada", tom: "alerta" },
+};
+
+export const chaveEmBlocos = (c: string | null) => (c ?? "").replace(/(\d{4})(?=\d)/g, "$1 ");
+
+function arquivoBase64(f: File): Promise<string> {
+  return new Promise((ok, falha) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => falha(r.error);
+    r.readAsDataURL(f);
+  });
+}
+
+async function baixarXml(id: string, chave: string | null) {
+  const r = await fetch(`${BASE}/v1/notas/${id}?xml=1`, { headers: { authorization: `Bearer ${token.ler() ?? ""}` } });
+  if (!r.ok) throw new Error("Falha ao baixar o XML.");
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${chave ?? id}.xml`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ---------- notas emitidas ----------
+
+interface NotaLista {
+  id: string;
+  venda_id: string | null;
+  modelo: number;
+  serie: number;
+  numero: number;
+  chave: string | null;
+  status: string;
+  cstat: string | null;
+  motivo: string | null;
+  protocolo: string | null;
+  total: number;
+  ambiente: number;
+  momento: number;
+}
+interface NotaDetalhe extends NotaLista {
+  tem_xml: boolean;
+  eventos: { id: string; tipo: string; cstat: string | null; motivo: string | null; protocolo: string | null; texto: string | null; momento: number }[];
+}
+
+const FILTROS = [
+  ["", "Todas"],
+  ["autorizada", "Autorizadas"],
+  ["pendente", "Pendentes"],
+  ["rejeitada", "Rejeitadas"],
+  ["cancelada", "Canceladas"],
+] as const;
+
+export function Notas() {
+  const qc = useQueryClient();
+  const [filtro, setFiltro] = useState<(typeof FILTROS)[number][0]>("");
+  const lista = useQuery({ queryKey: ["notas", filtro], queryFn: () => api<NotaLista[]>("GET", `/v1/notas${filtro ? `?status=${filtro}` : ""}`) });
+  const [aberta, setAberta] = useState<string | null>(null);
+  const det = useQuery({ queryKey: ["nota", aberta], queryFn: () => api<NotaDetalhe>("GET", `/v1/notas/${aberta}`), enabled: !!aberta });
+  const [cancelando, setCancelando] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const cancelar = useMutation({
+    mutationFn: () => api("POST", `/v1/notas/${aberta}/cancelar`, { motivo }),
+    onSuccess: () => {
+      setCancelando(false);
+      setMotivo("");
+      setMsg({ tipo: "ok", texto: "Nota cancelada na SEFAZ." });
+      void qc.invalidateQueries({ queryKey: ["notas"] });
+      void qc.invalidateQueries({ queryKey: ["nota", aberta] });
+    },
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível cancelar." }),
+  });
+  const n = det.data;
+
+  return (
+    <>
+      <Titulo titulo="Notas fiscais" descricao="NFC-e emitidas nas vendas: situação, XML e cancelamento." />
+      <Abas abas={ABAS} atual="/notas" />
+      <div className="mb-6 flex flex-wrap gap-2">
+        {FILTROS.map(([v, nome]) => (
+          <button key={v} onClick={() => setFiltro(v)} className={cn("h-10 rounded-xl border px-4 text-sm font-medium transition-all", filtro === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}>
+            {nome}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-col gap-3">
+        {(lista.data ?? []).map((x) => (
+          <Linha key={x.id} aoClicar={() => (setMsg(null), setCancelando(false), setAberta(x.id))}>
+            <div className="min-w-0">
+              <div className="truncate font-medium">
+                {x.modelo === 65 ? "NFC-e" : "NF-e"} nº {x.numero} <span className="text-zinc-400">· série {x.serie}</span>
+                {x.ambiente === 2 && <span className="ml-2 text-xs font-normal text-amber-700">homologação</span>}
+              </div>
+              <div className="truncate text-sm text-zinc-500">
+                {new Date(x.momento).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                {x.status === "rejeitada" && x.motivo ? ` · ${x.motivo}` : ""}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              <Selo tom={SITUACAO[x.status]?.tom ?? "neutro"}>{SITUACAO[x.status]?.nome ?? x.status}</Selo>
+              <span className={cn("w-28 text-right font-semibold tabular-nums", x.status === "cancelada" && "text-zinc-400 line-through")}>{reais(x.total)}</span>
+            </div>
+          </Linha>
+        ))}
+        {lista.isSuccess && lista.data.length === 0 && <Vazio>Nenhuma nota {filtro ? "nessa situação" : "emitida ainda"}.</Vazio>}
+        {lista.isError && <Aviso>{lista.error instanceof ErroApi ? lista.error.message : "Falha ao carregar."}</Aviso>}
+      </div>
+
+      <PainelLateral
+        aberto={!!aberta}
+        titulo={n ? `${n.modelo === 65 ? "NFC-e" : "NF-e"} nº ${n.numero}` : "Nota"}
+        aoFechar={() => setAberta(null)}
+        rodape={
+          n && !cancelando ? (
+            <>
+              {n.tem_xml && (
+                <Botao variante="secundario" onClick={() => void baixarXml(n.id, n.chave).catch((e: Error) => setMsg({ tipo: "erro", texto: e.message }))}>
+                  Baixar XML
+                </Botao>
+              )}
+              {n.status === "autorizada" && (
+                <Botao variante="perigo" onClick={() => setCancelando(true)}>
+                  Cancelar nota
+                </Botao>
+              )}
+            </>
+          ) : undefined
+        }
+      >
+        {n && (
+          <div className="flex flex-col gap-6">
+            {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+            <div className="flex items-center gap-3">
+              <Selo tom={SITUACAO[n.status]?.tom ?? "neutro"}>{SITUACAO[n.status]?.nome ?? n.status}</Selo>
+              <span className="text-2xl font-bold tabular-nums">{reais(n.total)}</span>
+            </div>
+            {n.motivo && n.status !== "autorizada" && <Aviso tipo={n.status === "pendente" ? "info" : "erro"}>{n.cstat ? `${n.cstat} · ` : ""}{n.motivo}</Aviso>}
+            <dl className="grid gap-3 text-[15px]">
+              <div>
+                <dt className="text-sm text-zinc-500">Chave de acesso</dt>
+                <dd className="font-mono text-sm tracking-tight">{chaveEmBlocos(n.chave)}</dd>
+              </div>
+              {n.protocolo && (
+                <div>
+                  <dt className="text-sm text-zinc-500">Protocolo</dt>
+                  <dd className="tabular-nums">{n.protocolo}</dd>
+                </div>
+              )}
+              <div>
+                <dt className="text-sm text-zinc-500">Emitida em</dt>
+                <dd>{new Date(n.momento).toLocaleString("pt-BR")} · {n.ambiente === 1 ? "produção" : "homologação (sem valor fiscal)"}</dd>
+              </div>
+            </dl>
+            {n.eventos.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <div className="text-sm font-medium">Eventos</div>
+                {n.eventos.map((e) => (
+                  <div key={e.id} className="rounded-xl border border-zinc-200 px-4 py-3 text-sm">
+                    <div className="font-medium">{e.tipo === "cancelamento" ? "Cancelamento" : "Carta de correção"} · {e.cstat}</div>
+                    <div className="text-zinc-500">{e.texto}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {cancelando && (
+              <div className="flex flex-col gap-4 rounded-2xl border border-red-200 bg-red-50/50 p-4">
+                <Campo rotulo="Motivo do cancelamento" ajuda="Pelo menos 15 letras. Vai para a SEFAZ." value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus />
+                <div className="flex gap-2">
+                  <Botao variante="perigo" carregando={cancelar.isPending} disabled={motivo.trim().length < 15} onClick={() => cancelar.mutate()}>
+                    Confirmar cancelamento
+                  </Botao>
+                  <Botao variante="fantasma" onClick={() => setCancelando(false)}>
+                    Voltar
+                  </Botao>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </PainelLateral>
+    </>
+  );
+}
+
+// ---------- configuração fiscal da loja ----------
+
+interface Config {
+  cnpj: string | null;
+  ie: string | null;
+  regime: string | null;
+  endereco: { logradouro: string; numero: string; complemento?: string | null; bairro: string; cMun: string; municipio: string; uf: string; cep: string } | null;
+  razao_social: string | null;
+  ambiente: 1 | 2;
+  serie_nfce: number;
+  proximo_nfce: number;
+  csc_id: string | null;
+  tem_csc: boolean;
+  certificado: { titular: string; validade: number; dias_para_vencer: number } | null;
+}
+
+const REGIMES = [
+  { valor: "mei", nome: "MEI" },
+  { valor: "simples", nome: "Simples Nacional" },
+  { valor: "simples_excesso", nome: "Simples (excesso de sublimite)" },
+  { valor: "presumido", nome: "Lucro Presumido" },
+  { valor: "real", nome: "Lucro Real" },
+] as const;
+
+export function ConfigFiscal() {
+  const { eu } = useSessao();
+  const qc = useQueryClient();
+  const cfg = useQuery({ queryKey: ["fiscal-config"], queryFn: () => api<Config>("GET", "/v1/fiscal/config") });
+  const [f, setF] = useState<Record<string, string>>({});
+  const [regime, setRegime] = useState("simples");
+  const [ambiente, setAmbiente] = useState<1 | 2>(2);
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro" | "info"; texto: string } | null>(null);
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [senhaCert, setSenhaCert] = useState("");
+
+  useEffect(() => {
+    const c = cfg.data;
+    if (!c) return;
+    const e = c.endereco;
+    setF({
+      cnpj: c.cnpj ?? "",
+      ie: c.ie ?? "",
+      razao_social: c.razao_social ?? "",
+      logradouro: e?.logradouro ?? "",
+      numero: e?.numero ?? "",
+      complemento: e?.complemento ?? "",
+      bairro: e?.bairro ?? "",
+      cMun: e?.cMun ?? "",
+      municipio: e?.municipio ?? "",
+      uf: e?.uf ?? "",
+      cep: e?.cep ?? "",
+      serie_nfce: String(c.serie_nfce),
+      proximo_nfce: String(c.proximo_nfce),
+      csc_id: c.csc_id ?? "",
+      csc: "",
+    });
+    setRegime(c.regime ?? "simples");
+    setAmbiente(c.ambiente);
+  }, [cfg.data]);
+
+  const campo = (k: string, rotulo: string, extra: Record<string, unknown> = {}) => <Campo rotulo={rotulo} value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} {...extra} />;
+
+  const salvar = useMutation({
+    mutationFn: () =>
+      api("PUT", "/v1/fiscal/config", {
+        cnpj: f.cnpj,
+        ie: f.ie ?? "",
+        regime,
+        razao_social: f.razao_social,
+        endereco: { logradouro: f.logradouro, numero: f.numero, complemento: f.complemento || null, bairro: f.bairro, cMun: f.cMun, municipio: f.municipio, uf: (f.uf ?? "").toUpperCase(), cep: f.cep },
+        ambiente,
+        serie_nfce: Number(f.serie_nfce || 1),
+        proximo_nfce: Number(f.proximo_nfce || 1),
+        csc_id: f.csc_id || null,
+        ...(f.csc ? { csc: f.csc } : {}),
+      }),
+    onSuccess: () => {
+      setMsg({ tipo: "ok", texto: "Dados fiscais salvos." });
+      void qc.invalidateQueries({ queryKey: ["fiscal-config"] });
+    },
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível salvar." }),
+  });
+  const enviarCert = useMutation({
+    mutationFn: async () => api<{ titular: string; dias_para_vencer: number }>("POST", "/v1/fiscal/certificado", { pfx_base64: await arquivoBase64(arquivo!), senha: senhaCert }),
+    onSuccess: (r) => {
+      setArquivo(null);
+      setSenhaCert("");
+      setMsg({ tipo: "ok", texto: `Certificado de ${r.titular} instalado. Vence em ${r.dias_para_vencer} dias.` });
+      void qc.invalidateQueries({ queryKey: ["fiscal-config"] });
+    },
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível instalar o certificado." }),
+  });
+
+  const c = cfg.data;
+  const pronto = !!(c?.cnpj && c.endereco && c.tem_csc && c.certificado);
+  return (
+    <>
+      <Titulo titulo="Notas fiscais" descricao="Dados da loja para emitir NFC-e direto na SEFAZ." />
+      <Abas abas={ABAS} atual="/notas/config" />
+      {cfg.isError && <Aviso>{cfg.error instanceof ErroApi ? cfg.error.message : "Falha ao carregar."}</Aviso>}
+      {msg && (
+        <div className="mb-6">
+          <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>
+        </div>
+      )}
+      {c && (
+        <div className="mb-6 grid gap-4 sm:grid-cols-3">
+          <Cartao>
+            <div className="text-sm text-zinc-500">Emissão</div>
+            <div className={cn("mt-1 text-xl font-bold", pronto ? "text-emerald-700" : "text-amber-700")}>{pronto ? "Pronta" : "Falta configurar"}</div>
+          </Cartao>
+          <Cartao>
+            <div className="text-sm text-zinc-500">Certificado digital</div>
+            <div className="mt-1 text-xl font-bold">{c.certificado ? `${c.certificado.dias_para_vencer} dias` : "Não enviado"}</div>
+            {c.certificado && <div className="truncate text-sm text-zinc-500">{c.certificado.titular}</div>}
+          </Cartao>
+          <Cartao>
+            <div className="text-sm text-zinc-500">Próxima NFC-e</div>
+            <div className="mt-1 text-xl font-bold tabular-nums">
+              nº {c.proximo_nfce} · série {c.serie_nfce}
+            </div>
+          </Cartao>
+        </div>
+      )}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Cartao className="flex flex-col gap-5">
+          <div className="text-lg font-semibold">Empresa</div>
+          {campo("razao_social", "Razão social")}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {campo("cnpj", "CNPJ", { inputMode: "numeric" })}
+            {campo("ie", "Inscrição estadual", { inputMode: "numeric" })}
+          </div>
+          <Seletor rotulo="Regime tributário" valor={regime} opcoes={REGIMES} aoMudar={setRegime} />
+          <Seletor
+            rotulo="Ambiente"
+            valor={ambiente}
+            opcoes={[
+              { valor: 2 as const, nome: "Homologação (teste)" },
+              ...(eu.usuario.dono ? [{ valor: 1 as const, nome: "Produção (vale de verdade)" }] : []),
+            ]}
+            aoMudar={setAmbiente}
+          />
+        </Cartao>
+        <Cartao className="flex flex-col gap-5">
+          <div className="text-lg font-semibold">Endereço</div>
+          <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
+            {campo("logradouro", "Rua")}
+            {campo("numero", "Número")}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {campo("complemento", "Complemento")}
+            {campo("bairro", "Bairro")}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[1fr_80px]">
+            {campo("municipio", "Cidade")}
+            {campo("uf", "UF", { maxLength: 2 })}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {campo("cep", "CEP", { inputMode: "numeric" })}
+            {campo("cMun", "Código IBGE da cidade", { inputMode: "numeric", ajuda: "7 números (Goiânia: 5208707)" })}
+          </div>
+        </Cartao>
+        <Cartao className="flex flex-col gap-5">
+          <div className="text-lg font-semibold">NFC-e</div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {campo("serie_nfce", "Série", { inputMode: "numeric" })}
+            {campo("proximo_nfce", "Próximo número", { inputMode: "numeric" })}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[120px_1fr]">
+            {campo("csc_id", "ID do CSC", { inputMode: "numeric" })}
+            {campo("csc", "CSC (código da NFC-e)", { type: "password", autoComplete: "off", placeholder: c?.tem_csc ? "já cadastrado — deixe em branco para manter" : "gerado no portal da SEFAZ" })}
+          </div>
+          <Botao tamanho="lg" carregando={salvar.isPending} onClick={() => (setMsg(null), salvar.mutate())}>
+            Salvar dados fiscais
+          </Botao>
+        </Cartao>
+        {eu.usuario.dono && (
+          <Cartao className="flex flex-col gap-5">
+            <div className="text-lg font-semibold">Certificado digital A1</div>
+            <label className="flex h-24 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 text-sm text-zinc-600 hover:border-zinc-400">
+              <input type="file" accept=".pfx,.p12" className="hidden" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} />
+              {arquivo ? arquivo.name : "Escolher arquivo .pfx"}
+            </label>
+            <Campo rotulo="Senha do certificado" type="password" autoComplete="off" value={senhaCert} onChange={(e) => setSenhaCert(e.target.value)} />
+            <Botao tamanho="lg" variante="secundario" disabled={!arquivo || !senhaCert} carregando={enviarCert.isPending} onClick={() => (setMsg(null), enviarCert.mutate())}>
+              Instalar certificado
+            </Botao>
+            <p className="text-sm text-zinc-500">O arquivo e a senha ficam cifrados no servidor e só são usados para assinar as notas.</p>
+          </Cartao>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ---------- modelos tributários ----------
+
+interface Perfil {
+  icms: string;
+  aliq_icms_bp?: number;
+  reducao_bc_bp?: number;
+  credito_sn_bp?: number;
+  mva_bp?: number;
+  aliq_icms_st_bp?: number;
+  pis_cofins: string;
+  origem?: number;
+  aprox_federal_bp?: number;
+  aprox_estadual_bp?: number;
+}
+interface Modelo {
+  id: string;
+  nome: string;
+  perfil: Perfil;
+  padrao: boolean;
+}
+
+const ICMS = [
+  { valor: "tributado", nome: "Tributado" },
+  { valor: "st_anterior", nome: "ST já recolhida" },
+  { valor: "substituto", nome: "Retém ST" },
+  { valor: "reducao", nome: "Base reduzida" },
+  { valor: "isento", nome: "Isento" },
+  { valor: "nao_tributado", nome: "Não tributado" },
+  { valor: "imune", nome: "Imune" },
+] as const;
+const PIS = [
+  { valor: "tributado", nome: "Tributado" },
+  { valor: "monofasico", nome: "Monofásico" },
+  { valor: "aliquota_zero", nome: "Alíquota zero" },
+  { valor: "isento", nome: "Isento" },
+] as const;
+const ORIGEM = [
+  { valor: 0, nome: "Nacional" },
+  { valor: 1, nome: "Importado direto" },
+  { valor: 2, nome: "Importado no Brasil" },
+] as const;
+
+const PCT: [keyof Perfil, string, string[]][] = [
+  ["aliq_icms_bp", "Alíquota ICMS (%)", ["tributado", "reducao", "substituto"]],
+  ["reducao_bc_bp", "Redução da base (%)", ["reducao"]],
+  ["mva_bp", "MVA (%)", ["substituto"]],
+  ["aliq_icms_st_bp", "Alíquota ICMS-ST (%)", ["substituto"]],
+  ["credito_sn_bp", "Crédito do Simples (%)", ["tributado", "reducao", "substituto"]],
+  ["aprox_federal_bp", "Tributos federais aprox. (%)", []],
+  ["aprox_estadual_bp", "Tributos estaduais aprox. (%)", []],
+];
+
+export function ModelosTributarios() {
+  const qc = useQueryClient();
+  const lista = useQuery({ queryKey: ["modelos"], queryFn: () => api<Modelo[]>("GET", "/v1/fiscal/modelos") });
+  const [editando, setEditando] = useState<Modelo | "novo" | null>(null);
+  const [nome, setNome] = useState("");
+  const [icms, setIcms] = useState("tributado");
+  const [pis, setPis] = useState("tributado");
+  const [origem, setOrigem] = useState(0);
+  const [padrao, setPadrao] = useState(false);
+  const [pcts, setPcts] = useState<Record<string, string>>({});
+  const [erro, setErro] = useState<string | null>(null);
+
+  const abrir = (m: Modelo | "novo") => {
+    setErro(null);
+    setEditando(m);
+    const p = m === "novo" ? ({ icms: "tributado", pis_cofins: "tributado" } as Perfil) : m.perfil;
+    setNome(m === "novo" ? "" : m.nome);
+    setIcms(p.icms);
+    setPis(p.pis_cofins);
+    setOrigem(p.origem ?? 0);
+    setPadrao(m === "novo" ? (lista.data ?? []).length === 0 : m.padrao);
+    setPcts(Object.fromEntries(PCT.map(([k]) => [k, bpParaPercentual(p[k] as number | undefined)])));
+  };
+
+  const salvar = useMutation({
+    mutationFn: () => {
+      const perfil: Record<string, unknown> = { icms, pis_cofins: pis, origem };
+      for (const [k, rot, quando] of PCT) {
+        if (quando.length && !quando.includes(icms)) continue;
+        const v = percentualParaBp(pcts[k] ?? "");
+        if (v === null) throw new Error(`${rot}: número inválido.`);
+        if (v !== undefined) perfil[k] = v;
+      }
+      const corpo = { nome, perfil, padrao };
+      return editando === "novo" ? api("POST", "/v1/fiscal/modelos", corpo) : api("PUT", `/v1/fiscal/modelos/${(editando as Modelo).id}`, corpo);
+    },
+    onSuccess: () => {
+      setEditando(null);
+      void qc.invalidateQueries({ queryKey: ["modelos"] });
+    },
+    onError: (e) => setErro(e instanceof Error ? e.message : "Não foi possível salvar."),
+  });
+
+  return (
+    <>
+      <Titulo
+        titulo="Notas fiscais"
+        descricao="Como cada grupo de produto é tributado. Confira com o seu contador antes de emitir em produção."
+        acao={<Botao onClick={() => abrir("novo")}>Novo modelo</Botao>}
+      />
+      <Abas abas={ABAS} atual="/notas/modelos" />
+      <div className="flex flex-col gap-3">
+        {(lista.data ?? []).map((m) => (
+          <Linha key={m.id} aoClicar={() => abrir(m)}>
+            <div className="min-w-0">
+              <div className="truncate font-medium">{m.nome}</div>
+              <div className="truncate text-sm text-zinc-500">
+                ICMS {ICMS.find((x) => x.valor === m.perfil.icms)?.nome.toLowerCase()}
+                {m.perfil.aliq_icms_bp ? ` ${bpParaPercentual(m.perfil.aliq_icms_bp)}%` : ""} · PIS/COFINS {PIS.find((x) => x.valor === m.perfil.pis_cofins)?.nome.toLowerCase()}
+              </div>
+            </div>
+            {m.padrao && <Selo tom="marca">Padrão</Selo>}
+          </Linha>
+        ))}
+        {lista.isSuccess && lista.data.length === 0 && <Vazio>Nenhum modelo ainda. Crie o primeiro: ele vira o padrão dos produtos.</Vazio>}
+      </div>
+      <PainelLateral
+        aberto={!!editando}
+        titulo={editando === "novo" ? "Novo modelo tributário" : "Modelo tributário"}
+        aoFechar={() => setEditando(null)}
+        rodape={
+          <Botao tamanho="lg" carregando={salvar.isPending} disabled={nome.trim().length < 2} onClick={() => (setErro(null), salvar.mutate())}>
+            Salvar modelo
+          </Botao>
+        }
+      >
+        <div className="flex flex-col gap-6">
+          {erro && <Aviso>{erro}</Aviso>}
+          <Campo rotulo="Nome" placeholder="Ex.: Revenda, Bebidas com ST, Hortifrúti" value={nome} onChange={(e) => setNome(e.target.value)} />
+          <Seletor rotulo="ICMS" valor={icms} opcoes={ICMS} aoMudar={setIcms} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            {PCT.filter(([, , q]) => q.length && q.includes(icms)).map(([k, rot]) => (
+              <Campo key={k} rotulo={rot} inputMode="decimal" value={pcts[k] ?? ""} onChange={(e) => setPcts({ ...pcts, [k]: e.target.value })} />
+            ))}
+          </div>
+          <Seletor rotulo="PIS e COFINS" valor={pis} opcoes={PIS} aoMudar={setPis} />
+          <Seletor rotulo="Origem da mercadoria" valor={origem} opcoes={ORIGEM} aoMudar={setOrigem} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            {PCT.filter(([, , q]) => !q.length).map(([k, rot]) => (
+              <Campo key={k} rotulo={rot} inputMode="decimal" value={pcts[k] ?? ""} onChange={(e) => setPcts({ ...pcts, [k]: e.target.value })} />
+            ))}
+          </div>
+          <Seletor
+            rotulo="Usar para produto sem modelo"
+            valor={padrao ? 1 : 0}
+            opcoes={[
+              { valor: 1, nome: "Sim, é o padrão" },
+              { valor: 0, nome: "Não" },
+            ]}
+            aoMudar={(v) => setPadrao(v === 1)}
+          />
+        </div>
+      </PainelLateral>
+    </>
+  );
+}

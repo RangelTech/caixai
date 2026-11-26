@@ -54,6 +54,13 @@ function cas(): string[] | undefined {
   }
 }
 
+/** Algumas respostas da SEFAZ (ex.: GO no erro 999) vêm em ISO-8859-1 mesmo dizendo XML: respeita o charset e, na dúvida, cai para Latin-1. */
+export function decodificarResposta(b: Buffer, contentType: string): string {
+  if (/charset=(iso-8859-1|latin1|windows-1252)/i.test(contentType)) return b.toString("latin1");
+  const u = b.toString("utf8");
+  return u.includes("�") ? b.toString("latin1") : u;
+}
+
 export const transporteHttps: Transporte = (url, soap, cert) =>
   new Promise((ok, falha) => {
     const ca = cas();
@@ -71,7 +78,7 @@ export const transporteHttps: Transporte = (url, soap, cert) =>
         const partes: Buffer[] = [];
         r.on("data", (p: Buffer) => partes.push(p));
         r.on("end", () => {
-          const corpo = Buffer.concat(partes).toString("utf8");
+          const corpo = decodificarResposta(Buffer.concat(partes), String(r.headers["content-type"] ?? ""));
           if ((r.statusCode ?? 0) >= 400 && !corpo.includes("Envelope")) falha(new Error(`SEFAZ respondeu HTTP ${r.statusCode}`));
           else ok(corpo);
         });

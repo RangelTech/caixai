@@ -66,3 +66,18 @@ describe("períodos do fluxo", () => {
     expect(periodoFluxo("proximo", h)).toEqual({ de: "2026-12-01", ate: "2026-12-31" });
   });
 });
+
+import { bpParaPercentual, chaveEmBlocos, percentualParaBp } from "../src/telas/Notas";
+describe("percentuais dos modelos tributários", () => {
+  it("lê e escreve em pontos-base", () => {
+    expect(percentualParaBp("18")).toBe(1800);
+    expect(percentualParaBp("1,65")).toBe(165);
+    expect(percentualParaBp("7,6%")).toBe(760);
+    expect(percentualParaBp("")).toBeUndefined();
+    expect(percentualParaBp("abc")).toBeNull();
+    expect(percentualParaBp("101")).toBeNull();
+    expect(bpParaPercentual(165)).toBe("1,65");
+    expect(bpParaPercentual(undefined)).toBe("");
+    expect(chaveEmBlocos("52261165505647000110650010000000421123456785")).toBe("5226 1165 5056 4700 0110 6500 1000 0000 4211 2345 6785");
+  });
+});

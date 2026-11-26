@@ -14,8 +14,9 @@ export async function detalheVenda(tx: Tx, tenantId: string, id: string) {
   const titulos = await tx.selectFrom("titulo_receber").select(["parcela", "parcelas", "vencimento", "valor", "status"]).where("tenant_id", "=", tenantId).where("origem_id", "=", id).orderBy("parcela").execute();
   const operador = await tx.selectFrom("usuario").select("nome").where("id", "=", v.operador_id).executeTakeFirst();
   const cliente = v.cliente_id ? await tx.selectFrom("cliente").select(["nome", "documento"]).where("id", "=", v.cliente_id).executeTakeFirst() : undefined;
+  const nota = await tx.selectFrom("nota_fiscal").select(["id", "modelo", "numero", "serie", "chave", "status", "motivo"]).where("tenant_id", "=", tenantId).where("venda_id", "=", id).where("apagado_em", "is", null).orderBy("momento", "desc").executeTakeFirst();
   const { versao: _v, sinc: _s, origem: _o, apagado_em: _a, ...limpo } = v;
-  return { ...limpo, operador: operador?.nome ?? null, cliente: cliente ?? null, itens, pagamentos, titulos };
+  return { ...limpo, operador: operador?.nome ?? null, cliente: cliente ?? null, itens, pagamentos, titulos, nota: nota ?? null };
 }
 
 export interface ItemVenda extends ItemEntrada {
