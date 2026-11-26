@@ -34,12 +34,20 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   cliente: { tela: "clientes", sobe: true },
   fornecedor: { tela: "fornecedores", sobe: true },
   estoque_mov: { tela: "estoque", sobe: true, imutavel: true, validar: (d) => validarMovimento(String(d.tipo), Number(d.quantidade)) },
+  caixa_sessao: { tela: "caixa_sessao", sobe: true },
+  caixa_mov: { tela: "caixa_sessao", sobe: true, imutavel: true, validar: (d) => (["sangria", "suprimento"].includes(String(d.tipo)) && Number(d.valor) > 0 ? null : "Movimento de caixa inválido.") },
+  // a venda só muda para ser cancelada (o status é o único campo que o terminal altera depois)
+  venda: { tela: "pdv", sobe: true, validar: (d) => (["concluida", "cancelada"].includes(String(d.status)) && Number(d.total) >= 0 ? null : "Venda inválida.") },
+  venda_item: { tela: "pdv", sobe: true, imutavel: true },
+  pagamento: { tela: "pdv", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 ? null : "Pagamento inválido.") },
+  titulo_receber: { tela: "pdv", sobe: true },
 };
 
 /** Ordem de aplicação: pais antes dos filhos. */
 export const ORDEM_TABELAS: NomeTabela[] = [
   "loja", "perfil", "perfil_tela", "usuario", "usuario_perfil", "usuario_loja", "terminal",
   "categoria", "produto", "produto_codigo", "cliente", "fornecedor", "estoque_mov",
+  "caixa_sessao", "caixa_mov", "venda", "venda_item", "pagamento", "titulo_receber",
 ];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {

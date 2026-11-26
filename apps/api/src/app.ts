@@ -11,6 +11,7 @@ import { conferirSenha, gerarToken, hashSenha, hashToken, tenantDoToken, validar
 import type { Contexto, Env, Guarda, Sessao } from "./contexto.js";
 import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
+import { registrarPdv } from "./rotas/pdv.js";
 export type { Guarda, Sessao } from "./contexto.js";
 
 export interface RotaRegistrada {
@@ -28,6 +29,8 @@ export interface ProvedorLogin {
 export interface OpcoesApp {
   /** Padrão: login da nuvem (índice de login + senha_hash). */
   login?: ProvedorLogin;
+  /** No instalado: o terminal deste computador (as vendas e o caixa do dia ficam nele). */
+  terminalLocal?: () => string | null;
   /** Chamado depois de toda gravação bem-sucedida (o instalado usa para sincronizar logo). */
   aoGravar?: () => void;
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
@@ -514,9 +517,10 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   });
 
   // ---------------- módulos ----------------
-  const ctx: Contexto = { a, rota, corpo, idDaRota };
+  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null) };
   registrarCadastros(ctx);
   registrarEstoque(ctx);
+  registrarPdv(ctx);
 
   return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO });
 }

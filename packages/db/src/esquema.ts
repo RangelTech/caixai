@@ -156,6 +156,61 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "loja_id", "produto_id"], ["tenant_id", "produto_id", "momento"]],
   },
+  // ---------------- caixa e venda (fase 1) ----------------
+  caixa_sessao: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, terminal_id: c.uuidNulo, usuario_id: c.uuid, status: c.texto,
+      abertura_em: c.momento, valor_abertura: c.inteiro, fechamento_em: c.momentoNulo, fechado_por: c.uuidNulo,
+      declarado_json: { tipo: "json", nulo: true }, esperado_json: { tipo: "json", nulo: true }, diferenca: c.inteiroNulo,
+    },
+    indices: [["tenant_id", "loja_id", "status"]],
+  },
+  caixa_mov: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, sessao_id: c.uuid, tipo: c.texto, valor: c.inteiro, motivo: c.textoNulo,
+      usuario_id: c.uuid, autorizado_por: c.uuidNulo, momento: c.momento,
+    },
+    indices: [["sessao_id"]],
+  },
+  venda: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, sessao_id: c.uuidNulo, terminal_id: c.uuidNulo, numero: c.inteiro,
+      operador_id: c.uuid, cliente_id: c.uuidNulo, status: c.texto, subtotal: c.inteiro, desconto: c.inteiro, total: c.inteiro,
+      troco: c.inteiro, cpf_nota: c.textoNulo, autorizado_por: c.uuidNulo, momento: c.momento,
+      cancelada_em: c.momentoNulo, cancelada_por: c.uuidNulo, motivo_cancelamento: c.textoNulo,
+    },
+    indices: [["tenant_id", "loja_id", "momento"], ["sessao_id"], ["cliente_id"]],
+  },
+  venda_item: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, venda_id: c.uuid, ordem: c.inteiro, produto_id: c.uuid, codigo: c.texto, descricao: c.texto,
+      unidade: c.texto, quantidade: c.inteiro, preco_unitario: c.inteiro, desconto: c.inteiro, total: c.inteiro,
+    },
+    indices: [["venda_id"], ["tenant_id", "produto_id"]],
+  },
+  pagamento: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, venda_id: c.uuid, forma: c.texto, valor: c.inteiro, detalhe: c.textoNulo },
+    indices: [["venda_id"]],
+  },
+  titulo_receber: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, cliente_id: c.uuid, origem_tipo: c.texto, origem_id: c.uuid,
+      parcela: c.inteiro, parcelas: c.inteiro, vencimento: c.texto, valor: c.inteiro, status: c.texto, momento: c.momento,
+    },
+    indices: [["tenant_id", "cliente_id", "status"], ["tenant_id", "vencimento"], ["origem_id"]],
+  },
   login_indice: {
     // sem RLS: o login precisa achar a empresa pelo e-mail antes de saber o tenant
     porTenant: false,

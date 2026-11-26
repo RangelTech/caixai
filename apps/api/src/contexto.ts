@@ -25,4 +25,6 @@ export interface Contexto {
   rota: (metodo: Metodo, caminho: string, guarda: Guarda, fn: (c: Context<Env>) => Promise<Response>) => void;
   corpo: <T extends z.ZodType>(c: Context<Env>, esquema: T) => Promise<z.infer<T>>;
   idDaRota: (c: Context<Env>, nome?: string) => string;
+  /** Terminal deste computador (no instalado); null na nuvem. */
+  terminalLocal: () => string | null;
 }

@@ -99,7 +99,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     },
   };
 
-  const api = criarApp(a, { permiteCadastro: false, login, aoGravar: () => sincronizador.pedir() });
+  const api = criarApp(a, { permiteCadastro: false, login, aoGravar: () => sincronizador.pedir(), terminalLocal: () => o.config.ler()?.terminal_id ?? null });
   const local = new Hono();
 
   local.get("/status", async (c) => {
