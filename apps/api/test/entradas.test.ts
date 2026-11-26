@@ -90,6 +90,9 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       ]);
       expect((await req("POST", "/v1/entradas/xml", { xml: notaDeCompra(8812) })).json.erro).toBe("ja_lancada");
       expect((await req("GET", "/v1/entradas")).json[0]).toMatchObject({ numero: 8812, status: "lancada", fornecedor: "Bebidas Cia" });
+      const pdf = await app.request(`/v1/entradas/${entradaId}?pdf=1`, { headers: { authorization: `Bearer ${tk}` } });
+      expect(pdf.headers.get("content-type")).toBe("application/pdf");
+      expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
     });
 
     it("a próxima nota do mesmo fornecedor já vem casada (com o fator)", async () => {

@@ -45,16 +45,23 @@ function arquivoBase64(f: File): Promise<string> {
   });
 }
 
-async function baixarXml(id: string, chave: string | null) {
-  const r = await fetch(`${BASE}/v1/notas/${id}?xml=1`, { headers: { authorization: `Bearer ${token.ler() ?? ""}` } });
-  if (!r.ok) throw new Error("Falha ao baixar o XML.");
+/** Baixa o XML ou abre o PDF (DANFE) da nota numa aba nova. */
+export async function baixarArquivo(caminho: string, nome: string, abrir = false) {
+  const r = await fetch(`${BASE}${caminho}`, { headers: { authorization: `Bearer ${token.ler() ?? ""}` } });
+  if (!r.ok) throw new Error("Falha ao baixar o arquivo.");
   const url = URL.createObjectURL(await r.blob());
+  if (abrir) {
+    window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return;
+  }
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${chave ?? id}.xml`;
+  a.download = nome;
   a.click();
   URL.revokeObjectURL(url);
 }
+const baixarXml = (id: string, chave: string | null) => baixarArquivo(`/v1/notas/${id}?xml=1`, `${chave ?? id}.xml`);
 
 // ---------- notas emitidas ----------
 
@@ -149,6 +156,11 @@ export function Notas() {
         rodape={
           n && !cancelando ? (
             <>
+              {n.tem_xml && n.modelo === 55 && (
+                <Botao variante="secundario" onClick={() => void baixarArquivo(`/v1/notas/${n.id}?pdf=1`, "", true).catch((e: Error) => setMsg({ tipo: "erro", texto: e.message }))}>
+                  DANFE (PDF)
+                </Botao>
+              )}
               {n.tem_xml && (
                 <Botao variante="secundario" onClick={() => void baixarXml(n.id, n.chave).catch((e: Error) => setMsg({ tipo: "erro", texto: e.message }))}>
                   Baixar XML

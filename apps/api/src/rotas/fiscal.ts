@@ -8,6 +8,7 @@ import {
   enviarEvento,
   ErroFiscal,
   ErroNota,
+  gerarDanfePdf,
   gerarNota,
   inserirSupl,
   lerPfx,
@@ -424,6 +425,10 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
     });
     if (!n) throw naoEncontrado("Nota");
     exigirTela(s.acesso, "notas", n.loja_id);
+    if (c.req.query("pdf") === "1") {
+      if (n.modelo !== 55 || !n.xml) throw new ErroApi(409, "sem_danfe", "O DANFE em PDF é da NF-e (modelo 55).");
+      return c.body((await gerarDanfePdf(n.xml)) as unknown as ArrayBuffer, 200, { "content-type": "application/pdf", "content-disposition": `inline; filename="${n.chave}.pdf"` });
+    }
     if (c.req.query("xml") === "1") return c.body(n.xml ?? "", 200, { "content-type": "application/xml; charset=utf-8", "content-disposition": `attachment; filename="${n.chave}.xml"` });
     return c.json({ ...n, xml: undefined, tem_xml: !!n.xml });
   });

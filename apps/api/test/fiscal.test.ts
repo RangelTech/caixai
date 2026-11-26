@@ -194,6 +194,9 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(xml).not.toContain("infNFeSupl");
       expect((await req("POST", `/v1/vendas/${v}/nfce`)).json.erro).toBe("ja_tem_nota");
       expect((await req("GET", "/v1/fiscal/config")).json).toMatchObject({ proximo_nfe: 2 });
+      const pdf = await app.request(`/v1/notas/${r.json.id}?pdf=1`, { headers: { authorization: `Bearer ${tk}` } });
+      expect(pdf.status).toBe(200);
+      expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
     });
 
     it("cancela a nota autorizada", async () => {

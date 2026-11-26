@@ -1,6 +1,6 @@
 import { exigirTela, hojeEm, normalizarCodigo, textoBusca, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
-import { ErroEntrada, custoUnitario, lerNotaCompra, type NotaCompra } from "@caixai/fiscal";
+import { ErroEntrada, custoUnitario, gerarDanfePdf, lerNotaCompra, type NotaCompra } from "@caixai/fiscal";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
@@ -110,6 +110,7 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
     });
     if (!r) throw naoEncontrado("Entrada");
     exigirTela(s.acesso, "estoque", r.e.loja_id);
+    if (c.req.query("pdf") === "1") return c.body((await gerarDanfePdf(r.e.xml)) as unknown as ArrayBuffer, 200, { "content-type": "application/pdf", "content-disposition": `inline; filename="${r.n.chave}.pdf"` });
     return c.json({ id, status: r.e.status, chave: r.n.chave, numero: r.n.numero, serie: r.n.serie, emissao: r.n.emissao, total: r.n.total, autorizada: r.n.autorizada, fornecedor: r.f, duplicatas: r.n.duplicatas, itens: r.itens });
   });
 

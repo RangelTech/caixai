@@ -8,3 +8,4 @@ export * from "./eventos.js";
 export * from "./qrcode.js";
 export * from "./danfce.js";
 export * from "./entrada.js";
+export * from "./danfe.js";
