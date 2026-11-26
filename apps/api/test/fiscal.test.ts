@@ -337,6 +337,17 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       sefinErro = null;
       expect(rej.status).toBe(422);
       expect((await req("GET", `/v1/notas/${rej.json.id}`)).json).toMatchObject({ status: "rejeitada", cstat: "E0244" });
+      // regime normal (Presumido): PIS/COFINS, retenções, ISS retido e IBS/CBS na DPS
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "presumido", aliq_iss_bp: 500 })).status).toBe(200);
+      const rn = await req("POST", "/v1/nfse", { tomador: { documento: "11.222.333/0001-81", nome: "Bar do Zé" }, descricao: "Consultoria em sistemas", valor: 100000, iss_retido: true, retencoes: { irrf: 1500, csll: 1000 }, ibscbs: { cst: "000", cclass_trib: "000001", cindop: "030101" } });
+      expect(rn.status, JSON.stringify(rn.json)).toBe(201);
+      const dn = dpsEnviadas.at(-1)!;
+      expect(dn).toContain("<regTrib><opSimpNac>1</opSimpNac><regEspTrib>0</regEspTrib></regTrib>");
+      expect(dn).toContain("<tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>2</tpRetISSQN><pAliq>5.00</pAliq></tribMun>");
+      expect(dn).toContain("<tribFed><piscofins><CST>01</CST><vBCPisCofins>1000.00</vBCPisCofins><pAliqPis>0.65</pAliqPis><pAliqCofins>3.00</pAliqCofins><vPis>6.50</vPis><vCofins>30.00</vCofins></piscofins><vRetIRRF>15.00</vRetIRRF><vRetCSLL>10.00</vRetCSLL></tribFed>");
+      expect(dn).toContain("<totTrib><indTotTrib>0</indTotTrib></totTrib>");
+      expect(dn).toContain("<IBSCBS><indFinal>0</indFinal><cIndOp>030101</cIndOp><valores><trib><CST>000</CST><cClassTrib>000001</cClassTrib></trib></valores></IBSCBS></infDPS>");
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "simples" })).status).toBe(200);
       // cancelamento da NFS-e vai como evento à Sefin
       const canc = await req("POST", `/v1/notas/${r.json.id}/cancelar`, { motivo: "Serviço lançado em duplicidade" });
       expect(canc.status, JSON.stringify(canc.json)).toBe(200);

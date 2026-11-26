@@ -83,6 +83,15 @@ export interface DadosDps {
   aliqIssBp?: number | null;
   /** Percentual aproximado de tributos do Simples (pontos-base) ou null para "não informar". */
   pTotTribSNBp?: number | null;
+  /** Regime normal: PIS/COFINS da operação e retenções federais (valores em centavos, alíquotas em pontos-base). */
+  federal?: {
+    pisCofins?: { cst: string; base: number; aliqPisBp: number; aliqCofinsBp: number; vPis: number; vCofins: number; tpRet?: number | null } | null;
+    vRetCP?: number | null;
+    vRetIRRF?: number | null;
+    vRetCSLL?: number | null;
+  } | null;
+  /** Reforma (LC 214/2025): CST e classificação do IBS/CBS; a Sefin calcula os valores. cIndOp = indicador da operação (Anexo VII). */
+  ibscbs?: { cst: string; cClassTrib: string; cIndOp?: string | null; indFinal?: 0 | 1 | null } | null;
   verAplic?: string;
 }
 
@@ -120,13 +129,39 @@ export function gerarDps(d: DadosDps): { id: string; xml: string } {
   const serv = g(
     "serv",
     g("locPrest", tag("cLocPrestacao", d.servico.cMunPrestacao)),
-    g("cServ", tag("cTribNac", d.servico.cTribNac), tag("cTribMun", d.servico.cTribMun ?? null), tag("xDescServ", limpar(d.servico.descricao, 2000)), tag("cNBS", d.servico.cNBS ?? null)),
+    // ordem do leiaute vigente (RTC): cNBS antes de xDescServ
+    g("cServ", tag("cTribNac", d.servico.cTribNac), tag("cTribMun", d.servico.cTribMun ?? null), tag("cNBS", d.servico.cNBS ?? null), tag("xDescServ", limpar(d.servico.descricao, 2000))),
   );
   // ME/EPP do Simples (opSimpNac 3) informa o percentual aproximado do Simples (regra E0712: não pode usar o indicador);
   // MEI e não optante informam o indicador "não informar".
   const totTrib = p.opSimpNac === 3 ? tag("pTotTribSN", ((d.pTotTribSNBp ?? 0) / 100).toFixed(2)) : tag("indTotTrib", 0);
   const tribMun = g("tribMun", tag("tribISSQN", d.tribISSQN ?? 1), tag("tpRetISSQN", d.tpRetISSQN ?? 1), d.aliqIssBp ? tag("pAliq", (d.aliqIssBp / 100).toFixed(2)) : "");
-  const valores = g("valores", g("vServPrest", tag("vServ", v2(d.valor))), g("trib", tribMun, g("totTrib", totTrib)));
+  const f = d.federal;
+  const pc = f?.pisCofins;
+  const pct2 = (bp: number) => (bp / 100).toFixed(2);
+  const tribFed =
+    f && (pc || f.vRetCP || f.vRetIRRF || f.vRetCSLL)
+      ? g(
+          "tribFed",
+          pc
+            ? g("piscofins", tag("CST", pc.cst), tag("vBCPisCofins", v2(pc.base)), tag("pAliqPis", pct2(pc.aliqPisBp)), tag("pAliqCofins", pct2(pc.aliqCofinsBp)), tag("vPis", v2(pc.vPis)), tag("vCofins", v2(pc.vCofins)), pc.tpRet !== null && pc.tpRet !== undefined ? tag("tpRetPisCofins", pc.tpRet) : "")
+            : "",
+          f.vRetCP ? tag("vRetCP", v2(f.vRetCP)) : "",
+          f.vRetIRRF ? tag("vRetIRRF", v2(f.vRetIRRF)) : "",
+          f.vRetCSLL ? tag("vRetCSLL", v2(f.vRetCSLL)) : "",
+        )
+      : "";
+  const valores = g("valores", g("vServPrest", tag("vServ", v2(d.valor))), g("trib", tribMun, tribFed, g("totTrib", totTrib)));
+  const ib = d.ibscbs;
+  if (ib && (!/^\d{3}$/.test(ib.cst) || !/^\d{6}$/.test(ib.cClassTrib))) throw new ErroNfse("IBS/CBS: CST tem 3 dígitos e cClassTrib 6");
+  const ibscbs = ib
+    ? g(
+        "IBSCBS",
+        ib.indFinal !== null && ib.indFinal !== undefined ? tag("indFinal", ib.indFinal) : "",
+        tag("cIndOp", ib.cIndOp ?? null),
+        g("valores", g("trib", tag("CST", ib.cst), tag("cClassTrib", ib.cClassTrib))),
+      )
+    : "";
   const inf =
     `<infDPS Id="${id}">` +
     tag("tpAmb", d.ambiente) +
@@ -145,6 +180,7 @@ export function gerarDps(d: DadosDps): { id: string; xml: string } {
     tag("indDest", 0) +
     serv +
     valores +
+    ibscbs +
     "</infDPS>";
   return { id, xml: `<DPS xmlns="${NS_NFSE}" versao="${VERSAO_DPS}">${inf}</DPS>` };
 }

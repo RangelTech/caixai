@@ -86,3 +86,23 @@ describe("NFS-e Nacional: cancelamento (e101101)", () => {
     expect(() => gerarCancelamentoNfse({ ambiente: 2, dhEvento: "2026-11-26T18:00:00-03:00", cnpjAutor: "65505647000110", chave: "123", cMotivo: 9, xMotivo: "motivo comprido suficiente" })).toThrow(/50 dígitos/);
   });
 });
+
+describe("NFS-e Nacional: regime normal e reforma", () => {
+  it("PIS/COFINS, retenções, ISS retido, NBS antes da descrição e IBS/CBS no fim do infDPS", () => {
+    const { xml } = gerarDps(
+      dps({
+        prestador: { cnpj: "65505647000110", opSimpNac: 1 },
+        servico: { cMunPrestacao: "5208707", cTribNac: "010101", cNBS: "115021000", descricao: "Consultoria" },
+        tpRetISSQN: 2,
+        aliqIssBp: 500,
+        federal: { pisCofins: { cst: "01", base: 150000, aliqPisBp: 165, aliqCofinsBp: 760, vPis: 2475, vCofins: 11400 }, vRetIRRF: 2250 },
+        ibscbs: { cst: "000", cClassTrib: "000001", indFinal: 0 },
+      }),
+    );
+    expect(xml).toContain("<cTribNac>010101</cTribNac><cNBS>115021000</cNBS><xDescServ>Consultoria</xDescServ>");
+    expect(xml).toContain("<tpRetISSQN>2</tpRetISSQN><pAliq>5.00</pAliq>");
+    expect(xml).toContain("<tribFed><piscofins><CST>01</CST><vBCPisCofins>1500.00</vBCPisCofins><pAliqPis>1.65</pAliqPis><pAliqCofins>7.60</pAliqCofins><vPis>24.75</vPis><vCofins>114.00</vCofins></piscofins><vRetIRRF>22.50</vRetIRRF></tribFed>");
+    expect(xml).toMatch(/<\/valores><IBSCBS><indFinal>0<\/indFinal><valores><trib><CST>000<\/CST><cClassTrib>000001<\/cClassTrib><\/trib><\/valores><\/IBSCBS><\/infDPS>/);
+    expect(() => gerarDps(dps({ ibscbs: { cst: "0", cClassTrib: "1" } }))).toThrow(/IBS\/CBS/);
+  });
+});

@@ -657,6 +657,12 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         cnbs: z.string().regex(/^\d{9}$/).optional(),
         /** Serviço prestado em outro município (padrão: o da loja). */
         cmun_prestacao: z.string().regex(/^\d{7}$/).optional(),
+        /** O tomador retém o ISS. */
+        iss_retido: z.boolean().default(false),
+        /** Retenções federais feitas pelo tomador (centavos). */
+        retencoes: z.object({ irrf: z.number().int().min(0).optional(), csll: z.number().int().min(0).optional(), cp: z.number().int().min(0).optional() }).optional(),
+        /** Reforma: CST/cClassTrib/indicador da operação do IBS/CBS (padrão: tributação integral). */
+        ibscbs: z.object({ cst: z.string().regex(/^\d{3}$/), cclass_trib: z.string().regex(/^\d{6}$/), cindop: z.string().regex(/^\d{6}$/).optional() }).optional(),
       }),
     );
     const loja = lojaDe(s, e.loja, "notas");
@@ -701,6 +707,22 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
           valor: e.valor,
           aliqIssBp: reg.opSimpNac === 1 ? cf.aliq_iss_bp : null,
           pTotTribSNBp: cf.ptottribsn_bp,
+          tpRetISSQN: e.iss_retido ? 2 : 1,
+          // regime normal: PIS/COFINS da operação (cumulativo no Presumido, não cumulativo no Real) e retenções informadas
+          ...(reg.opSimpNac === 1
+            ? {
+                federal: (() => {
+                  const [pp, pcof] = l.regime === "real" ? [165, 760] : [65, 300];
+                  return {
+                    pisCofins: { cst: "01", base: e.valor, aliqPisBp: pp, aliqCofinsBp: pcof, vPis: Math.round((e.valor * pp) / 10000), vCofins: Math.round((e.valor * pcof) / 10000) },
+                    vRetIRRF: e.retencoes?.irrf ?? null,
+                    vRetCSLL: e.retencoes?.csll ?? null,
+                    vRetCP: e.retencoes?.cp ?? null,
+                  };
+                })(),
+                ibscbs: { cst: e.ibscbs?.cst ?? "000", cClassTrib: e.ibscbs?.cclass_trib ?? "000001", cIndOp: e.ibscbs?.cindop ?? null, indFinal: tomador?.cpf ? 1 : 0 },
+              }
+            : {}),
         });
       } catch (err) {
         throw new ErroApi(422, "nfse_invalida", err instanceof Error ? err.message : "DPS inválida.");
