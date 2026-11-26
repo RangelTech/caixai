@@ -202,7 +202,50 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     return c.json({ erro: "interno", mensagem: "Algo deu errado." }, 500);
   });
 
+  // ---------- NFC-e: o certificado fica só na nuvem; o caixa sobe a venda, pede a nota e guarda a nota que volta ----------
   const raiz = new Hono();
+  const exigirPdv = async (auth: string | undefined) => {
+    const r = await api.request("/v1/eu", { headers: { authorization: auth ?? "" } });
+    if (r.status !== 200) throw new ErroApi(401, "nao_autenticado", "Entre novamente.");
+    const eu = (await r.json()) as { telas?: string[] };
+    if (!eu.telas?.includes("pdv")) throw new ErroApi(403, "sem_acesso", "Seu perfil não usa a frente de caixa.");
+    const cfg = o.config.ler();
+    if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
+    return cfg;
+  };
+  raiz.get("/v1/fiscal/pronto", async (c) => {
+    const cfg = await exigirPdv(c.req.header("authorization"));
+    try {
+      const r = await nuvem(`/v1/fiscal/pronto?loja=${cfg.loja_id}`, { token: cfg.token_terminal, tempoMs: 3000 });
+      return c.json(r.status === 200 ? r.json : { nfce: false });
+    } catch {
+      return c.json({ nfce: false, motivo: "sem_rede" });
+    }
+  });
+  raiz.post("/v1/vendas/:id/nfce", async (c) => {
+    const cfg = await exigirPdv(c.req.header("authorization"));
+    const id = c.req.param("id");
+    await sincronizador.executar();
+    let r;
+    try {
+      r = await nuvem(`/v1/vendas/${encodeURIComponent(id)}/nfce`, { method: "POST", token: cfg.token_terminal, tempoMs: 45_000 });
+    } catch {
+      return c.json({ status: "pendente", motivo: "Sem internet: a nota não foi emitida. Tente de novo pela tela Vendas." }, 202);
+    }
+    const { linha, ...resto } = r.json as { linha?: Record<string, unknown> };
+    if (linha?.id) {
+      await a.emTenant(cfg.tenant_id, async (tx) => {
+        await tx.deleteFrom("nota_fiscal").where("id", "=", String(linha.id)).execute();
+        await tx.insertInto("nota_fiscal").values(linha as never).execute();
+      });
+    }
+    return c.json(resto, r.status as 200);
+  });
+  raiz.onError((err, c) => {
+    if (err instanceof ErroApi) return c.json({ erro: err.codigo, mensagem: err.message }, err.status);
+    console.error(err);
+    return c.json({ erro: "interno", mensagem: "Algo deu errado." }, 500);
+  });
   raiz.route("/local", local);
   raiz.route("/", api);
   return { app: raiz, api, sincronizador };

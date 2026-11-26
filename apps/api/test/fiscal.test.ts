@@ -78,6 +78,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     });
 
     it("configura a loja, o CSC e o certificado (segredos cifrados, nunca devolvidos)", async () => {
+      expect((await req("GET", "/v1/fiscal/pronto")).json.nfce).toBe(false);
       const cfg = { cnpj: "65.505.647/0001-10", ie: "10.123.456-7", regime: "simples", razao_social: "Mercadinho da Ana Ltda", endereco, csc_id: "1", csc: CSC };
       expect((await req("PUT", "/v1/fiscal/config", cfg)).status).toBe(200);
       expect((await req("PUT", "/v1/fiscal/config", { ...cfg, ambiente: 1 })).status).toBe(200); // dono pode
@@ -97,6 +98,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(linha.csc_cifrado).toMatch(/^v1:/);
       expect(linha.csc_cifrado).not.toContain(CSC);
       expect(linha.senha_cifrada).not.toContain("teste");
+      expect((await req("GET", "/v1/fiscal/pronto")).json).toEqual({ nfce: true, ambiente: 2 });
     });
 
     it("cadastra modelo tributário padrão e produtos", async () => {

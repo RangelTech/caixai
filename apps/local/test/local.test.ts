@@ -2,6 +2,9 @@ import { PGlite } from "@electric-sql/pglite";
 import { criarApp, type AppCaixai } from "@caixai/api";
 import { abrirSqliteNode, criarArmazem, gerarDdl, kyselyPglite, type Armazem } from "@caixai/db";
 import { JANELA_MS } from "@caixai/sync";
+import { certificadoDeTeste, type Transporte } from "@caixai/fiscal";
+import { decodificar } from "@caixai/impressao";
+import { uuidv7 } from "@caixai/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { configEmMemoria, criarServidorLocal, type GuardaConfig } from "../src/index.js";
 
@@ -15,6 +18,12 @@ let localArm: Armazem;
 let config: GuardaConfig;
 let local: ReturnType<typeof criarServidorLocal>;
 let online = true;
+const impressos: Uint8Array[] = [];
+/** SEFAZ falsa: autoriza tudo. */
+const sefaz: Transporte = async (_u, soap) => {
+  const chave = /Id="NFe(\d{44})"/.exec(soap)![1];
+  return `<Envelope><retEnviNFe><cStat>104</cStat><protNFe versao="4.00"><infProt><chNFe>${chave}</chNFe><nProt>152260000000555</nProt><dhRecbto>2026-11-26T17:00:00-03:00</dhRecbto><cStat>100</cStat><xMotivo>Autorizado</xMotivo></infProt></protNFe></retEnviNFe></Envelope>`;
+};
 let dono: { token: string; tenantId: string; usuarioId: string; lojaId: string };
 
 const fetchNuvem = (async (url: string, init?: RequestInit) => {
@@ -42,12 +51,12 @@ beforeAll(async () => {
   const pgl = new PGlite();
   for (const s of gerarDdl("postgres")) await pgl.exec(s);
   nuvemArm = criarArmazem("postgres", kyselyPglite(pgl), { no: "nuvem", agora: relogioTeste });
-  nuvem = criarApp(nuvemArm, { permiteCadastro: true });
+  nuvem = criarApp(nuvemArm, { permiteCadastro: true, fiscal: { chave: Buffer.alloc(32, 3), transporte: sefaz } });
   dono = (await naNuvem("POST", "/v1/empresas", { empresa: "Padaria Pão Quente", nome: "Joana", email: "joana@pao.com", senha: "senha-forte-1" })).json;
 
   localArm = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "caixa1", agora: relogioTeste });
   config = configEmMemoria();
-  local = criarServidorLocal({ armazem: localArm, config, fetch: fetchNuvem, tempoLoginNuvemMs: 1000 });
+  local = criarServidorLocal({ armazem: localArm, config, fetch: fetchNuvem, tempoLoginNuvemMs: 1000, imprimir: async (_i, d) => void impressos.push(d) });
 });
 afterAll(async () => {
   local.sincronizador.parar();
@@ -140,6 +149,54 @@ describe("servidor local do instalado", () => {
     expect(naWeb.json.find((p: { nome: string }) => p.nome === "Balconista")?.telas).toEqual(["clientes", "pdv"]);
     const status = (await noLocal("GET", "/local/status")).json;
     expect(status).toMatchObject({ ativado: true, online: true, pendentes: 0, empresa: "Padaria Pão Quente" });
+  });
+
+  it("NFC-e no caixa: sobe a venda, a nuvem emite e a nota volta para imprimir o DANFCE", async () => {
+    // a nuvem tem o certificado; o caixa nunca vê
+    const end = { logradouro: "Rua 1", numero: "10", bairro: "Centro", cMun: "5208707", municipio: "Goiania", uf: "GO", cep: "74000-000" };
+    expect((await naNuvem("PUT", "/v1/fiscal/config", { cnpj: "65505647000110", ie: "101234567", regime: "simples", razao_social: "Padaria Pao Quente Ltda", endereco: end, csc_id: "1", csc: "C".repeat(32) }, dono.token)).status).toBe(200);
+    expect((await naNuvem("POST", "/v1/fiscal/certificado", { pfx_base64: certificadoDeTeste().toString("base64"), senha: "teste" }, dono.token)).status).toBe(200);
+    expect((await naNuvem("POST", "/v1/fiscal/modelos", { nome: "Revenda", perfil: { icms: "tributado", aliq_icms_bp: 1900, pis_cofins: "tributado" }, padrao: true }, dono.token)).status).toBe(201);
+    const prod = (await naNuvem("POST", "/v1/produtos", { descricao: "Pao de queijo", preco: 350, ncm: "19059090" }, dono.token)).json.id;
+    await sincronizar();
+
+    const tk = (await noLocal("POST", "/v1/sessoes", { email: "joana@pao.com", senha: "senha-nova-22" })).json.token;
+    expect((await noLocal("GET", "/v1/fiscal/pronto", undefined, tk)).json.nfce).toBe(true);
+    online = false;
+    expect((await noLocal("GET", "/v1/fiscal/pronto", undefined, tk)).json).toMatchObject({ nfce: false, motivo: "sem_rede" });
+    online = true;
+    expect((await noLocal("GET", "/v1/fiscal/pronto")).status).toBe(401);
+
+    expect((await noLocal("POST", "/v1/impressoras", { nome: "Caixa", endereco: "10.0.0.9" }, tk)).status).toBe(201);
+    await noLocal("POST", "/v1/caixa/abrir", { valor_abertura: 0 }, tk);
+    const venda = uuidv7();
+    expect((await noLocal("POST", "/v1/vendas", { id: venda, itens: [{ produto_id: prod, quantidade: 3000 }], pagamentos: [{ forma: "dinheiro", valor: 1050 }] }, tk)).status).toBe(201);
+
+    const r = await noLocal("POST", `/v1/vendas/${venda}/nfce`, undefined, tk);
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    expect(r.json).toMatchObject({ status: "autorizada", protocolo: "152260000000555" });
+    expect(r.json.linha).toBeUndefined();
+    // a nota já está no banco do caixa (reimprime sem internet)
+    online = false;
+    const imp = await noLocal("POST", `/v1/impressao/venda/${venda}`, { segunda_via: true }, tk);
+    online = true;
+    expect(imp.json).toMatchObject({ documento: "danfce" });
+    const d = decodificar(impressos.at(-1)!);
+    expect(d.linhas.join(" ")).toContain("152260000000555");
+    expect(d.qrs).toHaveLength(1);
+    // a sincronização seguinte não duplica nem estraga a nota
+    await sincronizar();
+    const notas = await localArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("nota_fiscal").select(["status", "protocolo"]).execute());
+    expect(notas).toEqual([{ status: "autorizada", protocolo: "152260000000555" }]);
+
+    // sem internet a emissão fica para depois, com aviso
+    const v2 = uuidv7();
+    await noLocal("POST", "/v1/vendas", { id: v2, itens: [{ produto_id: prod }], pagamentos: [{ forma: "dinheiro", valor: 350 }] }, tk);
+    online = false;
+    const off = await noLocal("POST", `/v1/vendas/${v2}/nfce`, undefined, tk);
+    online = true;
+    expect(off.status).toBe(202);
+    expect(off.json.status).toBe("pendente");
   });
 
   it("o instalado não cadastra empresa nova", async () => {

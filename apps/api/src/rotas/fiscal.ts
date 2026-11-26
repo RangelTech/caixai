@@ -205,6 +205,20 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
     return c.json({ titular: cert.titular, cnpj: cert.cnpj, validade: cert.validoAte.getTime(), dias_para_vencer: diasParaVencer(cert, new Date(a.agora())) });
   });
 
+  /** O caixa pergunta se emite NFC-e ao concluir a venda. */
+  rota("GET", "/v1/fiscal/pronto", { tela: "pdv" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"), "pdv");
+    if (!f) return c.json({ nfce: false, motivo: "desligado" });
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await tx.selectFrom("loja").select(["cnpj", "regime", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, loja);
+      return { l, cf };
+    });
+    const nfce = !!(r.l?.cnpj && r.l.regime && r.l.endereco_json && r.cf?.certificado_cifrado && r.cf.csc_cifrado && r.cf.csc_id);
+    return c.json({ nfce, ambiente: r.cf?.ambiente ?? 2 });
+  });
+
   // ================= modelos tributários =================
   rota("GET", "/v1/fiscal/modelos", { tela: "produtos" }, async (c) => {
     const s = c.get("sessao");
@@ -349,9 +363,9 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       return c.json({ id: prep.notaId, chave: prep.chave, status: "pendente", motivo: "A SEFAZ não respondeu. A nota ficou pendente." }, 202);
     }
 
-    // 3) grava o resultado
+    // 3) grava o resultado (a linha volta inteira para o instalado guardar sem esperar a sincronização)
     const status = r.autorizada ? "autorizada" : r.cStat === "110" || r.cStat === "301" || r.cStat === "302" ? "denegada" : "rejeitada";
-    await a.emTenant(s.tenantId, async (tx) => {
+    const linhaNota = await a.emTenant(s.tenantId, async (tx) => {
       const ctl = a.controle();
       await tx
         .updateTable("nota_fiscal")
@@ -359,8 +373,9 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         .where("id", "=", prep.notaId)
         .execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "pdv", acao: "emitir_nfce", entidade: "nota_fiscal", entidadeId: prep.notaId, depois: { chave: prep.chave, status, cstat: r.cStat } });
+      return s.terminalId ? tx.selectFrom("nota_fiscal").selectAll().where("id", "=", prep.notaId).executeTakeFirst() : undefined;
     });
-    return c.json({ id: prep.notaId, chave: prep.chave, status, cstat: r.cStat, motivo: r.xMotivo, protocolo: r.protocolo, qrcode: prep.qr }, r.autorizada ? 201 : 422);
+    return c.json({ id: prep.notaId, chave: prep.chave, status, cstat: r.cStat, motivo: r.xMotivo, protocolo: r.protocolo, qrcode: prep.qr, ...(linhaNota ? { linha: linhaNota } : {}) }, r.autorizada ? 201 : 422);
   });
 
   // ================= consulta e cancelamento =================

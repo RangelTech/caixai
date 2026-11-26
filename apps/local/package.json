@@ -5,7 +5,12 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -16,13 +21,14 @@
     "@caixai/api": "workspace:*",
     "@caixai/core": "workspace:*",
     "@caixai/db": "workspace:*",
-    "@caixai/impressao": "workspace:*",
     "@caixai/sync": "workspace:*",
     "@hono/node-server": "^1.19.0",
     "hono": "^4.9.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@caixai/fiscal": "workspace:*",
+    "@caixai/impressao": "workspace:*",
     "@electric-sql/pglite": "^0.6.0",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",

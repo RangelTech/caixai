@@ -65,6 +65,8 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   const { eu } = useSessao();
   const qc = useQueryClient();
   const caixa = useQuery({ queryKey: ["caixa-atual"], queryFn: () => api<CaixaAtual>("GET", "/v1/caixa/atual") });
+  // a loja emite NFC-e? (certificado, CSC e dados fiscais prontos na nuvem)
+  const fiscal = useQuery({ queryKey: ["fiscal-pronto"], queryFn: () => api<{ nfce: boolean; ambiente?: number }>("GET", "/v1/fiscal/pronto").catch(() => ({ nfce: false })), staleTime: 5 * 60_000 });
   const [carrinho, despachar] = useReducer(reduzir, undefined, carregarCarrinho);
   const [codigo, setCodigo] = useState("");
   const [qtdProxima, setQtdProxima] = useState<number | null>(null);
@@ -78,6 +80,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   const [abertura, setAbertura] = useState<number | null>(null);
   const [impressao, setImpressao] = useState<{ estado: "imprimindo" | "ok" | "erro" | "sem"; texto: string } | null>(null);
   const [ultima, setUltima] = useState<string | null>(null);
+  const [nota, setNota] = useState<{ estado: "emitindo" | "ok" | "erro"; texto: string } | null>(null);
 
   const imprimir = useCallback(async (vendaId: string, segundaVia = false) => {
     setImpressao({ estado: "imprimindo", texto: "Imprimindo o cupom…" });
@@ -89,6 +92,23 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
       setImpressao({ estado: sem ? "sem" : "erro", texto: e instanceof Error ? e.message : "Falha ao imprimir." });
     }
   }, []);
+  /** Depois da venda: emite a NFC-e (se a loja emite) e imprime; o DANFCE sai no lugar do cupom quando a nota é autorizada. */
+  const depoisDaVenda = useCallback(
+    async (vendaId: string) => {
+      setNota(null);
+      if (fiscal.data?.nfce) {
+        setNota({ estado: "emitindo", texto: "Emitindo a NFC-e…" });
+        try {
+          const r = await api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${vendaId}/nfce`);
+          setNota(r.status === "autorizada" ? { estado: "ok", texto: "NFC-e autorizada." } : { estado: "erro", texto: `NFC-e pendente: ${r.motivo ?? "tente de novo em Vendas."}` });
+        } catch (e) {
+          setNota({ estado: "erro", texto: `NFC-e não emitida: ${e instanceof Error ? e.message : "erro"} Dá para tentar de novo em Vendas.` });
+        }
+      }
+      await imprimir(vendaId);
+    },
+    [fiscal.data?.nfce, imprimir],
+  );
   const campo = useRef<HTMLInputElement>(null);
   const t = totais(carrinho);
   const podeFecharCaixa = eu.telas.includes("caixa_sessao");
@@ -153,7 +173,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
       const v = await api<VendaFeita>("POST", "/v1/vendas", corpoVenda(carrinho, pag.pagamentos, { ...(pag.crediario ? { crediario: pag.crediario } : {}), ...(autorizacao ? { autorizacao } : {}) }));
       setFeita(v);
       setUltima(v.id);
-      void imprimir(v.id);
+      void depoisDaVenda(v.id);
       setJanela(null);
       despachar({ tipo: "nova", id: uuidv7() });
       void qc.invalidateQueries({ queryKey: ["caixa-atual"] });
@@ -405,8 +425,9 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
                 <div className="text-6xl font-bold tabular-nums text-emerald-700">{reais(feita.troco)}</div>
               </>
             )}
+            {nota && <p className={cn("mt-6 text-sm font-medium", nota.estado === "erro" ? "text-red-700" : nota.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{nota.texto}</p>}
             {impressao && (
-              <p className={cn("mt-6 text-sm", impressao.estado === "erro" ? "text-red-700" : impressao.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{impressao.texto}</p>
+              <p className={cn(nota ? "mt-2 text-sm" : "mt-6 text-sm", impressao.estado === "erro" ? "text-red-700" : impressao.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{impressao.texto}</p>
             )}
             <div className="mt-6 grid w-full grid-cols-[1fr_auto] gap-2">
               <Botao tamanho="lg" autoFocus onClick={() => setFeita(null)}>
