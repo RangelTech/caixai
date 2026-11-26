@@ -211,6 +211,50 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "cliente_id", "status"], ["tenant_id", "vencimento"], ["origem_id"]],
   },
+  orcamento: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, numero: c.inteiro, cliente_id: c.uuidNulo, vendedor_id: c.uuid, status: c.texto,
+      validade: c.texto, subtotal: c.inteiro, desconto: c.inteiro, total: c.inteiro, observacao: c.textoNulo, pedido_id: c.uuidNulo,
+      momento: c.momento,
+    },
+    indices: [["tenant_id", "loja_id", "momento"]],
+  },
+  orcamento_item: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, orcamento_id: c.uuid, ordem: c.inteiro, produto_id: c.uuid, codigo: c.texto, descricao: c.texto,
+      unidade: c.texto, quantidade: c.inteiro, preco_unitario: c.inteiro, desconto: c.inteiro, total: c.inteiro,
+    },
+    indices: [["orcamento_id"]],
+  },
+  pedido: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, numero: c.inteiro, orcamento_id: c.uuidNulo, cliente_id: c.uuidNulo, vendedor_id: c.uuid,
+      status: c.texto, entrega: c.nao, endereco: c.textoNulo, taxa_entrega: { tipo: "inteiro", padrao: 0 }, subtotal: c.inteiro,
+      desconto: c.inteiro, total: c.inteiro, observacao: c.textoNulo, previsto_para: c.textoNulo, venda_id: c.uuidNulo, momento: c.momento,
+    },
+    indices: [["tenant_id", "loja_id", "status"]],
+  },
+  pedido_item: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, pedido_id: c.uuid, ordem: c.inteiro, produto_id: c.uuid, codigo: c.texto, descricao: c.texto,
+      unidade: c.texto, quantidade: c.inteiro, preco_unitario: c.inteiro, desconto: c.inteiro, total: c.inteiro,
+    },
+    indices: [["pedido_id"], ["tenant_id", "produto_id"]],
+  },
+  pedido_status_hist: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, pedido_id: c.uuid, de: c.textoNulo, para: c.texto, usuario_id: c.uuid, momento: c.momento },
+    indices: [["pedido_id"]],
+  },
   baixa: {
     // imutável: recebimento de um título; o saldo é valor − soma das baixas
     porTenant: true,

@@ -1,0 +1,302 @@
+import {
+  FORMAS,
+  ErroVenda,
+  RESERVA_ESTOQUE,
+  calcularVenda,
+  exigeAutorizacaoDesconto,
+  exigirTela,
+  hojeEm,
+  orcamentoValido,
+  somarDiasIso,
+  transicaoValida,
+  uuidv7,
+  type ItemEntrada,
+  type StatusPedido,
+} from "@caixai/core";
+import type { Tx } from "@caixai/db";
+import { sql } from "kysely";
+import { z } from "zod";
+import type { Contexto, Sessao } from "../contexto.js";
+import { ErroApi, naoEncontrado } from "../erros.js";
+import { TETO_DESCONTO_PB, autorizar } from "../servicos/autorizacao.js";
+import { sessaoAberta } from "../servicos/caixa.js";
+import { auditar } from "../servicos/empresa.js";
+import { gravarVenda } from "../servicos/vendas.js";
+
+const centavos = z.number().int().min(0).max(1_000_000_000_00);
+const Autorizacao = z.object({ usuario_id: z.uuid(), pin: z.string().regex(/^\d{4,8}$/) }).optional();
+const Itens = z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1), desconto: centavos.optional() })).min(1).max(500);
+
+type Produto = { id: string; codigo: string; descricao: string; unidade: string; por_peso: number; preco: number; controla_estoque: number };
+
+function lojaDe(s: Sessao, pedida: string | undefined): string {
+  const l = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
+  if (!l) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
+  exigirTela(s.acesso, "pedidos", l);
+  return l;
+}
+
+/** Monta os itens com o preço do cadastro e confere quantidades. */
+async function precificar(tx: Tx, tenantId: string, itens: z.infer<typeof Itens>, desconto: number) {
+  const ids = [...new Set(itens.map((i) => i.produto_id))];
+  const ps = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque"]).where("tenant_id", "=", tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
+  const porId = new Map(ps.map((p) => [p.id, p as Produto]));
+  const entrada = itens.map((i, n) => {
+    const p = porId.get(i.produto_id);
+    if (!p) throw new ErroApi(422, "produto_inexistente", `Produto do item ${n + 1} não encontrado ou inativo.`);
+    if (p.por_peso !== 1 && i.quantidade % 1000 !== 0) throw new ErroApi(422, "quantidade_fracionada", `"${p.descricao}" é vendido por unidade.`);
+    return { produto: p, precoUnitario: p.preco, quantidade: i.quantidade, ...(i.desconto ? { desconto: i.desconto } : {}) };
+  });
+  try {
+    return { entrada, totais: calcularVenda(entrada, desconto) };
+  } catch (e) {
+    if (e instanceof ErroVenda) throw new ErroApi(422, e.codigo, e.message);
+    throw e;
+  }
+}
+
+async function proximoNumero(tx: Tx, tabela: "orcamento" | "pedido", tenantId: string, loja: string): Promise<number> {
+  const r = await (tx as unknown as { selectFrom: (t: string) => any }).selectFrom(tabela).select(sql<string>`coalesce(max(numero), 0)`.as("n")).where("tenant_id", "=", tenantId).where("loja_id", "=", loja).executeTakeFirst();
+  return Number(r?.n ?? 0) + 1;
+}
+
+export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: Contexto) {
+  const hoje = () => hojeEm("America/Sao_Paulo", a.agora());
+
+  async function gravarItens(tx: Tx, tabela: "orcamento_item" | "pedido_item", pai: "orcamento_id" | "pedido_id", paiId: string, tenantId: string, entrada: { produto: Produto; precoUnitario: number; quantidade: number }[], totais: ReturnType<typeof calcularVenda>) {
+    for (const [n, it] of entrada.entries()) {
+      const calc = totais.itens[n]!;
+      await (tx as unknown as { insertInto: (t: string) => any })
+        .insertInto(tabela)
+        .values({ id: uuidv7(), tenant_id: tenantId, [pai]: paiId, ordem: n + 1, produto_id: it.produto.id, codigo: it.produto.codigo, descricao: it.produto.descricao, unidade: it.produto.unidade, quantidade: it.quantidade, preco_unitario: it.precoUnitario, desconto: calc.descontoItem + calc.descontoRateado, total: calc.total, ...a.controle() })
+        .execute();
+    }
+  }
+
+  async function historico(tx: Tx, tenantId: string, pedidoId: string, de: string | null, para: string, usuarioId: string) {
+    await tx.insertInto("pedido_status_hist").values({ id: uuidv7(), tenant_id: tenantId, pedido_id: pedidoId, de, para, usuario_id: usuarioId, momento: a.agora(), ...a.controle() }).execute();
+  }
+
+  async function detalhe(tx: Tx, tenantId: string, tipo: "orcamento" | "pedido", id: string) {
+    const t = tx as unknown as { selectFrom: (t: string) => any };
+    const cab = await t.selectFrom(tipo).selectAll().where("tenant_id", "=", tenantId).where("id", "=", id).executeTakeFirst();
+    if (!cab) return null;
+    const itens = await t.selectFrom(`${tipo}_item`).select(["produto_id", "codigo", "descricao", "unidade", "quantidade", "preco_unitario", "desconto", "total"]).where("tenant_id", "=", tenantId).where(`${tipo}_id`, "=", id).orderBy("ordem").execute();
+    const cliente = cab.cliente_id ? await tx.selectFrom("cliente").select(["id", "nome", "telefone", "documento"]).where("id", "=", cab.cliente_id).executeTakeFirst() : null;
+    const vendedor = await tx.selectFrom("usuario").select("nome").where("id", "=", cab.vendedor_id).executeTakeFirst();
+    const extra =
+      tipo === "pedido"
+        ? { historico: await tx.selectFrom("pedido_status_hist as h").leftJoin("usuario as u", "u.id", "h.usuario_id").select(["h.de", "h.para", "h.momento", "u.nome as usuario"]).where("h.tenant_id", "=", tenantId).where("h.pedido_id", "=", id).orderBy("h.momento").execute() }
+        : {};
+    const { versao: _v, sinc: _s, origem: _o, apagado_em: _a, ...limpo } = cab;
+    return { ...limpo, ...(tipo === "pedido" ? { entrega: cab.entrega === 1 } : {}), itens, cliente, vendedor: vendedor?.nome ?? null, ...extra };
+  }
+
+  // ================= orçamentos =================
+  const EntradaOrcamento = z.object({ loja_id: z.uuid().optional(), cliente_id: z.uuid().nullable().optional(), itens: Itens, desconto: centavos.default(0), validade_dias: z.number().int().min(1).max(90).default(7), observacao: z.string().max(500).nullable().optional(), autorizacao: Autorizacao });
+
+  rota("POST", "/v1/orcamentos", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaOrcamento);
+    const loja = lojaDe(s, e.loja_id);
+    const id = uuidv7();
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const { entrada, totais } = await precificar(tx, s.tenantId, e.itens, e.desconto);
+      if (exigeAutorizacaoDesconto(totais, TETO_DESCONTO_PB)) await autorizar(tx, s, loja, e.autorizacao, "Desconto acima de 10%");
+      const numero = await proximoNumero(tx, "orcamento", s.tenantId, loja);
+      await tx
+        .insertInto("orcamento")
+        .values({ id, tenant_id: s.tenantId, loja_id: loja, numero, cliente_id: e.cliente_id ?? null, vendedor_id: s.usuarioId, status: "aberto", validade: somarDiasIso(hoje(), e.validade_dias), subtotal: totais.subtotal, desconto: totais.descontoTotal, total: totais.total, observacao: e.observacao ?? null, pedido_id: null, momento: a.agora(), ...a.controle() })
+        .execute();
+      await gravarItens(tx, "orcamento_item", "orcamento_id", id, s.tenantId, entrada, totais);
+      return detalhe(tx, s.tenantId, "orcamento", id);
+    });
+    return c.json(r, 201);
+  });
+
+  rota("GET", "/v1/orcamentos", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const h = hoje();
+    const r = await a.emTenant(s.tenantId, (tx) =>
+      tx.selectFrom("orcamento as o").leftJoin("cliente as cl", "cl.id", "o.cliente_id").leftJoin("usuario as u", "u.id", "o.vendedor_id").select(["o.id", "o.numero", "o.status", "o.validade", "o.total", "o.momento", "o.pedido_id", "cl.nome as cliente", "u.nome as vendedor"]).where("o.tenant_id", "=", s.tenantId).where("o.loja_id", "=", loja).where("o.apagado_em", "is", null).orderBy("o.momento", "desc").limit(300).execute(),
+    );
+    // vencido é calculado: a data passa sozinha
+    return c.json(r.map((o) => ({ ...o, status: o.status === "aberto" && !orcamentoValido(o.validade, h) ? "vencido" : o.status })));
+  });
+
+  rota("GET", "/v1/orcamentos/:id", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const r = await a.emTenant(s.tenantId, (tx) => detalhe(tx, s.tenantId, "orcamento", idDaRota(c)));
+    if (!r) throw naoEncontrado("Orçamento");
+    return c.json(r);
+  });
+
+  rota("POST", "/v1/orcamentos/:id/recusar", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const o = await tx.selectFrom("orcamento").select(["status"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      if (!o) throw naoEncontrado("Orçamento");
+      if (o.status !== "aberto") throw new ErroApi(409, "orcamento_fechado", "Este orçamento já foi aprovado ou recusado.");
+      const ctl = a.controle();
+      await tx.updateTable("orcamento").set({ status: "recusado", atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+    });
+    return c.json({ id, status: "recusado" });
+  });
+
+  /** Cliente aprovou: vira pedido com os mesmos itens e preços do orçamento. */
+  rota("POST", "/v1/orcamentos/:id/aprovar", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ entrega: z.boolean().default(false), endereco: z.string().max(300).nullable().optional(), previsto_para: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }));
+    const pedidoId = uuidv7();
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const o = await tx.selectFrom("orcamento").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!o) throw naoEncontrado("Orçamento");
+      exigirTela(s.acesso, "pedidos", o.loja_id);
+      if (o.status !== "aberto") throw new ErroApi(409, "orcamento_fechado", "Este orçamento já foi aprovado ou recusado.");
+      if (!orcamentoValido(o.validade, hoje())) throw new ErroApi(409, "orcamento_vencido", "Orçamento vencido. Faça um novo com os preços de hoje.");
+      if (e.entrega && !e.endereco) throw new ErroApi(422, "endereco", "Informe o endereço da entrega.");
+      const numero = await proximoNumero(tx, "pedido", s.tenantId, o.loja_id);
+      await tx
+        .insertInto("pedido")
+        .values({ id: pedidoId, tenant_id: s.tenantId, loja_id: o.loja_id, numero, orcamento_id: o.id, cliente_id: o.cliente_id, vendedor_id: o.vendedor_id, status: "aberto", entrega: e.entrega ? 1 : 0, endereco: e.endereco ?? null, taxa_entrega: 0, subtotal: o.subtotal, desconto: o.desconto, total: o.total, observacao: o.observacao, previsto_para: e.previsto_para ?? null, venda_id: null, momento: a.agora(), ...a.controle() })
+        .execute();
+      const itens = await tx.selectFrom("orcamento_item").selectAll().where("tenant_id", "=", s.tenantId).where("orcamento_id", "=", o.id).orderBy("ordem").execute();
+      for (const it of itens) {
+        await tx.insertInto("pedido_item").values({ id: uuidv7(), tenant_id: s.tenantId, pedido_id: pedidoId, ordem: it.ordem, produto_id: it.produto_id, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, quantidade: it.quantidade, preco_unitario: it.preco_unitario, desconto: it.desconto, total: it.total, ...a.controle() }).execute();
+      }
+      const ctl = a.controle();
+      await tx.updateTable("orcamento").set({ status: "aprovado", pedido_id: pedidoId, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", o.id).execute();
+      await historico(tx, s.tenantId, pedidoId, null, "aberto", s.usuarioId);
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: o.loja_id, tela: "pedidos", acao: "aprovar_orcamento", entidade: "orcamento", entidadeId: o.id, depois: { pedido: pedidoId } });
+      return detalhe(tx, s.tenantId, "pedido", pedidoId);
+    });
+    return c.json(r, 201);
+  });
+
+  // ================= pedidos =================
+  const EntradaPedido = EntradaOrcamento.omit({ validade_dias: true }).extend({ entrega: z.boolean().default(false), endereco: z.string().max(300).nullable().optional(), previsto_para: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() });
+
+  rota("POST", "/v1/pedidos", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaPedido);
+    const loja = lojaDe(s, e.loja_id);
+    if (e.entrega && !e.endereco) throw new ErroApi(422, "endereco", "Informe o endereço da entrega.");
+    const id = uuidv7();
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const { entrada, totais } = await precificar(tx, s.tenantId, e.itens, e.desconto);
+      if (exigeAutorizacaoDesconto(totais, TETO_DESCONTO_PB)) await autorizar(tx, s, loja, e.autorizacao, "Desconto acima de 10%");
+      const numero = await proximoNumero(tx, "pedido", s.tenantId, loja);
+      await tx
+        .insertInto("pedido")
+        .values({ id, tenant_id: s.tenantId, loja_id: loja, numero, orcamento_id: null, cliente_id: e.cliente_id ?? null, vendedor_id: s.usuarioId, status: "aberto", entrega: e.entrega ? 1 : 0, endereco: e.endereco ?? null, taxa_entrega: 0, subtotal: totais.subtotal, desconto: totais.descontoTotal, total: totais.total, observacao: e.observacao ?? null, previsto_para: e.previsto_para ?? null, venda_id: null, momento: a.agora(), ...a.controle() })
+        .execute();
+      await gravarItens(tx, "pedido_item", "pedido_id", id, s.tenantId, entrada, totais);
+      await historico(tx, s.tenantId, id, null, "aberto", s.usuarioId);
+      return detalhe(tx, s.tenantId, "pedido", id);
+    });
+    return c.json(r, 201);
+  });
+
+  rota("GET", "/v1/pedidos", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const status = c.req.query("status");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      let q = tx.selectFrom("pedido as p").leftJoin("cliente as cl", "cl.id", "p.cliente_id").leftJoin("usuario as u", "u.id", "p.vendedor_id").select(["p.id", "p.numero", "p.status", "p.total", "p.entrega", "p.previsto_para", "p.momento", "p.venda_id", "p.orcamento_id", "cl.nome as cliente", "u.nome as vendedor"]).where("p.tenant_id", "=", s.tenantId).where("p.loja_id", "=", loja).where("p.apagado_em", "is", null);
+      if (status) q = q.where("p.status", "=", status);
+      return q.orderBy("p.momento", "desc").limit(300).execute();
+    });
+    return c.json(r.map((p) => ({ ...p, entrega: p.entrega === 1 })));
+  });
+
+  rota("GET", "/v1/pedidos/:id", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const r = await a.emTenant(s.tenantId, (tx) => detalhe(tx, s.tenantId, "pedido", idDaRota(c)));
+    if (!r) throw naoEncontrado("Pedido");
+    return c.json(r);
+  });
+
+  rota("POST", "/v1/pedidos/:id/status", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ para: z.enum(["aberto", "em_separacao", "pronto", "entregue", "cancelado"]), motivo: z.string().max(200).optional() }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const p = await tx.selectFrom("pedido").select(["status", "loja_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Pedido");
+      exigirTela(s.acesso, "pedidos", p.loja_id);
+      if (!transicaoValida(p.status, e.para)) throw new ErroApi(409, "transicao_invalida", `Um pedido ${p.status.replace("_", " ")} não pode ir para ${e.para.replace("_", " ")}.`);
+      if (e.para === "cancelado" && !e.motivo?.trim()) throw new ErroApi(422, "motivo", "Diga o motivo do cancelamento.");
+      const ctl = a.controle();
+      await tx.updateTable("pedido").set({ status: e.para, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc, ...(e.motivo ? { observacao: e.motivo } : {}) }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      await historico(tx, s.tenantId, id, p.status, e.para, s.usuarioId);
+    });
+    return c.json({ id, status: e.para });
+  });
+
+  /** Faturar = gerar a venda com os preços do pedido (mesmas regras do caixa); dinheiro exige caixa aberto. */
+  rota("POST", "/v1/pedidos/:id/faturar", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(
+      c,
+      z.object({
+        pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.min(1), detalhe: z.string().max(100).optional() })).min(1).max(10),
+        crediario: z.object({ parcelas: z.number().int().min(1).max(24), primeiro_vencimento: z.string(), intervalo: z.union([z.literal("mensal"), z.number().int().min(1).max(90)]).default("mensal") }).optional(),
+        cpf_nota: z.string().optional(),
+      }),
+    );
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const p = await tx.selectFrom("pedido").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Pedido");
+      exigirTela(s.acesso, "pedidos", p.loja_id);
+      if (!transicaoValida(p.status, "faturado")) throw new ErroApi(409, "transicao_invalida", "Este pedido não pode ser faturado.");
+      const itens = await tx.selectFrom("pedido_item as i").innerJoin("produto as pr", "pr.id", "i.produto_id").select(["i.produto_id", "i.codigo", "i.descricao", "i.unidade", "i.quantidade", "i.preco_unitario", "i.desconto", "i.total", "pr.controla_estoque"]).where("i.tenant_id", "=", s.tenantId).where("i.pedido_id", "=", id).orderBy("i.ordem").execute();
+      const terminal = terminalLocal();
+      const sessao = await sessaoAberta(tx, s.tenantId, s.usuarioId, p.loja_id, terminal);
+      if (!sessao && e.pagamentos.some((x) => x.forma === "dinheiro")) throw new ErroApi(409, "caixa_fechado", "Para receber em dinheiro, abra o caixa.");
+      // preço e desconto do pedido (congelados); o desconto já foi autorizado quando o pedido foi feito
+      const entrada: (ItemEntrada & { produto: { id: string; codigo: string; descricao: string; unidade: string; controla_estoque: number } })[] = itens.map((i) => ({
+        produto: { id: i.produto_id, codigo: i.codigo, descricao: i.descricao, unidade: i.unidade, controla_estoque: i.controla_estoque },
+        precoUnitario: i.preco_unitario,
+        quantidade: i.quantidade,
+        desconto: i.desconto,
+      }));
+      const vendaId = uuidv7();
+      const venda = await gravarVenda(a, tx, {
+        tenantId: s.tenantId, usuarioId: s.usuarioId, loja: p.loja_id, terminal, sessaoId: sessao?.id ?? null, id: vendaId, itens: entrada, desconto: 0,
+        pagamentos: e.pagamentos, clienteId: p.cliente_id, cpfNota: e.cpf_nota?.replace(/\D/g, "") || null, crediario: e.crediario, origem: { tipo: "pedido", id },
+      });
+      const ctl = a.controle();
+      await tx.updateTable("pedido").set({ status: "faturado", venda_id: vendaId, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      await historico(tx, s.tenantId, id, p.status, "faturado", s.usuarioId);
+      return venda;
+    });
+    return c.json(r, 201);
+  });
+
+  /** Quanto de cada produto está reservado por pedidos em andamento (para o estoque disponível). */
+  rota("GET", "/v1/estoque/reservas", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = c.req.query("loja") ?? s.acesso.lojas[0];
+    if (!loja) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
+    const r = await a.emTenant(s.tenantId, (tx) => reservas(tx, s.tenantId, loja));
+    return c.json(Object.fromEntries(r));
+  });
+}
+
+export async function reservas(tx: Tx, tenantId: string, loja: string): Promise<Map<string, number>> {
+  const r = await tx
+    .selectFrom("pedido_item as i")
+    .innerJoin("pedido as p", "p.id", "i.pedido_id")
+    .select(["i.produto_id", sql<string>`coalesce(sum(i.quantidade), 0)`.as("q")])
+    .where("p.tenant_id", "=", tenantId)
+    .where("p.loja_id", "=", loja)
+    .where("p.status", "in", RESERVA_ESTOQUE as StatusPedido[])
+    .where("p.apagado_em", "is", null)
+    .groupBy("i.produto_id")
+    .execute();
+  return new Map(r.map((x) => [x.produto_id, Number(x.q)]));
+}

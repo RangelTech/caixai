@@ -110,3 +110,25 @@ describe.runIf(!!process.env.PG_URL)("Postgres real: emTenant", () => {
     await pool.end();
   });
 });
+
+describe("migração de colunas novas", () => {
+  it("SQLite: tabela antiga ganha as colunas que faltam", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const nativo = new DatabaseSync(":memory:");
+    // tabela como era numa versão antiga (sem coluna nova)
+    nativo.exec(`CREATE TABLE "categoria" ("id" text PRIMARY KEY, "tenant_id" text NOT NULL, "nome" text NOT NULL)`);
+    const { migrarSqlite } = await import("../src/sqlite.js");
+    migrarSqlite(nativo as never);
+    migrarSqlite(nativo as never); // idempotente
+    const cols = (nativo.prepare(`PRAGMA table_info("categoria")`).all() as { name: string }[]).map((c) => c.name);
+    expect(cols).toEqual(expect.arrayContaining(["ordem", "versao", "sinc", "apagado_em"]));
+  });
+  it("Postgres: ADD COLUMN IF NOT EXISTS em tabela antiga", async () => {
+    const pgl = new PGlite();
+    await pgl.exec(`CREATE TABLE "categoria" ("id" uuid PRIMARY KEY, "tenant_id" uuid NOT NULL, "nome" text NOT NULL)`);
+    for (const s of gerarDdl("postgres")) await pgl.exec(s);
+    const r = await pgl.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'categoria'`);
+    expect(r.rows.map((x) => x.column_name)).toEqual(expect.arrayContaining(["ordem", "versao", "sinc"]));
+    await pgl.close();
+  });
+});

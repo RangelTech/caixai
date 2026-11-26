@@ -27,7 +27,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { conferirSenha } from "../seguranca.js";
 import { auditar } from "../servicos/empresa.js";
 import { emAbertoPorCliente, sessaoAberta as sessaoAbertaDe } from "../servicos/caixa.js";
-import { detalheVenda } from "../servicos/vendas.js";
+import { detalheVenda, gravarVenda } from "../servicos/vendas.js";
 import { palavrasDaBusca } from "./cadastros.js";
 
 /** Desconto acima disto (em % do subtotal) pede autorização de quem tem a tela "Autorizações do caixa". */
@@ -268,72 +268,22 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
         return { produto: p, precoUnitario: p.preco, quantidade, ...(i.desconto ? { desconto: i.desconto } : {}) };
       });
 
-      let totais;
-      let pagto;
-      try {
-        totais = calcularVenda(entrada, e.desconto);
-        pagto = conferirPagamentos(totais.total, e.pagamentos);
-      } catch (err) {
-        return erroVenda(err);
-      }
-      const autorizadoPor = exigeAutorizacaoDesconto(totais, TETO_DESCONTO_PB) ? await autorizar(tx, s, loja, e.autorizacao, "Desconto acima de 10%") : null;
-
-      const valorCrediario = e.pagamentos.filter((p) => p.forma === "crediario").reduce((x, p) => x + p.valor, 0);
-      let parcelas: ReturnType<typeof parcelasCrediario> = [];
-      if (valorCrediario > 0) {
-        if (!e.cliente_id) throw new ErroApi(422, "cliente_obrigatorio", "Crediário precisa de um cliente.");
-        if (!e.crediario) throw new ErroApi(422, "parcelas", "Informe as parcelas do crediário.");
-        const cli = await tx.selectFrom("cliente").select(["id", "limite_credito", "bloqueado"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.cliente_id).where("apagado_em", "is", null).executeTakeFirst();
-        if (!cli) throw new ErroApi(422, "cliente_inexistente", "Cliente não encontrado.");
-        const aberto = (await emAbertoPorCliente(tx, s.tenantId, [cli.id])).get(cli.id) ?? 0;
-        const recusa = conferirCrediario({ bloqueado: cli.bloqueado === 1, limite: cli.limite_credito, emAberto: aberto }, valorCrediario);
-        if (recusa) throw new ErroApi(422, "crediario_recusado", recusa);
-        try {
-          parcelas = parcelasCrediario(valorCrediario, e.crediario.parcelas, e.crediario.primeiro_vencimento, e.crediario.intervalo);
-        } catch (err) {
-          return erroVenda(err);
-        }
-      } else if (e.cliente_id) {
-        const cli = await tx.selectFrom("cliente").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.cliente_id).executeTakeFirst();
-        if (!cli) throw new ErroApi(422, "cliente_inexistente", "Cliente não encontrado.");
-      }
-
-      const terminal = terminalLocal();
-      let qNumero = tx.selectFrom("venda").select(sql<string>`coalesce(max(numero), 0)`.as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja);
-      qNumero = terminal ? qNumero.where("terminal_id", "=", terminal) : qNumero.where("terminal_id", "is", null);
-      const numero = Number((await qNumero.executeTakeFirst())?.n ?? 0) + 1;
-      const agora = a.agora();
-
-      await tx
-        .insertInto("venda")
-        .values({
-          id: e.id, tenant_id: s.tenantId, loja_id: loja, sessao_id: sessao.id, terminal_id: terminal, numero, operador_id: s.usuarioId, cliente_id: e.cliente_id ?? null,
-          status: "concluida", subtotal: totais.subtotal, desconto: totais.descontoTotal, total: totais.total, troco: pagto.troco, cpf_nota: e.cpf_nota || null,
-          autorizado_por: autorizadoPor, momento: agora, cancelada_em: null, cancelada_por: null, motivo_cancelamento: null, ...a.controle(),
-        })
-        .execute();
-      for (const [n, it] of entrada.entries()) {
-        const calc = totais.itens[n]!;
-        await tx
-          .insertInto("venda_item")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, venda_id: e.id, ordem: n + 1, produto_id: it.produto.id, codigo: it.produto.codigo, descricao: it.produto.descricao, unidade: it.produto.unidade, quantidade: it.quantidade, preco_unitario: it.precoUnitario, desconto: calc.descontoItem + calc.descontoRateado, total: calc.total, ...a.controle() })
-          .execute();
-        if (it.produto.controla_estoque === 1) {
-          await tx
-            .insertInto("estoque_mov")
-            .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, produto_id: it.produto.id, tipo: "venda", quantidade: -it.quantidade, custo_unitario: null, origem_tipo: "venda", origem_id: e.id, motivo: null, usuario_id: s.usuarioId, momento: agora, ...a.controle() })
-            .execute();
-        }
-      }
-      for (const p of e.pagamentos) await tx.insertInto("pagamento").values({ id: uuidv7(), tenant_id: s.tenantId, venda_id: e.id, forma: p.forma, valor: p.valor, detalhe: p.detalhe ?? null, ...a.controle() }).execute();
-      for (const p of parcelas) {
-        await tx
-          .insertInto("titulo_receber")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, cliente_id: e.cliente_id!, origem_tipo: "venda", origem_id: e.id, parcela: p.numero, parcelas: parcelas.length, vencimento: p.vencimento, valor: p.valor, status: "aberto", momento: agora, ...a.controle() })
-          .execute();
-      }
-      if (autorizadoPor) await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "pdv", acao: "desconto_autorizado", entidade: "venda", entidadeId: e.id, autorizadoPor, depois: { desconto: totais.descontoTotal } });
-      return { venda: (await detalheVenda(tx, s.tenantId, e.id))!, nova: true };
+      const venda = await gravarVenda(a, tx, {
+        tenantId: s.tenantId,
+        usuarioId: s.usuarioId,
+        loja,
+        terminal: terminalLocal(),
+        sessaoId: sessao.id,
+        id: e.id,
+        itens: entrada,
+        desconto: e.desconto,
+        pagamentos: e.pagamentos,
+        clienteId: e.cliente_id ?? null,
+        cpfNota: e.cpf_nota || null,
+        crediario: e.crediario,
+        autorizarDesconto: (t) => (exigeAutorizacaoDesconto(t, TETO_DESCONTO_PB) ? autorizar(tx, s, loja, e.autorizacao, "Desconto acima de 10%") : Promise.resolve(null)),
+      });
+      return { venda, nova: true };
     });
     return c.json(r.venda, r.nova ? 201 : 200);
   });

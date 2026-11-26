@@ -6,6 +6,7 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { palavrasDaBusca } from "./cadastros.js";
+import { reservas } from "./comercial.js";
 
 /** Saldo de cada produto numa loja = soma dos movimentos (spec 67 §4). */
 export async function saldos(tx: Tx, tenantId: string, lojaId: string, produtoIds?: readonly string[]): Promise<Map<string, number>> {
@@ -48,9 +49,11 @@ export function registrarEstoque({ a, rota, corpo }: Contexto) {
       for (const p of palavras) q = q.where("busca", "like", `%${p}%`);
       const produtos = await q.orderBy("descricao").limit(500).execute();
       const sal = await saldos(tx, s.tenantId, loja, produtos.map((p) => p.id));
+      const res = await reservas(tx, s.tenantId, loja);
       return produtos.map((p) => {
         const saldo = sal.get(p.id) ?? 0;
-        return { ...p, por_peso: p.por_peso === 1, saldo, abaixo_minimo: p.estoque_minimo !== null && saldo < p.estoque_minimo };
+        const reservado = res.get(p.id) ?? 0;
+        return { ...p, por_peso: p.por_peso === 1, saldo, reservado, disponivel: saldo - reservado, abaixo_minimo: p.estoque_minimo !== null && saldo < p.estoque_minimo };
       });
     });
     return c.json(soAbaixo ? r.filter((p) => p.abaixo_minimo) : r);

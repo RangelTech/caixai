@@ -1,4 +1,9 @@
-import type { Tx } from "@caixai/db";
+import { ErroVenda, calcularVenda, conferirCrediario, conferirPagamentos, parcelasCrediario, uuidv7, type Forma, type ItemEntrada, type Totais } from "@caixai/core";
+import type { Armazem, Tx } from "@caixai/db";
+import { sql } from "kysely";
+import { ErroApi } from "../erros.js";
+import { emAbertoPorCliente } from "./caixa.js";
+import { auditar } from "./empresa.js";
 
 /** Venda completa (itens, pagamentos, parcelas, operador, cliente) para tela, cupom e nota. */
 export async function detalheVenda(tx: Tx, tenantId: string, id: string) {
@@ -11,4 +16,104 @@ export async function detalheVenda(tx: Tx, tenantId: string, id: string) {
   const cliente = v.cliente_id ? await tx.selectFrom("cliente").select(["nome", "documento"]).where("id", "=", v.cliente_id).executeTakeFirst() : undefined;
   const { versao: _v, sinc: _s, origem: _o, apagado_em: _a, ...limpo } = v;
   return { ...limpo, operador: operador?.nome ?? null, cliente: cliente ?? null, itens, pagamentos, titulos };
+}
+
+export interface ItemVenda extends ItemEntrada {
+  produto: { id: string; codigo: string; descricao: string; unidade: string; controla_estoque: number };
+}
+
+export interface NovaVenda {
+  tenantId: string;
+  usuarioId: string;
+  loja: string;
+  terminal: string | null;
+  sessaoId: string | null;
+  id: string;
+  itens: ItemVenda[];
+  desconto: number;
+  pagamentos: { forma: Forma; valor: number; detalhe?: string | undefined }[];
+  clienteId: string | null;
+  cpfNota: string | null;
+  crediario?: { parcelas: number; primeiro_vencimento: string; intervalo: "mensal" | number } | undefined;
+  /** Chamado com os totais: devolve quem autorizou o desconto (ou null), ou lança se faltar autorização. */
+  autorizarDesconto?: (t: Totais) => Promise<string | null>;
+  /** De onde veio (pedido), para a trilha orçamento → pedido → venda → nota. */
+  origem?: { tipo: "pedido"; id: string };
+}
+
+const erroVenda = (e: unknown): never => {
+  if (e instanceof ErroVenda) throw new ErroApi(422, e.codigo, e.message);
+  throw e;
+};
+
+/**
+ * Grava uma venda com todas as regras (totais, pagamentos, crediário, estoque, títulos).
+ * Única porta de entrada: o caixa e o faturamento de pedido passam por aqui.
+ */
+export async function gravarVenda(a: Armazem, tx: Tx, n: NovaVenda) {
+  let totais: Totais;
+  let pagto: { troco: number };
+  try {
+    totais = calcularVenda(n.itens, n.desconto);
+    pagto = conferirPagamentos(totais.total, n.pagamentos);
+  } catch (err) {
+    return erroVenda(err);
+  }
+  const autorizadoPor = n.autorizarDesconto ? await n.autorizarDesconto(totais) : null;
+
+  const valorCrediario = n.pagamentos.filter((p) => p.forma === "crediario").reduce((x, p) => x + p.valor, 0);
+  let parcelas: ReturnType<typeof parcelasCrediario> = [];
+  if (valorCrediario > 0) {
+    if (!n.clienteId) throw new ErroApi(422, "cliente_obrigatorio", "Crediário precisa de um cliente.");
+    if (!n.crediario) throw new ErroApi(422, "parcelas", "Informe as parcelas do crediário.");
+    const cli = await tx.selectFrom("cliente").select(["id", "limite_credito", "bloqueado"]).where("tenant_id", "=", n.tenantId).where("id", "=", n.clienteId).where("apagado_em", "is", null).executeTakeFirst();
+    if (!cli) throw new ErroApi(422, "cliente_inexistente", "Cliente não encontrado.");
+    const aberto = (await emAbertoPorCliente(tx, n.tenantId, [cli.id])).get(cli.id) ?? 0;
+    const recusa = conferirCrediario({ bloqueado: cli.bloqueado === 1, limite: cli.limite_credito, emAberto: aberto }, valorCrediario);
+    if (recusa) throw new ErroApi(422, "crediario_recusado", recusa);
+    try {
+      parcelas = parcelasCrediario(valorCrediario, n.crediario.parcelas, n.crediario.primeiro_vencimento, n.crediario.intervalo);
+    } catch (err) {
+      return erroVenda(err);
+    }
+  } else if (n.clienteId) {
+    const cli = await tx.selectFrom("cliente").select("id").where("tenant_id", "=", n.tenantId).where("id", "=", n.clienteId).executeTakeFirst();
+    if (!cli) throw new ErroApi(422, "cliente_inexistente", "Cliente não encontrado.");
+  }
+
+  let qNumero = tx.selectFrom("venda").select(sql<string>`coalesce(max(numero), 0)`.as("n")).where("tenant_id", "=", n.tenantId).where("loja_id", "=", n.loja);
+  qNumero = n.terminal ? qNumero.where("terminal_id", "=", n.terminal) : qNumero.where("terminal_id", "is", null);
+  const numero = Number((await qNumero.executeTakeFirst())?.n ?? 0) + 1;
+  const agora = a.agora();
+
+  await tx
+    .insertInto("venda")
+    .values({
+      id: n.id, tenant_id: n.tenantId, loja_id: n.loja, sessao_id: n.sessaoId, terminal_id: n.terminal, numero, operador_id: n.usuarioId, cliente_id: n.clienteId,
+      status: "concluida", subtotal: totais.subtotal, desconto: totais.descontoTotal, total: totais.total, troco: pagto.troco, cpf_nota: n.cpfNota,
+      autorizado_por: autorizadoPor, momento: agora, cancelada_em: null, cancelada_por: null, motivo_cancelamento: null, ...a.controle(),
+    })
+    .execute();
+  for (const [i, it] of n.itens.entries()) {
+    const calc = totais.itens[i]!;
+    await tx
+      .insertInto("venda_item")
+      .values({ id: uuidv7(), tenant_id: n.tenantId, venda_id: n.id, ordem: i + 1, produto_id: it.produto.id, codigo: it.produto.codigo, descricao: it.produto.descricao, unidade: it.produto.unidade, quantidade: it.quantidade, preco_unitario: it.precoUnitario, desconto: calc.descontoItem + calc.descontoRateado, total: calc.total, ...a.controle() })
+      .execute();
+    if (it.produto.controla_estoque === 1) {
+      await tx
+        .insertInto("estoque_mov")
+        .values({ id: uuidv7(), tenant_id: n.tenantId, loja_id: n.loja, produto_id: it.produto.id, tipo: "venda", quantidade: -it.quantidade, custo_unitario: null, origem_tipo: n.origem?.tipo ?? "venda", origem_id: n.id, motivo: null, usuario_id: n.usuarioId, momento: agora, ...a.controle() })
+        .execute();
+    }
+  }
+  for (const p of n.pagamentos) await tx.insertInto("pagamento").values({ id: uuidv7(), tenant_id: n.tenantId, venda_id: n.id, forma: p.forma, valor: p.valor, detalhe: p.detalhe ?? null, ...a.controle() }).execute();
+  for (const p of parcelas) {
+    await tx
+      .insertInto("titulo_receber")
+      .values({ id: uuidv7(), tenant_id: n.tenantId, loja_id: n.loja, cliente_id: n.clienteId!, origem_tipo: "venda", origem_id: n.id, parcela: p.numero, parcelas: parcelas.length, vencimento: p.vencimento, valor: p.valor, status: "aberto", momento: agora, ...a.controle() })
+      .execute();
+  }
+  if (autorizadoPor) await auditar(a, tx, { tenantId: n.tenantId, usuarioId: n.usuarioId, lojaId: n.loja, tela: "pdv", acao: "desconto_autorizado", entidade: "venda", entidadeId: n.id, autorizadoPor, depois: { desconto: totais.descontoTotal } });
+  return (await detalheVenda(tx, n.tenantId, n.id))!;
 }

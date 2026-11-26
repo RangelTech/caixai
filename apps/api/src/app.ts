@@ -11,6 +11,7 @@ import { conferirSenha, gerarToken, hashSenha, hashToken, tenantDoToken, validar
 import type { Contexto, Env, Guarda, Sessao } from "./contexto.js";
 import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
+import { registrarComercial } from "./rotas/comercial.js";
 import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
 import { registrarReceber } from "./rotas/receber.js";
@@ -563,6 +564,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarEstoque(ctx);
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id
   registrarReceber(ctx);
+  registrarComercial(ctx);
   registrarPdv(ctx);
   registrarImpressao(ctx);
 

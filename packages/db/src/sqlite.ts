@@ -1,6 +1,6 @@
 import { Kysely, SqliteDialect, type SqliteDatabase, type SqliteStatement } from "kysely";
 import { gerarDdl } from "./ddl.js";
-import type { Banco } from "./esquema.js";
+import { ESQUEMA, colunasDe, type Banco, type NomeTabela } from "./esquema.js";
 
 /**
  * Banco local do instalado. Aceita o `node:sqlite` (Node 24, testes e desenvolvimento)
@@ -49,7 +49,21 @@ export function prepararSqlite(db: SqliteNativo): void {
 }
 
 export function migrarSqlite(db: SqliteNativo): void {
-  for (const sql of gerarDdl("sqlite")) db.exec(sql);
+  const ddl = gerarDdl("sqlite");
+  // índices por último: em tabela antiga, a coluna do índice só existe depois do ADD COLUMN abaixo
+  for (const sql of ddl.filter((x) => !x.startsWith("CREATE INDEX"))) db.exec(sql);
+  // SQLite não tem ADD COLUMN IF NOT EXISTS: compara com o que a tabela tem e acrescenta o que falta
+  for (const nome of Object.keys(ESQUEMA) as NomeTabela[]) {
+    const existentes = new Set((db.prepare(`PRAGMA table_info("${nome}")`).all() as { name: string }[]).map((c) => c.name));
+    for (const [col, def] of Object.entries(colunasDe(nome))) {
+      if (existentes.has(col)) continue;
+      const tipo = def.tipo === "inteiro" || def.tipo === "momento" || def.tipo === "booleano" ? "integer" : "text";
+      // coluna NOT NULL sem padrão não pode ser acrescentada no SQLite: entra anulável (a API sempre preenche)
+      const padrao = def.padrao !== undefined ? ` DEFAULT ${typeof def.padrao === "number" ? def.padrao : `'${def.padrao}'`}` : "";
+      db.exec(`ALTER TABLE "${nome}" ADD COLUMN "${col}" ${tipo}${padrao}`);
+    }
+  }
+  for (const sql of ddl.filter((x) => x.startsWith("CREATE INDEX"))) db.exec(sql);
 }
 
 export function kyselySqlite(db: SqliteNativo): Kysely<Banco> {

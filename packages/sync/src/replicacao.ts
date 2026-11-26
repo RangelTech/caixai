@@ -1,4 +1,4 @@
-import { validarMovimento, type Tela } from "@caixai/core";
+import { STATUS_PEDIDO, validarMovimento, type Tela } from "@caixai/core";
 import type { NomeTabela } from "@caixai/db";
 
 /**
@@ -42,6 +42,11 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   pagamento: { tela: "pdv", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 ? null : "Pagamento inválido.") },
   titulo_receber: { tela: "pdv", sobe: true },
   impressora: { tela: "perifericos", sobe: true },
+  orcamento: { tela: "pedidos", sobe: true },
+  orcamento_item: { tela: "pedidos", sobe: true },
+  pedido: { tela: "pedidos", sobe: true, validar: (d) => (STATUS_PEDIDO.includes(String(d.status) as never) ? null : "Status de pedido inválido.") },
+  pedido_item: { tela: "pedidos", sobe: true },
+  pedido_status_hist: { tela: "pedidos", sobe: true, imutavel: true },
   baixa: { tela: "contas_receber", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 && Number(d.total_recebido) >= Number(d.valor) ? null : "Recebimento inválido.") },
 };
 
@@ -49,7 +54,8 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
 export const ORDEM_TABELAS: NomeTabela[] = [
   "loja", "perfil", "perfil_tela", "usuario", "usuario_perfil", "usuario_loja", "terminal",
   "categoria", "produto", "produto_codigo", "cliente", "fornecedor", "estoque_mov",
-  "caixa_sessao", "caixa_mov", "venda", "venda_item", "pagamento", "titulo_receber", "impressora", "baixa",
+  "caixa_sessao", "caixa_mov", "venda", "venda_item", "pagamento", "titulo_receber", "impressora",
+  "orcamento", "orcamento_item", "pedido", "pedido_item", "pedido_status_hist", "baixa",
 ];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {

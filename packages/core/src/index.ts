@@ -7,3 +7,4 @@ export * from "./permissoes/acesso.js";
 export * from "./cadastro.js";
 export * from "./venda.js";
 export * from "./receber.js";
+export * from "./pedido.js";
