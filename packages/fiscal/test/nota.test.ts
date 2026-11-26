@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import {
+  NOME_HOMOLOGACAO,
+  TEXTO_HOMOLOGACAO,
+  assinarXml,
+  assinaturaConfere,
+  autorizar,
+  certificadoDeTeste,
+  chaveValida,
+  envelope,
+  gerarNota,
+  lerPfx,
+  statusServico,
+  urlServico,
+  valorTag,
+  type DadosNota,
+  type Transporte,
+} from "../src/index.js";
+
+const pfx = certificadoDeTeste();
+const cert = lerPfx(pfx, "teste");
+
+const emitente: DadosNota["emitente"] = {
+  cnpj: "65.505.647/0001-10",
+  razao: "Padaria São João & Filhos Ltda",
+  fantasia: "Padaria São João",
+  ie: "10.123.456-7",
+  regime: "simples",
+  endereco: { logradouro: "Av. Rio Grande do Sul", numero: "343", complemento: "Sala 03", bairro: "Setor Campinas", cMun: "5208707", municipio: "Goiânia", uf: "GO", cep: "74.520-070", fone: "(62) 98418-1172" },
+};
+const refri = { codigo: "7894900011517", descricao: "Refrigerante <lata> 350ml", gtin: "7894900011517", unidade: "un", entrada: { ncm: "22021000", cest: "0300700", origem: 0, quantidade: 2000, valor_unitario: 550, perfil: { icms: "st_anterior" as const, pis_cofins: "monofasico" as const } } };
+const pao = { codigo: "P01", descricao: "Pão francês", unidade: "kg", entrada: { ncm: "19052090", origem: 0, quantidade: 350, valor_unitario: 1690, perfil: { icms: "tributado" as const, aliq_icms_bp: 1900, pis_cofins: "tributado" as const } } };
+
+const nfce = (extra: Partial<DadosNota> = {}): DadosNota => ({
+  ambiente: 2,
+  modelo: 65,
+  serie: 1,
+  numero: 42,
+  cNF: 12345678,
+  dhEmi: "2026-11-26T16:50:00-03:00",
+  emitente,
+  itens: [refri, pao],
+  pagamentos: [{ tPag: "01", valor: 2000 }],
+  ...extra,
+});
+
+describe("certificado", () => {
+  it("abre o pfx e acha o CNPJ do titular", () => {
+    expect(cert.cnpj).toBe("65505647000110");
+    expect(cert.certBase64.length).toBeGreaterThan(100);
+    expect(() => lerPfx(pfx, "errada")).toThrow(/senha errada/);
+  });
+});
+
+describe("XML da NFC-e", () => {
+  const n = gerarNota(nfce());
+  it("monta chave, totais e troco", () => {
+    expect(chaveValida(n.chave)).toBe(true);
+    expect(n.chave.slice(20, 22)).toBe("65");
+    // 2 x 5,50 + 0,350 x 16,90 = 11,00 + 5,92 (5,915 arredonda para cima) = 16,92
+    expect(n.calculo.totais.vNF).toBe(1692);
+    expect(n.troco).toBe(308);
+    expect(n.xml).toContain(`<infNFe Id="NFe${n.chave}" versao="4.00">`);
+    expect(n.xml).toContain("<vNF>16.92</vNF>");
+    expect(n.xml).toContain("<vTroco>3.08</vTroco>");
+  });
+
+  it("segue o leiaute: homologação no 1º item, escape, acento fora, CSOSN, GTIN", () => {
+    expect(valorTag(n.xml, "xProd")).toBe(TEXTO_HOMOLOGACAO);
+    expect(n.xml).toContain("<xProd>Pao frances</xProd>");
+    expect(n.xml).toContain("<xNome>Padaria Sao Joao &amp; Filhos Ltda</xNome>");
+    expect(n.xml).toContain("<ICMSSN500><orig>0</orig><CSOSN>500</CSOSN></ICMSSN500>");
+    expect(n.xml).toContain("<ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102>");
+    expect(n.xml).toContain("<PISNT><CST>04</CST></PISNT>");
+    expect(n.xml).toContain("<cEAN>SEM GTIN</cEAN>");
+    expect(n.xml).toContain("<qCom>0.3500</qCom><vUnCom>16.90</vUnCom><vProd>5.92</vProd>");
+    expect(n.xml).toContain("<tpImp>4</tpImp>");
+    expect(n.xml).toContain("<indPres>1</indPres><indIntermed>0</indIntermed>");
+    expect(n.xml).toContain("<IE>101234567</IE><CRT>1</CRT>");
+    expect(n.xml).not.toMatch(/>\s+</);
+    // ordem do ide
+    const ide = valorTag(n.xml, "ide")!;
+    const ordem = ["cUF", "cNF", "natOp", "mod", "serie", "nNF", "dhEmi", "tpNF", "idDest", "cMunFG", "tpImp", "tpEmis", "cDV", "tpAmb", "finNFe", "indFinal", "indPres"];
+    expect(ordem.map((t) => ide.indexOf(`<${t}>`))).toEqual([...ordem.map((t) => ide.indexOf(`<${t}>`))].sort((a, b) => a - b));
+  });
+
+  it("cartão e Pix levam o grupo card; pagamento curto é recusado", () => {
+    expect(gerarNota(nfce({ pagamentos: [{ tPag: "17", valor: 1692 }] })).xml).toContain("<tPag>17</tPag><vPag>16.92</vPag><card><tpIntegra>2</tpIntegra></card>");
+    expect(() => gerarNota(nfce({ pagamentos: [{ tPag: "01", valor: 100 }] }))).toThrow(/não cobrem/);
+  });
+
+  it("contingência offline exige justificativa e marca tpEmis 9 na chave", () => {
+    expect(() => gerarNota(nfce({ tpEmis: 9 }))).toThrow(/justificativa/);
+    const c = gerarNota(nfce({ tpEmis: 9, contingencia: { dhCont: "2026-11-26T16:49:00-03:00", xJust: "Sem internet na loja no momento da venda" } }));
+    expect(c.chave[34]).toBe("9");
+    expect(c.xml).toContain("<dhCont>2026-11-26T16:49:00-03:00</dhCont><xJust>Sem internet na loja no momento da venda</xJust>");
+  });
+
+  it("NFC-e não sai para fora do estado e NF-e exige destinatário", () => {
+    expect(() => gerarNota(nfce({ destino: "interestadual" }))).toThrow(/dentro do estado/);
+    expect(() => gerarNota(nfce({ modelo: 55 }))).toThrow(/destinatário/);
+  });
+});
+
+describe("XML da NF-e", () => {
+  it("leva destinatário com texto de homologação, dhSaiEnt e regime normal", () => {
+    const n = gerarNota(
+      nfce({
+        modelo: 55,
+        emitente: { ...emitente, regime: "presumido" },
+        destinatario: { cnpj: "11222333000181", nome: "Mercado Bom Preço", indIEDest: 9, endereco: emitente.endereco },
+        itens: [pao],
+        pagamentos: [{ tPag: "15", valor: 592 }],
+        respTec: { cnpj: "65505647000110", contato: "Lucas", email: "contato@rangeltech.net", fone: "62984181172" },
+      }),
+    );
+    expect(n.xml).toContain(`<dest><CNPJ>11222333000181</CNPJ><xNome>${NOME_HOMOLOGACAO}</xNome><enderDest>`);
+    expect(n.xml).toContain("<dhSaiEnt>");
+    expect(n.xml).toContain("<ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>5.92</vBC><pICMS>19.00</pICMS><vICMS>1.12</vICMS></ICMS00>");
+    expect(n.xml).toContain("<PISAliq><CST>01</CST>");
+    expect(n.xml).toContain("<infRespTec><CNPJ>65505647000110</CNPJ>");
+    expect(n.xml).toContain("<tpImp>1</tpImp>");
+  });
+});
+
+describe("assinatura", () => {
+  it("assina o infNFe e a assinatura confere; alterar o XML quebra", () => {
+    const { xml } = gerarNota(nfce());
+    const ass = assinarXml(xml, "infNFe", cert);
+    expect(ass).toMatch(/<\/infNFe><Signature xmlns="http:\/\/www.w3.org\/2000\/09\/xmldsig#">/);
+    expect(ass).toContain('<Reference URI="#NFe');
+    expect(ass).toContain(`<X509Certificate>${cert.certBase64}</X509Certificate>`);
+    expect(assinaturaConfere(ass)).toBe(true);
+    expect(assinaturaConfere(ass.replace("<vNF>16.92</vNF>", "<vNF>1.00</vNF>"))).toBe(false);
+  });
+});
+
+describe("SEFAZ (transporte falso)", () => {
+  it("endereços e envelope", () => {
+    expect(urlServico("GO", 2, "NFeStatusServico4")).toBe("https://homolog.sefaz.go.gov.br/nfe/services/NFeStatusServico4");
+    expect(urlServico("TO", 2, "NFeAutorizacao4")).toBe("https://nfe-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx");
+    expect(envelope("NFeStatusServico4", "<x/>")).toContain('<nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeStatusServico4"><x/></nfeDadosMsg>');
+  });
+
+  it("status e autorização leem a resposta", async () => {
+    const pedidos: string[] = [];
+    const falso = (resp: string): Transporte => async (url, soap) => (pedidos.push(url + " " + soap), resp);
+    const s = await statusServico({ uf: "GO", ambiente: 2, cert, transporte: falso("<soap:Envelope><retConsStatServ><cStat>107</cStat><xMotivo>Servico em Operacao</xMotivo></retConsStatServ></soap:Envelope>") });
+    expect(s).toMatchObject({ cStat: "107", xMotivo: "Servico em Operacao" });
+    expect(pedidos[0]).toContain("<tpAmb>2</tpAmb><cUF>52</cUF><xServ>STATUS</xServ>");
+
+    const { xml, chave } = gerarNota(nfce());
+    const ass = assinarXml(xml, "infNFe", cert);
+    const prot = `<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><chNFe>${chave}</chNFe><nProt>152260000000001</nProt><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>`;
+    const a = await autorizar({ uf: "GO", ambiente: 2, cert, transporte: falso(`<Envelope><retEnviNFe><cStat>104</cStat><xMotivo>Lote processado</xMotivo>${prot}</retEnviNFe></Envelope>`) }, ass, 1);
+    expect(a).toMatchObject({ autorizada: true, cStat: "100", protocolo: "152260000000001" });
+    expect(a.nfeProc).toContain("<nfeProc");
+    expect(a.nfeProc).toContain(prot);
+    expect(pedidos[1]).toContain("<idLote>1</idLote><indSinc>1</indSinc><NFe");
+
+    const rej = await autorizar({ uf: "GO", ambiente: 2, cert, transporte: falso("<Envelope><retEnviNFe><cStat>225</cStat><xMotivo>Rejeicao: Falha no Schema XML</xMotivo></retEnviNFe></Envelope>") }, ass, 2);
+    expect(rej).toMatchObject({ autorizada: false, cStat: "225", nfeProc: null });
+  });
+});

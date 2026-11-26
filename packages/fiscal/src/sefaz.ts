@@ -1,0 +1,128 @@
+/**
+ * Conversa direta com os web services da SEFAZ (SOAP 1.2 + TLS mútuo com o A1 do emitente).
+ */
+import https from "node:https";
+import tls from "node:tls";
+import { CODIGO_UF } from "./chave.js";
+import type { CertificadoA1 } from "./certificado.js";
+import { NS_NFE } from "./xml.js";
+
+export type Servico = "NFeStatusServico4" | "NFeAutorizacao4" | "NFeRetAutorizacao4" | "NFeConsultaProtocolo4" | "NFeRecepcaoEvento4" | "NFeInutilizacao4";
+
+/** Autorizadoras com endereço próprio; as demais UFs usam SVRS. Ampliar conforme os clientes chegarem. */
+const HOSTS: Record<string, { homologacao: string; producao: string }> = {
+  GO: { homologacao: "https://homolog.sefaz.go.gov.br/nfe/services", producao: "https://nfe.sefaz.go.gov.br/nfe/services" },
+  SVRS: { homologacao: "https://nfe-homologacao.svrs.rs.gov.br/ws", producao: "https://nfe.svrs.rs.gov.br/ws" },
+};
+const CAMINHO_SVRS: Record<Servico, string> = {
+  NFeStatusServico4: "NfeStatusServico/NfeStatusServico4.asmx",
+  NFeAutorizacao4: "NfeAutorizacao/NFeAutorizacao4.asmx",
+  NFeRetAutorizacao4: "NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+  NFeConsultaProtocolo4: "NfeConsulta/NfeConsulta4.asmx",
+  NFeRecepcaoEvento4: "recepcaoevento/recepcaoevento4.asmx",
+  NFeInutilizacao4: "nfeinutilizacao/nfeinutilizacao4.asmx",
+};
+
+export function urlServico(uf: string, ambiente: 1 | 2, servico: Servico): string {
+  const amb = ambiente === 1 ? "producao" : "homologacao";
+  if (HOSTS[uf]) return `${HOSTS[uf][amb]}/${servico}`;
+  return `${HOSTS.SVRS![amb]}/${CAMINHO_SVRS[servico]}`;
+}
+
+export function envelope(servico: Servico, corpo: string): string {
+  return `<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body><nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/${servico}">${corpo}</nfeDadosMsg></soap12:Body></soap12:Envelope>`;
+}
+
+/** Lê o primeiro valor de uma tag (a resposta é pequena e de formato fixo). */
+export function valorTag(xml: string, nome: string): string | null {
+  const m = new RegExp(`<(?:\\w+:)?${nome}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:\\w+:)?${nome}>`).exec(xml);
+  return m ? m[1]! : null;
+}
+
+export interface Transporte {
+  (url: string, soap: string, cert: Pick<CertificadoA1, "pfx" | "senha">): Promise<string>;
+}
+
+/** CAs do sistema + as do Node: a cadeia ICP-Brasil da SEFAZ costuma estar no repositório do Windows/macOS. */
+function cas(): string[] | undefined {
+  const g = (tls as unknown as { getCACertificates?: (t: string) => string[] }).getCACertificates;
+  if (!g) return undefined;
+  try {
+    return [...g("bundled"), ...g("system")];
+  } catch {
+    return undefined;
+  }
+}
+
+export const transporteHttps: Transporte = (url, soap, cert) =>
+  new Promise((ok, falha) => {
+    const ca = cas();
+    const req = https.request(
+      url,
+      {
+        method: "POST",
+        pfx: cert.pfx,
+        passphrase: cert.senha,
+        ...(ca ? { ca } : {}),
+        headers: { "content-type": "application/soap+xml; charset=utf-8", "content-length": Buffer.byteLength(soap) },
+        timeout: 30_000,
+      },
+      (r) => {
+        const partes: Buffer[] = [];
+        r.on("data", (p: Buffer) => partes.push(p));
+        r.on("end", () => {
+          const corpo = Buffer.concat(partes).toString("utf8");
+          if ((r.statusCode ?? 0) >= 400 && !corpo.includes("Envelope")) falha(new Error(`SEFAZ respondeu HTTP ${r.statusCode}`));
+          else ok(corpo);
+        });
+      },
+    );
+    req.on("timeout", () => req.destroy(new Error("SEFAZ não respondeu em 30 s")));
+    req.on("error", (e) => falha(new Error(`falha de conexão com a SEFAZ: ${e.message}`)));
+    req.end(soap);
+  });
+
+export interface ClienteSefaz {
+  uf: string;
+  ambiente: 1 | 2;
+  cert: Pick<CertificadoA1, "pfx" | "senha">;
+  transporte?: Transporte;
+}
+
+async function chamar(c: ClienteSefaz, servico: Servico, corpo: string) {
+  const resp = await (c.transporte ?? transporteHttps)(urlServico(c.uf, c.ambiente, servico), envelope(servico, corpo), c.cert);
+  return resp;
+}
+
+export async function statusServico(c: ClienteSefaz) {
+  const r = await chamar(c, "NFeStatusServico4", `<consStatServ xmlns="${NS_NFE}" versao="4.00"><tpAmb>${c.ambiente}</tpAmb><cUF>${CODIGO_UF[c.uf]}</cUF><xServ>STATUS</xServ></consStatServ>`);
+  return { cStat: valorTag(r, "cStat"), xMotivo: valorTag(r, "xMotivo"), tMed: valorTag(r, "tMed"), bruto: r };
+}
+
+/**
+ * Envia a nota assinada (envio síncrono, um XML por lote). Autorizada = cStat 100 no protNFe;
+ * devolve o nfeProc (NFe + protNFe) pronto para guardar.
+ */
+export async function autorizar(c: ClienteSefaz, nfeAssinada: string, idLote: number) {
+  const semDecl = nfeAssinada.replace(/^<\?xml[^>]*>/, "");
+  const r = await chamar(c, "NFeAutorizacao4", `<enviNFe xmlns="${NS_NFE}" versao="4.00"><idLote>${idLote}</idLote><indSinc>1</indSinc>${semDecl}</enviNFe>`);
+  const prot = /<protNFe[\s\S]*?<\/protNFe>/.exec(r)?.[0] ?? null;
+  const cStatLote = valorTag(r, "cStat");
+  const cStat = prot ? valorTag(prot, "cStat") : cStatLote;
+  const xMotivo = prot ? valorTag(prot, "xMotivo") : valorTag(r, "xMotivo");
+  const autorizada = cStat === "100" || cStat === "150";
+  return {
+    autorizada,
+    cStat,
+    xMotivo,
+    protocolo: prot ? valorTag(prot, "nProt") : null,
+    recibo: valorTag(r, "nRec"),
+    nfeProc: autorizada && prot ? `<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="${NS_NFE}" versao="4.00">${semDecl}${prot}</nfeProc>` : null,
+    bruto: r,
+  };
+}
+
+export async function consultarProtocolo(c: ClienteSefaz, chave: string) {
+  const r = await chamar(c, "NFeConsultaProtocolo4", `<consSitNFe xmlns="${NS_NFE}" versao="4.00"><tpAmb>${c.ambiente}</tpAmb><xServ>CONSULTAR</xServ><chNFe>${chave}</chNFe></consSitNFe>`);
+  return { cStat: valorTag(r, "cStat"), xMotivo: valorTag(r, "xMotivo"), protocolo: valorTag(r, "nProt"), bruto: r };
+}
