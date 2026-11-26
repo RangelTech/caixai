@@ -116,6 +116,13 @@ export const ESQUEMA = {
     },
     unicos: [["token_hash"]],
   },
+  verificador_local: {
+    // só no instalado: permite entrar sem internet com a senha usada da última vez online. Nunca sincroniza.
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, email: c.texto, verificador: c.texto, atualizado_em: c.momento },
+    unicos: [["tenant_id", "email"]],
+  },
   evento_sync: {
     porTenant: true,
     controle: false,

@@ -28,7 +28,17 @@ export interface RotaRegistrada {
   guarda: Guarda;
 }
 
+/** Como o login acha a pessoa e confere a senha. A nuvem usa o índice de login; o instalado, a cópia local. */
+export interface ProvedorLogin {
+  buscar(email: string): Promise<{ tenant_id: string; usuario_id: string; nome: string }[]>;
+  conferir(d: { tenantId: string; usuarioId: string; email: string; senha: string; hashGuardado: string | null }): Promise<boolean>;
+}
+
 export interface OpcoesApp {
+  /** Padrão: login da nuvem (índice de login + senha_hash). */
+  login?: ProvedorLogin;
+  /** Chamado depois de toda gravação bem-sucedida (o instalado usa para sincronizar logo). */
+  aoGravar?: () => void;
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
   permiteCadastro: boolean;
   duracaoSessaoMs?: number;
@@ -51,6 +61,42 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const rotas: RotaRegistrada[] = [];
   const duracao = o.duracaoSessaoMs ?? SETE_DIAS;
   app.onError(tratarErro);
+  if (o.aoGravar) {
+    const aviso = o.aoGravar;
+    app.use(async (c, next) => {
+      await next();
+      if (c.req.method !== "GET" && c.res.status < 400) aviso();
+    });
+  }
+
+  // tentativas de login e PIN: trava 5 min depois de muitos erros (por e-mail ou usuário)
+  const tentativas = new Map<string, { erros: number; ate: number }>();
+  const conferirTrava = (chave: string, max: number) => {
+    const t = tentativas.get(chave);
+    if (t && t.ate > a.agora()) throw new ErroApi(429, "muitas_tentativas", "Muitas tentativas. Espere 5 minutos.");
+    if (t && t.ate <= a.agora() && t.erros >= max) tentativas.delete(chave);
+  };
+  const registrarErro = (chave: string, max: number) => {
+    const t = tentativas.get(chave) ?? { erros: 0, ate: 0 };
+    t.erros++;
+    if (t.erros >= max) t.ate = a.agora() + 5 * 60 * 1000;
+    tentativas.set(chave, t);
+  };
+
+  const loginPadrao: ProvedorLogin = {
+    buscar: (email) =>
+      a.semTenant((tx) =>
+        tx
+          .selectFrom("login_indice as li")
+          .innerJoin("tenant as t", "t.id", "li.tenant_id")
+          .select(["li.tenant_id", "li.usuario_id", "t.nome"])
+          .where("li.email", "=", email)
+          .where("t.ativo", "=", 1)
+          .execute(),
+      ),
+    conferir: (d) => conferirSenha(d.senha, d.hashGuardado),
+  };
+  const provedorLogin = o.login ?? loginPadrao;
 
   async function autenticar(c: Context<Env>): Promise<Sessao> {
     const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
@@ -126,15 +172,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       c,
       z.object({ email: z.email().transform((x) => x.toLowerCase()), senha: z.string(), tenant_id: z.uuid().optional() }),
     );
-    const indices = await a.semTenant((tx) =>
-      tx
-        .selectFrom("login_indice as li")
-        .innerJoin("tenant as t", "t.id", "li.tenant_id")
-        .select(["li.tenant_id", "li.usuario_id", "t.nome"])
-        .where("li.email", "=", e.email)
-        .where("t.ativo", "=", 1)
-        .execute(),
-    );
+    conferirTrava(`email:${e.email}`, 10);
+    const indices = await provedorLogin.buscar(e.email);
     const candidatos = e.tenant_id ? indices.filter((i) => i.tenant_id === e.tenant_id) : indices;
     if (candidatos.length > 1) {
       throw new ErroApi(409, "escolher_empresa", "Este e-mail está em mais de uma empresa. Escolha qual.", candidatos.map((i) => ({ id: i.tenant_id, nome: i.nome })));
@@ -145,10 +184,49 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
           tx.selectFrom("usuario").select(["id", "senha_hash", "ativo"]).where("tenant_id", "=", alvo.tenant_id).where("id", "=", alvo.usuario_id).where("apagado_em", "is", null).executeTakeFirst(),
         )
       : undefined;
-    const ok = await conferirSenha(e.senha, usuario?.senha_hash ?? null);
-    if (!alvo || !usuario || !ok || usuario.ativo !== 1) throw new ErroApi(401, "credenciais", "E-mail ou senha não conferem.");
+    const ok = alvo && usuario
+      ? await provedorLogin.conferir({ tenantId: alvo.tenant_id, usuarioId: usuario.id, email: e.email, senha: e.senha, hashGuardado: usuario.senha_hash })
+      : await conferirSenha(e.senha, null);
+    if (!alvo || !usuario || !ok || usuario.ativo !== 1) {
+      registrarErro(`email:${e.email}`, 10);
+      throw new ErroApi(401, "credenciais", "E-mail ou senha não conferem.");
+    }
+    tentativas.delete(`email:${e.email}`);
     const token = await abrirSessao(alvo.tenant_id, usuario.id, null);
     return c.json({ token, tenant_id: alvo.tenant_id, usuario_id: usuario.id }, 201);
+  });
+
+  // troca rápida de operador no caixa (funciona offline: o pin_hash sincroniza)
+  rota("POST", "/v1/sessoes/pin", { publica: true }, async (c) => {
+    const e = await corpo(c, z.object({ tenant_id: z.uuid(), usuario_id: z.uuid(), pin: z.string().regex(/^\d{4,8}$/, "PIN de 4 a 8 números.") }));
+    const chave = `pin:${e.usuario_id}`;
+    conferirTrava(chave, 5);
+    const u = await a.emTenant(e.tenant_id, (tx) =>
+      tx.selectFrom("usuario").select(["id", "pin_hash", "ativo"]).where("tenant_id", "=", e.tenant_id).where("id", "=", e.usuario_id).where("apagado_em", "is", null).executeTakeFirst(),
+    );
+    const ok = await conferirSenha(e.pin, u?.pin_hash ?? null);
+    if (!u || !ok || u.ativo !== 1) {
+      registrarErro(chave, 5);
+      throw new ErroApi(401, "pin", "PIN não confere.");
+    }
+    tentativas.delete(chave);
+    const token = await abrirSessao(e.tenant_id, u.id, null, 12 * 60 * 60 * 1000);
+    return c.json({ token, tenant_id: e.tenant_id, usuario_id: u.id }, 201);
+  });
+
+  rota("PUT", "/v1/eu/pin", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ pin: z.string().regex(/^\d{4,8}$/, "PIN de 4 a 8 números.") }));
+    if (/^(\d)\1+$/.test(e.pin) || "0123456789".includes(e.pin) || "9876543210".includes(e.pin)) {
+      throw new ErroApi(422, "pin_fraco", "Escolha um PIN menos óbvio (nada de 1111 ou 1234).");
+    }
+    const pinHash = await hashSenha(e.pin);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ctl = a.controle();
+      await tx.updateTable("usuario").set({ pin_hash: pinHash, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, acao: "definir_pin", entidade: "usuario", entidadeId: s.usuarioId });
+    });
+    return c.body(null, 204);
   });
 
   rota("DELETE", "/v1/sessoes/atual", { autenticado: true }, async (c) => {
@@ -161,7 +239,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const s = c.get("sessao");
     const dados = await a.emTenant(s.tenantId, async (tx) => {
       const u = await tx.selectFrom("usuario").select(["id", "nome", "email", "dono"]).where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).executeTakeFirstOrThrow();
-      const t = await tx.selectFrom("tenant").select(["id", "nome", "plano"]).where("id", "=", s.tenantId).executeTakeFirstOrThrow();
+      const t = (await tx.selectFrom("tenant").select(["id", "nome", "plano"]).where("id", "=", s.tenantId).executeTakeFirst()) ?? { id: s.tenantId, nome: "", plano: null };
       return { u, t };
     });
     return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), lojas: s.acesso.lojas });
@@ -313,8 +391,11 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
         await gravarVinculos(tx, s.tenantId, id, e.perfis ?? atuais?.perfis.map((p) => p.id) ?? [], e.lojas ?? [...(atuais?.lojas ?? [])]);
       }
       if (e.ativo === false || e.senha !== undefined) {
-        // desativar ou trocar senha derruba as sessões abertas dessa pessoa
-        await tx.updateTable("sessao").set({ revogada_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("usuario_id", "=", id).where("revogada_em", "is", null).execute();
+        // desativar ou trocar senha derruba as sessões de navegador dessa pessoa.
+        // Trocar a senha NÃO derruba os computadores que ela ativou (senão todos os caixas param).
+        let q = tx.updateTable("sessao").set({ revogada_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("usuario_id", "=", id).where("revogada_em", "is", null);
+        if (e.ativo !== false) q = q.where("terminal_id", "is", null);
+        await q.execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "usuarios_perfis", acao: "alterar", entidade: "usuario", entidadeId: id, antes: { nome: u.nome, ativo: u.ativo }, depois: { ...e, senha: e.senha ? "(alterada)" : undefined } });
     });

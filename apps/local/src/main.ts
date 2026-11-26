@@ -1,0 +1,40 @@
+/**
+ * Ponto de entrada do servidor local (sidecar do Tauri).
+ *   CAIXAI_DADOS  pasta de dados (banco e configuração)    padrão: ./dados
+ *   CAIXAI_PORTA  porta local                               padrão: 4517
+ *   CAIXAI_HOST   127.0.0.1 (só este computador); 0.0.0.0 quando for o servidor da loja
+ */
+import { serve } from "@hono/node-server";
+import { abrirSqlite, criarArmazem } from "@caixai/db";
+import { randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { configEmArquivo } from "./config.js";
+import { criarServidorLocal } from "./servidor.js";
+
+const dados = resolve(process.env.CAIXAI_DADOS ?? "./dados");
+const porta = Number(process.env.CAIXAI_PORTA ?? 4517);
+const host = process.env.CAIXAI_HOST ?? "127.0.0.1";
+
+mkdirSync(dados, { recursive: true });
+const config = configEmArquivo(join(dados, "config.json"));
+const { db } = await abrirSqlite(join(dados, "caixai.db"));
+// nó do relógio: o id do terminal; antes de ativar, um aleatório (dois computadores novos nunca colidem)
+const no = config.ler()?.terminal_id.replace(/-/g, "") ?? `pre${randomBytes(6).toString("hex")}`;
+const armazem = criarArmazem("sqlite", db, { no });
+const { app, sincronizador } = criarServidorLocal({ armazem, config, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
+
+const bun = (globalThis as { Bun?: { serve(o: { fetch: typeof app.fetch; port: number; hostname: string }): unknown } }).Bun;
+if (bun) bun.serve({ fetch: app.fetch, port: porta, hostname: host });
+else serve({ fetch: app.fetch, port: porta, hostname: host });
+
+sincronizador.iniciar();
+console.log(`caixai local em http://${host}:${porta} (dados: ${dados})`);
+
+const sair = async () => {
+  sincronizador.parar();
+  await armazem.fechar();
+  process.exit(0);
+};
+process.on("SIGINT", sair);
+process.on("SIGTERM", sair);

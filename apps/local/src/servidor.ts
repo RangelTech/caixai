@@ -1,0 +1,184 @@
+import { ErroApi, conferirSenha, criarApp, hashSenha, type ProvedorLogin } from "@caixai/api";
+import { uuidv7 } from "@caixai/core";
+import type { Armazem } from "@caixai/db";
+import { Hono } from "hono";
+import { generateKeyPairSync } from "node:crypto";
+import { hostname, platform } from "node:os";
+import { z } from "zod";
+import type { GuardaConfig } from "./config.js";
+import { Sincronizador } from "./sincronizador.js";
+
+export interface OpcoesServidorLocal {
+  armazem: Armazem;
+  config: GuardaConfig;
+  /** fetch usado para falar com a nuvem (troca nos testes). */
+  fetch?: typeof fetch;
+  versaoApp?: string;
+  /** Tempo máximo esperando a nuvem no login antes de cair para o verificador local. */
+  tempoLoginNuvemMs?: number;
+}
+
+const sistema = (): "windows" | "macos" | "linux" => (platform() === "win32" ? "windows" : platform() === "darwin" ? "macos" : "linux");
+
+class SemRede extends Error {}
+
+/**
+ * Servidor local do instalado: a MESMA API da nuvem sobre o SQLite, mais as rotas /local/*
+ * (ativação e estado da sincronização) e o login que funciona sem internet.
+ */
+export function criarServidorLocal(o: OpcoesServidorLocal) {
+  const a = o.armazem;
+  const f = o.fetch ?? fetch;
+  const sincronizador = new Sincronizador(a, o.config, o.fetch ? { fetch: o.fetch } : {});
+
+  const nuvem = async (caminho: string, init: RequestInit & { token?: string; tempoMs?: number } = {}) => {
+    const c = o.config.ler();
+    const base = (init.headers as Record<string, string> | undefined)?.["x-base"] ?? c?.nuvem_url;
+    if (!base) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
+    let r: Response;
+    try {
+      r = await f(`${base.replace(/\/$/, "")}${caminho}`, {
+        ...init,
+        headers: { "content-type": "application/json", ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) },
+        ...(init.tempoMs ? { signal: AbortSignal.timeout(init.tempoMs) } : {}),
+      });
+    } catch {
+      throw new SemRede();
+    }
+    if (r.status >= 500) throw new SemRede();
+    const texto = await r.text();
+    return { status: r.status, json: texto ? (JSON.parse(texto) as Record<string, any>) : {} };
+  };
+
+  const guardarVerificador = async (tenantId: string, email: string, senha: string) => {
+    const verificador = await hashSenha(senha);
+    await a.semTenant(async (tx) => {
+      await tx.deleteFrom("verificador_local").where("tenant_id", "=", tenantId).where("email", "=", email).execute();
+      await tx.insertInto("verificador_local").values({ id: uuidv7(), tenant_id: tenantId, email, verificador, atualizado_em: a.agora() }).execute();
+    });
+  };
+
+  const login: ProvedorLogin = {
+    async buscar(email) {
+      const c = o.config.ler();
+      if (!c) return [];
+      const u = await a.emTenant(c.tenant_id, (tx) =>
+        tx.selectFrom("usuario").select("id").where("tenant_id", "=", c.tenant_id).where("email", "=", email).where("apagado_em", "is", null).executeTakeFirst(),
+      );
+      return u ? [{ tenant_id: c.tenant_id, usuario_id: u.id, nome: c.empresa }] : [];
+    },
+    async conferir(d) {
+      // 1) com internet, a nuvem é quem decide (e renova o verificador local)
+      try {
+        const r = await nuvem("/v1/sessoes", { method: "POST", body: JSON.stringify({ email: d.email, senha: d.senha, tenant_id: d.tenantId }), tempoMs: o.tempoLoginNuvemMs ?? 3000 });
+        if (r.status === 201) {
+          await guardarVerificador(d.tenantId, d.email, d.senha);
+          void nuvem("/v1/sessoes/atual", { method: "DELETE", token: String(r.json.token) }).catch(() => {});
+          return true;
+        }
+        if (r.status === 401) {
+          // senha trocada ou usuário desativado na nuvem: o verificador antigo deixa de valer
+          await a.semTenant((tx) => tx.deleteFrom("verificador_local").where("tenant_id", "=", d.tenantId).where("email", "=", d.email).execute());
+          return false;
+        }
+        if (r.status === 429) throw new ErroApi(429, "muitas_tentativas", "Muitas tentativas. Espere 5 minutos.");
+      } catch (e) {
+        if (!(e instanceof SemRede)) throw e;
+      }
+      // 2) sem internet: vale a senha usada da última vez que esta pessoa entrou online neste computador
+      const v = await a.semTenant((tx) =>
+        tx.selectFrom("verificador_local").select("verificador").where("tenant_id", "=", d.tenantId).where("email", "=", d.email).executeTakeFirst(),
+      );
+      return conferirSenha(d.senha, v?.verificador ?? null);
+    },
+  };
+
+  const api = criarApp(a, { permiteCadastro: false, login, aoGravar: () => sincronizador.pedir() });
+  const local = new Hono();
+
+  local.get("/status", async (c) => {
+    const cfg = o.config.ler();
+    return c.json({ ...sincronizador.estado, ativado: !!cfg, empresa: cfg?.empresa ?? null, terminal_id: cfg?.terminal_id ?? null, tenant_id: cfg?.tenant_id ?? null });
+  });
+
+  const EntradaAtivacao = z.object({
+    nuvem_url: z.url(),
+    email: z.email().transform((x) => x.toLowerCase()),
+    senha: z.string().min(1),
+    nome_terminal: z.string().trim().min(2).max(60).default(() => hostname().slice(0, 60) || "Caixa"),
+    tenant_id: z.uuid().optional(),
+    loja_id: z.uuid().optional(),
+  });
+
+  local.post("/ativar", async (c) => {
+    if (o.config.ler()) throw new ErroApi(409, "ja_ativado", "Este computador já está ativado.");
+    const e = EntradaAtivacao.parse(await c.req.json().catch(() => ({})));
+    const comBase = { "x-base": e.nuvem_url } as Record<string, string>;
+    const chamar = async (caminho: string, init: RequestInit & { token?: string } = {}) => {
+      try {
+        return await nuvem(caminho, { ...init, headers: comBase });
+      } catch (err) {
+        if (err instanceof SemRede) throw new ErroApi(409, "sem_internet", "A primeira ativação precisa de internet.");
+        throw err;
+      }
+    };
+
+    const s = await chamar("/v1/sessoes", { method: "POST", body: JSON.stringify({ email: e.email, senha: e.senha, ...(e.tenant_id ? { tenant_id: e.tenant_id } : {}) }) });
+    if (s.status !== 201) return c.json(s.json, s.status as 401);
+    const tokenWeb = String(s.json.token);
+    const tenantId = String(s.json.tenant_id);
+    try {
+      const eu = await chamar("/v1/eu", { token: tokenWeb });
+      if (!eu.json.telas?.includes("terminais")) throw new ErroApi(403, "sem_permissao", "Quem ativa o computador precisa ter a tela Terminais (normalmente o dono ou o gerente).");
+      let lojaId = e.loja_id;
+      if (!lojaId) {
+        const lojas = await chamar("/v1/lojas", { token: tokenWeb });
+        const lista = (lojas.status === 200 ? lojas.json : []) as unknown as { id: string; nome: string }[];
+        const doUsuario = lista.filter((l) => (eu.json.lojas as string[]).includes(l.id));
+        if (doUsuario.length === 1) lojaId = doUsuario[0]!.id;
+        else if (doUsuario.length === 0 && (eu.json.lojas as string[]).length === 1) lojaId = (eu.json.lojas as string[])[0];
+        else throw new ErroApi(409, "escolher_loja", "Escolha em qual loja fica este computador.", doUsuario);
+      }
+      const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+      const t = await chamar("/v1/terminais", {
+        method: "POST",
+        token: tokenWeb,
+        body: JSON.stringify({ nome: e.nome_terminal, loja_id: lojaId, chave_publica: publicKey.export({ type: "spki", format: "pem" }).toString(), sistema: sistema(), versao_app: o.versaoApp ?? "dev" }),
+      });
+      if (t.status !== 201) return c.json(t.json, t.status as 403);
+      o.config.gravar({
+        nuvem_url: e.nuvem_url,
+        tenant_id: tenantId,
+        empresa: String(eu.json.empresa?.nome ?? ""),
+        loja_id: String(lojaId),
+        terminal_id: String(t.json.id),
+        token_terminal: String(t.json.token),
+        chave_privada: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        ativado_em: a.agora(),
+      });
+      await guardarVerificador(tenantId, e.email, e.senha);
+      // a empresa não sincroniza como tabela: o instalado guarda a cópia dela na ativação
+      await a.semTenant(async (tx) => {
+        const ja = await tx.selectFrom("tenant").select("id").where("id", "=", tenantId).executeTakeFirst();
+        if (!ja) await tx.insertInto("tenant").values({ id: tenantId, nome: String(eu.json.empresa?.nome ?? ""), documento: null, plano: String(eu.json.empresa?.plano ?? ""), ativo: 1, ...a.controle() }).execute();
+      });
+      const estado = await sincronizador.executar();
+      return c.json({ ok: true, tenant_id: tenantId, terminal_id: t.json.id, empresa: eu.json.empresa?.nome, sincronizacao: estado.ultimoResumo }, 201);
+    } finally {
+      void chamar("/v1/sessoes/atual", { method: "DELETE", token: tokenWeb }).catch(() => {});
+    }
+  });
+
+  local.post("/sincronizar", async (c) => c.json(await sincronizador.executar()));
+  local.onError((err, c) => {
+    if (err instanceof ErroApi) return c.json({ erro: err.codigo, mensagem: err.message, detalhe: err.detalhe }, err.status);
+    if (err instanceof z.ZodError) return c.json({ erro: "dados_invalidos", mensagem: "Confira os campos.", campos: err.issues }, 422);
+    console.error(err);
+    return c.json({ erro: "interno", mensagem: "Algo deu errado." }, 500);
+  });
+
+  const raiz = new Hono();
+  raiz.route("/local", local);
+  raiz.route("/", api);
+  return { app: raiz, api, sincronizador };
+}

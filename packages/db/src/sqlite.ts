@@ -64,3 +64,18 @@ export async function abrirSqliteNode(caminho: string): Promise<{ nativo: Sqlite
   migrarSqlite(nativo);
   return { nativo, db: kyselySqlite(nativo) };
 }
+
+/** Abre o banco local com `bun:sqlite` (servidor local compilado com `bun build --compile`). */
+export async function abrirSqliteBun(caminho: string): Promise<{ nativo: SqliteNativo; db: Kysely<Banco> }> {
+  const modulo = "bun:sqlite";
+  const { Database } = (await import(/* @vite-ignore */ modulo)) as { Database: new (c: string, o?: { create?: boolean }) => SqliteNativo };
+  const nativo = new Database(caminho, { create: true });
+  prepararSqlite(nativo);
+  migrarSqlite(nativo);
+  return { nativo, db: kyselySqlite(nativo) };
+}
+
+/** Escolhe o driver do ambiente: Bun no instalado, Node no desenvolvimento e nos testes. */
+export function abrirSqlite(caminho: string): Promise<{ nativo: SqliteNativo; db: Kysely<Banco> }> {
+  return "Bun" in globalThis ? abrirSqliteBun(caminho) : abrirSqliteNode(caminho);
+}
