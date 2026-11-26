@@ -92,3 +92,15 @@ describe("endereço do cliente", () => {
     });
   });
 });
+
+import { lerFator, textoEntrada } from "../src/telas/EntradaXml";
+describe("entrada por XML", () => {
+  it("fator e quantidade que entra", () => {
+    expect(lerFator("12")).toBe(12000);
+    expect(lerFator("0,5")).toBe(500);
+    expect(lerFator("")).toBe(1000);
+    expect(lerFator("abc")).toBe(1000);
+    expect(textoEntrada(10000, 12000, "UN")).toBe("120 UN");
+    expect(textoEntrada(2500, 1000, "KG")).toBe("2,5 KG");
+  });
+});

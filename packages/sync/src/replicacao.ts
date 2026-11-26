@@ -45,6 +45,8 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   modelo_tributario: { tela: "notas", sobe: true },
   // a nota é emitida na nuvem e desce para o caixa (reimpressão do DANFCE sem internet)
   nota_fiscal: { tela: "notas", sobe: false },
+  entrada_nota: { tela: "estoque", sobe: true },
+  produto_fornecedor: { tela: "estoque", sobe: true },
   nota_evento: { tela: "notas", sobe: false },
   orcamento: { tela: "pedidos", sobe: true },
   orcamento_item: { tela: "pedidos", sobe: true },
@@ -63,7 +65,7 @@ export const ORDEM_TABELAS: NomeTabela[] = [
   "modelo_tributario", "categoria", "produto", "produto_codigo", "cliente", "fornecedor", "estoque_mov",
   "caixa_sessao", "caixa_mov", "venda", "venda_item", "pagamento", "titulo_receber", "impressora",
   "orcamento", "orcamento_item", "pedido", "pedido_item", "pedido_status_hist", "baixa",
-  "categoria_financeira", "titulo_pagar", "pagamento_conta", "nota_fiscal", "nota_evento",
+  "categoria_financeira", "titulo_pagar", "pagamento_conta", "nota_fiscal", "nota_evento", "entrada_nota", "produto_fornecedor",
 ];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {

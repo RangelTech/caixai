@@ -332,6 +332,24 @@ export const ESQUEMA = {
     },
     indices: [["nota_id"]],
   },
+  entrada_nota: {
+    // NF-e de compra importada pelo XML: conferindo → lancada (estoque, custo e contas a pagar)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, fornecedor_id: c.uuidNulo, chave: c.texto, numero: c.inteiro, serie: c.inteiro,
+      emissao: c.texto, total: c.inteiro, status: c.texto, xml: c.texto, usuario_id: c.uuid, momento: c.momento, lancada_em: c.momentoNulo,
+    },
+    indices: [["tenant_id", "loja_id", "momento"]],
+    unicos: [["tenant_id", "chave"]],
+  },
+  produto_fornecedor: {
+    // memória do casamento: código do item no fornecedor → nosso produto (fator = nossas unidades em 1 do fornecedor, milésimos)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, fornecedor_id: c.uuid, codigo: c.texto, produto_id: c.uuid, fator: { tipo: "inteiro", padrao: 1000 } },
+    unicos: [["tenant_id", "fornecedor_id", "codigo"]],
+  },
   impressora: {
     porTenant: true,
     controle: true,
