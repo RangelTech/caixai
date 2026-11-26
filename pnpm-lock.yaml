@@ -23,6 +23,9 @@ importers:
       '@caixai/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@caixai/sync':
+        specifier: workspace:*
+        version: link:../../packages/sync
       hono:
         specifier: ^4.9.0
         version: 4.13.22

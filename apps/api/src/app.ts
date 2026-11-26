@@ -5,12 +5,15 @@ import { z } from "zod";
 import { carregarAcesso } from "./acesso.js";
 import { ErroApi, naoEncontrado, tratarErro } from "./erros.js";
 import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/empresa.js";
+import { aplicarLinhas, mudancasDesde, type LinhaSync } from "@caixai/sync";
 import { conferirSenha, gerarToken, hashSenha, hashToken, tenantDoToken, validarSenhaNova } from "./seguranca.js";
 
 export interface Sessao {
   tenantId: string;
   usuarioId: string;
   sessaoId: string;
+  /** Sessão de um terminal instalado (só ela sincroniza). */
+  terminalId: string | null;
   acesso: UsuarioAcesso;
 }
 
@@ -29,9 +32,11 @@ export interface OpcoesApp {
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
   permiteCadastro: boolean;
   duracaoSessaoMs?: number;
+  duracaoTerminalMs?: number;
 }
 
 const SETE_DIAS = 7 * 24 * 60 * 60 * 1000;
+const NOVENTA_DIAS = 90 * 24 * 60 * 60 * 1000;
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Id do caminho: inválido vira 404 (e nunca chega ao banco como uuid malformado). */
@@ -54,14 +59,18 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const sessao = await a.emTenant(tenantId, async (tx) => {
       const s = await tx
         .selectFrom("sessao")
-        .select(["id", "usuario_id", "expira_em", "revogada_em"])
+        .select(["id", "usuario_id", "expira_em", "revogada_em", "terminal_id"])
         .where("tenant_id", "=", tenantId)
         .where("token_hash", "=", hashToken(token))
         .executeTakeFirst();
       if (!s || s.revogada_em !== null || s.expira_em <= a.agora()) return null;
       const acesso = await carregarAcesso(tx, tenantId, s.usuario_id);
       if (!acesso || !acesso.ativo) return null;
-      return { tenantId, usuarioId: s.usuario_id, sessaoId: s.id, acesso };
+      if (s.terminal_id) {
+        const t = await tx.selectFrom("terminal").select("ativo").where("tenant_id", "=", tenantId).where("id", "=", s.terminal_id).executeTakeFirst();
+        if (!t || t.ativo !== 1) return null;
+      }
+      return { tenantId, usuarioId: s.usuario_id, sessaoId: s.id, terminalId: s.terminal_id, acesso };
     });
     if (!sessao) throw new ErroApi(401, "nao_autenticado", "Sua sessão terminou. Entre novamente.");
     return sessao;
@@ -89,12 +98,12 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return esquema.parse(bruto);
   };
 
-  async function abrirSessao(tenantId: string, usuarioId: string, terminalId: string | null) {
+  async function abrirSessao(tenantId: string, usuarioId: string, terminalId: string | null, validade = duracao) {
     const { token, hash } = gerarToken(tenantId);
     await a.emTenant(tenantId, (tx) =>
       tx
         .insertInto("sessao")
-        .values({ id: uuidv7(), tenant_id: tenantId, usuario_id: usuarioId, token_hash: hash, terminal_id: terminalId, criado_em: a.agora(), expira_em: a.agora() + duracao, revogada_em: null })
+        .values({ id: uuidv7(), tenant_id: tenantId, usuario_id: usuarioId, token_hash: hash, terminal_id: terminalId, criado_em: a.agora(), expira_em: a.agora() + validade, revogada_em: null })
         .execute(),
     );
     return token;
@@ -115,7 +124,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   rota("POST", "/v1/sessoes", { publica: true }, async (c) => {
     const e = await corpo(
       c,
-      z.object({ email: z.email().transform((x) => x.toLowerCase()), senha: z.string(), tenant_id: z.uuid().optional(), terminal_id: z.uuid().optional() }),
+      z.object({ email: z.email().transform((x) => x.toLowerCase()), senha: z.string(), tenant_id: z.uuid().optional() }),
     );
     const indices = await a.semTenant((tx) =>
       tx
@@ -138,7 +147,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       : undefined;
     const ok = await conferirSenha(e.senha, usuario?.senha_hash ?? null);
     if (!alvo || !usuario || !ok || usuario.ativo !== 1) throw new ErroApi(401, "credenciais", "E-mail ou senha não conferem.");
-    const token = await abrirSessao(alvo.tenant_id, usuario.id, e.terminal_id ?? null);
+    const token = await abrirSessao(alvo.tenant_id, usuario.id, null);
     return c.json({ token, tenant_id: alvo.tenant_id, usuario_id: usuario.id }, 201);
   });
 
@@ -340,6 +349,96 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "criar", entidade: "loja", entidadeId: id, depois: e });
     });
     return c.json({ id }, 201);
+  });
+
+  // ---------------- terminais (computadores instalados) ----------------
+  const EntradaTerminal = z.object({
+    nome: z.string().trim().min(2).max(60),
+    loja_id: z.uuid(),
+    chave_publica: z.string().min(32).max(2000),
+    sistema: z.enum(["windows", "macos", "linux"]).optional(),
+    versao_app: z.string().max(40).optional(),
+  });
+
+  rota("POST", "/v1/terminais", { tela: "terminais" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaTerminal);
+    const id = uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      const loja = await tx.selectFrom("loja").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.loja_id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!loja) throw new ErroApi(422, "loja_inexistente", "Escolha uma loja da empresa.");
+      await tx
+        .insertInto("terminal")
+        .values({ id, tenant_id: s.tenantId, loja_id: e.loja_id, nome: e.nome, chave_publica: e.chave_publica, sistema: e.sistema ?? null, versao_app: e.versao_app ?? null, servidor_loja: 0, visto_em: a.agora(), ativo: 1, ...a.controle() })
+        .execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "terminais", acao: "registrar", entidade: "terminal", entidadeId: id, lojaId: e.loja_id, depois: { nome: e.nome, sistema: e.sistema } });
+    });
+    // token do terminal: dura mais que o de navegador e morre se o terminal for desativado
+    const token = await abrirSessao(s.tenantId, s.usuarioId, id, o.duracaoTerminalMs ?? NOVENTA_DIAS);
+    return c.json({ id, token, tenant_id: s.tenantId }, 201);
+  });
+
+  rota("GET", "/v1/terminais", { tela: "terminais" }, async (c) => {
+    const s = c.get("sessao");
+    const r = await a.emTenant(s.tenantId, (tx) =>
+      tx.selectFrom("terminal").select(["id", "nome", "loja_id", "sistema", "versao_app", "servidor_loja", "visto_em", "ativo"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute(),
+    );
+    return c.json(r.map((t) => ({ ...t, ativo: t.ativo === 1, servidor_loja: t.servidor_loja === 1 })));
+  });
+
+  rota("PATCH", "/v1/terminais/:id", { tela: "terminais" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ nome: z.string().trim().min(2).max(60).optional(), ativo: z.boolean().optional(), servidor_loja: z.boolean().optional() }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const t = await tx.selectFrom("terminal").select(["id", "nome", "ativo"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!t) throw naoEncontrado("Terminal");
+      const ctl = a.controle();
+      await tx
+        .updateTable("terminal")
+        .set({
+          ...(e.nome !== undefined ? { nome: e.nome } : {}),
+          ...(e.ativo !== undefined ? { ativo: e.ativo ? 1 : 0 } : {}),
+          ...(e.servidor_loja !== undefined ? { servidor_loja: e.servidor_loja ? 1 : 0 } : {}),
+          atualizado_em: ctl.atualizado_em,
+          versao: ctl.versao,
+          origem: ctl.origem,
+          sinc: ctl.sinc,
+        })
+        .where("tenant_id", "=", s.tenantId)
+        .where("id", "=", id)
+        .execute();
+      if (e.ativo === false) {
+        await tx.updateTable("sessao").set({ revogada_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("terminal_id", "=", id).where("revogada_em", "is", null).execute();
+      }
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "terminais", acao: "alterar", entidade: "terminal", entidadeId: id, antes: { nome: t.nome, ativo: t.ativo }, depois: e });
+    });
+    return c.json({ id });
+  });
+
+  // ---------------- sincronização (só token de terminal) ----------------
+  const exigirTerminal = async (s: Sessao) => {
+    if (!s.terminalId) throw new ErroApi(403, "so_terminal", "A sincronização é feita pelo aplicativo instalado.");
+    const terminalId = s.terminalId;
+    await a.emTenant(s.tenantId, (tx) => tx.updateTable("terminal").set({ visto_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("id", "=", terminalId).execute());
+    return terminalId;
+  };
+
+  rota("POST", "/v1/sync/linhas", { tela: "terminais" }, async (c) => {
+    const s = c.get("sessao");
+    await exigirTerminal(s);
+    const e = await corpo(c, z.object({ linhas: z.array(z.object({ tabela: z.string(), dados: z.record(z.string(), z.unknown()) })).max(500) }));
+    const resultados = await aplicarLinhas(a, s.tenantId, s.acesso, e.linhas as LinhaSync[]);
+    return c.json({ resultados, agora: a.agora() });
+  });
+
+  rota("GET", "/v1/sync/mudancas", { tela: "terminais" }, async (c) => {
+    const s = c.get("sessao");
+    await exigirTerminal(s);
+    const desde = c.req.query("desde") ?? "0";
+    if (desde.length > 80) throw new ErroApi(400, "cursor_invalido", "Cursor inválido.");
+    const limite = Math.min(Number(c.req.query("limite") ?? 500) || 500, 500);
+    return c.json({ ...(await mudancasDesde(a, s.tenantId, desde, limite)), agora: a.agora() });
   });
 
   return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO });
