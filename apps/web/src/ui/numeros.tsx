@@ -43,6 +43,8 @@ export function CampoDinheiro({ rotulo, valor, aoMudar, ajuda, erro, autoFocus }
         aoMudar(lerDinheiro(e.target.value));
       }}
       onBlur={() => setTexto(paraTexto(lerDinheiro(texto)))}
+      // digitar substitui o valor sugerido em vez de somar texto a ele
+      onFocus={(e) => e.target.select()}
       ajuda={ajuda}
       erro={invalido ? "Valor inválido. Exemplo: 12,90" : erro}
     />

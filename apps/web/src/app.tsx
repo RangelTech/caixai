@@ -7,6 +7,7 @@ import { CriarEmpresa } from "./telas/CriarEmpresa";
 import { Entrar } from "./telas/Entrar";
 import { Inicio } from "./telas/Inicio";
 import { Layout } from "./telas/Layout";
+import { Pdv } from "./pdv/Pdv";
 import { Estoque } from "./telas/Estoque";
 import { Perfis } from "./telas/Perfis";
 import { Pessoas } from "./telas/Pessoas";
@@ -88,6 +89,15 @@ function Raiz() {
     return <Entrar podeCriarEmpresa={!instalado} aoEntrar={() => setTem(true)} />;
   }
   if (!ctx) return null;
+
+  // a frente de caixa ocupa a tela inteira (sem menu lateral)
+  if (caminho.startsWith("/pdv") && ctx.eu.telas.includes("pdv")) {
+    return (
+      <Sessao.Provider value={ctx}>
+        <Pdv status={local.data ?? null} />
+      </Sessao.Provider>
+    );
+  }
 
   return (
     <Sessao.Provider value={ctx}>

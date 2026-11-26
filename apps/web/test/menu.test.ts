@@ -4,9 +4,10 @@ import { quandoVisto } from "../src/telas/Terminais";
 
 describe("menu por tela", () => {
   it("mostra só o que o usuário tem e o que já existe", () => {
-    expect(montarMenu(["pdv", "caixa_sessao"])).toEqual([]);
-    const g = montarMenu(["usuarios_perfis", "terminais", "pdv"]);
+    expect(montarMenu(["caixa_sessao"])).toEqual([]);
+    const g = montarMenu(["usuarios_perfis", "terminais"]);
     expect(g.map((x) => x.nome)).toEqual(["Configuração"]);
+    expect(montarMenu(["pdv"])[0]!.itens.map((i) => i.nome)).toEqual(["Frente de caixa"]);
     expect(g[0]!.itens.map((i) => i.nome)).toEqual(["Usuários e perfis", "Terminais"]);
   });
   it("respeita a ordem do catálogo e esconde grupo vazio", () => {

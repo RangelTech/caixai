@@ -1,11 +1,11 @@
-import { Boxes, Cloud, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
+import { Boxes, Cloud, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import type { StatusLocal } from "../api";
 import { useCaminho, useSessao } from "../app";
 import { montarMenu } from "../menu";
 import { cn } from "../ui/base";
 
-const ICONES: Record<string, typeof Home> = { usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
+const ICONES: Record<string, typeof Home> = { pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
 
 /** Indicador fixo de conexão e fila de sincronização (spec §12). */
 export function IndicadorSync({ status }: { status: StatusLocal }) {

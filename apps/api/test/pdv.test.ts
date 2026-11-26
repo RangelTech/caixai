@@ -134,6 +134,10 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(recusada.json.mensagem).toContain("disponível 43,06");
     });
 
+    it("lista quem pode autorizar (só quem tem a tela e PIN definido)", async () => {
+      expect((await req("GET", "/v1/pdv/autorizadores")).json.map((u: { nome: string }) => u.nome)).toEqual(["Gil"]);
+    });
+
     it("sangria pede autorização; suprimento não", async () => {
       expect((await req("POST", "/v1/caixa/movimentos", { tipo: "suprimento", valor: 5000, motivo: "troco" })).status).toBe(201);
       expect((await req("POST", "/v1/caixa/movimentos", { tipo: "sangria", valor: 3000 })).json.erro).toBe("autorizacao_necessaria");

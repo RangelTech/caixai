@@ -1,0 +1,366 @@
+import { FORMAS, NOME_FORMA, type Forma } from "@caixai/core";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { api } from "../api";
+import { Aviso, Botao, Campo, cn } from "../ui/base";
+import { CampoDinheiro, lerQuantidade, reais } from "../ui/numeros";
+import type { ProdutoCaixa } from "./carrinho";
+
+export function Modal({ titulo, aoFechar, children, largura = "md" }: { titulo: string; aoFechar: () => void; children: ReactNode; largura?: "md" | "lg" }) {
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        aoFechar();
+      }
+    };
+    window.addEventListener("keydown", f, true);
+    return () => window.removeEventListener("keydown", f, true);
+  }, [aoFechar]);
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
+      <div className="absolute inset-0 bg-zinc-900/30 backdrop-blur-[2px]" onClick={aoFechar} aria-hidden />
+      <section role="dialog" aria-modal="true" aria-label={titulo} className={cn("entrar relative w-full rounded-3xl bg-white p-8 shadow-2xl", largura === "lg" ? "max-w-2xl" : "max-w-md")}>
+        <h2 className="mb-6 text-xl font-semibold">{titulo}</h2>
+        {children}
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
+/** F2: busca por nome com setas e Enter. */
+export function BuscaProduto({ aoEscolher, aoFechar }: { aoEscolher: (p: ProdutoCaixa) => void; aoFechar: () => void }) {
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(0);
+  const r = useQuery({ queryKey: ["pdv-busca", q], queryFn: () => api<ProdutoCaixa[]>("GET", `/v1/pdv/produtos?q=${encodeURIComponent(q)}`), enabled: q.trim().length > 1 });
+  const lista = r.data ?? [];
+  return (
+    <Modal titulo="Buscar produto" aoFechar={aoFechar} largura="lg">
+      <input
+        autoFocus
+        value={q}
+        onChange={(e) => (setQ(e.target.value), setSel(0))}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") (e.preventDefault(), setSel((s) => Math.min(s + 1, lista.length - 1)));
+          if (e.key === "ArrowUp") (e.preventDefault(), setSel((s) => Math.max(s - 1, 0)));
+          if (e.key === "Enter" && lista[sel]) aoEscolher(lista[sel]!);
+        }}
+        placeholder="Digite parte do nome"
+        aria-label="Nome do produto"
+        className="h-14 w-full rounded-2xl border border-zinc-200 px-4 text-lg focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+      />
+      <div className="mt-4 flex max-h-[50vh] flex-col gap-1 overflow-y-auto">
+        {lista.map((p, i) => (
+          <button key={p.id} onClick={() => aoEscolher(p)} className={cn("flex items-center justify-between rounded-xl px-4 py-3 text-left transition-colors", i === sel ? "bg-zinc-900 text-white" : "hover:bg-zinc-50")}>
+            <span>
+              {p.descricao}
+              <span className={cn("ml-2 text-sm", i === sel ? "text-zinc-300" : "text-zinc-400")}>cód. {p.codigo}</span>
+            </span>
+            <span className="font-semibold tabular-nums">
+              {reais(p.preco)}
+              {p.por_peso ? `/${p.unidade}` : ""}
+            </span>
+          </button>
+        ))}
+        {r.isSuccess && lista.length === 0 && <p className="px-4 py-3 text-zinc-500">Nada encontrado.</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/** Quantidade ou peso (F3, ou produto por peso sem balança). */
+export function Quantidade({ titulo, porPeso, unidade, aoConfirmar, aoFechar }: { titulo: string; porPeso: boolean; unidade: string; aoConfirmar: (milesimos: number) => void; aoFechar: () => void }) {
+  const [t, setT] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const confirmar = () => {
+    const q = lerQuantidade(t);
+    if (!q || q <= 0) return setErro("Quantidade inválida.");
+    if (!porPeso && q % 1000 !== 0) return setErro("Este produto é vendido por unidade.");
+    aoConfirmar(q);
+  };
+  return (
+    <Modal titulo={titulo} aoFechar={aoFechar}>
+      <div className="flex flex-col gap-4">
+        <Campo rotulo={porPeso ? `Peso (${unidade})` : "Quantidade"} autoFocus inputMode="decimal" placeholder={porPeso ? "0,350" : "2"} value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => e.key === "Enter" && confirmar()} erro={erro ?? undefined} />
+        <Botao tamanho="lg" onClick={confirmar}>
+          Confirmar (Enter)
+        </Botao>
+      </div>
+    </Modal>
+  );
+}
+
+/** F6: desconto em reais ou em %. */
+export function Desconto({ subtotal, atual, aoConfirmar, aoFechar }: { subtotal: number; atual: number; aoConfirmar: (centavos: number) => void; aoFechar: () => void }) {
+  const [modo, setModo] = useState<"valor" | "percentual">("valor");
+  const [valor, setValor] = useState<number | null>(atual || null);
+  const [pct, setPct] = useState("");
+  const calculado = modo === "valor" ? (valor ?? 0) : Math.round((subtotal * Number((pct || "0").replace(",", "."))) / 100);
+  const invalido = calculado < 0 || calculado > subtotal || Number.isNaN(calculado);
+  return (
+    <Modal titulo="Desconto na venda" aoFechar={aoFechar}>
+      <div className="flex flex-col gap-4">
+        <div className="flex gap-1 rounded-xl bg-zinc-100 p-1">
+          {(["valor", "percentual"] as const).map((m) => (
+            <button key={m} onClick={() => setModo(m)} className={cn("flex-1 rounded-lg px-4 py-2 text-sm font-medium transition-all", modo === m ? "bg-white shadow-sm" : "text-zinc-600")}>
+              {m === "valor" ? "Em reais" : "Em %"}
+            </button>
+          ))}
+        </div>
+        {modo === "valor" ? (
+          <CampoDinheiro rotulo="Valor do desconto" autoFocus valor={valor} aoMudar={setValor} />
+        ) : (
+          <Campo rotulo="Percentual" autoFocus inputMode="decimal" placeholder="10" value={pct} onChange={(e) => setPct(e.target.value)} ajuda={`= ${reais(calculado)}`} />
+        )}
+        <p className="text-sm text-zinc-500">Acima de 10% o sistema pede a autorização de um gerente ao finalizar.</p>
+        <Botao tamanho="lg" disabled={invalido} onClick={() => aoConfirmar(calculado)}>
+          Aplicar
+        </Botao>
+      </div>
+    </Modal>
+  );
+}
+
+interface ClienteCaixa {
+  id: string;
+  nome: string;
+  documento: string | null;
+  limite_credito: number;
+  bloqueado: boolean;
+  disponivel: number;
+}
+
+/** F4: cliente da venda (crediário, CPF na nota). */
+export function EscolherCliente({ aoEscolher, aoFechar }: { aoEscolher: (c: ClienteCaixa | null) => void; aoFechar: () => void }) {
+  const [q, setQ] = useState("");
+  const r = useQuery({ queryKey: ["pdv-clientes", q], queryFn: () => api<ClienteCaixa[]>("GET", `/v1/pdv/clientes?q=${encodeURIComponent(q)}`), enabled: q.trim().length > 1 });
+  return (
+    <Modal titulo="Cliente" aoFechar={aoFechar} largura="lg">
+      <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, CPF ou telefone" aria-label="Buscar cliente" className="h-14 w-full rounded-2xl border border-zinc-200 px-4 text-lg focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+      <div className="mt-4 flex max-h-[50vh] flex-col gap-1 overflow-y-auto">
+        {(r.data ?? []).map((c) => (
+          <button key={c.id} onClick={() => aoEscolher(c)} className="flex items-center justify-between rounded-xl px-4 py-3 text-left hover:bg-zinc-50">
+            <span>{c.nome}</span>
+            <span className="text-sm text-zinc-500">{c.bloqueado ? "bloqueado" : c.limite_credito > 0 ? `crédito disponível ${reais(c.disponivel)}` : "sem crediário"}</span>
+          </button>
+        ))}
+      </div>
+      <Botao variante="fantasma" className="mt-4" onClick={() => aoEscolher(null)}>
+        Venda sem cliente
+      </Botao>
+    </Modal>
+  );
+}
+
+/** PIN de quem autoriza (desconto alto, sangria). */
+export function PinAutorizacao({ motivo, aoConfirmar, aoFechar, erro }: { motivo: string; aoConfirmar: (a: { usuario_id: string; pin: string }) => void; aoFechar: () => void; erro?: string | null }) {
+  const r = useQuery({ queryKey: ["autorizadores"], queryFn: () => api<{ id: string; nome: string }[]>("GET", "/v1/pdv/autorizadores") });
+  const [quem, setQuem] = useState<string | null>(null);
+  const [pin, setPin] = useState("");
+  useEffect(() => {
+    if (!quem && r.data?.length === 1) setQuem(r.data[0]!.id);
+  }, [r.data, quem]);
+  return (
+    <Modal titulo="Autorização" aoFechar={aoFechar}>
+      <p className="mb-4 text-zinc-600">{motivo}</p>
+      {r.data?.length === 0 && <Aviso>Ninguém com PIN pode autorizar. O dono define o PIN em "Meu PIN".</Aviso>}
+      <div className="mb-4 flex flex-wrap gap-2">
+        {(r.data ?? []).map((u) => (
+          <button key={u.id} onClick={() => setQuem(u.id)} className={cn("rounded-full border px-4 py-2 text-sm", quem === u.id ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200")}>
+            {u.nome}
+          </button>
+        ))}
+      </div>
+      <Campo rotulo="PIN" type="password" inputMode="numeric" autoFocus maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && quem && pin.length >= 4 && aoConfirmar({ usuario_id: quem, pin })} erro={erro ?? undefined} />
+      <Botao tamanho="lg" className="mt-4 w-full" disabled={!quem || pin.length < 4} onClick={() => quem && aoConfirmar({ usuario_id: quem, pin })}>
+        Autorizar
+      </Botao>
+    </Modal>
+  );
+}
+
+const CURTO: Record<Forma, string> = { dinheiro: "Dinheiro", pix: "Pix", cartao_debito: "Débito", cartao_credito: "Crédito", crediario: "Crediário", outro: "Outro" };
+
+const ATALHOS_FORMA: Record<string, Forma> = { "1": "dinheiro", "2": "pix", "3": "cartao_debito", "4": "cartao_credito", "5": "crediario" };
+
+export interface ResultadoPagamento {
+  pagamentos: { forma: Forma; valor: number }[];
+  crediario?: { parcelas: number; primeiro_vencimento: string };
+}
+
+const daquiA = (dias: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return d.toISOString().slice(0, 10);
+};
+
+/** F10: pagamento com uma ou várias formas; troco só do dinheiro. */
+export function Pagamento({ total, cliente, formaInicial, aoConfirmar, aoFechar, enviando, erro }: { total: number; cliente: { nome: string; disponivel: number; bloqueado: boolean } | null; formaInicial: Forma; aoConfirmar: (r: ResultadoPagamento) => void; aoFechar: () => void; enviando: boolean; erro: string | null }) {
+  const [pags, setPags] = useState<{ forma: Forma; valor: number }[]>([]);
+  const [forma, setForma] = useState<Forma>(formaInicial);
+  const pago = pags.reduce((a, p) => a + p.valor, 0);
+  const falta = Math.max(total - pago, 0);
+  const [valor, setValor] = useState<number | null>(total);
+  const [parcelas, setParcelas] = useState(1);
+  const [vencimento, setVencimento] = useState(daquiA(30));
+  const [aviso, setAviso] = useState<string | null>(null);
+  const semDinheiro = pags.filter((p) => p.forma !== "dinheiro").reduce((a, p) => a + p.valor, 0);
+  const troco = Math.max(pago - total, 0);
+  const temCrediario = pags.some((p) => p.forma === "crediario");
+  const refValor = useRef<HTMLDivElement>(null);
+
+  useEffect(() => setValor(falta || null), [falta]);
+  useEffect(() => {
+    refValor.current?.querySelector("input")?.focus();
+  }, [forma, pags.length]);
+
+  function lancar() {
+    setAviso(null);
+    const v = valor ?? 0;
+    if (v <= 0) return;
+    if (forma !== "dinheiro" && semDinheiro + v > total) return setAviso(`${NOME_FORMA[forma]} não pode passar do que falta (${reais(falta)}).`);
+    if (forma === "crediario") {
+      if (!cliente) return setAviso("Escolha o cliente (F4) para vender no crediário.");
+      if (cliente.bloqueado) return setAviso("Cliente bloqueado para o crediário.");
+      if (v > cliente.disponivel) return setAviso(`Limite disponível: ${reais(cliente.disponivel)}.`);
+    }
+    setPags([...pags, { forma, valor: v }]);
+  }
+
+  function finalizar() {
+    if (pago < total) return setAviso(`Falta receber ${reais(falta)}.`);
+    aoConfirmar({ pagamentos: pags, ...(temCrediario ? { crediario: { parcelas, primeiro_vencimento: vencimento } } : {}) });
+  }
+
+  return (
+    <Modal titulo="Pagamento" aoFechar={aoFechar} largura="lg">
+      <div
+        className="grid gap-8 md:grid-cols-[1fr_240px]"
+        onKeyDown={(e) => {
+          const f = ATALHOS_FORMA[e.key];
+          if (f && (e.target as HTMLElement).tagName !== "INPUT") (e.preventDefault(), setForma(f));
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-5 gap-2">
+            {(["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario"] as const).map((f, i) => (
+              <button key={f} onClick={() => setForma(f)} className={cn("flex flex-col items-center gap-1 rounded-2xl border px-2 py-3 text-sm transition-all", forma === f ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 hover:border-zinc-300")}>
+                <span className={cn("text-xs", forma === f ? "text-zinc-300" : "text-zinc-400")}>{i + 1}</span>
+                {CURTO[f]}
+              </button>
+            ))}
+          </div>
+          <div ref={refValor} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), pago >= total ? finalizar() : lancar())}>
+            <CampoDinheiro rotulo={`Valor em ${NOME_FORMA[forma].toLowerCase()}`} valor={valor} aoMudar={setValor} ajuda={forma === "dinheiro" ? "Digite o valor que o cliente entregou." : undefined} />
+          </div>
+          {temCrediario && (
+            <div className="grid grid-cols-2 gap-4">
+              <Campo rotulo="Parcelas" type="number" min={1} max={12} value={parcelas} onChange={(e) => setParcelas(Math.min(12, Math.max(1, Number(e.target.value) || 1)))} />
+              <Campo rotulo="1º vencimento" type="date" value={vencimento} onChange={(e) => setVencimento(e.target.value)} />
+            </div>
+          )}
+          <div className="flex flex-col gap-2">
+            {pags.map((p, i) => (
+              <div key={i} className="flex items-center justify-between rounded-xl bg-zinc-50 px-4 py-2 text-sm">
+                <span>{NOME_FORMA[p.forma]}</span>
+                <span className="flex items-center gap-3 tabular-nums">
+                  {reais(p.valor)}
+                  <button className="text-zinc-400 hover:text-zinc-900" aria-label="Tirar pagamento" onClick={() => setPags(pags.filter((_, n) => n !== i))}>
+                    ×
+                  </button>
+                </span>
+              </div>
+            ))}
+          </div>
+          {(aviso || erro) && <Aviso>{aviso ?? erro}</Aviso>}
+        </div>
+        <div className="flex flex-col gap-4 rounded-2xl bg-zinc-50 p-6">
+          <Linha rotulo="Total" valor={total} forte />
+          <Linha rotulo="Recebido" valor={pago} />
+          {falta > 0 ? <Linha rotulo="Falta" valor={falta} destaque="alerta" /> : <Linha rotulo="Troco" valor={troco} destaque="ok" forte />}
+          <div className="mt-auto flex flex-col gap-2">
+            {pago < total ? (
+              <Botao tamanho="lg" onClick={lancar}>
+                Lançar (Enter)
+              </Botao>
+            ) : (
+              <Botao tamanho="lg" carregando={enviando} onClick={finalizar}>
+                Concluir (Enter)
+              </Botao>
+            )}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function Linha({ rotulo, valor, forte, destaque }: { rotulo: string; valor: number; forte?: boolean; destaque?: "ok" | "alerta" }) {
+  return (
+    <div className="flex items-baseline justify-between">
+      <span className="text-sm text-zinc-500">{rotulo}</span>
+      <span className={cn("tabular-nums", forte ? "text-2xl font-bold" : "text-lg font-semibold", destaque === "ok" && "text-emerald-700", destaque === "alerta" && "text-amber-700")}>{reais(valor)}</span>
+    </div>
+  );
+}
+
+/** Fechamento cego: digita o que contou; só depois vê o esperado. */
+export function FecharCaixa({ aoFechar, aoFechado }: { aoFechar: () => void; aoFechado: () => void }) {
+  const formas = FORMAS.filter((f) => f !== "crediario");
+  const [dec, setDec] = useState<Record<string, number | null>>({});
+  const [res, setRes] = useState<null | { esperado: Record<string, number>; diferencas: Record<string, number>; diferenca: number; vendas: number }>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  async function enviar() {
+    setEnviando(true);
+    setErro(null);
+    try {
+      const declarado = Object.fromEntries(Object.entries(dec).filter(([, v]) => v !== null && v !== undefined));
+      setRes(await api("POST", "/v1/caixa/fechar", { declarado }));
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível fechar.");
+    } finally {
+      setEnviando(false);
+    }
+  }
+  if (res) {
+    return (
+      <Modal titulo="Caixa fechado" aoFechar={aoFechado}>
+        <p className="mb-4 text-zinc-600">{res.vendas} vendas neste caixa.</p>
+        <div className="flex flex-col gap-2">
+          {Object.entries(res.esperado).map(([f, v]) => (
+            <div key={f} className="flex justify-between text-sm">
+              <span>{NOME_FORMA[f as Forma]}</span>
+              <span className="tabular-nums">
+                esperado {reais(v)}
+                {res.diferencas[f] ? <span className={cn("ml-2 font-semibold", (res.diferencas[f] ?? 0) < 0 ? "text-red-700" : "text-emerald-700")}>({(res.diferencas[f] ?? 0) > 0 ? "+" : ""}{reais(res.diferencas[f])})</span> : null}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className={cn("mt-6 rounded-2xl p-4 text-center font-semibold", res.diferenca === 0 ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")}>
+          {res.diferenca === 0 ? "Caixa conferido, sem diferença." : `Diferença total: ${reais(res.diferenca)}`}
+        </div>
+        <Botao tamanho="lg" className="mt-6 w-full" onClick={aoFechado}>
+          Pronto
+        </Botao>
+      </Modal>
+    );
+  }
+  return (
+    <Modal titulo="Fechar o caixa" aoFechar={aoFechar}>
+      <p className="mb-4 text-sm text-zinc-500">Conte a gaveta e os comprovantes e digite os valores. O sistema só mostra o esperado depois.</p>
+      <div className="flex flex-col gap-4">
+        {formas.map((f) => (
+          <CampoDinheiro key={f} rotulo={NOME_FORMA[f]} valor={dec[f] ?? null} aoMudar={(v) => setDec({ ...dec, [f]: v })} />
+        ))}
+        {erro && <Aviso>{erro}</Aviso>}
+        <Botao tamanho="lg" carregando={enviando} onClick={() => void enviar()}>
+          Fechar caixa
+        </Botao>
+      </div>
+    </Modal>
+  );
+}

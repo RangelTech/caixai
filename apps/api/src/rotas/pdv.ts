@@ -140,6 +140,23 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     return new Map(r.map((x) => [x.cliente_id, Number(x.aberto)]));
   }
 
+  /** Quem pode autorizar no caixa (para a pessoa escolher o nome e digitar o PIN). */
+  rota("GET", "/v1/pdv/autorizadores", { tela: "pdv" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDo(s, c.req.query("loja"), "pdv");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const us = await tx.selectFrom("usuario").select(["id", "nome", "pin_hash"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("nome").execute();
+      const lista: { id: string; nome: string }[] = [];
+      for (const u of us) {
+        if (!u.pin_hash) continue;
+        const ac = await carregarAcesso(tx, s.tenantId, u.id);
+        if (ac && podeAcessar(ac, "autorizacoes_caixa", loja)) lista.push({ id: u.id, nome: u.nome });
+      }
+      return lista;
+    });
+    return c.json(r);
+  });
+
   // ================= caixa do dia =================
   rota("GET", "/v1/caixa/atual", { tela: "pdv" }, async (c) => {
     const s = c.get("sessao");
