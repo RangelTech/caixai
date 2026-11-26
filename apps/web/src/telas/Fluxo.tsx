@@ -5,6 +5,7 @@ import { Cartao, Titulo, cn } from "../ui/base";
 import { Vazio } from "../ui/busca";
 import { reais } from "../ui/numeros";
 import { dataBr } from "./Receber";
+import { useContextoIa } from "../ia/contexto";
 
 interface Dia {
   dia: string;
@@ -30,6 +31,12 @@ export function Fluxo() {
   const { de, ate } = periodoFluxo(p);
   const r = useQuery({ queryKey: ["fluxo", de, ate], queryFn: () => api<{ dias: Dia[]; totais: { entrou: number; saiu: number; a_receber: number; a_pagar: number; resultado: number } }>("GET", `/v1/financeiro/fluxo?de=${de}&ate=${ate}`) });
   const t = r.data?.totais;
+  useContextoIa({
+    tela: "fluxo_caixa",
+    titulo: "Fluxo de caixa",
+    dados: { periodo: { de, ate }, totais: t ?? null, dias_negativos: (r.data?.dias ?? []).filter((d) => d.saldo_acumulado < 0).map((d) => d.dia).slice(0, 10) },
+    sugestoes: ["Vou ficar no vermelho este mês?", "Quais contas pesam mais?", "O que faço para melhorar o caixa?"],
+  });
   const cards = [
     ["Entrou", t?.entrou, "text-emerald-700"],
     ["Saiu", t?.saiu, "text-red-700"],

@@ -23,6 +23,8 @@ import { Produtos } from "./telas/Produtos";
 import { Terminais } from "./telas/Terminais";
 import { Usuarios } from "./telas/Usuarios";
 import { Aviso } from "./ui/base";
+import { ProvedorIa } from "./ia/contexto";
+import { TelaIa } from "./ia/TelaIa";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -102,16 +104,20 @@ function Raiz() {
   if (caminho.startsWith("/pdv") && ctx.eu.telas.includes("pdv")) {
     return (
       <Sessao.Provider value={ctx}>
-        <Pdv status={local.data ?? null} />
+        <ProvedorIa>
+          <Pdv status={local.data ?? null} />
+        </ProvedorIa>
       </Sessao.Provider>
     );
   }
 
   return (
     <Sessao.Provider value={ctx}>
-      <Layout status={local.data ?? null}>
-        <Pagina caminho={caminho} telas={ctx.eu.telas} empresa={ctx.eu.empresa.nome} />
-      </Layout>
+      <ProvedorIa>
+        <Layout status={local.data ?? null}>
+          <Pagina caminho={caminho} telas={ctx.eu.telas} empresa={ctx.eu.empresa.nome} />
+        </Layout>
+      </ProvedorIa>
     </Sessao.Provider>
   );
 }
@@ -119,6 +125,7 @@ function Raiz() {
 function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[]; empresa: string }) {
   const exigida = telaDoCaminho(caminho);
   if (exigida && !telas.includes(exigida)) return <Aviso>Seu perfil não tem acesso a esta tela. Peça ao responsável da empresa.</Aviso>;
+  if (caminho.startsWith("/ia")) return <TelaIa />;
   if (caminho.startsWith("/usuarios/perfis")) return <Perfis />;
   if (caminho.startsWith("/usuarios")) return <Usuarios />;
   if (caminho.startsWith("/terminais")) return <Terminais />;

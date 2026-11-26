@@ -18,6 +18,8 @@ if (process.env.PG_URL) {
   await migrarPostgres(db);
   armazem = criarArmazem("postgres", db, { no: "nuvem" });
 } else {
+  // a nuvem multitenant é SEMPRE Postgres; PGlite (Postgres em WASM) só serve para desenvolvimento
+  if (process.env.CAIXAI_AMBIENTE === "producao" || process.env.NODE_ENV === "production") throw new Error("Nuvem em produção exige Postgres: defina PG_URL.");
   // desenvolvimento: Postgres embutido em pasta (nunca em produção)
   const pasta = resolve(process.env.CAIXAI_PGLITE ?? "./dados-nuvem");
   const { PGlite } = await import("@electric-sql/pglite");

@@ -8,6 +8,7 @@ import { Linha, Vazio } from "../ui/busca";
 import { qtd, reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
 import { SITUACAO } from "./Notas";
+import { useContextoIa } from "../ia/contexto";
 import { dataBr } from "./Receber";
 
 interface VendaLista {
@@ -103,6 +104,16 @@ export function Vendas() {
   });
 
   const v = detalhe.data;
+  useContextoIa(
+    v
+      ? {
+          tela: "vendas",
+          titulo: `Vendas · venda nº ${v.numero}`,
+          dados: { venda: { numero: v.numero, status: v.status, total: v.total, desconto: v.desconto, itens: v.itens.map((i) => ({ descricao: i.descricao, quantidade: i.quantidade, total: i.total })), pagamentos: v.pagamentos, nota: v.nota } },
+          sugestoes: v.nota?.status === "rejeitada" ? ["Por que a nota desta venda foi recusada?", "Como emito a nota de novo?"] : ["Emito NFC-e ou NF-e para esta venda?", "Como cancelo esta venda?", "Quanto de imposto tem nesta venda?"],
+        }
+      : { tela: "vendas", titulo: "Vendas", dados: { periodo, resumo: resumo.data ?? null }, sugestoes: ["Como foram as vendas no período?", "Qual forma de pagamento mais usada?", "Como aumento o ticket médio?"] },
+  );
   const semNota = !!v && v.status !== "cancelada" && (!v.nota || ["rejeitada", "pendente"].includes(v.nota.status));
   const podeEmitir = semNota && eu.telas.includes("pdv");
   const formas = Object.entries(resumo.data?.por_forma ?? {}).filter(([, val]) => val > 0);

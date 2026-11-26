@@ -6,6 +6,8 @@ import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Linha, Seletor, Vazio } from "../ui/busca";
 import { reais } from "../ui/numeros";
 import { Abas, PainelLateral } from "../ui/painel";
+import { useContextoIa } from "../ia/contexto";
+import { PerguntaCampo } from "../ia/GavetaIa";
 
 const ABAS = [
   { caminho: "/notas", nome: "Notas emitidas" },
@@ -114,6 +116,21 @@ export function Notas() {
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível cancelar." }),
   });
   const n = det.data;
+  useContextoIa(
+    n
+      ? {
+          tela: "notas",
+          titulo: `Notas fiscais · ${n.modelo === 65 ? "NFC-e" : "NF-e"} nº ${n.numero}`,
+          dados: { nota: { modelo: n.modelo, numero: n.numero, serie: n.serie, status: n.status, cstat: n.cstat, motivo: n.motivo, protocolo: n.protocolo, total: n.total, ambiente: n.ambiente === 1 ? "produção" : "homologação", eventos: n.eventos } },
+          sugestoes:
+            n.status === "rejeitada" || n.status === "pendente"
+              ? ["Por que a SEFAZ recusou e como resolvo?", "Posso usar o mesmo número de novo?", "O que acontece se eu não emitir essa nota?"]
+              : n.status === "autorizada"
+                ? ["Até quando posso cancelar esta nota?", "Quando uso carta de correção em vez de cancelar?", "O que muda nesta nota com a reforma tributária?"]
+                : ["O que significa esta situação da nota?"],
+        }
+      : { tela: "notas", titulo: "Notas fiscais", dados: { filtro: filtro || "todas", quantidade: lista.data?.length ?? 0, por_situacao: Object.entries((lista.data ?? []).reduce<Record<string, number>>((m, x) => ((m[x.status] = (m[x.status] ?? 0) + 1), m), {})) }, sugestoes: ["Tenho nota pendente ou rejeitada para resolver?", "Qual a diferença entre NFC-e e NF-e?", "O que muda nas notas com a reforma tributária?"] },
+  );
 
   return (
     <>
@@ -325,6 +342,12 @@ export function ConfigFiscal() {
 
   const c = cfg.data;
   const pronto = !!(c?.cnpj && c.endereco && c.tem_csc && c.certificado);
+  useContextoIa({
+    tela: "notas",
+    titulo: "Configuração fiscal",
+    dados: c ? { pronta: pronto, regime, ambiente: ambiente === 1 ? "produção" : "homologação", tem_ie: !!c.ie, uf: c.endereco?.uf ?? null, tem_csc: c.tem_csc, certificado_vence_em_dias: c.certificado?.dias_para_vencer ?? null, proxima_nfce: c.proximo_nfce } : undefined,
+    sugestoes: ["O que falta para eu emitir NFC-e?", "Qual regime tributário é o meu e o que muda na reforma?", "Onde eu gero o CSC na SEFAZ?"],
+  });
   return (
     <>
       <Titulo titulo="Notas fiscais" descricao="Dados da loja para emitir NFC-e direto na SEFAZ." />
@@ -362,6 +385,9 @@ export function ConfigFiscal() {
             {campo("cnpj", "CNPJ", { inputMode: "numeric" })}
             {campo("ie", "Inscrição estadual", { inputMode: "numeric" })}
           </div>
+          <div className="flex items-center gap-2 text-sm text-zinc-500">
+            Na dúvida sobre o regime? <PerguntaCampo pergunta={`Como sei se minha empresa é ${REGIMES.find((r) => r.valor === regime)?.nome} e o que isso muda nas notas e na reforma tributária?`} />
+          </div>
           <Seletor rotulo="Regime tributário" valor={regime} opcoes={REGIMES} aoMudar={setRegime} />
           <Seletor
             rotulo="Ambiente"
@@ -393,7 +419,9 @@ export function ConfigFiscal() {
           </div>
         </Cartao>
         <Cartao className="flex flex-col gap-5">
-          <div className="text-lg font-semibold">NFC-e</div>
+          <div className="flex items-center gap-2 text-lg font-semibold">
+            NFC-e <PerguntaCampo pergunta="O que é o CSC da NFC-e e como gero o meu no portal da SEFAZ?" />
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {campo("serie_nfce", "Série", { inputMode: "numeric" })}
             {campo("proximo_nfce", "Próximo número", { inputMode: "numeric" })}
@@ -501,6 +529,17 @@ export function ModelosTributarios() {
     setPcts(Object.fromEntries(PCT.map(([k]) => [k, bpParaPercentual(p[k] as number | undefined)])));
   };
 
+  useContextoIa(
+    editando
+      ? {
+          tela: "notas",
+          titulo: `Modelo tributário · ${nome || "novo"}`,
+          dados: { modelo: { nome, icms, pis_cofins: pis, origem, percentuais: pcts, padrao } },
+          sugestoes: ["Este modelo está certo para revenda no Simples?", "Quando uso ST já recolhida?", "Qual cClassTrib este tipo de produto terá na reforma?"],
+        }
+      : { tela: "notas", titulo: "Modelos tributários", dados: { modelos: (lista.data ?? []).map((m) => ({ nome: m.nome, icms: m.perfil.icms, pis_cofins: m.perfil.pis_cofins, padrao: m.padrao })) }, sugestoes: ["Quais modelos tributários eu preciso criar?", "O que é monofásico no PIS/COFINS?", "Como a reforma muda a tributação dos meus produtos?"] },
+  );
+
   const salvar = useMutation({
     mutationFn: () => {
       const perfil: Record<string, unknown> = { icms, pis_cofins: pis, origem };
@@ -556,6 +595,9 @@ export function ModelosTributarios() {
         <div className="flex flex-col gap-6">
           {erro && <Aviso>{erro}</Aviso>}
           <Campo rotulo="Nome" placeholder="Ex.: Revenda, Bebidas com ST, Hortifrúti" value={nome} onChange={(e) => setNome(e.target.value)} />
+          <div className="flex items-center gap-2 text-sm text-zinc-500">
+            Qual escolher? <PerguntaCampo pergunta={`No ICMS, quando o produto é "${ICMS.find((x) => x.valor === icms)?.nome}"? Explique com exemplos de comércio.`} />
+          </div>
           <Seletor rotulo="ICMS" valor={icms} opcoes={ICMS} aoMudar={setIcms} />
           <div className="grid gap-4 sm:grid-cols-2">
             {PCT.filter(([, , q]) => q.length && q.includes(icms)).map(([k, rot]) => (

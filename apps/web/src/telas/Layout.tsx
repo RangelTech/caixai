@@ -1,4 +1,4 @@
-import { Boxes, Building2, ClipboardList, FileCheck2, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
+import { Boxes, Building2, ClipboardList, FileCheck2, Sparkles, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { StatusLocal } from "../api";
 import { useCaminho, useSessao } from "../app";
@@ -60,6 +60,9 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
         <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto" aria-label="Menu">
           <a href="#/" className={cn("flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", caminho === "/" ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}>
             <Home className="size-4" aria-hidden /> Início
+          </a>
+          <a href="#/ia" className={cn("-mt-3 flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", ativo("/ia") ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}>
+            <Sparkles className="size-4 text-violet-600" aria-hidden /> IA <kbd className="ml-auto rounded border border-zinc-200 px-1.5 text-[10px] text-zinc-400">F1</kbd>
           </a>
           {grupos.map((g) => (
             <div key={g.grupo}>

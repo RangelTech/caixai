@@ -2,6 +2,7 @@ import { clsx, type ClassValue } from "clsx";
 import { Loader2 } from "lucide-react";
 import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
+import { BotaoIa } from "../ia/GavetaIa";
 
 export const cn = (...c: ClassValue[]) => twMerge(clsx(c));
 
@@ -91,7 +92,10 @@ export function Titulo({ titulo, descricao, acao }: { titulo: string; descricao?
         <h1 className="text-[28px] font-bold tracking-tight text-zinc-900">{titulo}</h1>
         {descricao && <p className="mt-1 text-[15px] text-zinc-500">{descricao}</p>}
       </div>
-      {acao}
+      <div className="flex flex-wrap items-center gap-3">
+        <BotaoIa />
+        {acao}
+      </div>
     </div>
   );
 }
