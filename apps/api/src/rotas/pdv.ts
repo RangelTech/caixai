@@ -191,7 +191,10 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const sessao = await sessaoAberta(tx, s, loja);
       if (!sessao) throw new ErroApi(409, "caixa_fechado", "Não há caixa aberto.");
-      const movs = await tx.selectFrom("caixa_mov").select(["tipo", "valor"]).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", sessao.id).execute();
+      const movs: { tipo: string; valor: number }[] = await tx.selectFrom("caixa_mov").select(["tipo", "valor"]).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", sessao.id).execute();
+      // conta paga em dinheiro com este caixa aberto saiu da gaveta
+      const contas = await tx.selectFrom("pagamento_conta").select(["valor", "juros", "desconto"]).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", sessao.id).where("forma", "=", "dinheiro").execute();
+      for (const p of contas) movs.push({ tipo: "sangria", valor: p.valor + p.juros - p.desconto });
       const vendas = await tx.selectFrom("venda").select(["id", "troco"]).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", sessao.id).where("status", "=", "concluida").execute();
       const pags = vendas.length ? await tx.selectFrom("pagamento").select(["venda_id", "forma", "valor"]).where("tenant_id", "=", s.tenantId).where("venda_id", "in", vendas.map((v) => v.id)).execute() : [];
       const recebimentos: { forma: Forma; valor: number }[] = [];

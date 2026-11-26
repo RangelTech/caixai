@@ -47,6 +47,9 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   pedido: { tela: "pedidos", sobe: true, validar: (d) => (STATUS_PEDIDO.includes(String(d.status) as never) ? null : "Status de pedido inválido.") },
   pedido_item: { tela: "pedidos", sobe: true },
   pedido_status_hist: { tela: "pedidos", sobe: true, imutavel: true },
+  categoria_financeira: { tela: "contas_pagar", sobe: true },
+  titulo_pagar: { tela: "contas_pagar", sobe: true },
+  pagamento_conta: { tela: "contas_pagar", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 ? null : "Pagamento inválido.") },
   baixa: { tela: "contas_receber", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 && Number(d.total_recebido) >= Number(d.valor) ? null : "Recebimento inválido.") },
 };
 
@@ -56,6 +59,7 @@ export const ORDEM_TABELAS: NomeTabela[] = [
   "categoria", "produto", "produto_codigo", "cliente", "fornecedor", "estoque_mov",
   "caixa_sessao", "caixa_mov", "venda", "venda_item", "pagamento", "titulo_receber", "impressora",
   "orcamento", "orcamento_item", "pedido", "pedido_item", "pedido_status_hist", "baixa",
+  "categoria_financeira", "titulo_pagar", "pagamento_conta",
 ];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {

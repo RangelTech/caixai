@@ -255,6 +255,32 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, pedido_id: c.uuid, de: c.textoNulo, para: c.texto, usuario_id: c.uuid, momento: c.momento },
     indices: [["pedido_id"]],
   },
+  categoria_financeira: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, tipo: c.texto },
+    unicos: [["tenant_id", "nome"]],
+  },
+  titulo_pagar: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, fornecedor_id: c.uuidNulo, categoria_id: c.uuidNulo, descricao: c.texto,
+      documento: c.textoNulo, vencimento: c.texto, valor: c.inteiro, status: c.texto, grupo_id: c.uuidNulo, parcela: { tipo: "inteiro", padrao: 1 },
+      parcelas: { tipo: "inteiro", padrao: 1 }, origem_tipo: c.textoNulo, origem_id: c.uuidNulo, momento: c.momento,
+    },
+    indices: [["tenant_id", "status", "vencimento"], ["tenant_id", "fornecedor_id"]],
+  },
+  pagamento_conta: {
+    // imutável: o saldo da conta é valor − soma dos pagamentos
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, titulo_id: c.uuid, valor: c.inteiro, juros: c.inteiro, desconto: c.inteiro,
+      forma: c.texto, sessao_id: c.uuidNulo, usuario_id: c.uuid, momento: c.momento,
+    },
+    indices: [["titulo_id"], ["sessao_id"], ["tenant_id", "momento"]],
+  },
   baixa: {
     // imutável: recebimento de um título; o saldo é valor − soma das baixas
     porTenant: true,

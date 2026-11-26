@@ -56,3 +56,13 @@ describe("orçamento pelo WhatsApp", () => {
     expect(t).toContain("Válido até 02/12/2026");
   });
 });
+
+import { periodoFluxo } from "../src/telas/Fluxo";
+describe("períodos do fluxo", () => {
+  const h = new Date(2026, 10, 25);
+  it("30 dias, este mês e mês que vem (dezembro tem 31)", () => {
+    expect(periodoFluxo("30", h)).toEqual({ de: "2026-11-25", ate: "2026-12-24" });
+    expect(periodoFluxo("mes", h)).toEqual({ de: "2026-11-01", ate: "2026-11-30" });
+    expect(periodoFluxo("proximo", h)).toEqual({ de: "2026-12-01", ate: "2026-12-31" });
+  });
+});
