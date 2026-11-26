@@ -79,7 +79,8 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
             const dps = gunzipSync(Buffer.from(JSON.parse(corpo).dpsXmlGZipB64, "base64")).toString();
             dpsEnviadas.push(dps);
             if (sefinErro) return { status: 400, corpo: JSON.stringify({ erros: [{ Codigo: sefinErro, Descricao: "Rejeitada no teste" }] }) };
-            const nfse = `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe><nNFSe>1</nNFSe></infNFSe>${dps.replace(/^<\?xml[^>]*>/, "")}</NFSe>`;
+            const chave = "5208707".padEnd(50, "1");
+            const nfse = `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS${chave}"><xLocEmi>Goiania</xLocEmi><nNFSe>1</nNFSe><emit><CNPJ>65505647000110</CNPJ><xNome>Mercadinho</xNome></emit><valores><vLiq>250.00</vLiq></valores>${dps.replace(/^<\?xml[^>]*>/, "")}</infNFSe></NFSe>`;
             return { status: 201, corpo: JSON.stringify({ chaveAcesso: "5208707".padEnd(50, "1"), nfseXmlGZipB64: gzipSync(nfse).toString("base64") }) };
           },
         }, imprimir: async (_i, d) => void impressos.push(d) });
@@ -330,6 +331,9 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(dps).toMatch(/<\/infDPS><Signature/);
       const n = (await req("GET", `/v1/notas/${r.json.id}`)).json;
       expect(n).toMatchObject({ modelo: 0, status: "autorizada", total: 25000, numero: 1 });
+      const pdfNfse = await app.request(`/v1/notas/${r.json.id}?pdf=1`, { headers: { authorization: `Bearer ${tk}` } });
+      expect(pdfNfse.status).toBe(200);
+      expect(Buffer.from(await pdfNfse.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
       expect((await req("GET", "/v1/fiscal/config")).json.nfse.proximo_dps).toBe(2);
       // rejeição guarda o motivo da Sefin
       sefinErro = "E0244";

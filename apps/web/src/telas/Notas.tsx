@@ -301,9 +301,9 @@ export function Notas() {
                   Devolução
                 </Botao>
               )}
-              {n.tem_xml && n.modelo === 55 && (
+              {n.tem_xml && (n.modelo === 55 || (n.modelo === 0 && n.status !== "rejeitada" && n.status !== "pendente")) && (
                 <Botao variante="secundario" onClick={() => void baixarArquivo(`/v1/notas/${n.id}?pdf=1`, "", true).catch((e: Error) => setMsg({ tipo: "erro", texto: e.message }))}>
-                  DANFE (PDF)
+                  {n.modelo === 0 ? "DANFSe (PDF)" : "DANFE (PDF)"}
                 </Botao>
               )}
               {n.tem_xml && (

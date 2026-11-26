@@ -106,3 +106,18 @@ describe("NFS-e Nacional: regime normal e reforma", () => {
     expect(() => gerarDps(dps({ ibscbs: { cst: "0", cClassTrib: "1" } }))).toThrow(/IBS\/CBS/);
   });
 });
+
+describe("DANFSe", () => {
+  it("lê a NFS-e devolvida pela Sefin e gera o PDF", async () => {
+    const { dadosDanfse, gerarDanfsePdf } = await import("../src/index.js");
+    const { readFileSync } = await import("node:fs");
+    const xml = readFileSync(new URL("../../../infra/validacoes/nfse_prodrestrita_20261126_nfse.xml", import.meta.url), "utf8");
+    const d = dadosDanfse(xml);
+    expect(d).toMatchObject({ chave: "52087072265505647000110000000000000226111791036770", numero: "2", homologacao: true, municipio: "Goiânia" });
+    expect(d.emitente).toMatchObject({ nome: "RANGEL TECHNOLOGIA E INFORMACAO LTDA", doc: "65505647000110" });
+    expect(d.servico).toMatchObject({ codigo: "010101", descricaoCodigo: "Análise e desenvolvimento de sistemas." });
+    expect(d.valores).toMatchObject({ servico: 10000, liquido: 10000, issRetido: false });
+    const pdf = await gerarDanfsePdf(xml);
+    expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe("%PDF-");
+  });
+});
