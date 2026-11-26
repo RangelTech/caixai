@@ -100,6 +100,62 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "loja_id"]],
   },
+  // ---------------- cadastros (fase 1) ----------------
+  categoria: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, ordem: { tipo: "inteiro", padrao: 0 } },
+    unicos: [["tenant_id", "nome"]],
+  },
+  produto: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, codigo: c.texto, descricao: c.texto, tipo: c.texto, unidade: c.texto,
+      por_peso: c.nao, preco: c.inteiro, custo: c.inteiroNulo, controla_estoque: c.sim, estoque_minimo: c.inteiroNulo,
+      categoria_id: c.uuidNulo, ncm: c.textoNulo, cest: c.textoNulo, modelo_tributario_id: c.uuidNulo, ativo: c.sim,
+      busca: c.texto,
+    },
+    unicos: [["tenant_id", "codigo"]],
+    indices: [["tenant_id", "busca"], ["tenant_id", "categoria_id"]],
+  },
+  produto_codigo: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, codigo: c.texto },
+    unicos: [["tenant_id", "codigo"]],
+    indices: [["produto_id"]],
+  },
+  cliente: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, nome: c.texto, documento: c.textoNulo, telefone: c.textoNulo, email: c.textoNulo,
+      endereco_json: { tipo: "json", nulo: true }, limite_credito: { tipo: "inteiro", padrao: 0 }, bloqueado: c.nao,
+      observacao: c.textoNulo, ativo: c.sim, busca: c.texto,
+    },
+    indices: [["tenant_id", "busca"], ["tenant_id", "documento"]],
+  },
+  fornecedor: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, nome: c.texto, documento: c.textoNulo, telefone: c.textoNulo, email: c.textoNulo,
+      observacao: c.textoNulo, ativo: c.sim, busca: c.texto,
+    },
+    indices: [["tenant_id", "busca"]],
+  },
+  estoque_mov: {
+    // imutável: o saldo é a soma; corrigir = lançar outro movimento
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, produto_id: c.uuid, tipo: c.texto, quantidade: c.inteiro,
+      custo_unitario: c.inteiroNulo, origem_tipo: c.textoNulo, origem_id: c.uuidNulo, motivo: c.textoNulo,
+      usuario_id: c.uuidNulo, momento: c.momento,
+    },
+    indices: [["tenant_id", "loja_id", "produto_id"], ["tenant_id", "produto_id", "momento"]],
+  },
   login_indice: {
     // sem RLS: o login precisa achar a empresa pelo e-mail antes de saber o tenant
     porTenant: false,

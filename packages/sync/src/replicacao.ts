@@ -1,4 +1,4 @@
-import type { Tela } from "@caixai/core";
+import { validarMovimento, type Tela } from "@caixai/core";
 import type { NomeTabela } from "@caixai/db";
 
 /**
@@ -14,6 +14,10 @@ export interface RegraReplicacao {
   segredos?: readonly string[];
   /** Colunas que o terminal não altera: na atualização vale o da nuvem; na criação, o padrão. */
   protegidas?: Readonly<Record<string, string | number | null>>;
+  /** Regra de negócio aplicada também na nuvem (a mesma do core). Devolve o motivo da recusa. */
+  validar?: (dados: Record<string, unknown>, existe: boolean) => string | null;
+  /** Linha que nunca muda depois de criada (movimentos, vendas): alteração vinda do terminal é recusada. */
+  imutavel?: boolean;
 }
 
 export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
@@ -24,10 +28,19 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   usuario_perfil: { tela: "usuarios_perfis", sobe: true },
   usuario_loja: { tela: "usuarios_perfis", sobe: true },
   terminal: { tela: "terminais", sobe: false },
+  categoria: { tela: "produtos", sobe: true },
+  produto: { tela: "produtos", sobe: true },
+  produto_codigo: { tela: "produtos", sobe: true },
+  cliente: { tela: "clientes", sobe: true },
+  fornecedor: { tela: "fornecedores", sobe: true },
+  estoque_mov: { tela: "estoque", sobe: true, imutavel: true, validar: (d) => validarMovimento(String(d.tipo), Number(d.quantidade)) },
 };
 
 /** Ordem de aplicação: pais antes dos filhos. */
-export const ORDEM_TABELAS: NomeTabela[] = ["loja", "perfil", "perfil_tela", "usuario", "usuario_perfil", "usuario_loja", "terminal"];
+export const ORDEM_TABELAS: NomeTabela[] = [
+  "loja", "perfil", "perfil_tela", "usuario", "usuario_perfil", "usuario_loja", "terminal",
+  "categoria", "produto", "produto_codigo", "cliente", "fornecedor", "estoque_mov",
+];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {
   return (REPLICACAO as Record<string, RegraReplicacao | undefined>)[tabela];

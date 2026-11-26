@@ -8,19 +8,10 @@ import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/
 import { aplicarLinhas, mudancasDesde, type LinhaSync } from "@caixai/sync";
 import { conferirSenha, gerarToken, hashSenha, hashToken, tenantDoToken, validarSenhaNova } from "./seguranca.js";
 
-export interface Sessao {
-  tenantId: string;
-  usuarioId: string;
-  sessaoId: string;
-  /** Sessão de um terminal instalado (só ela sincroniza). */
-  terminalId: string | null;
-  acesso: UsuarioAcesso;
-}
-
-type Env = { Variables: { sessao: Sessao } };
-
-/** Quem pode chamar a rota: pública, qualquer usuário logado, ou quem tem a tela. */
-export type Guarda = { publica: true } | { autenticado: true } | { tela: Tela };
+import type { Contexto, Env, Guarda, Sessao } from "./contexto.js";
+import { registrarCadastros } from "./rotas/cadastros.js";
+import { registrarEstoque } from "./rotas/estoque.js";
+export type { Guarda, Sessao } from "./contexto.js";
 
 export interface RotaRegistrada {
   metodo: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -50,8 +41,8 @@ const NOVENTA_DIAS = 90 * 24 * 60 * 60 * 1000;
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Id do caminho: inválido vira 404 (e nunca chega ao banco como uuid malformado). */
-function idDaRota(c: Context<Env>): string {
-  const id = c.req.param("id");
+function idDaRota(c: Context<Env>, nome = "id"): string {
+  const id = c.req.param(nome);
   if (!id || !RE_UUID.test(id)) throw naoEncontrado();
   return id;
 }
@@ -521,6 +512,11 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const limite = Math.min(Number(c.req.query("limite") ?? 500) || 500, 500);
     return c.json({ ...(await mudancasDesde(a, s.tenantId, desde, limite)), agora: a.agora() });
   });
+
+  // ---------------- módulos ----------------
+  const ctx: Contexto = { a, rota, corpo, idDaRota };
+  registrarCadastros(ctx);
+  registrarEstoque(ctx);
 
   return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO });
 }

@@ -76,6 +76,9 @@ export async function aplicarLinhas(a: Armazem, tenantId: string, acesso: Usuari
         if (atual && String(atual.versao) >= String(l.dados.versao)) {
           return { id, tabela: l.tabela, resultado: "ignorado", sinc: String(atual.sinc), motivo: "versao_antiga" } as const;
         }
+        if (atual && regra.imutavel) return { id, tabela: l.tabela, resultado: "recusado", motivo: "imutavel" } as const;
+        const invalido = regra.validar?.(l.dados, !!atual);
+        if (invalido) return { id, tabela: l.tabela, resultado: "recusado", motivo: `regra:${invalido}` } as const;
         const dados = limparPara(l.tabela, l.dados);
         for (const s of regra.segredos ?? []) if (dados[s] === null || dados[s] === undefined) delete dados[s];
         for (const [col, padrao] of Object.entries(regra.protegidas ?? {})) {
@@ -88,7 +91,7 @@ export async function aplicarLinhas(a: Armazem, tenantId: string, acesso: Usuari
         else await t.insertInto(l.tabela).values(dados).execute();
         return { id, tabela: l.tabela, resultado: "aceito", sinc } as const;
       });
-      resultados.push(r);
+      resultados.push(r as ResultadoLinha);
     } catch (e) {
       recusa(`erro:${(e as Error).message.slice(0, 120)}`);
     }

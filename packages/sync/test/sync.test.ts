@@ -166,3 +166,18 @@ describe("sincronização instalado ↔ nuvem", () => {
     await t3.fechar();
   });
 });
+
+describe("estoque na sincronização", () => {
+  it("movimento sobe; alterar depois é recusado; sinal errado é recusado pela regra do core", async () => {
+    const loja = uuidv7();
+    const produto = uuidv7();
+    const mov = { id: uuidv7(), tenant_id: TENANT, loja_id: loja, produto_id: produto, tipo: "venda", quantidade: -2000, custo_unitario: null, origem_tipo: "venda", origem_id: null, motivo: null, usuario_id: null, momento: agora };
+    const r1 = await aplicarLinhas(nuvem, TENANT, dono, [{ tabela: "estoque_mov", dados: { ...mov, ...t1.controle() } }]);
+    expect(r1[0]!.resultado).toBe("aceito");
+    passar(10);
+    const r2 = await aplicarLinhas(nuvem, TENANT, dono, [{ tabela: "estoque_mov", dados: { ...mov, quantidade: -1000, ...t1.controle() } }]);
+    expect(r2[0]).toMatchObject({ resultado: "recusado", motivo: "imutavel" });
+    const r3 = await aplicarLinhas(nuvem, TENANT, dono, [{ tabela: "estoque_mov", dados: { ...mov, id: uuidv7(), quantidade: 5000, ...t1.controle() } }]);
+    expect(r3[0]).toMatchObject({ resultado: "recusado", motivo: "regra:Venda tira do estoque." });
+  });
+});
