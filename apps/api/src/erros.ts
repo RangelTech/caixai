@@ -4,7 +4,7 @@ import { ZodError } from "zod";
 
 export class ErroApi extends Error {
   constructor(
-    public readonly status: 400 | 401 | 403 | 404 | 409 | 422 | 429,
+    public readonly status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 503,
     public readonly codigo: string,
     mensagem: string,
     public readonly detalhe?: unknown,

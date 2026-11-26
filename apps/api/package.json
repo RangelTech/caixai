@@ -20,12 +20,13 @@
   "dependencies": {
     "@caixai/core": "workspace:*",
     "@caixai/db": "workspace:*",
+    "@caixai/fiscal": "workspace:*",
     "@caixai/impressao": "workspace:*",
     "@caixai/sync": "workspace:*",
+    "@hono/node-server": "^1.19.0",
     "hono": "^4.9.0",
     "kysely": "^0.28.0",
-    "zod": "^4.1.0",
-    "@hono/node-server": "^1.19.0"
+    "zod": "^4.1.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.0",

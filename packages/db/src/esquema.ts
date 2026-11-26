@@ -291,6 +291,47 @@ export const ESQUEMA = {
     },
     indices: [["titulo_id"], ["tenant_id", "cliente_id"], ["sessao_id"]],
   },
+  modelo_tributario: {
+    // perfil tributário (packages/fiscal PerfilTributario) em JSON; o padrão vale para produto sem modelo
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, perfil_json: c.json, padrao: c.nao },
+    unicos: [["tenant_id", "nome"]],
+  },
+  config_fiscal: {
+    // uma por loja; certificado, senha e CSC ficam cifrados (AES-256-GCM) e nunca saem da nuvem
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, ambiente: { tipo: "inteiro", padrao: 2 }, razao_social: c.textoNulo,
+      serie_nfce: { tipo: "inteiro", padrao: 1 }, proximo_nfce: { tipo: "inteiro", padrao: 1 },
+      serie_nfe: { tipo: "inteiro", padrao: 1 }, proximo_nfe: { tipo: "inteiro", padrao: 1 },
+      csc_id: c.textoNulo, csc_cifrado: c.textoNulo, certificado_cifrado: c.textoNulo, senha_cifrada: c.textoNulo,
+      certificado_titular: c.textoNulo, certificado_validade: c.momentoNulo, resp_tec_json: { tipo: "json", nulo: true },
+    },
+    unicos: [["tenant_id", "loja_id"]],
+  },
+  nota_fiscal: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, venda_id: c.uuidNulo, pedido_id: c.uuidNulo, modelo: c.inteiro, serie: c.inteiro,
+      numero: c.inteiro, chave: c.textoNulo, ambiente: c.inteiro, tp_emis: { tipo: "inteiro", padrao: 1 }, status: c.texto,
+      cstat: c.textoNulo, motivo: c.textoNulo, protocolo: c.textoNulo, total: c.inteiro, xml: c.textoNulo, usuario_id: c.uuid,
+      momento: c.momento, autorizada_em: c.momentoNulo, cancelada_em: c.momentoNulo,
+    },
+    indices: [["tenant_id", "loja_id", "momento"], ["venda_id"], ["chave"], ["tenant_id", "status"]],
+    unicos: [["tenant_id", "loja_id", "modelo", "serie", "numero"]],
+  },
+  nota_evento: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, nota_id: c.uuid, tipo: c.texto, seq: c.inteiro, cstat: c.textoNulo, motivo: c.textoNulo,
+      protocolo: c.textoNulo, texto: c.textoNulo, xml: c.textoNulo, usuario_id: c.uuid, momento: c.momento,
+    },
+    indices: [["nota_id"]],
+  },
   impressora: {
     porTenant: true,
     controle: true,

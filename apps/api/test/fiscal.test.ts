@@ -1,0 +1,172 @@
+import { PGlite } from "@electric-sql/pglite";
+import { uuidv7 } from "@caixai/core";
+import { abrirSqliteNode, criarArmazem, gerarDdl, kyselyPglite, type Armazem } from "@caixai/db";
+import { assinaturaConfere, certificadoDeTeste, type Transporte } from "@caixai/fiscal";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { criarApp, type AppCaixai } from "../src/index.js";
+
+const AGORA = Date.UTC(2026, 10, 26, 19, 0);
+const CHAVE_CIFRA = Buffer.alloc(32, 7);
+const CSC = "ABCDEF0123456789ABCDEF0123456789";
+const bancos: Record<string, () => Promise<Armazem>> = {
+  SQLite: async () => criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "t1", agora: () => AGORA }),
+  Postgres: async () => {
+    const pgl = new PGlite();
+    for (const s of gerarDdl("postgres")) await pgl.exec(s);
+    return criarArmazem("postgres", kyselyPglite(pgl), { no: "nuvem", agora: () => AGORA });
+  },
+};
+
+/** SEFAZ falsa: responde com o cStat da vez e guarda o que recebeu. */
+function sefazFalsa() {
+  const f = { cStat: "100", recebidos: [] as string[], fora: false };
+  const t: Transporte = async (_url, soap) => {
+    if (f.fora) throw new Error("timeout");
+    f.recebidos.push(soap);
+    if (soap.includes("<envEvento")) return `<Envelope><retEnvEvento><cStat>128</cStat><retEvento versao="1.00"><infEvento><cStat>135</cStat><xMotivo>Evento registrado</xMotivo><nProt>152260000000777</nProt></infEvento></retEvento></retEnvEvento></Envelope>`;
+    const chave = /Id="NFe(\d{44})"/.exec(soap)![1];
+    if (f.cStat !== "100") return `<Envelope><retEnviNFe><cStat>104</cStat><protNFe versao="4.00"><infProt><chNFe>${chave}</chNFe><cStat>${f.cStat}</cStat><xMotivo>Rejeicao: teste</xMotivo></infProt></protNFe></retEnviNFe></Envelope>`;
+    return `<Envelope><retEnviNFe><cStat>104</cStat><protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><chNFe>${chave}</chNFe><nProt>152260000000123</nProt><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe></retEnviNFe></Envelope>`;
+  };
+  return { f, t };
+}
+
+const endereco = { logradouro: "Av Rio Grande do Sul", numero: "343", bairro: "Setor Campinas", cMun: "5208707", municipio: "Goiania", uf: "GO", cep: "74520-070" };
+
+for (const [nome, fabrica] of Object.entries(bancos)) {
+  describe(`NFC-e da venda (${nome})`, () => {
+    let a: Armazem;
+    let app: AppCaixai;
+    let tk: string;
+    const sefaz = sefazFalsa();
+    let refri: string;
+    let semNcm: string;
+
+    const req = async (m: string, c: string, corpo?: unknown) => {
+      const r = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: `Bearer ${tk}` }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
+      const t = await r.text();
+      let json: any = null;
+      try {
+        json = t ? JSON.parse(t) : null;
+      } catch {
+        json = t;
+      }
+      return { status: r.status, json };
+    };
+    const vender = async (itens: { produto_id: string; quantidade?: number }[], total: number, extra: Record<string, unknown> = {}) => {
+      const id = uuidv7();
+      const r = await req("POST", "/v1/vendas", { id, itens, pagamentos: [{ forma: "pix", valor: total }], ...extra });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      return id;
+    };
+
+    beforeAll(async () => {
+      a = await fabrica();
+      app = criarApp(a, { permiteCadastro: true, fiscal: { chave: CHAVE_CIFRA, transporte: sefaz.t } });
+      const r = await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Mercadinho", nome: "Ana", email: "ana@m.com", senha: "senha-forte-1" }) });
+      tk = (await r.json()).token;
+      await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
+    });
+    afterAll(async () => a.fechar());
+
+    it("sem chave de cifra as rotas fiscais ficam desligadas", async () => {
+      const outro = criarApp(a, { permiteCadastro: false });
+      const r = await outro.request("/v1/fiscal/config", { method: "PUT", headers: { "content-type": "application/json", authorization: `Bearer ${tk}` }, body: "{}" });
+      expect(r.status).toBe(503);
+    });
+
+    it("configura a loja, o CSC e o certificado (segredos cifrados, nunca devolvidos)", async () => {
+      const cfg = { cnpj: "65.505.647/0001-10", ie: "10.123.456-7", regime: "simples", razao_social: "Mercadinho da Ana Ltda", endereco, csc_id: "1", csc: CSC };
+      expect((await req("PUT", "/v1/fiscal/config", cfg)).status).toBe(200);
+      expect((await req("PUT", "/v1/fiscal/config", { ...cfg, ambiente: 1 })).status).toBe(200); // dono pode
+      expect((await req("PUT", "/v1/fiscal/config", { ...cfg, ambiente: 2 })).status).toBe(200);
+
+      expect((await req("POST", "/v1/fiscal/certificado", { pfx_base64: certificadoDeTeste("11222333000181").toString("base64"), senha: "teste" })).json.erro).toBe("certificado_outro_cnpj");
+      expect((await req("POST", "/v1/fiscal/certificado", { pfx_base64: certificadoDeTeste().toString("base64"), senha: "errada" })).json.erro).toBe("certificado_invalido");
+      const cert = await req("POST", "/v1/fiscal/certificado", { pfx_base64: certificadoDeTeste().toString("base64"), senha: "teste" });
+      expect(cert.status, JSON.stringify(cert.json)).toBe(200);
+      expect(cert.json.cnpj).toBe("65505647000110");
+
+      const g = (await req("GET", "/v1/fiscal/config")).json;
+      expect(g).toMatchObject({ cnpj: "65505647000110", ie: "101234567", regime: "simples", tem_csc: true, ambiente: 2, proximo_nfce: 1 });
+      expect(g.certificado.titular).toContain("65505647000110");
+      expect(JSON.stringify(g)).not.toContain(CSC);
+      const linha = await a.emTenant((await a.semTenant((tx) => tx.selectFrom("tenant").select("id").executeTakeFirstOrThrow())).id, (tx) => tx.selectFrom("config_fiscal").selectAll().executeTakeFirstOrThrow());
+      expect(linha.csc_cifrado).toMatch(/^v1:/);
+      expect(linha.csc_cifrado).not.toContain(CSC);
+      expect(linha.senha_cifrada).not.toContain("teste");
+    });
+
+    it("cadastra modelo tributário padrão e produtos", async () => {
+      const m = await req("POST", "/v1/fiscal/modelos", { nome: "Revenda Simples", perfil: { icms: "tributado", aliq_icms_bp: 1900, pis_cofins: "tributado" }, padrao: true });
+      expect(m.status).toBe(201);
+      const st = (await req("POST", "/v1/fiscal/modelos", { nome: "Bebida ST", perfil: { icms: "st_anterior", pis_cofins: "monofasico" } })).json.id;
+      expect((await req("GET", "/v1/fiscal/modelos")).json).toHaveLength(2);
+      refri = (await req("POST", "/v1/produtos", { descricao: "Refrigerante lata", preco: 550, ncm: "22021000", cest: "0300700", modelo_tributario_id: st })).json.id;
+      semNcm = (await req("POST", "/v1/produtos", { descricao: "Bala", preco: 100 })).json.id;
+    });
+
+    it("produto sem NCM não deixa emitir", async () => {
+      const v = await vender([{ produto_id: semNcm }], 100);
+      const r = await req("POST", `/v1/vendas/${v}/nfce`);
+      expect(r.json.erro).toBe("produto_sem_fiscal");
+      expect(r.json.mensagem).toContain("Bala: sem NCM");
+    });
+
+    let notaId: string;
+    it("emite, autoriza e guarda o nfeProc com QR Code", async () => {
+      const v = await vender([{ produto_id: refri, quantidade: 2000 }], 1100, { cpf_nota: "529.982.247-25" });
+      const r = await req("POST", `/v1/vendas/${v}/nfce`);
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      expect(r.json).toMatchObject({ status: "autorizada", cstat: "100", protocolo: "152260000000123" });
+      expect(r.json.chave).toMatch(/^5226116550564700011065001000000001\d{10}$/);
+      expect(r.json.qrcode).toContain("nfewebhomolog.sefaz.go.gov.br");
+      notaId = r.json.id;
+      const enviado = sefaz.f.recebidos.at(-1)!;
+      expect(enviado).toContain("<CPF>52998224725</CPF>");
+      expect(enviado).toContain("<CSOSN>500</CSOSN>");
+      expect(enviado).toContain("<infNFeSupl><qrCode>");
+      expect(enviado).not.toContain(CSC);
+      const xml = (await req("GET", `/v1/notas/${notaId}?xml=1`)).json as string;
+      expect(xml).toContain("<nfeProc");
+      expect(xml).toContain("<nProt>152260000000123</nProt>");
+      expect(assinaturaConfere(/<NFe[\s\S]*<\/NFe>/.exec(xml)![0])).toBe(true);
+      expect((await req("POST", `/v1/vendas/${v}/nfce`)).json.erro).toBe("ja_tem_nota");
+    });
+
+    it("rejeitada guarda o motivo e a nova tentativa usa o mesmo número", async () => {
+      const v = await vender([{ produto_id: refri }], 550);
+      sefaz.f.cStat = "225";
+      const r = await req("POST", `/v1/vendas/${v}/nfce`);
+      expect(r.status).toBe(422);
+      expect(r.json).toMatchObject({ status: "rejeitada", cstat: "225" });
+      sefaz.f.cStat = "100";
+      const r2 = await req("POST", `/v1/vendas/${v}/nfce`);
+      expect(r2.json.status).toBe("autorizada");
+      expect(r2.json.id).toBe(r.json.id);
+      expect(r2.json.chave.slice(25, 34)).toBe("000000002");
+      expect((await req("GET", "/v1/fiscal/config")).json.proximo_nfce).toBe(3);
+    });
+
+    it("SEFAZ fora do ar deixa a nota pendente", async () => {
+      const v = await vender([{ produto_id: refri }], 550);
+      sefaz.f.fora = true;
+      const r = await req("POST", `/v1/vendas/${v}/nfce`);
+      sefaz.f.fora = false;
+      expect(r.status).toBe(202);
+      expect(r.json.status).toBe("pendente");
+      expect((await req("GET", "/v1/notas?status=pendente")).json).toHaveLength(1);
+    });
+
+    it("cancela a nota autorizada", async () => {
+      expect((await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "curto" })).status).toBe(422);
+      const r = await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "Cliente desistiu da compra no caixa" });
+      expect(r.status, JSON.stringify(r.json)).toBe(200);
+      expect(r.json.protocolo).toBe("152260000000777");
+      const n = (await req("GET", `/v1/notas/${notaId}`)).json;
+      expect(n.status).toBe("cancelada");
+      expect(n.eventos[0]).toMatchObject({ tipo: "cancelamento", cstat: "135" });
+      expect((await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "Cliente desistiu da compra no caixa" })).json.erro).toBe("nao_autorizada");
+    });
+  });
+}

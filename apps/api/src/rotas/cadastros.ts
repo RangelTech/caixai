@@ -82,6 +82,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     categoria_id: z.uuid().nullable().default(null),
     ncm: z.string().nullable().default(null),
     cest: z.string().regex(/^\d{7}$/, "CEST tem 7 números.").nullable().default(null),
+    modelo_tributario_id: z.uuid().nullable().default(null),
     codigos: z.array(z.string().max(30)).max(20).default([]),
     ativo: z.boolean().default(true),
   });
@@ -175,7 +176,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         .values({
           id, tenant_id: s.tenantId, codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0,
           preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo,
-          categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: null, ativo: e.ativo ? 1 : 0,
+          categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
           busca: textoBusca(e.descricao, cod), ...a.controle(),
         })
         .execute();
@@ -210,6 +211,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         categoria_id: parcial.categoria_id !== undefined ? parcial.categoria_id : atual.categoria_id,
         ncm: parcial.ncm !== undefined ? parcial.ncm : atual.ncm,
         cest: parcial.cest !== undefined ? parcial.cest : atual.cest,
+        modelo_tributario_id: parcial.modelo_tributario_id !== undefined ? parcial.modelo_tributario_id : atual.modelo_tributario_id,
         codigos: parcial.codigos ?? codigosAtuais,
         ativo: parcial.ativo ?? atual.ativo === 1,
       };
@@ -226,7 +228,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         .set({
           codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0, preco: e.preco, custo: e.custo,
           controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, categoria_id: e.categoria_id,
-          ncm: e.ncm, cest: e.cest, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod),
+          ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod),
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })
         .where("tenant_id", "=", s.tenantId)

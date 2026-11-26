@@ -23,6 +23,9 @@ importers:
       '@caixai/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@caixai/fiscal':
+        specifier: workspace:*
+        version: link:../../packages/fiscal
       '@caixai/impressao':
         specifier: workspace:*
         version: link:../../packages/impressao

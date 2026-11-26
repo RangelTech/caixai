@@ -13,6 +13,7 @@ import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
 import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
+import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
 import { registrarReceber } from "./rotas/receber.js";
@@ -39,6 +40,8 @@ export interface OpcoesApp {
   terminalLocal?: () => string | null;
   /** Chamado depois de toda gravação bem-sucedida (o instalado usa para sincronizar logo). */
   aoGravar?: () => void;
+  /** Emissão de notas (chave de cifra dos segredos fiscais). Sem ela, as rotas fiscais respondem 503. */
+  fiscal?: OpcoesFiscal;
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
   permiteCadastro: boolean;
   duracaoSessaoMs?: number;
@@ -567,6 +570,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarReceber(ctx);
   registrarComercial(ctx);
   registrarFinanceiro(ctx);
+  registrarFiscal(ctx, o.fiscal ?? null);
   registrarPdv(ctx);
   registrarImpressao(ctx);
 

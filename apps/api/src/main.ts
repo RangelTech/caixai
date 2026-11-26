@@ -26,7 +26,9 @@ if (process.env.PG_URL) {
   console.log(`(desenvolvimento) banco PGlite em ${pasta}`);
 }
 
-const app = criarApp(armazem, { permiteCadastro: true });
+const chaveFiscal = process.env.CAIXAI_CHAVE_FISCAL;
+if (chaveFiscal && !/^[0-9a-f]{64}$/i.test(chaveFiscal)) throw new Error("CAIXAI_CHAVE_FISCAL precisa ter 64 caracteres hexadecimais");
+const app = criarApp(armazem, { permiteCadastro: true, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}) });
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? "../web/dist"));
 app.get("*", async (c, next) => {
   // caminho de API nunca vira tela: senão o navegador recebe o index.html no lugar de um 404
