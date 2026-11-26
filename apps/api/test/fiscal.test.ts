@@ -199,6 +199,21 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
     });
 
+    it("SPED Fiscal do mês sai com as notas e avisa quando falta o contador", async () => {
+      expect((await req("GET", "/v1/fiscal/sped?mes=2026-13")).json.erro).toBe("mes_invalido");
+      const r1 = await app.request("/v1/fiscal/sped?mes=2026-11", { headers: { authorization: `Bearer ${tk}` } });
+      expect(r1.headers.get("x-caixai-aviso")).toBe("falta-contador-0100");
+      const t1 = await r1.text();
+      expect(t1.startsWith("|0000|020|0|01112026|30112026|Mercadinho da Ana Ltda|65505647000110|")).toBe(true);
+      expect(t1.split("\r\n").filter((l) => l.startsWith("|C100|")).length).toBeGreaterThanOrEqual(3);
+      const cfg = (await req("GET", "/v1/fiscal/config")).json;
+      expect((await req("PUT", "/v1/fiscal/config", { cnpj: cfg.cnpj, ie: cfg.ie, regime: cfg.regime, razao_social: cfg.razao_social, endereco: cfg.endereco, csc_id: cfg.csc_id, contador: { nome: "Fulano Contador", cpf: "529.982.247-25", crc: "GO-012345/O" } })).status).toBe(200);
+      const r2 = await app.request("/v1/fiscal/sped?mes=2026-11", { headers: { authorization: `Bearer ${tk}` } });
+      expect(r2.headers.get("x-caixai-aviso")).toBe("rascunho-validar-no-pva");
+      expect(await r2.text()).toContain("|0100|Fulano Contador|52998224725|GO-012345/O|");
+      expect((await req("GET", "/v1/fiscal/config")).json.tem_csc).toBe(true); // salvar sem CSC mantém o CSC
+    });
+
     it("cancela a nota autorizada", async () => {
       expect((await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "curto" })).status).toBe(422);
       const r = await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "Cliente desistiu da compra no caixa" });

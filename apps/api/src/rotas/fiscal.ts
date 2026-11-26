@@ -9,6 +9,9 @@ import {
   ErroFiscal,
   ErroNota,
   gerarDanfePdf,
+  gerarEfd,
+  lerNotaCompra,
+  type DocumentoEfd,
   gerarNota,
   inserirSupl,
   lerPfx,
@@ -114,6 +117,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       proximo_nfe: cf?.proximo_nfe ?? 1,
       csc_id: cf?.csc_id ?? null,
       tem_csc: !!cf?.csc_cifrado,
+      contador: cf?.contador_json ? JSON.parse(cf.contador_json) : null,
       certificado: cf?.certificado_cifrado
         ? { titular: cf.certificado_titular, validade: cf.certificado_validade, dias_para_vencer: diasParaVencer({ validoAte: new Date(cf.certificado_validade ?? 0) }, new Date(a.agora())) }
         : null,
@@ -139,6 +143,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         proximo_nfe: z.number().int().min(1).max(999_999_999).default(1),
         csc_id: z.string().regex(/^\d{1,6}$/).nullable().default(null),
         csc: z.string().trim().min(16).max(36).optional(),
+        /** Contador responsável (registro 0100 do SPED). */
+        contador: z.object({ nome: z.string().trim().min(2).max(100), cpf: z.string().regex(/^\d{3}\.?\d{3}\.?\d{3}-?\d{2}$/), crc: z.string().trim().min(3).max(20), email: z.string().email().nullable().optional(), fone: z.string().max(20).nullable().optional() }).nullable().optional(),
       }),
     );
     const loja = lojaDe(s, e.loja, "notas");
@@ -162,13 +168,14 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         proximo_nfe: e.proximo_nfe,
         csc_id: e.csc_id,
         ...(e.csc ? { csc_cifrado: cifrar(fs.chave, e.csc) } : {}),
+        ...(e.contador !== undefined ? { contador_json: e.contador ? JSON.stringify(e.contador) : null } : {}),
       };
       if (atual) {
         await tx.updateTable("config_fiscal").set({ ...dados, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", atual.id).execute();
       } else {
         await tx
           .insertInto("config_fiscal")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, contador_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
           .execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "notas", acao: "config_fiscal", entidade: "loja", entidadeId: loja, depois: { ...e, csc: e.csc ? "***" : undefined } });
@@ -400,6 +407,62 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   }
   rota("POST", "/v1/vendas/:id/nfce", { tela: "pdv" }, (c) => emitirDaVenda(c, 65));
   rota("POST", "/v1/vendas/:id/nfe", { tela: "notas" }, (c) => emitirDaVenda(c, 55));
+
+  // ================= SPED Fiscal (EFD ICMS/IPI) do mês =================
+  rota("GET", "/v1/fiscal/sped", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"), "notas");
+    const mes = c.req.query("mes") ?? "";
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new ErroApi(422, "mes_invalido", "Informe o mês no formato AAAA-MM.");
+    const [ano, m] = mes.split("-").map(Number) as [number, number];
+    // mês no horário de Brasília (UTC−3)
+    const ini = Date.UTC(ano, m - 1, 1, 3);
+    const fim = Date.UTC(ano, m, 1, 3) - 1;
+    const ultimo = new Date(Date.UTC(ano, m, 0)).getUTCDate();
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await tx.selectFrom("loja").select(["cnpj", "ie", "endereco_json", "nome", "telefone"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, loja);
+      if (!l?.cnpj || !l.endereco_json || !cf) throw new ErroApi(422, "sem_config", "Preencha os dados fiscais da loja.");
+      const notas = await tx.selectFrom("nota_fiscal").select(["xml", "status"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "in", ["autorizada", "cancelada"]).where("momento", ">=", ini).where("momento", "<=", fim).where("apagado_em", "is", null).orderBy("momento").execute();
+      const entradas = await tx.selectFrom("entrada_nota").select(["id", "xml", "fornecedor_id", "lancada_em"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "lancada").where("lancada_em", ">=", ini).where("lancada_em", "<=", fim).where("apagado_em", "is", null).orderBy("lancada_em").execute();
+      const fornecedores = [...new Set(entradas.map((e) => e.fornecedor_id).filter((x): x is string => !!x))];
+      const casados = fornecedores.length
+        ? await tx
+            .selectFrom("produto_fornecedor as pf")
+            .innerJoin("produto as p", "p.id", "pf.produto_id")
+            .select(["pf.fornecedor_id", "pf.codigo as cod_forn", "p.codigo", "p.descricao", "p.unidade", "p.ncm", "p.cest"])
+            .where("pf.tenant_id", "=", s.tenantId)
+            .where("pf.fornecedor_id", "in", fornecedores)
+            .execute()
+        : [];
+      return { l, cf, notas, entradas, casados };
+    });
+    const endereco = JSON.parse(r.l.endereco_json!) as Endereco;
+    const docs: DocumentoEfd[] = [
+      ...r.notas.filter((n) => n.xml).map((n) => ({ xml: n.xml!, tipo: "saida" as const, cancelada: n.status === "cancelada" })),
+      ...r.entradas.map((e) => {
+        const compra = lerNotaCompra(e.xml);
+        const itens: DocumentoEfd["itens"] = {};
+        for (const it of compra.itens) {
+          const p = r.casados.find((x) => x.fornecedor_id === e.fornecedor_id && x.cod_forn === it.codigo);
+          if (p) itens[it.n] = { codigo: p.codigo, descricao: p.descricao, unidade: p.unidade, ncm: p.ncm, cest: p.cest, ean: /^\d{8,14}$/.test(p.codigo) ? p.codigo : null };
+        }
+        return { xml: e.xml, tipo: "entrada" as const, itens, dataEntrada: dhBrasilia(e.lancada_em ?? ini).slice(0, 10) };
+      }),
+    ];
+    const texto = gerarEfd({
+      empresa: { nome: r.cf.razao_social ?? r.l.nome, fantasia: r.l.nome, cnpj: r.l.cnpj!, uf: endereco.uf, ie: r.l.ie ?? "", cMun: endereco.cMun, cep: endereco.cep, endereco: endereco.logradouro, numero: endereco.numero, complemento: endereco.complemento ?? null, bairro: endereco.bairro, fone: r.l.telefone },
+      contador: r.cf.contador_json ? JSON.parse(r.cf.contador_json) : null,
+      de: `${mes}-01`,
+      ate: `${mes}-${String(ultimo).padStart(2, "0")}`,
+      documentos: docs,
+    });
+    return c.body(texto, 200, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-disposition": `attachment; filename="EFD_${r.l.cnpj}_${mes}.txt"`,
+      "x-caixai-aviso": r.cf.contador_json ? "rascunho-validar-no-pva" : "falta-contador-0100",
+    });
+  });
 
   // ================= consulta e cancelamento =================
   rota("GET", "/v1/notas", { tela: "notas" }, async (c) => {

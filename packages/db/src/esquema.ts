@@ -308,6 +308,7 @@ export const ESQUEMA = {
       serie_nfe: { tipo: "inteiro", padrao: 1 }, proximo_nfe: { tipo: "inteiro", padrao: 1 },
       csc_id: c.textoNulo, csc_cifrado: c.textoNulo, certificado_cifrado: c.textoNulo, senha_cifrada: c.textoNulo,
       certificado_titular: c.textoNulo, certificado_validade: c.momentoNulo, resp_tec_json: { tipo: "json", nulo: true },
+      contador_json: { tipo: "json", nulo: true },
     },
     unicos: [["tenant_id", "loja_id"]],
   },
