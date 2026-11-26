@@ -1,11 +1,12 @@
-import { Boxes, Cloud, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
+import { Boxes, Cloud, Printer, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import type { StatusLocal } from "../api";
 import { useCaminho, useSessao } from "../app";
 import { montarMenu } from "../menu";
 import { cn } from "../ui/base";
+import { MeuPin } from "./MeuPin";
 
-const ICONES: Record<string, typeof Home> = { pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
+const ICONES: Record<string, typeof Home> = { perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
 
 /** Indicador fixo de conexão e fila de sincronização (spec §12). */
 export function IndicadorSync({ status }: { status: StatusLocal }) {
@@ -70,6 +71,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
         </nav>
         <div className="flex flex-col gap-3 pt-4">
           {status && <IndicadorSync status={status} />}
+          <MeuPin />
           <button onClick={() => void sair()} className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900">
             <LogOut className="size-4" aria-hidden /> Sair
           </button>

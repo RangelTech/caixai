@@ -26,6 +26,7 @@ interface CaixaAtual {
   sessao: { id: string; vendas: number } | null;
 }
 interface VendaFeita {
+  id: string;
   numero: number;
   total: number;
   troco: number;
@@ -49,6 +50,7 @@ const ATALHOS = [
   ["F3", "Quantidade"],
   ["F4", "Cliente"],
   ["F6", "Desconto"],
+  ["F7", "Reimprimir"],
   ["F8", "Tirar item"],
   ["F9", "Consultar preço"],
   ["F10", "Finalizar"],
@@ -70,6 +72,19 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   const [erroPagamento, setErroPagamento] = useState<string | null>(null);
   const [feita, setFeita] = useState<VendaFeita | null>(null);
   const [abertura, setAbertura] = useState<number | null>(null);
+  const [impressao, setImpressao] = useState<{ estado: "imprimindo" | "ok" | "erro" | "sem"; texto: string } | null>(null);
+  const [ultima, setUltima] = useState<string | null>(null);
+
+  const imprimir = useCallback(async (vendaId: string, segundaVia = false) => {
+    setImpressao({ estado: "imprimindo", texto: "Imprimindo o cupom…" });
+    try {
+      const r = await api<{ impressora: string }>("POST", `/v1/impressao/venda/${vendaId}`, { segunda_via: segundaVia });
+      setImpressao({ estado: "ok", texto: `Cupom impresso em ${r.impressora}.` });
+    } catch (e) {
+      const sem = e instanceof ErroApi && (e.codigo === "sem_impressora" || e.codigo === "impressao_so_no_app");
+      setImpressao({ estado: sem ? "sem" : "erro", texto: e instanceof Error ? e.message : "Falha ao imprimir." });
+    }
+  }, []);
   const campo = useRef<HTMLInputElement>(null);
   const t = totais(carrinho);
   const podeFecharCaixa = eu.telas.includes("caixa_sessao");
@@ -132,6 +147,8 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
     try {
       const v = await api<VendaFeita>("POST", "/v1/vendas", corpoVenda(carrinho, pag.pagamentos, { ...(pag.crediario ? { crediario: pag.crediario } : {}), ...(autorizacao ? { autorizacao } : {}) }));
       setFeita(v);
+      setUltima(v.id);
+      void imprimir(v.id);
       setJanela(null);
       despachar({ tipo: "nova", id: uuidv7() });
       void qc.invalidateQueries({ queryKey: ["caixa-atual"] });
@@ -165,6 +182,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
           if (alvo) despachar({ tipo: "remover", chave: alvo });
           setSelecionado(null);
         },
+        F7: () => ultima && void imprimir(ultima, true),
         F9: () => (setConsultando(true), focar()),
         F10: () => t && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" })),
         F12: () => t && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "pix" })),
@@ -177,7 +195,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
     };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
-  }, [janela, feita, t, carrinho.itens, selecionado, focar]);
+  }, [janela, feita, t, carrinho.itens, selecionado, focar, ultima, imprimir]);
 
   // ---- caixa fechado ----
   if (caixa.isSuccess && !caixa.data.sessao) {
@@ -370,9 +388,17 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
                 <div className="text-6xl font-bold tabular-nums text-emerald-700">{reais(feita.troco)}</div>
               </>
             )}
-            <Botao tamanho="lg" className="mt-8 w-full" autoFocus onClick={() => setFeita(null)}>
-              Nova venda (Enter)
-            </Botao>
+            {impressao && (
+              <p className={cn("mt-6 text-sm", impressao.estado === "erro" ? "text-red-700" : impressao.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{impressao.texto}</p>
+            )}
+            <div className="mt-6 grid w-full grid-cols-[1fr_auto] gap-2">
+              <Botao tamanho="lg" autoFocus onClick={() => setFeita(null)}>
+                Nova venda (Enter)
+              </Botao>
+              <Botao tamanho="lg" variante="secundario" onClick={() => void imprimir(feita.id, true)}>
+                Reimprimir
+              </Botao>
+            </div>
           </div>
         </Modal>
       )}

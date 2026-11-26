@@ -26,6 +26,7 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { conferirSenha } from "../seguranca.js";
 import { auditar } from "../servicos/empresa.js";
+import { detalheVenda } from "../servicos/vendas.js";
 import { palavrasDaBusca } from "./cadastros.js";
 
 /** Desconto acima disto (em % do subtotal) pede autorização de quem tem a tela "Autorizações do caixa". */
@@ -249,18 +250,6 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     crediario: z.object({ parcelas: z.number().int().min(1).max(24), primeiro_vencimento: z.string(), intervalo: z.union([z.literal("mensal"), z.number().int().min(1).max(90)]).default("mensal") }).optional(),
     autorizacao: Autorizacao,
   });
-
-  async function detalheVenda(tx: Tx, tenantId: string, id: string) {
-    const v = await tx.selectFrom("venda").selectAll().where("tenant_id", "=", tenantId).where("id", "=", id).executeTakeFirst();
-    if (!v) return null;
-    const itens = await tx.selectFrom("venda_item").select(["id", "ordem", "produto_id", "codigo", "descricao", "unidade", "quantidade", "preco_unitario", "desconto", "total"]).where("tenant_id", "=", tenantId).where("venda_id", "=", id).orderBy("ordem").execute();
-    const pagamentos = await tx.selectFrom("pagamento").select(["forma", "valor", "detalhe"]).where("tenant_id", "=", tenantId).where("venda_id", "=", id).execute();
-    const titulos = await tx.selectFrom("titulo_receber").select(["parcela", "parcelas", "vencimento", "valor", "status"]).where("tenant_id", "=", tenantId).where("origem_id", "=", id).orderBy("parcela").execute();
-    const operador = await tx.selectFrom("usuario").select("nome").where("id", "=", v.operador_id).executeTakeFirst();
-    const cliente = v.cliente_id ? await tx.selectFrom("cliente").select(["nome", "documento"]).where("id", "=", v.cliente_id).executeTakeFirst() : undefined;
-    const { versao: _v, sinc: _s, origem: _o, apagado_em: _a, ...limpo } = v;
-    return { ...limpo, operador: operador?.nome ?? null, cliente: cliente ?? null, itens, pagamentos, titulos };
-  }
 
   rota("POST", "/v1/vendas", { tela: "pdv" }, async (c) => {
     const s = c.get("sessao");

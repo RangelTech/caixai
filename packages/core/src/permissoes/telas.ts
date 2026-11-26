@@ -54,7 +54,7 @@ export const TELAS = {
 
   empresa_lojas: { nome: "Empresa e lojas", grupo: "configuracao", descricao: "Dados da empresa e das lojas" },
   usuarios_perfis: { nome: "Usuários e perfis", grupo: "configuracao", descricao: "Usuários, perfis e telas de cada perfil" },
-  terminais: { nome: "Terminais", grupo: "configuracao", descricao: "Computadores instalados e servidor da loja" },
+  terminais: { nome: "Computadores", grupo: "configuracao", descricao: "Onde o Caixaí está instalado e o servidor da loja" },
   config_fiscal: { nome: "Configuração fiscal", grupo: "configuracao", descricao: "Certificado, séries e ambiente" },
   config_pagamentos: { nome: "Pagamentos online", grupo: "configuracao", descricao: "Contas de Pix e link de pagamento" },
   perifericos: { nome: "Periféricos", grupo: "configuracao", descricao: "Impressoras, balanças e gaveta" },

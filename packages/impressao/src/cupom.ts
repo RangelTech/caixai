@@ -1,0 +1,129 @@
+import { NOME_FORMA, formatar, formatarQuantidade, type Forma } from "@caixai/core";
+import { Escpos } from "./escpos.js";
+
+export interface DadosCupom {
+  empresa: { nome: string; documento?: string | null; endereco?: string | null; telefone?: string | null };
+  venda: {
+    numero: number;
+    momento: number;
+    operador: string | null;
+    status: string;
+    subtotal: number;
+    desconto: number;
+    total: number;
+    troco: number;
+    cpf_nota: string | null;
+    cliente: { nome: string; documento: string | null } | null;
+    itens: { descricao: string; codigo: string; unidade: string; quantidade: number; preco_unitario: number; total: number }[];
+    pagamentos: { forma: string; valor: number }[];
+    titulos: { parcela: number; parcelas: number; vencimento: string; valor: number }[];
+  };
+  rodape?: string;
+  /** Fuso para a data e hora do cupom (padrão: horário de Brasília). */
+  fuso?: string;
+  segundaVia?: boolean;
+}
+
+const reais = (c: number) => formatar(c).replace(/ /g, " ");
+
+/** Texto à esquerda e valor à direita, na largura do papel. */
+export function colunas(esq: string, dir: string, largura: number): string {
+  const espaco = largura - dir.length;
+  const e = esq.length > espaco - 1 ? `${esq.slice(0, Math.max(espaco - 2, 0))}…` : esq;
+  return e + " ".repeat(Math.max(largura - e.length - dir.length, 1)) + dir;
+}
+
+/** Quebra texto longo em linhas da largura do papel, sem cortar palavras quando dá. */
+export function quebrar(texto: string, largura: number): string[] {
+  const r: string[] = [];
+  let atual = "";
+  for (const p of texto.split(/\s+/).filter(Boolean)) {
+    if ((atual ? `${atual} ${p}` : p).length <= largura) atual = atual ? `${atual} ${p}` : p;
+    else {
+      if (atual) r.push(atual);
+      atual = p.length > largura ? p.slice(0, largura) : p;
+    }
+  }
+  if (atual) r.push(atual);
+  return r.length ? r : [""];
+}
+
+const doc = (d: string | null | undefined) =>
+  !d ? "" : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : d;
+
+/** Cupom da venda (comprovante não fiscal; a NFC-e entra na fase fiscal). */
+export function montarCupom(d: DadosCupom, largura: 32 | 48 = 48, abrirGaveta = false): Uint8Array {
+  const v = d.venda;
+  const p = new Escpos();
+  const traco = "-".repeat(largura);
+  const data = new Date(v.momento).toLocaleString("pt-BR", { timeZone: d.fuso ?? "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  if (abrirGaveta) p.abrirGaveta();
+  p.alinhar("centro").negrito(true);
+  for (const l of quebrar(d.empresa.nome.toUpperCase(), largura)) p.linha(l);
+  p.negrito(false);
+  if (d.empresa.documento) p.linha(`CNPJ ${doc(d.empresa.documento)}`);
+  if (d.empresa.endereco) for (const l of quebrar(d.empresa.endereco, largura)) p.linha(l);
+  if (d.empresa.telefone) p.linha(d.empresa.telefone);
+  p.alinhar("esquerda").linha(traco);
+  if (d.segundaVia) p.alinhar("centro").negrito(true).linha("SEGUNDA VIA").negrito(false).alinhar("esquerda");
+  if (v.status === "cancelada") p.alinhar("centro").negrito(true).linha("*** VENDA CANCELADA ***").negrito(false).alinhar("esquerda");
+  p.linha(colunas(`Venda nº ${v.numero}`, data, largura));
+  if (v.operador) p.linha(`Operador: ${v.operador}`);
+  p.linha(traco);
+
+  v.itens.forEach((it, i) => {
+    for (const l of quebrar(`${String(i + 1).padStart(3, "0")} ${it.descricao}`, largura)) p.linha(l);
+    const q = formatarQuantidade(it.quantidade, it.unidade !== "UN");
+    p.linha(colunas(`    ${q} ${it.unidade} x ${reais(it.preco_unitario)}`, reais(it.total), largura));
+  });
+  p.linha(traco);
+  if (v.desconto > 0) {
+    p.linha(colunas("Subtotal", reais(v.subtotal), largura));
+    p.linha(colunas("Desconto", `-${reais(v.desconto)}`, largura));
+  }
+  p.negrito(true).linha(colunas("TOTAL", reais(v.total), largura)).negrito(false);
+  for (const pg of v.pagamentos) p.linha(colunas(NOME_FORMA[pg.forma as Forma] ?? pg.forma, reais(pg.valor), largura));
+  if (v.troco > 0) p.negrito(true).linha(colunas("Troco", reais(v.troco), largura)).negrito(false);
+
+  if (v.cliente || v.cpf_nota) {
+    p.linha(traco);
+    if (v.cliente) p.linha(`Cliente: ${v.cliente.nome}`);
+    const cpf = v.cpf_nota ?? v.cliente?.documento;
+    if (cpf) p.linha(`CPF/CNPJ: ${doc(cpf)}`);
+  }
+
+  if (v.titulos.length) {
+    p.linha(traco).negrito(true).linha("CREDIÁRIO").negrito(false);
+    for (const t of v.titulos) {
+      const venc = t.vencimento.split("-").reverse().join("/");
+      p.linha(colunas(`${t.parcela}/${t.parcelas} venc. ${venc}`, reais(t.valor), largura));
+    }
+    p.avancar(3).linha("_".repeat(Math.min(largura, 40))).linha("Assinatura do cliente");
+  }
+
+  p.linha(traco).alinhar("centro").linha("NÃO É DOCUMENTO FISCAL");
+  if (d.rodape) for (const l of quebrar(d.rodape, largura)) p.linha(l);
+  return p.avancar(3).cortar().bytes();
+}
+
+/** Página de teste: confirma acentos, largura e corte. */
+export function paginaTeste(nomeImpressora: string, largura: 32 | 48 = 48): Uint8Array {
+  return new Escpos()
+    .alinhar("centro")
+    .negrito(true)
+    .grande(true)
+    .linha("Caixaí")
+    .grande(false)
+    .negrito(false)
+    .linha("Teste de impressão")
+    .linha(nomeImpressora)
+    .alinhar("esquerda")
+    .linha("-".repeat(largura))
+    .linha("Acentos: ÁÉÍÓÚ ãõ ç ÂÊÔ à º ª")
+    .linha(colunas("Esquerda", "Direita", largura))
+    .linha("1234567890".repeat(Math.ceil(largura / 10)).slice(0, largura))
+    .avancar(3)
+    .cortar()
+    .bytes();
+}

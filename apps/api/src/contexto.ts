@@ -27,4 +27,6 @@ export interface Contexto {
   idDaRota: (c: Context<Env>, nome?: string) => string;
   /** Terminal deste computador (no instalado); null na nuvem. */
   terminalLocal: () => string | null;
+  /** Envia bytes à impressora. Só existe no instalado (a nuvem não alcança a impressora da loja). */
+  imprimir: ((impressora: { tipo: string; endereco: string }, dados: Uint8Array) => Promise<void>) | null;
 }

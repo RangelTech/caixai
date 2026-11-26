@@ -10,6 +10,7 @@ import { Layout } from "./telas/Layout";
 import { Pdv } from "./pdv/Pdv";
 import { Estoque } from "./telas/Estoque";
 import { Perfis } from "./telas/Perfis";
+import { Perifericos } from "./telas/Perifericos";
 import { Pessoas } from "./telas/Pessoas";
 import { Produtos } from "./telas/Produtos";
 import { Terminais } from "./telas/Terminais";
@@ -115,6 +116,7 @@ function Pagina({ caminho, telas }: { caminho: string; telas: string[] }) {
   if (caminho.startsWith("/usuarios")) return <Usuarios />;
   if (caminho.startsWith("/terminais")) return <Terminais />;
   if (caminho.startsWith("/produtos")) return <Produtos />;
+  if (caminho.startsWith("/perifericos")) return <Perifericos />;
   if (caminho.startsWith("/estoque")) return <Estoque />;
   if (caminho.startsWith("/clientes")) return <Pessoas key="clientes" tipo="clientes" />;
   if (caminho.startsWith("/fornecedores")) return <Pessoas key="fornecedores" tipo="fornecedores" />;

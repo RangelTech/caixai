@@ -31,22 +31,26 @@ export function Vazio({ children }: { children: React.ReactNode }) {
   return <div className="rounded-2xl border border-dashed border-zinc-300 px-6 py-12 text-center text-zinc-500">{children}</div>;
 }
 
-export function Seletor<T extends string>({ rotulo, valor, opcoes, aoMudar }: { rotulo: string; valor: T; opcoes: readonly { valor: T; nome: string }[]; aoMudar: (v: T) => void }) {
+/** Escolha entre opções: sempre botões à mostra (regra do produto: nada de lista suspensa). */
+export function Seletor<T extends string | number>({ rotulo, valor, opcoes, aoMudar }: { rotulo: string; valor: T; opcoes: readonly { valor: T; nome: string }[]; aoMudar: (v: T) => void }) {
   return (
-    <div className="flex flex-col gap-2">
-      <label className="text-sm font-medium text-zinc-800">{rotulo}</label>
-      <select
-        value={valor}
-        onChange={(e) => aoMudar(e.target.value as T)}
-        className="h-11 rounded-xl border border-zinc-200 bg-white px-3 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
-      >
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-medium text-zinc-800">{rotulo}</legend>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={rotulo}>
         {opcoes.map((o) => (
-          <option key={o.valor} value={o.valor}>
+          <button
+            key={String(o.valor)}
+            type="button"
+            role="radio"
+            aria-checked={valor === o.valor}
+            onClick={() => aoMudar(o.valor)}
+            className={`h-10 rounded-xl border px-3.5 text-sm font-medium transition-all duration-150 ${valor === o.valor ? "border-zinc-900 bg-zinc-900 text-white shadow-sm" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300"}`}
+          >
             {o.nome}
-          </option>
+          </button>
         ))}
-      </select>
-    </div>
+      </div>
+    </fieldset>
   );
 }
 

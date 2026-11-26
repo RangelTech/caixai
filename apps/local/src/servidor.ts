@@ -1,6 +1,7 @@
 import { ErroApi, conferirSenha, criarApp, hashSenha, type AppCaixai, type ProvedorLogin } from "@caixai/api";
 import { uuidv7 } from "@caixai/core";
 import type { Armazem } from "@caixai/db";
+import { enviarRede } from "@caixai/impressao";
 import { Hono } from "hono";
 import { generateKeyPairSync } from "node:crypto";
 import { hostname, platform } from "node:os";
@@ -14,6 +15,8 @@ export interface OpcoesServidorLocal {
   /** fetch usado para falar com a nuvem (troca nos testes). */
   fetch?: typeof fetch;
   versaoApp?: string;
+  /** Troca o envio à impressora (testes). */
+  imprimir?: (impressora: { tipo: string; endereco: string }, dados: Uint8Array) => Promise<void>;
   /** Tempo máximo esperando a nuvem no login antes de cair para o verificador local. */
   tempoLoginNuvemMs?: number;
 }
@@ -21,6 +24,16 @@ export interface OpcoesServidorLocal {
 const sistema = (): "windows" | "macos" | "linux" => (platform() === "win32" ? "windows" : platform() === "darwin" ? "macos" : "linux");
 
 class SemRede extends Error {}
+
+/** Impressora de rede (porta 9100) pelo próprio servidor local; USB e serial chegam pelo app (Rust). */
+async function imprimirPadrao(i: { tipo: string; endereco: string }, dados: Uint8Array): Promise<void> {
+  if (i.tipo !== "rede") throw new ErroApi(422, "tipo_nao_suportado", "Por enquanto o Caixaí imprime em impressoras de rede. USB e serial chegam na próxima versão do app.");
+  try {
+    await enviarRede(i.endereco, dados);
+  } catch (e) {
+    throw new ErroApi(422, "impressora", e instanceof Error ? e.message : "Falha ao imprimir.");
+  }
+}
 
 /**
  * Servidor local do instalado: a MESMA API da nuvem sobre o SQLite, mais as rotas /local/*
@@ -99,7 +112,13 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     },
   };
 
-  const api = criarApp(a, { permiteCadastro: false, login, aoGravar: () => sincronizador.pedir(), terminalLocal: () => o.config.ler()?.terminal_id ?? null });
+  const api = criarApp(a, {
+    permiteCadastro: false,
+    login,
+    aoGravar: () => sincronizador.pedir(),
+    terminalLocal: () => o.config.ler()?.terminal_id ?? null,
+    imprimir: o.imprimir ?? imprimirPadrao,
+  });
   const local = new Hono();
 
   local.get("/status", async (c) => {

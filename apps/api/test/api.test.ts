@@ -128,6 +128,12 @@ for (const [nomeBanco, fabrica] of Object.entries(bancos)) {
       expect((await req("POST", "/v1/sessoes", { email: "socio@m.com", senha: "senha-forte-1", tenant_id: m.tenantId })).status).toBe(201);
     });
 
+    it("dono renomeia a empresa; caixa não", async () => {
+      const e = await cadastrar("Nome Errado", "dono@renomeia.com");
+      expect((await req("PATCH", "/v1/empresa", { nome: "Açougue São João" }, e.token)).status).toBe(200);
+      expect((await req("GET", "/v1/eu", undefined, e.token)).json.empresa.nome).toBe("Açougue São João");
+    });
+
     it("dono não pode ser desativado; sair encerra a sessão", async () => {
       const e = await cadastrar("Bar E", "dono@e.com");
       expect((await req("PATCH", `/v1/usuarios/${e.usuarioId}`, { ativo: false }, e.token)).status).toBe(409);

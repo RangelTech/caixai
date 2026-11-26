@@ -41,13 +41,14 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   venda_item: { tela: "pdv", sobe: true, imutavel: true },
   pagamento: { tela: "pdv", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 ? null : "Pagamento inválido.") },
   titulo_receber: { tela: "pdv", sobe: true },
+  impressora: { tela: "perifericos", sobe: true },
 };
 
 /** Ordem de aplicação: pais antes dos filhos. */
 export const ORDEM_TABELAS: NomeTabela[] = [
   "loja", "perfil", "perfil_tela", "usuario", "usuario_perfil", "usuario_loja", "terminal",
   "categoria", "produto", "produto_codigo", "cliente", "fornecedor", "estoque_mov",
-  "caixa_sessao", "caixa_mov", "venda", "venda_item", "pagamento", "titulo_receber",
+  "caixa_sessao", "caixa_mov", "venda", "venda_item", "pagamento", "titulo_receber", "impressora",
 ];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {

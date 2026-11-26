@@ -16,6 +16,7 @@
     "@caixai/api": "workspace:*",
     "@caixai/core": "workspace:*",
     "@caixai/db": "workspace:*",
+    "@caixai/impressao": "workspace:*",
     "@caixai/sync": "workspace:*",
     "@hono/node-server": "^1.19.0",
     "hono": "^4.9.0",

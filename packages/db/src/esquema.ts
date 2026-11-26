@@ -211,6 +211,15 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "cliente_id", "status"], ["tenant_id", "vencimento"], ["origem_id"]],
   },
+  impressora: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, terminal_id: c.uuidNulo, nome: c.texto, tipo: c.texto, endereco: c.texto,
+      largura: { tipo: "inteiro", padrao: 48 }, abre_gaveta: c.nao, padrao: c.nao, ativa: c.sim, rodape: c.textoNulo,
+    },
+    indices: [["tenant_id", "loja_id"]],
+  },
   login_indice: {
     // sem RLS: o login precisa achar a empresa pelo e-mail antes de saber o tenant
     porTenant: false,

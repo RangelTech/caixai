@@ -9,6 +9,7 @@ export const ROTAS_PRONTAS: Partial<Record<Tela, string>> = {
   fornecedores: "/fornecedores",
   usuarios_perfis: "/usuarios",
   terminais: "/terminais",
+  perifericos: "/perifericos",
 };
 
 export interface ItemMenu {

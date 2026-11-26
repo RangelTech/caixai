@@ -8,7 +8,7 @@ describe("menu por tela", () => {
     const g = montarMenu(["usuarios_perfis", "terminais"]);
     expect(g.map((x) => x.nome)).toEqual(["Configuração"]);
     expect(montarMenu(["pdv"])[0]!.itens.map((i) => i.nome)).toEqual(["Frente de caixa"]);
-    expect(g[0]!.itens.map((i) => i.nome)).toEqual(["Usuários e perfis", "Terminais"]);
+    expect(g[0]!.itens.map((i) => i.nome)).toEqual(["Usuários e perfis", "Computadores"]);
   });
   it("respeita a ordem do catálogo e esconde grupo vazio", () => {
     const prontas = { pdv: "/pdv", usuarios_perfis: "/usuarios" } as const;

@@ -11,6 +11,7 @@ import { conferirSenha, gerarToken, hashSenha, hashToken, tenantDoToken, validar
 import type { Contexto, Env, Guarda, Sessao } from "./contexto.js";
 import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
+import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
 export type { Guarda, Sessao } from "./contexto.js";
 
@@ -29,6 +30,8 @@ export interface ProvedorLogin {
 export interface OpcoesApp {
   /** Padrão: login da nuvem (índice de login + senha_hash). */
   login?: ProvedorLogin;
+  /** No instalado: envia bytes à impressora (rede, depois USB/serial pelo app). */
+  imprimir?: (impressora: { tipo: string; endereco: string }, dados: Uint8Array) => Promise<void>;
   /** No instalado: o terminal deste computador (as vendas e o caixa do dia ficam nele). */
   terminalLocal?: () => string | null;
   /** Chamado depois de toda gravação bem-sucedida (o instalado usa para sincronizar logo). */
@@ -403,6 +406,14 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     telefone: z.string().max(30).nullable().optional(),
   });
 
+  rota("PATCH", "/v1/empresa", { tela: "empresa_lojas" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ nome: z.string().trim().min(2).max(120) }));
+    await a.semTenant((tx) => tx.updateTable("tenant").set({ nome: e.nome, atualizado_em: a.agora() }).where("id", "=", s.tenantId).execute());
+    await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "alterar", entidade: "tenant", entidadeId: s.tenantId, depois: e }));
+    return c.json({ nome: e.nome });
+  });
+
   rota("GET", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
     const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
@@ -517,10 +528,11 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   });
 
   // ---------------- módulos ----------------
-  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null) };
+  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null };
   registrarCadastros(ctx);
   registrarEstoque(ctx);
   registrarPdv(ctx);
+  registrarImpressao(ctx);
 
   return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO });
 }
