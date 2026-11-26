@@ -321,6 +321,8 @@ export const ESQUEMA = {
       numero: c.inteiro, chave: c.textoNulo, ambiente: c.inteiro, tp_emis: { tipo: "inteiro", padrao: 1 }, status: c.texto,
       cstat: c.textoNulo, motivo: c.textoNulo, protocolo: c.textoNulo, total: c.inteiro, xml: c.textoNulo, usuario_id: c.uuid,
       momento: c.momento, autorizada_em: c.momentoNulo, cancelada_em: c.momentoNulo,
+      /** 1 normal, 4 devolução; ref_chave = nota referenciada (devolução). */
+      finalidade: { tipo: "inteiro", padrao: 1 }, ref_chave: c.textoNulo,
     },
     indices: [["tenant_id", "loja_id", "momento"], ["venda_id"], ["chave"], ["tenant_id", "status"]],
     unicos: [["tenant_id", "loja_id", "modelo", "serie", "numero"]],

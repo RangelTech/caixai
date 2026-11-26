@@ -84,6 +84,8 @@ interface NotaLista {
 }
 interface NotaDetalhe extends NotaLista {
   tem_xml: boolean;
+  finalidade: number;
+  ref_chave: string | null;
   eventos: { id: string; tipo: string; cstat: string | null; motivo: string | null; protocolo: string | null; texto: string | null; momento: number }[];
 }
 
@@ -102,6 +104,7 @@ export function Notas() {
   const [aberta, setAberta] = useState<string | null>(null);
   const det = useQuery({ queryKey: ["nota", aberta], queryFn: () => api<NotaDetalhe>("GET", `/v1/notas/${aberta}`), enabled: !!aberta });
   const [cancelando, setCancelando] = useState(false);
+  const [devolvendo, setDevolvendo] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const cancelar = useMutation({
@@ -114,6 +117,16 @@ export function Notas() {
       void qc.invalidateQueries({ queryKey: ["nota", aberta] });
     },
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível cancelar." }),
+  });
+  const devolver = useMutation({
+    mutationFn: () => api<{ status: string; motivo?: string; id: string }>("POST", "/v1/notas/devolucao", { tipo: "venda", origem_id: aberta, motivo }),
+    onSuccess: (r) => {
+      setDevolvendo(false);
+      setMotivo("");
+      setMsg(r.status === "autorizada" ? { tipo: "ok", texto: "Nota de devolução autorizada. O estoque voltou." } : { tipo: "erro", texto: r.motivo ?? "A devolução ficou pendente." });
+      void qc.invalidateQueries({ queryKey: ["notas"] });
+    },
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível devolver." }),
   });
   const n = det.data;
   useContextoIa(
@@ -171,8 +184,13 @@ export function Notas() {
         titulo={n ? `${n.modelo === 65 ? "NFC-e" : "NF-e"} nº ${n.numero}` : "Nota"}
         aoFechar={() => setAberta(null)}
         rodape={
-          n && !cancelando ? (
+          n && !cancelando && !devolvendo ? (
             <>
+              {n.status === "autorizada" && n.finalidade !== 4 && (
+                <Botao variante="secundario" onClick={() => (setMsg(null), setMotivo(""), setDevolvendo(true))}>
+                  Devolução
+                </Botao>
+              )}
               {n.tem_xml && n.modelo === 55 && (
                 <Botao variante="secundario" onClick={() => void baixarArquivo(`/v1/notas/${n.id}?pdf=1`, "", true).catch((e: Error) => setMsg({ tipo: "erro", texto: e.message }))}>
                   DANFE (PDF)
@@ -225,6 +243,21 @@ export function Notas() {
                     <div className="text-zinc-500">{e.texto}</div>
                   </div>
                 ))}
+              </div>
+            )}
+            {n.finalidade === 4 && <Aviso tipo="info">Nota de devolução da chave {chaveEmBlocos(n.ref_chave)}.</Aviso>}
+            {devolvendo && (
+              <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
+                <p className="text-sm text-zinc-600">Emite a NF-e de devolução de todos os itens desta nota (o cliente precisa de CPF/CNPJ e endereço). O estoque volta quando a SEFAZ autorizar.</p>
+                <Campo rotulo="Motivo da devolução" value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus />
+                <div className="flex gap-2">
+                  <Botao carregando={devolver.isPending} disabled={motivo.trim().length < 5} onClick={() => devolver.mutate()}>
+                    Emitir devolução
+                  </Botao>
+                  <Botao variante="fantasma" onClick={() => setDevolvendo(false)}>
+                    Voltar
+                  </Botao>
+                </div>
               </div>
             )}
             {cancelando && (

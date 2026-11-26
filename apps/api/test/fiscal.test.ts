@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { uuidv7 } from "@caixai/core";
 import { abrirSqliteNode, criarArmazem, gerarDdl, kyselyPglite, type Armazem } from "@caixai/db";
-import { assinaturaConfere, certificadoDeTeste, type Transporte } from "@caixai/fiscal";
+import { assinaturaConfere, certificadoDeTeste, gerarNota, type Transporte } from "@caixai/fiscal";
 import { decodificar } from "@caixai/impressao";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
@@ -118,6 +118,8 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     });
 
     let notaId: string;
+    let nfeId: string;
+    let nfeChave: string;
     it("emite, autoriza e guarda o nfeProc com QR Code", async () => {
       const v = await vender([{ produto_id: refri, quantidade: 2000 }], 1100, { cpf_nota: "529.982.247-25" });
       const r = await req("POST", `/v1/vendas/${v}/nfce`);
@@ -185,6 +187,8 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(r.json.status).toBe("autorizada");
       expect(r.json.qrcode).toBeUndefined();
       expect(r.json.chave.slice(20, 34)).toBe("55001000000001");
+      nfeId = r.json.id;
+      nfeChave = r.json.chave;
       const xml = sefaz.f.recebidos.at(-1)!;
       expect(xml).toContain("<mod>55</mod>");
       expect(xml).toContain("<idDest>2</idDest>");
@@ -230,6 +234,55 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       const depois = (await req("GET", "/v1/fiscal/config")).json;
       expect(depois.proximo_nfce).toBeGreaterThan(cfg.proximo_nfce);
       expect((await req("PUT", "/v1/fiscal/config", { ...base, regime: "simples", proximo_nfce: 1 })).json.erro).toBe("numeracao_usada");
+    });
+
+    const saldo = async (produto: string) => {
+      const t = (await a.semTenant((tx) => tx.selectFrom("tenant").select("id").executeTakeFirstOrThrow())).id;
+      const r = await a.emTenant(t, (tx) => tx.selectFrom("estoque_mov").select("quantidade").where("produto_id", "=", produto).execute());
+      return r.reduce((s, m) => s + m.quantidade, 0);
+    };
+
+    it("devolução de venda: NF-e de entrada referenciando a nota, parcial, estoque volta", async () => {
+      const antes = await saldo(refri);
+      expect((await req("POST", "/v1/notas/devolucao", { tipo: "venda", origem_id: nfeId, itens: [{ n: 1, quantidade: 9000 }], motivo: "Cliente devolveu" })).json.erro).toBe("quantidade_maior");
+      const r = await req("POST", "/v1/notas/devolucao", { tipo: "venda", origem_id: nfeId, itens: [{ n: 1, quantidade: 2000 }], motivo: "Produto avariado na entrega" });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      const xml = sefaz.f.recebidos.at(-1)!;
+      expect(xml).toContain("<natOp>DEVOLUCAO DE VENDA</natOp>");
+      expect(xml).toContain("<tpNF>0</tpNF>");
+      expect(xml).toContain("<finNFe>4</finNFe>");
+      expect(xml).toContain(`<NFref><refNFe>${nfeChave}</refNFe></NFref>`);
+      expect(xml).toContain("<CFOP>2411</CFOP>"); // de SP, produto com ST
+      expect(xml).toContain("<qCom>2.0000</qCom>");
+      expect(xml).toContain("<tPag>90</tPag>");
+      expect(await saldo(refri)).toBe(antes + 2000);
+      const n = (await req("GET", `/v1/notas/${r.json.id}`)).json;
+      expect(n).toMatchObject({ finalidade: 4, ref_chave: nfeChave, total: 1100 });
+      // devolução não se devolve
+      expect((await req("POST", "/v1/notas/devolucao", { tipo: "venda", origem_id: r.json.id, motivo: "teste de novo" })).json.erro).toBe("nao_devolvivel");
+    });
+
+    it("devolução de compra: NF-e de saída ao fornecedor, estoque sai na nossa unidade", async () => {
+      const end = { logradouro: "Rua 9", numero: "1", bairro: "Centro", cMun: "5208707", municipio: "Goiania", uf: "GO", cep: "74000000" };
+      const { xml: compra, chave } = gerarNota({
+        ambiente: 2, modelo: 55, serie: 1, numero: 777, cNF: 31, dhEmi: "2026-11-25T10:00:00-03:00",
+        emitente: { cnpj: "33444555000172", razao: "Distribuidora Teste Ltda", ie: "101112223", regime: "presumido", endereco: end },
+        destinatario: { cnpj: "65505647000110", nome: "x", indIEDest: 1, ie: "101234567", endereco: end },
+        itens: [{ codigo: "CX12", descricao: "Refrigerante cx c/12", unidade: "CX", entrada: { ncm: "22021000", cest: "0300700", origem: 0, quantidade: 3000, valor_unitario: 4800, perfil: { icms: "st_anterior", pis_cofins: "monofasico" } } }],
+        pagamentos: [{ tPag: "15", valor: 14400 }],
+      });
+      const imp = (await req("POST", "/v1/entradas/xml", { xml: compra })).json;
+      expect((await req("POST", `/v1/entradas/${imp.id}/lancar`, { itens: [{ n: 1, produto_id: refri, fator: 12000 }], contas: "nenhuma" })).status).toBe(200);
+      const antes = await saldo(refri);
+      const r = await req("POST", "/v1/notas/devolucao", { tipo: "compra", origem_id: imp.id, itens: [{ n: 1, quantidade: 1000 }], motivo: "Lote vencido" });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      const xml = sefaz.f.recebidos.at(-1)!;
+      expect(xml).toContain("<natOp>DEVOLUCAO DE COMPRA</natOp>");
+      expect(xml).toContain("<tpNF>1</tpNF>");
+      expect(xml).toContain(`<refNFe>${chave}</refNFe>`);
+      expect(xml).toContain("<dest><CNPJ>33444555000172</CNPJ>");
+      expect(xml).toContain("<CFOP>5411</CFOP>");
+      expect(await saldo(refri)).toBe(antes - 12000);
     });
 
     it("cancela a nota autorizada", async () => {

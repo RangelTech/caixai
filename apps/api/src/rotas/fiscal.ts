@@ -9,6 +9,7 @@ import {
   ErroFiscal,
   ErroNota,
   gerarDanfePdf,
+  valorTag,
   CRT,
   ErroReforma,
   aliquotasReforma,
@@ -408,21 +409,30 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       const ctl = a.controle();
       const linha = { serie, numero, chave: nota.chave, ambiente: dados.ambiente, tp_emis: 1, status: "pendente", cstat: null, motivo: null, protocolo: null, total: v.total, xml, usuario_id: s.usuarioId, momento: a.agora() };
       if (notaId === anterior?.id) await tx.updateTable("nota_fiscal").set({ ...linha, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", notaId).execute();
-      else await tx.insertInto("nota_fiscal").values({ id: notaId, tenant_id: s.tenantId, loja_id: v.loja_id, venda_id: vendaId, pedido_id: null, modelo, autorizada_em: null, cancelada_em: null, ...linha, ...ctl }).execute();
-      return { notaId, xml, chave: nota.chave, uf: endereco.uf, ambiente: dados.ambiente, cert, qr: qr?.qrCode ?? null, idLote: numero };
+      else await tx.insertInto("nota_fiscal").values({ id: notaId, tenant_id: s.tenantId, loja_id: v.loja_id, venda_id: vendaId, pedido_id: null, modelo, autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...linha, ...ctl }).execute();
+      return { notaId, xml, chave: nota.chave, uf: endereco.uf, ambiente: dados.ambiente as 1 | 2, cert, qr: qr?.qrCode ?? null, idLote: numero };
     });
 
-    // 2) transmite
+    return transmitir(c, fs, prep, { tela: nfce ? "pdv" : "notas", acao: nfce ? "emitir_nfce" : "emitir_nfe" });
+  }
+
+  /** Passos 2 e 3 de toda emissão: transmite fora da transação e grava o resultado. `aoAutorizar` roda na transação do resultado. */
+  async function transmitir(
+    c: Context<Env>,
+    fs: OpcoesFiscal,
+    prep: { notaId: string; xml: string; chave: string; uf: string; ambiente: 1 | 2; cert: Parameters<typeof autorizar>[0]["cert"]; qr: string | null; idLote: number },
+    o: { tela: "pdv" | "notas"; acao: string; aoAutorizar?: (tx: Tx) => Promise<void> },
+  ) {
+    const s = c.get("sessao");
     let r;
     try {
       r = await autorizar({ uf: prep.uf, ambiente: prep.ambiente, cert: prep.cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) }, prep.xml, prep.idLote);
     } catch (err) {
-      // sem resposta: a nota fica pendente (consultar/reenviar depois; contingência off-line na próxima etapa)
+      // sem resposta: a nota fica pendente (consultar/reenviar depois)
       await a.emTenant(s.tenantId, (tx) => tx.updateTable("nota_fiscal").set({ motivo: err instanceof Error ? err.message.slice(0, 200) : "falha", atualizado_em: a.agora() }).where("id", "=", prep.notaId).execute());
       return c.json({ id: prep.notaId, chave: prep.chave, status: "pendente", motivo: "A SEFAZ não respondeu. A nota ficou pendente." }, 202);
     }
-
-    // 3) grava o resultado (a linha volta inteira para o instalado guardar sem esperar a sincronização)
+    // a linha volta inteira para o instalado guardar sem esperar a sincronização
     const status = r.autorizada ? "autorizada" : r.cStat === "110" || r.cStat === "301" || r.cStat === "302" ? "denegada" : "rejeitada";
     const linhaNota = await a.emTenant(s.tenantId, async (tx) => {
       const ctl = a.controle();
@@ -431,11 +441,183 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         .set({ status, cstat: r.cStat, motivo: r.xMotivo, protocolo: r.protocolo, ...(r.nfeProc ? { xml: r.nfeProc } : {}), autorizada_em: r.autorizada ? a.agora() : null, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc })
         .where("id", "=", prep.notaId)
         .execute();
-      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: nfce ? "pdv" : "notas", acao: nfce ? "emitir_nfce" : "emitir_nfe", entidade: "nota_fiscal", entidadeId: prep.notaId, depois: { chave: prep.chave, status, cstat: r.cStat } });
+      if (r.autorizada && o.aoAutorizar) await o.aoAutorizar(tx);
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: o.tela, acao: o.acao, entidade: "nota_fiscal", entidadeId: prep.notaId, depois: { chave: prep.chave, status, cstat: r.cStat } });
       return s.terminalId ? tx.selectFrom("nota_fiscal").selectAll().where("id", "=", prep.notaId).executeTakeFirst() : undefined;
     });
     return c.json({ id: prep.notaId, chave: prep.chave, status, cstat: r.cStat, motivo: r.xMotivo, protocolo: r.protocolo, ...(prep.qr ? { qrcode: prep.qr } : {}), ...(linhaNota ? { linha: linhaNota } : {}) }, r.autorizada ? 201 : 422);
   }
+  // ================= devolução (NF-e finalidade 4 referenciando a nota original) =================
+  /** Endereço de um bloco emit/dest do XML. */
+  const enderecoDo = (bloco: string, tag: "enderEmit" | "enderDest"): Endereco | null => {
+    const e = valorTag(bloco, tag);
+    if (!e || !valorTag(e, "cMun")) return null;
+    return { logradouro: valorTag(e, "xLgr") ?? "", numero: valorTag(e, "nro") ?? "S/N", complemento: valorTag(e, "xCpl"), bairro: valorTag(e, "xBairro") ?? "", cMun: valorTag(e, "cMun")!, municipio: valorTag(e, "xMun") ?? "", uf: valorTag(e, "UF") ?? "", cep: valorTag(e, "CEP") ?? "", fone: valorTag(e, "fone") };
+  };
+  const soDigitos = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "");
+
+  rota("POST", "/v1/notas/devolucao", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = exigirFiscal();
+    const e = await corpo(
+      c,
+      z.object({
+        /** venda: o cliente devolve (NF-e de entrada); compra: a loja devolve ao fornecedor (NF-e de saída). */
+        tipo: z.enum(["venda", "compra"]),
+        /** venda: id da nota emitida; compra: id da entrada lançada. */
+        origem_id: z.uuid(),
+        itens: z.array(z.object({ n: z.number().int().min(1), quantidade: z.number().int().min(1) })).min(1).optional(),
+        motivo: z.string().trim().min(5, "Diga o motivo da devolução.").max(500),
+      }),
+    );
+    const devVenda = e.tipo === "venda";
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      let xmlOrig: string;
+      let loja: string;
+      let fornecedorId: string | null = null;
+      let clienteId: string | null = null;
+      if (devVenda) {
+        const n = await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", e.origem_id).where("apagado_em", "is", null).executeTakeFirst();
+        if (!n) throw naoEncontrado("Nota");
+        if (n.status !== "autorizada" || !n.xml || n.finalidade === 4) throw new ErroApi(409, "nao_devolvivel", "Só nota de venda autorizada pode ser devolvida.");
+        xmlOrig = n.xml;
+        loja = n.loja_id;
+        if (n.venda_id) clienteId = (await tx.selectFrom("venda").select("cliente_id").where("id", "=", n.venda_id).executeTakeFirst())?.cliente_id ?? null;
+      } else {
+        const en = await tx.selectFrom("entrada_nota").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", e.origem_id).where("apagado_em", "is", null).executeTakeFirst();
+        if (!en) throw naoEncontrado("Entrada");
+        if (en.status !== "lancada") throw new ErroApi(409, "nao_devolvivel", "Só nota de compra já lançada pode ser devolvida.");
+        xmlOrig = en.xml;
+        loja = en.loja_id;
+        fornecedorId = en.fornecedor_id;
+      }
+      exigirTela(s.acesso, "notas", loja);
+      const orig = lerNotaCompra(xmlOrig);
+      const inf = valorTag(xmlOrig, "infNFe") ?? "";
+
+      const l = await tx.selectFrom("loja").select(["cnpj", "ie", "regime", "endereco_json", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, loja);
+      if (!l?.cnpj || !l.regime || !l.endereco_json || !cf) throw new ErroApi(422, "sem_config", "Preencha os dados fiscais da loja.");
+      if (!cf.certificado_cifrado || !cf.senha_cifrada) throw new ErroApi(422, "sem_certificado", "Envie o certificado digital da loja.");
+      const endLoja = JSON.parse(l.endereco_json) as Endereco;
+
+      // quem recebe a nota de devolução
+      let destinatario: NonNullable<DadosNota["destinatario"]>;
+      if (devVenda) {
+        const dest = valorTag(inf, "dest") ?? "";
+        let end = dest ? enderecoDo(dest, "enderDest") : null;
+        let nome = valorTag(dest, "xNome") ?? "";
+        let doc = soDigitos(valorTag(dest, "CNPJ") ?? valorTag(dest, "CPF"));
+        if ((!end || !doc) && clienteId) {
+          const cli = await tx.selectFrom("cliente").select(["nome", "documento", "endereco_json"]).where("id", "=", clienteId).executeTakeFirst();
+          if (!end && cli?.endereco_json) end = JSON.parse(cli.endereco_json) as Endereco;
+          doc = doc || soDigitos(cli?.documento);
+          nome = cli?.nome ?? nome;
+        }
+        if (!end || (doc.length !== 11 && doc.length !== 14)) throw new ErroApi(422, "devolucao_sem_cliente", "Para devolver, o cliente precisa de CPF ou CNPJ e endereço: cadastre e vincule o cliente à venda.");
+        const ie = soDigitos(valorTag(dest, "IE"));
+        destinatario = { ...(doc.length === 14 ? { cnpj: doc } : { cpf: doc }), nome, indIEDest: ie ? 1 : 9, ie: ie || null, endereco: end };
+      } else {
+        const end = enderecoDo(valorTag(inf, "emit") ?? "", "enderEmit");
+        const doc = soDigitos(orig.emitente.cnpj ?? orig.emitente.cpf);
+        if (!end || !doc) throw new ErroApi(422, "fornecedor_sem_endereco", "A nota do fornecedor não tem endereço completo.");
+        const ie = soDigitos(orig.emitente.ie);
+        destinatario = { ...(doc.length === 14 ? { cnpj: doc } : { cpf: doc }), nome: orig.emitente.nome, indIEDest: ie ? 1 : 9, ie: ie || null, endereco: end };
+      }
+
+      // itens escolhidos (ou todos), pelo preço e NCM da nota original, tributados pelo modelo do nosso produto
+      const escolha = e.itens ? new Map(e.itens.map((i) => [i.n, i.quantidade])) : null;
+      const modelos = await tx.selectFrom("modelo_tributario").select(["id", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
+      const padrao = modelos.find((m) => m.padrao === 1);
+      const itensNota: DadosNota["itens"] = [];
+      const estoque: { produtoId: string; quantidade: number }[] = [];
+      for (const it of orig.itens) {
+        const qtd = escolha ? escolha.get(it.n) : it.quantidade;
+        if (!qtd) continue;
+        if (qtd > it.quantidade) throw new ErroApi(422, "quantidade_maior", `Item ${it.n}: devolução maior que a quantidade da nota.`);
+        let produto: { id: string; modelo_tributario_id: string | null } | undefined;
+        let fator = 1000;
+        if (devVenda) produto = await tx.selectFrom("produto").select(["id", "modelo_tributario_id"]).where("tenant_id", "=", s.tenantId).where("codigo", "=", it.codigo).where("apagado_em", "is", null).executeTakeFirst();
+        else if (fornecedorId) {
+          const pf = await tx.selectFrom("produto_fornecedor as pf").innerJoin("produto as p", "p.id", "pf.produto_id").select(["p.id", "p.modelo_tributario_id", "pf.fator"]).where("pf.tenant_id", "=", s.tenantId).where("pf.fornecedor_id", "=", fornecedorId).where("pf.codigo", "=", it.codigo).executeTakeFirst();
+          if (pf) {
+            produto = pf;
+            fator = pf.fator;
+          }
+        }
+        const m = modelos.find((x) => x.id === produto?.modelo_tributario_id) ?? padrao;
+        if (!m) throw new ErroApi(422, "produto_sem_fiscal", "Cadastre um modelo tributário padrão antes de devolver.");
+        const perfil = JSON.parse(m.perfil_json) as PerfilTributario & { origem?: number };
+        const unit = Math.round((it.vProd * 1000) / it.quantidade);
+        itensNota.push({ codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, entrada: { ncm: soDigitos(it.ncm), cest: it.cest, origem: perfil.origem ?? 0, quantidade: qtd, valor_unitario: unit, desconto: Math.round((it.vDesc * qtd) / it.quantidade), perfil } });
+        if (produto) estoque.push({ produtoId: produto.id, quantidade: Math.round((qtd * fator) / 1000) });
+      }
+      if (!itensNota.length) throw new ErroApi(422, "sem_itens", "Escolha ao menos um item para devolver.");
+
+      const numero = cf.proximo_nfe;
+      const ctlNum = a.controle();
+      await tx.updateTable("config_fiscal").set({ proximo_nfe: numero + 1, atualizado_em: ctlNum.atualizado_em, versao: ctlNum.versao, origem: ctlNum.origem, sinc: ctlNum.sinc }).where("id", "=", cf.id).execute();
+      const dados: DadosNota = {
+        ambiente: cf.ambiente === 1 ? 1 : 2,
+        modelo: 55,
+        serie: cf.serie_nfe,
+        numero,
+        cNF: sortearCNF(numero),
+        dhEmi: dhBrasilia(a.agora()),
+        natOp: devVenda ? "DEVOLUCAO DE VENDA" : "DEVOLUCAO DE COMPRA",
+        finNFe: 4,
+        operacao: devVenda ? "devolucao_venda" : "devolucao_compra",
+        destino: destinatario.endereco!.uf === endLoja.uf ? "interna" : "interestadual",
+        indPres: 1,
+        emitente: { cnpj: l.cnpj, razao: cf.razao_social ?? l.nome, fantasia: l.nome, ie: l.ie ?? "", regime: l.regime as Regime, endereco: endLoja },
+        destinatario,
+        itens: itensNota,
+        pagamentos: [{ tPag: "90", valor: 0 }],
+        referencias: [orig.chave],
+        infCpl: `Devolucao referente a NF-e ${orig.numero} serie ${orig.serie}, chave ${orig.chave}. Motivo: ${e.motivo}`,
+        respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : null,
+      };
+      if (CRT[l.regime as Regime] === 3) {
+        try {
+          dados.reforma = aliquotasReforma(Number(dados.dhEmi.slice(0, 4)), cf.reforma_json ? JSON.parse(cf.reforma_json) : null);
+        } catch (err) {
+          if (err instanceof ErroReforma) throw new ErroApi(422, "reforma_sem_aliquota", err.message);
+          throw err;
+        }
+      }
+      let nota;
+      try {
+        nota = gerarNota(dados);
+      } catch (err) {
+        if (err instanceof ErroFiscal || err instanceof ErroNota) throw new ErroApi(422, "nota_invalida", err.message);
+        throw err;
+      }
+      const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
+      const xml = assinarXml(nota.xml, "infNFe", cert);
+      const notaId = uuidv7();
+      await tx
+        .insertInto("nota_fiscal")
+        .values({
+          id: notaId, tenant_id: s.tenantId, loja_id: loja, venda_id: null, pedido_id: null, modelo: 55, serie: cf.serie_nfe, numero, chave: nota.chave, ambiente: dados.ambiente, tp_emis: 1, status: "pendente",
+          cstat: null, motivo: null, protocolo: null, total: nota.calculo.totais.vNF, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 4, ref_chave: orig.chave, ...a.controle(),
+        })
+        .execute();
+      return { notaId, xml, chave: nota.chave, uf: endLoja.uf, ambiente: dados.ambiente as 1 | 2, cert, qr: null, idLote: numero, loja, estoque };
+    });
+    return transmitir(c, fs, prep, {
+      tela: "notas",
+      acao: devVenda ? "devolucao_venda" : "devolucao_compra",
+      // o estoque só mexe quando a SEFAZ autoriza
+      aoAutorizar: async (tx) => {
+        for (const m of prep.estoque)
+          await tx
+            .insertInto("estoque_mov")
+            .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: prep.loja, produto_id: m.produtoId, tipo: devVenda ? "devolucao" : "ajuste", quantidade: devVenda ? m.quantidade : -m.quantidade, custo_unitario: null, origem_tipo: "nota_devolucao", origem_id: prep.notaId, motivo: e.motivo, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() })
+            .execute();
+      },
+    });
+  });
+
   rota("POST", "/v1/vendas/:id/nfce", { tela: "pdv" }, (c) => emitirDaVenda(c, 65));
   rota("POST", "/v1/vendas/:id/nfe", { tela: "notas" }, (c) => emitirDaVenda(c, 55));
 
