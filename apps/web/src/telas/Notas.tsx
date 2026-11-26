@@ -13,7 +13,61 @@ const ABAS = [
   { caminho: "/notas", nome: "Notas emitidas" },
   { caminho: "/notas/config", nome: "Configuração" },
   { caminho: "/notas/modelos", nome: "Modelos tributários" },
+  { caminho: "/notas/arquivos", nome: "Arquivos do mês" },
 ];
+
+/** AAAA-MM do mês atual e dos anteriores (horário do computador). */
+export function mesesRecentes(n = 3, hoje = new Date()): string[] {
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  });
+}
+
+export function ArquivosFiscais() {
+  const meses = mesesRecentes(3);
+  const [mes, setMes] = useState(meses[1]!);
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const nomeMes = (m: string) => new Date(Number(m.slice(0, 4)), Number(m.slice(5)) - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const baixar = (tipo: "sped" | "sintegra") =>
+    baixarArquivo(`/v1/fiscal/${tipo}?mes=${mes}`, `${tipo === "sped" ? "EFD" : "SINTEGRA"}_${mes}.txt`)
+      .then(() => setMsg({ tipo: "ok", texto: "Arquivo baixado. Mande para o seu contador validar antes de transmitir." }))
+      .catch((e: Error) => setMsg({ tipo: "erro", texto: e.message }));
+  return (
+    <>
+      <Titulo titulo="Notas fiscais" descricao="Arquivos das obrigações do mês, gerados das notas emitidas e das notas de compra lançadas." />
+      <Abas abas={ABAS} atual="/notas/arquivos" />
+      <div className="mb-6 flex flex-wrap gap-2">
+        {meses.map((m) => (
+          <button key={m} onClick={() => setMes(m)} className={cn("h-10 rounded-xl border px-4 text-sm font-medium capitalize", mes === m ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
+            {nomeMes(m)}
+          </button>
+        ))}
+      </div>
+      {msg && (
+        <div className="mb-6">
+          <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>
+        </div>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Cartao className="flex flex-col gap-3">
+          <div className="text-lg font-semibold">SPED Fiscal (EFD ICMS/IPI)</div>
+          <p className="text-[15px] text-zinc-500">Obrigatório para o regime normal. Leva as notas de saída e de entrada e a apuração do ICMS. Passe no PVA da Receita antes de transmitir.</p>
+          <Botao className="self-start" onClick={() => (setMsg(null), void baixar("sped"))}>
+            Baixar EFD de {nomeMes(mes)}
+          </Botao>
+        </Cartao>
+        <Cartao className="flex flex-col gap-3">
+          <div className="text-lg font-semibold">Sintegra</div>
+          <p className="text-[15px] text-zinc-500">Para os estados que ainda pedem. Só NF-e (a NFC-e não entra). Confira no validador do Sintegra da sua UF.</p>
+          <Botao className="self-start" variante="secundario" onClick={() => (setMsg(null), void baixar("sintegra"))}>
+            Baixar Sintegra de {nomeMes(mes)}
+          </Botao>
+        </Cartao>
+      </div>
+    </>
+  );
+}
 
 // ---------- funções puras (testadas) ----------
 

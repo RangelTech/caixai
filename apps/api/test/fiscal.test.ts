@@ -216,6 +216,12 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(r2.headers.get("x-caixai-aviso")).toBe("rascunho-validar-no-pva");
       expect(await r2.text()).toContain("|0100|Fulano Contador|52998224725|GO-012345/O|");
       expect((await req("GET", "/v1/fiscal/config")).json.tem_csc).toBe(true); // salvar sem CSC mantém o CSC
+      const sint = await app.request("/v1/fiscal/sintegra?mes=2026-11", { headers: { authorization: `Bearer ${tk}` } });
+      expect(sint.headers.get("content-disposition")).toContain("SINTEGRA_65505647000110_2026-11.txt");
+      const linhasS = (await sint.text()).trimEnd().split("\r\n");
+      expect(linhasS.every((l) => l.length === 126)).toBe(true);
+      expect(linhasS[0]!.startsWith("1065505647000110")).toBe(true);
+      expect(linhasS.at(-1)!.startsWith("90")).toBe(true);
     });
 
     it("regime normal leva IBS/CBS de 2026 na nota", async () => {

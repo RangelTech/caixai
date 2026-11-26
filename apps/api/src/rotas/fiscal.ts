@@ -15,6 +15,7 @@ import {
   aliquotasReforma,
   anoReforma,
   gerarEfd,
+  gerarSintegra,
   lerNotaCompra,
   type DocumentoEfd,
   gerarNota,
@@ -622,7 +623,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   rota("POST", "/v1/vendas/:id/nfe", { tela: "notas" }, (c) => emitirDaVenda(c, 55));
 
   // ================= SPED Fiscal (EFD ICMS/IPI) do mês =================
-  rota("GET", "/v1/fiscal/sped", { tela: "notas" }, async (c) => {
+  /** Notas do mês (saídas autorizadas e canceladas, entradas lançadas) com o nosso código dos itens comprados. */
+  async function documentosDoMes(c: Context<Env>) {
     const s = c.get("sessao");
     const loja = lojaDe(s, c.req.query("loja"), "notas");
     const mes = c.req.query("mes") ?? "";
@@ -663,17 +665,29 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         return { xml: e.xml, tipo: "entrada" as const, itens, dataEntrada: dhBrasilia(e.lancada_em ?? ini).slice(0, 10) };
       }),
     ];
-    const texto = gerarEfd({
-      empresa: { nome: r.cf.razao_social ?? r.l.nome, fantasia: r.l.nome, cnpj: r.l.cnpj!, uf: endereco.uf, ie: r.l.ie ?? "", cMun: endereco.cMun, cep: endereco.cep, endereco: endereco.logradouro, numero: endereco.numero, complemento: endereco.complemento ?? null, bairro: endereco.bairro, fone: r.l.telefone },
-      contador: r.cf.contador_json ? JSON.parse(r.cf.contador_json) : null,
-      de: `${mes}-01`,
-      ate: `${mes}-${String(ultimo).padStart(2, "0")}`,
-      documentos: docs,
-    });
+    const empresa = { nome: r.cf.razao_social ?? r.l.nome, fantasia: r.l.nome, cnpj: r.l.cnpj!, uf: endereco.uf, ie: r.l.ie ?? "", cMun: endereco.cMun, cep: endereco.cep, endereco: endereco.logradouro, numero: endereco.numero, complemento: endereco.complemento ?? null, bairro: endereco.bairro, fone: r.l.telefone };
+    return { r, mes, de: `${mes}-01`, ate: `${mes}-${String(ultimo).padStart(2, "0")}`, docs, empresa, endereco };
+  }
+
+  rota("GET", "/v1/fiscal/sped", { tela: "notas" }, async (c) => {
+    const { r, mes, de, ate, docs, empresa } = await documentosDoMes(c);
+    const texto = gerarEfd({ empresa, contador: r.cf.contador_json ? JSON.parse(r.cf.contador_json) : null, de, ate, documentos: docs });
     return c.body(texto, 200, {
       "content-type": "text/plain; charset=utf-8",
       "content-disposition": `attachment; filename="EFD_${r.l.cnpj}_${mes}.txt"`,
       "x-caixai-aviso": r.cf.contador_json ? "rascunho-validar-no-pva" : "falta-contador-0100",
+    });
+  });
+
+  // ================= Sintegra (Convênio 57/95) do mês =================
+  rota("GET", "/v1/fiscal/sintegra", { tela: "notas" }, async (c) => {
+    const { r, mes, de, ate, docs, empresa, endereco } = await documentosDoMes(c);
+    const contador = r.cf.contador_json ? (JSON.parse(r.cf.contador_json) as { nome?: string }) : null;
+    const texto = gerarSintegra({ empresa: { ...empresa, municipio: endereco.municipio, contato: contador?.nome ?? null }, de, ate, documentos: docs });
+    return c.body(texto, 200, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-disposition": `attachment; filename="SINTEGRA_${r.l.cnpj}_${mes}.txt"`,
+      "x-caixai-aviso": "rascunho-validar-no-validador-da-uf",
     });
   });
 

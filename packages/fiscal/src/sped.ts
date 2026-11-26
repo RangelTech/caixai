@@ -86,7 +86,7 @@ export function cfopEntrada(cfopSaida: string): string {
   return pre + fim;
 }
 
-interface Item {
+export interface Item {
   n: number;
   cProd: string;
   xProd: string;
@@ -112,7 +112,7 @@ interface Item {
   ean: string;
 }
 
-function lerItens(inf: string): Item[] {
+export function lerItens(inf: string): Item[] {
   return [...inf.matchAll(/<det\s+nItem="(\d+)"[^>]*>([\s\S]*?)<\/det>/g)].map((m) => {
     const d = m[2]!;
     const p = valorTag(d, "prod") ?? "";

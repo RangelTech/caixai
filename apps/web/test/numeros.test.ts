@@ -104,3 +104,10 @@ describe("entrada por XML", () => {
     expect(textoEntrada(2500, 1000, "KG")).toBe("2,5 KG");
   });
 });
+
+import { mesesRecentes } from "../src/telas/Notas";
+describe("arquivos fiscais", () => {
+  it("meses recentes atravessam o ano", () => {
+    expect(mesesRecentes(3, new Date(2026, 0, 15))).toEqual(["2026-01", "2025-12", "2025-11"]);
+  });
+});
