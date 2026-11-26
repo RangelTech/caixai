@@ -2,6 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { uuidv7 } from "@caixai/core";
 import { abrirSqliteNode, criarArmazem, gerarDdl, kyselyPglite, type Armazem } from "@caixai/db";
 import { assinaturaConfere, certificadoDeTeste, type Transporte } from "@caixai/fiscal";
+import { decodificar } from "@caixai/impressao";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
 
@@ -41,6 +42,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     const sefaz = sefazFalsa();
     let refri: string;
     let semNcm: string;
+    const impressos: Uint8Array[] = [];
 
     const req = async (m: string, c: string, corpo?: unknown) => {
       const r = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: `Bearer ${tk}` }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
@@ -62,7 +64,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
 
     beforeAll(async () => {
       a = await fabrica();
-      app = criarApp(a, { permiteCadastro: true, fiscal: { chave: CHAVE_CIFRA, transporte: sefaz.t } });
+      app = criarApp(a, { permiteCadastro: true, fiscal: { chave: CHAVE_CIFRA, transporte: sefaz.t }, imprimir: async (_i, d) => void impressos.push(d) });
       const r = await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Mercadinho", nome: "Ana", email: "ana@m.com", senha: "senha-forte-1" }) });
       tk = (await r.json()).token;
       await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
@@ -132,6 +134,17 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(xml).toContain("<nProt>152260000000123</nProt>");
       expect(assinaturaConfere(/<NFe[\s\S]*<\/NFe>/.exec(xml)![0])).toBe(true);
       expect((await req("POST", `/v1/vendas/${v}/nfce`)).json.erro).toBe("ja_tem_nota");
+
+      // a impressão da venda passa a sair como DANFCE
+      expect((await req("POST", "/v1/impressoras", { nome: "Caixa 1", endereco: "192.168.0.50", so_este_computador: false })).status).toBe(201);
+      const imp = await req("POST", `/v1/impressao/venda/${v}`, {});
+      expect(imp.json, JSON.stringify(imp.json)).toMatchObject({ ok: true, documento: "danfce" });
+      const d = decodificar(impressos.at(-1)!);
+      const texto = d.linhas.join(" ");
+      expect(texto).toContain("NFC-e nº 000000001 Série 001");
+      expect(texto).toContain("152260000000123");
+      expect(texto).toContain("CPF/CNPJ 529.982.247-25");
+      expect(d.qrs[0]).toContain("nfewebhomolog.sefaz.go.gov.br");
     });
 
     it("rejeitada guarda o motivo e a nova tentativa usa o mesmo número", async () => {

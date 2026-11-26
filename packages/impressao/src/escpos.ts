@@ -73,6 +73,17 @@ export class Escpos {
     this.b.push(ESC, 0x70, 0, 25, 250);
     return this;
   }
+  /** QR Code (modelo 2, correção M) pelo comando GS ( k; módulo de 1 a 16 pontos. */
+  qrCode(dados: string, modulo = 5): this {
+    const d = Array.from(new TextEncoder().encode(dados));
+    const n = d.length + 3;
+    this.b.push(GS, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0x00); // modelo 2
+    this.b.push(GS, 0x28, 0x6b, 3, 0, 0x31, 0x43, Math.min(Math.max(modulo, 1), 16)); // tamanho do módulo
+    this.b.push(GS, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31); // correção M
+    this.b.push(GS, 0x28, 0x6b, n & 0xff, n >> 8, 0x31, 0x50, 0x30, ...d); // guarda
+    this.b.push(GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30); // imprime
+    return this;
+  }
   bytes(): Uint8Array {
     return Uint8Array.from(this.b);
   }
@@ -82,7 +93,7 @@ export class Escpos {
  * Lê bytes ESC/POS e devolve o texto impresso (linhas) e os comandos vistos.
  * Usado nos testes e pelo emulador de impressora.
  */
-export function decodificar(bytes: Uint8Array): { linhas: string[]; cortes: number; gaveta: number; negrito: string[] } {
+export function decodificar(bytes: Uint8Array): { linhas: string[]; cortes: number; gaveta: number; negrito: string[]; qrs: string[] } {
   const linhas: string[] = [];
   const negrito: string[] = [];
   let atual = "";
@@ -90,6 +101,7 @@ export function decodificar(bytes: Uint8Array): { linhas: string[]; cortes: numb
   let trechoNegrito = "";
   let cortes = 0;
   let gaveta = 0;
+  const qrs: string[] = [];
   for (let i = 0; i < bytes.length; i++) {
     const c = bytes[i]!;
     if (c === ESC) {
@@ -109,7 +121,11 @@ export function decodificar(bytes: Uint8Array): { linhas: string[]; cortes: numb
     }
     if (c === GS) {
       const cmd = bytes[i + 1];
-      if (cmd === 0x21) i += 2;
+      if (cmd === 0x28 && bytes[i + 2] === 0x6b) {
+        const tam = bytes[i + 3]! + (bytes[i + 4]! << 8);
+        if (bytes[i + 6] === 0x50) qrs.push(new TextDecoder().decode(bytes.subarray(i + 8, i + 5 + tam)));
+        i += 4 + tam;
+      } else if (cmd === 0x21) i += 2;
       else if (cmd === 0x56) {
         cortes++;
         i += 3;
@@ -127,5 +143,5 @@ export function decodificar(bytes: Uint8Array): { linhas: string[]; cortes: numb
     if (emNegrito) trechoNegrito += ch;
   }
   if (atual) linhas.push(atual);
-  return { linhas, cortes, gaveta, negrito };
+  return { linhas, cortes, gaveta, negrito, qrs };
 }

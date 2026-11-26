@@ -1,6 +1,7 @@
 import { exigirTela, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
-import { montarCupom, paginaTeste } from "@caixai/impressao";
+import { dadosDanfce } from "@caixai/fiscal";
+import { montarCupom, montarDanfce, paginaTeste } from "@caixai/impressao";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
@@ -127,9 +128,17 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
       if (!imp) throw new ErroApi(409, "sem_impressora", "Nenhuma impressora configurada para este caixa. Cadastre em Periféricos.");
       const tenant = await tx.selectFrom("tenant").select("nome").where("id", "=", s.tenantId).executeTakeFirst();
       const l = await tx.selectFrom("loja").select(["nome", "cnpj", "telefone"]).where("id", "=", v.loja_id).executeTakeFirst();
-      return { v, imp, empresa: { nome: tenant?.nome || l?.nome || "", documento: l?.cnpj ?? null, telefone: l?.telefone ?? null } };
+      // venda com NFC-e autorizada (ou em contingência) imprime o DANFCE no lugar do cupom simples
+      const nota = await tx.selectFrom("nota_fiscal").select(["xml", "status"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", id).where("modelo", "=", 65).where("status", "in", ["autorizada", "contingencia"]).where("apagado_em", "is", null).orderBy("momento", "desc").executeTakeFirst();
+      return { v, imp, nota, empresa: { nome: tenant?.nome || l?.nome || "", documento: l?.cnpj ?? null, telefone: l?.telefone ?? null } };
     });
     const pagouEmDinheiro = r.v.pagamentos.some((p) => p.forma === "dinheiro");
+    const largura = r.imp.largura === 32 ? 32 : 48;
+    const gaveta = e.abrir_gaveta && !e.segunda_via && pagouEmDinheiro && r.imp.abre_gaveta === 1;
+    if (r.nota?.xml) {
+      await enviar(r.imp, montarDanfce(dadosDanfce(r.nota.xml), largura, gaveta));
+      return c.json({ ok: true, impressora: r.imp.nome, documento: "danfce" });
+    }
     const bytes = montarCupom({ empresa: r.empresa, venda: r.v, ...(r.imp.rodape ? { rodape: r.imp.rodape } : {}), segundaVia: e.segunda_via }, r.imp.largura === 32 ? 32 : 48, e.abrir_gaveta && !e.segunda_via && pagouEmDinheiro && r.imp.abre_gaveta === 1);
     await enviar(r.imp, bytes);
     return c.json({ ok: true, impressora: r.imp.nome });

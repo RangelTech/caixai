@@ -162,3 +162,19 @@ describe("SEFAZ (transporte falso)", () => {
     expect(rej).toMatchObject({ autorizada: false, cStat: "225", nfeProc: null });
   });
 });
+
+describe("dados do DANFCE", () => {
+  it("lê do XML autorizado o que o cupom imprime", async () => {
+    const { dadosDanfce, inserirSupl, montarQrCode } = await import("../src/index.js");
+    const { xml, chave } = gerarNota(nfce({ destinatario: { cpf: "52998224725" } }));
+    const ass = inserirSupl(assinarXml(xml, "infNFe", cert), montarQrCode({ uf: "GO", ambiente: 2, chave, csc: { id: "1", token: "X".repeat(32) } }));
+    const proc = `<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">${ass}<protNFe versao="4.00"><infProt><nProt>152260000000123</nProt><dhRecbto>2026-11-26T16:50:03-03:00</dhRecbto><cStat>100</cStat></infProt></protNFe></nfeProc>`;
+    const d = dadosDanfce(proc);
+    expect(d).toMatchObject({ chave, numero: 42, serie: 1, vNF: 1692, troco: 308, protocolo: "152260000000123", consumidor: "52998224725", homologacao: true, contingencia: false, urlChave: "www.sefaz.go.gov.br/nfce/consulta" });
+    expect(d.emitente).toMatchObject({ razao: "Padaria Sao Joao & Filhos Ltda", cnpj: "65505647000110", ie: "101234567" });
+    expect(d.emitente.endereco).toBe("Av. Rio Grande do Sul, 343 Sala 03, Setor Campinas, Goiania - GO");
+    expect(d.itens[1]).toMatchObject({ codigo: "P01", descricao: "Pao frances", quantidade: "0,35", unidade: "KG", unitario: 1690, total: 592 });
+    expect(d.pagamentos).toEqual([{ tPag: "01", valor: 2000 }]);
+    expect(d.qrCode).toMatch(/^https:\/\/nfewebhomolog.*\?p=\d{44}\|2\|2\|1\|[0-9A-F]{40}$/);
+  });
+});
