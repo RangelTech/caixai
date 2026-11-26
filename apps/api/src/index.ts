@@ -2,3 +2,4 @@ export { criarApp, type AppCaixai, type Guarda, type OpcoesApp, type ProvedorLog
 export { ErroApi } from "./erros.js";
 export type { Contexto, Env, Metodo } from "./contexto.js";
 export { conferirSenha, hashSenha } from "./seguranca.js";
+export { servirEstaticos } from "./estaticos.js";

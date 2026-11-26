@@ -1,0 +1,71 @@
+import { Search } from "lucide-react";
+
+export function CaixaBusca({ valor, aoMudar, placeholder, rotulo }: { valor: string; aoMudar: (v: string) => void; placeholder: string; rotulo: string }) {
+  return (
+    <div className="relative w-full max-w-sm">
+      <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-400" aria-hidden />
+      <input
+        type="search"
+        value={valor}
+        onChange={(e) => aoMudar(e.target.value)}
+        placeholder={placeholder}
+        aria-label={rotulo}
+        className="h-11 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-3.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+      />
+    </div>
+  );
+}
+
+export function Linha({ children, aoClicar }: { children: React.ReactNode; aoClicar?: () => void }) {
+  const cls = "flex w-full items-center justify-between gap-4 rounded-2xl border border-zinc-200/80 bg-white px-6 py-4 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-all duration-200";
+  return aoClicar ? (
+    <button onClick={aoClicar} className={`${cls} hover:shadow-md`}>
+      {children}
+    </button>
+  ) : (
+    <div className={cls}>{children}</div>
+  );
+}
+
+export function Vazio({ children }: { children: React.ReactNode }) {
+  return <div className="rounded-2xl border border-dashed border-zinc-300 px-6 py-12 text-center text-zinc-500">{children}</div>;
+}
+
+export function Seletor<T extends string>({ rotulo, valor, opcoes, aoMudar }: { rotulo: string; valor: T; opcoes: readonly { valor: T; nome: string }[]; aoMudar: (v: T) => void }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="text-sm font-medium text-zinc-800">{rotulo}</label>
+      <select
+        value={valor}
+        onChange={(e) => aoMudar(e.target.value as T)}
+        className="h-11 rounded-xl border border-zinc-200 bg-white px-3 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+      >
+        {opcoes.map((o) => (
+          <option key={o.valor} value={o.valor}>
+            {o.nome}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+export function Interruptor({ rotulo, ajuda, marcado, aoMudar }: { rotulo: string; ajuda?: string; marcado: boolean; aoMudar: (v: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-start justify-between gap-4">
+      <span>
+        <span className="block text-[15px] text-zinc-900">{rotulo}</span>
+        {ajuda && <span className="block text-sm text-zinc-500">{ajuda}</span>}
+      </span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={marcado}
+        onClick={() => aoMudar(!marcado)}
+        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200 ${marcado ? "bg-zinc-900" : "bg-zinc-200"}`}
+      >
+        <span className={`absolute left-0 top-0.5 size-5 rounded-full bg-white shadow transition-transform duration-200 ${marcado ? "translate-x-5" : "translate-x-0.5"}`} />
+      </button>
+    </label>
+  );
+}

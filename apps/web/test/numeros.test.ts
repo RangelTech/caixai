@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { formatarDocumento, formatarTelefone } from "../src/telas/Pessoas";
+import { textoMargem } from "../src/telas/Produtos";
+import { lerDinheiro, lerQuantidade, reais } from "../src/ui/numeros";
+
+describe("números das telas", () => {
+  it.each([
+    ["3", 3000],
+    ["2,5", 2500],
+    ["0,347", 347],
+    ["1.250", 1250000],
+    ["", null],
+    ["2,5555", null],
+    ["abc", null],
+  ])("quantidade %s", (t, m) => expect(lerQuantidade(t)).toBe(m));
+  it("dinheiro", () => {
+    expect(lerDinheiro("12,90")).toBe(1290);
+    expect(lerDinheiro("")).toBeNull();
+    expect(lerDinheiro("12.90")).toBeNull();
+    expect(reais(123456)).toBe("R$ 1.234,56");
+    expect(reais(null)).toBe("—");
+  });
+  it("margem", () => {
+    expect(textoMargem(1000, 600)).toBe("40%");
+    expect(textoMargem(899, 540)).toBe("39,9%");
+    expect(textoMargem(1000, null)).toBeNull();
+  });
+  it("documento e telefone", () => {
+    expect(formatarDocumento("52998224725")).toBe("529.982.247-25");
+    expect(formatarDocumento("11222333000181")).toBe("11.222.333/0001-81");
+    expect(formatarTelefone("11987654321")).toBe("(11) 98765-4321");
+    expect(formatarTelefone("1134567890")).toBe("(11) 3456-7890");
+  });
+});

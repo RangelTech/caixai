@@ -151,7 +151,7 @@ describe("telas servidas pelo servidor local", async () => {
   const { mkdtempSync, writeFileSync, mkdirSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { tmpdir } = await import("node:os");
-  const { servirEstaticos } = await import("../src/estaticos.js");
+  const { servirEstaticos } = await import("@caixai/api");
   const pasta = mkdtempSync(join(tmpdir(), "caixai-web-"));
   mkdirSync(join(pasta, "assets"));
   writeFileSync(join(pasta, "index.html"), "<html>caixai</html>");

@@ -52,3 +52,14 @@ describe("tela Entrar", () => {
     expect(screen.queryByText("Cadastre sua empresa")).toBeNull();
   });
 });
+
+describe("modo instalado", () => {
+  it("resposta HTML (servidor de telas) não é confundida com o app instalado", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).includes("/local/status") ? new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } }) : resposta(401, { erro: "nao_autenticado", mensagem: "Entre." }),
+    );
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Entrar" })).toBeInTheDocument();
+    expect(screen.queryByText("Ativar este computador")).toBeNull();
+  });
+});

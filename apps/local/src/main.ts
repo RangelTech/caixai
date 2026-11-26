@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { configEmArquivo } from "./config.js";
-import { servirEstaticos } from "./estaticos.js";
+import { servirEstaticos } from "@caixai/api";
 import { criarServidorLocal } from "./servidor.js";
 
 const dados = resolve(process.env.CAIXAI_DADOS ?? "./dados");
@@ -27,7 +27,7 @@ const armazem = criarArmazem("sqlite", db, { no });
 const { app, sincronizador } = criarServidorLocal({ armazem, config, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
 
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? join(dados, "..", "web")));
-app.get("*", (c, next) => estaticos(c.req.path) ?? next());
+app.get("*", (c, next) => (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/") ? next() : (estaticos(c.req.path) ?? next())));
 
 const bun = (globalThis as { Bun?: { serve(o: { fetch: typeof app.fetch; port: number; hostname: string }): unknown } }).Bun;
 if (bun) bun.serve({ fetch: app.fetch, port: porta, hostname: host });

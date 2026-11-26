@@ -56,6 +56,10 @@ export async function api<T = unknown>(metodo: "GET" | "POST" | "PUT" | "PATCH" 
     throw new ErroApi(0, "sem_conexao", "Não foi possível falar com o servidor. Confira a conexão.");
   }
   if (r.status === 204) return undefined as T;
+  if (r.ok && !(r.headers.get("content-type") ?? "").includes("json")) {
+    // ex.: servidor de telas devolvendo o index.html no lugar da API
+    throw new ErroApi(r.status, "resposta_invalida", "O servidor respondeu algo inesperado.");
+  }
   const json = (await r.json().catch(() => ({}))) as { erro?: string; mensagem?: string; detalhe?: unknown; campos?: { campo: string; mensagem: string }[] };
   if (!r.ok) {
     if (r.status === 401 && t && caminho !== "/v1/sessoes") aoExpirar?.();

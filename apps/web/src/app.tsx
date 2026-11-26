@@ -7,7 +7,10 @@ import { CriarEmpresa } from "./telas/CriarEmpresa";
 import { Entrar } from "./telas/Entrar";
 import { Inicio } from "./telas/Inicio";
 import { Layout } from "./telas/Layout";
+import { Estoque } from "./telas/Estoque";
 import { Perfis } from "./telas/Perfis";
+import { Pessoas } from "./telas/Pessoas";
+import { Produtos } from "./telas/Produtos";
 import { Terminais } from "./telas/Terminais";
 import { Usuarios } from "./telas/Usuarios";
 import { Aviso } from "./ui/base";
@@ -48,7 +51,8 @@ function useModoInstalado() {
     queryKey: ["local-status"],
     queryFn: async () => {
       try {
-        return await api<StatusLocal>("GET", "/local/status");
+        const s = await api<StatusLocal>("GET", "/local/status");
+        return typeof s?.ativado === "boolean" ? s : null;
       } catch {
         return null; // navegador: não há servidor local
       }
@@ -100,6 +104,10 @@ function Pagina({ caminho, telas }: { caminho: string; telas: string[] }) {
   if (caminho.startsWith("/usuarios/perfis")) return <Perfis />;
   if (caminho.startsWith("/usuarios")) return <Usuarios />;
   if (caminho.startsWith("/terminais")) return <Terminais />;
+  if (caminho.startsWith("/produtos")) return <Produtos />;
+  if (caminho.startsWith("/estoque")) return <Estoque />;
+  if (caminho.startsWith("/clientes")) return <Pessoas key="clientes" tipo="clientes" />;
+  if (caminho.startsWith("/fornecedores")) return <Pessoas key="fornecedores" tipo="fornecedores" />;
   return <Inicio />;
 }
 
