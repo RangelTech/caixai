@@ -1,4 +1,4 @@
-import { ErroApi, conferirSenha, criarApp, hashSenha, type ProvedorLogin } from "@caixai/api";
+import { ErroApi, conferirSenha, criarApp, hashSenha, type AppCaixai, type ProvedorLogin } from "@caixai/api";
 import { uuidv7 } from "@caixai/core";
 import type { Armazem } from "@caixai/db";
 import { Hono } from "hono";
@@ -26,7 +26,13 @@ class SemRede extends Error {}
  * Servidor local do instalado: a MESMA API da nuvem sobre o SQLite, mais as rotas /local/*
  * (ativação e estado da sincronização) e o login que funciona sem internet.
  */
-export function criarServidorLocal(o: OpcoesServidorLocal) {
+export interface ServidorLocal {
+  app: Hono;
+  api: AppCaixai;
+  sincronizador: Sincronizador;
+}
+
+export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   const a = o.armazem;
   const f = o.fetch ?? fetch;
   const sincronizador = new Sincronizador(a, o.config, o.fetch ? { fetch: o.fetch } : {});
