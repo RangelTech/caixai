@@ -211,6 +211,16 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "cliente_id", "status"], ["tenant_id", "vencimento"], ["origem_id"]],
   },
+  baixa: {
+    // imutável: recebimento de um título; o saldo é valor − soma das baixas
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, titulo_id: c.uuid, cliente_id: c.uuid, valor: c.inteiro, multa: c.inteiro,
+      juros: c.inteiro, total_recebido: c.inteiro, forma: c.texto, sessao_id: c.uuidNulo, usuario_id: c.uuid, momento: c.momento,
+    },
+    indices: [["titulo_id"], ["tenant_id", "cliente_id"], ["sessao_id"]],
+  },
   impressora: {
     porTenant: true,
     controle: true,

@@ -1,0 +1,245 @@
+import { NOME_FORMA, type Forma } from "@caixai/core";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api, ErroApi } from "../api";
+import { useSessao } from "../app";
+import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
+import { Linha, Vazio } from "../ui/busca";
+import { qtd, reais } from "../ui/numeros";
+import { PainelLateral } from "../ui/painel";
+import { dataBr } from "./Receber";
+
+interface VendaLista {
+  id: string;
+  numero: number;
+  status: string;
+  total: number;
+  desconto: number;
+  momento: number;
+  operador: string | null;
+  cliente: string | null;
+  caixa?: string | null;
+}
+interface VendaDetalhe extends VendaLista {
+  subtotal: number;
+  troco: number;
+  motivo_cancelamento: string | null;
+  itens: { id: string; descricao: string; quantidade: number; unidade: string; preco_unitario: number; total: number }[];
+  pagamentos: { forma: string; valor: number }[];
+  titulos: { parcela: number; parcelas: number; vencimento: string; valor: number; status: string }[];
+}
+interface Resumo {
+  quantidade: number;
+  total: number;
+  ticket_medio: number;
+  descontos: number;
+  canceladas: number;
+  por_forma: Record<string, number>;
+}
+
+const PERIODOS = [
+  ["hoje", "Hoje"],
+  ["ontem", "Ontem"],
+  ["7", "7 dias"],
+  ["30", "30 dias"],
+] as const;
+
+/** Início e fim (ms) do período no horário do computador. */
+export function intervalo(p: (typeof PERIODOS)[number][0], agora = new Date()): { de: number; ate: number } {
+  const inicioDia = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const hoje = inicioDia(agora);
+  const dia = 86_400_000;
+  if (p === "hoje") return { de: hoje, ate: hoje + dia - 1 };
+  if (p === "ontem") return { de: hoje - dia, ate: hoje - 1 };
+  return { de: hoje - (Number(p) - 1) * dia, ate: hoje + dia - 1 };
+}
+
+export function Vendas() {
+  const { instalado, eu } = useSessao();
+  const qc = useQueryClient();
+  const [periodo, setPeriodo] = useState<(typeof PERIODOS)[number][0]>("hoje");
+  const { de, ate } = intervalo(periodo);
+  const resumo = useQuery({ queryKey: ["vendas-resumo", periodo], queryFn: () => api<Resumo>("GET", `/v1/vendas/resumo?de=${de}&ate=${ate}`) });
+  const lista = useQuery({ queryKey: ["vendas", periodo], queryFn: () => api<VendaLista[]>("GET", `/v1/vendas?de=${de}&ate=${ate}`) });
+  const [aberta, setAberta] = useState<string | null>(null);
+  const detalhe = useQuery({ queryKey: ["venda", aberta], queryFn: () => api<VendaDetalhe>("GET", `/v1/vendas/${aberta}`), enabled: !!aberta });
+  const [cancelando, setCancelando] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+
+  const cancelar = useMutation({
+    mutationFn: () => api("POST", `/v1/vendas/${aberta}/cancelar`, { motivo }),
+    onSuccess: () => {
+      setCancelando(false);
+      setMotivo("");
+      setMsg({ tipo: "ok", texto: "Venda cancelada. O estoque voltou e as parcelas do crediário foram canceladas." });
+      void qc.invalidateQueries({ queryKey: ["vendas"] });
+      void qc.invalidateQueries({ queryKey: ["vendas-resumo"] });
+      void qc.invalidateQueries({ queryKey: ["venda", aberta] });
+    },
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível cancelar." }),
+  });
+  const reimprimir = useMutation({
+    mutationFn: () => api<{ impressora: string }>("POST", `/v1/impressao/venda/${aberta}`, { segunda_via: true }),
+    onSuccess: (r) => setMsg({ tipo: "ok", texto: `Segunda via enviada para ${r.impressora}.` }),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Falha ao imprimir." }),
+  });
+
+  const v = detalhe.data;
+  const formas = Object.entries(resumo.data?.por_forma ?? {}).filter(([, val]) => val > 0);
+
+  return (
+    <>
+      <Titulo titulo="Vendas" descricao="O que foi vendido, por quem e como foi pago." />
+      <div className="mb-6 flex gap-1 rounded-xl bg-zinc-100 p-1 sm:w-fit">
+        {PERIODOS.map(([p, nome]) => (
+          <button key={p} onClick={() => setPeriodo(p)} className={cn("rounded-lg px-5 py-2 text-sm font-medium transition-all", periodo === p ? "bg-white shadow-sm" : "text-zinc-600")}>
+            {nome}
+          </button>
+        ))}
+      </div>
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <Cartao>
+          <div className="text-sm text-zinc-500">Total vendido</div>
+          <div className="mt-1 text-[28px] font-bold tabular-nums">{reais(resumo.data?.total ?? 0)}</div>
+        </Cartao>
+        <Cartao>
+          <div className="text-sm text-zinc-500">Vendas</div>
+          <div className="mt-1 text-[28px] font-bold tabular-nums">{resumo.data?.quantidade ?? 0}</div>
+          {(resumo.data?.canceladas ?? 0) > 0 && <div className="text-sm text-zinc-500">{resumo.data!.canceladas} cancelada(s)</div>}
+        </Cartao>
+        <Cartao>
+          <div className="text-sm text-zinc-500">Ticket médio</div>
+          <div className="mt-1 text-[28px] font-bold tabular-nums">{reais(resumo.data?.ticket_medio ?? 0)}</div>
+        </Cartao>
+      </div>
+      {formas.length > 0 && (
+        <div className="mb-8 flex flex-wrap gap-2">
+          {formas.map(([f, val]) => (
+            <span key={f} className="rounded-full border border-zinc-200 bg-white px-4 py-1.5 text-sm">
+              {NOME_FORMA[f as Forma] ?? f} <span className="ml-1 font-semibold tabular-nums">{reais(val)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-col gap-3">
+        {(lista.data ?? []).map((x) => (
+          <Linha key={x.id} aoClicar={() => (setMsg(null), setCancelando(false), setAberta(x.id))}>
+            <div className="min-w-0">
+              <div className="truncate font-medium">
+                Venda nº {x.numero}
+                {x.cliente ? ` · ${x.cliente}` : ""}
+              </div>
+              <div className="truncate text-sm text-zinc-500">
+                {new Date(x.momento).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                {` · ${x.caixa ?? "Web"}`}
+                {x.operador ? ` · ${x.operador}` : ""}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              {x.status === "cancelada" && <Selo tom="alerta">Cancelada</Selo>}
+              <span className={cn("w-28 text-right font-semibold tabular-nums", x.status === "cancelada" && "text-zinc-400 line-through")}>{reais(x.total)}</span>
+            </div>
+          </Linha>
+        ))}
+        {lista.isSuccess && lista.data.length === 0 && <Vazio>Nenhuma venda no período.</Vazio>}
+      </div>
+
+      <PainelLateral
+        aberto={!!aberta}
+        titulo={v ? `Venda nº ${v.numero}` : "Venda"}
+        aoFechar={() => setAberta(null)}
+        rodape={
+          v && v.status !== "cancelada" && !cancelando ? (
+            <>
+              {instalado && eu.telas.includes("pdv") && (
+                <Botao variante="secundario" carregando={reimprimir.isPending} onClick={() => (setMsg(null), reimprimir.mutate())}>
+                  Reimprimir
+                </Botao>
+              )}
+              <Botao variante="perigo" onClick={() => setCancelando(true)}>
+                Cancelar venda
+              </Botao>
+            </>
+          ) : undefined
+        }
+      >
+        {v && (
+          <div className="flex flex-col gap-6">
+            {v.status === "cancelada" && <Aviso>Cancelada: {v.motivo_cancelamento}</Aviso>}
+            <div className="text-sm text-zinc-500">
+              {new Date(v.momento).toLocaleString("pt-BR")} · {v.operador}
+              {v.cliente ? ` · ${(v.cliente as unknown as { nome: string }).nome ?? v.cliente}` : ""}
+            </div>
+            <div className="flex flex-col gap-2">
+              {v.itens.map((i) => (
+                <div key={i.id} className="flex justify-between gap-4 text-[15px]">
+                  <span>
+                    {i.descricao}
+                    <span className="block text-sm text-zinc-500">
+                      {qtd(i.quantidade, i.unidade !== "UN")} {i.unidade} × {reais(i.preco_unitario)}
+                    </span>
+                  </span>
+                  <span className="tabular-nums">{reais(i.total)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col gap-1 border-t border-zinc-100 pt-4">
+              {v.desconto > 0 && (
+                <div className="flex justify-between text-sm text-zinc-500">
+                  <span>Desconto</span>
+                  <span>-{reais(v.desconto)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-lg font-semibold">
+                <span>Total</span>
+                <span className="tabular-nums">{reais(v.total)}</span>
+              </div>
+              {v.pagamentos.map((p, n) => (
+                <div key={n} className="flex justify-between text-sm text-zinc-600">
+                  <span>{NOME_FORMA[p.forma as Forma] ?? p.forma}</span>
+                  <span className="tabular-nums">{reais(p.valor)}</span>
+                </div>
+              ))}
+              {v.troco > 0 && (
+                <div className="flex justify-between text-sm text-zinc-600">
+                  <span>Troco</span>
+                  <span className="tabular-nums">{reais(v.troco)}</span>
+                </div>
+              )}
+            </div>
+            {v.titulos.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <div className="text-sm font-semibold">Crediário</div>
+                {v.titulos.map((t) => (
+                  <div key={t.parcela} className="flex justify-between text-sm">
+                    <span>
+                      {t.parcela}/{t.parcelas} · {dataBr(t.vencimento)}
+                    </span>
+                    <span className="tabular-nums">
+                      {reais(t.valor)} {t.status !== "aberto" && <span className="text-zinc-500">({t.status})</span>}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {cancelando && (
+              <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-4">
+                <Campo rotulo="Motivo do cancelamento" autoFocus placeholder="Cliente desistiu, erro de digitação..." value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+                <div className="flex justify-end gap-2">
+                  <Botao variante="secundario" onClick={() => setCancelando(false)}>
+                    Voltar
+                  </Botao>
+                  <Botao variante="perigo" disabled={motivo.trim().length < 3} carregando={cancelar.isPending} onClick={() => cancelar.mutate()}>
+                    Confirmar cancelamento
+                  </Botao>
+                </div>
+              </div>
+            )}
+            {msg && <Aviso tipo={msg.tipo === "ok" ? "ok" : "erro"}>{msg.texto}</Aviso>}
+          </div>
+        )}
+      </PainelLateral>
+    </>
+  );
+}

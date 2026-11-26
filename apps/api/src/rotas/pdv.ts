@@ -26,6 +26,7 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { conferirSenha } from "../seguranca.js";
 import { auditar } from "../servicos/empresa.js";
+import { emAbertoPorCliente, sessaoAberta as sessaoAbertaDe } from "../servicos/caixa.js";
 import { detalheVenda } from "../servicos/vendas.js";
 import { palavrasDaBusca } from "./cadastros.js";
 
@@ -48,13 +49,7 @@ const erroVenda = (e: unknown): never => {
 };
 
 export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contexto) {
-  /** Sessão de caixa aberta deste computador (instalado) ou desta pessoa (navegador). */
-  async function sessaoAberta(tx: Tx, s: Sessao, loja: string) {
-    const terminal = terminalLocal();
-    let q = tx.selectFrom("caixa_sessao").selectAll().where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "aberta").where("apagado_em", "is", null);
-    q = terminal ? q.where("terminal_id", "=", terminal) : q.where("terminal_id", "is", null).where("usuario_id", "=", s.usuarioId);
-    return q.executeTakeFirst();
-  }
+  const sessaoAberta = (tx: Tx, s: Sessao, loja: string) => sessaoAbertaDe(tx, s.tenantId, s.usuarioId, loja, terminalLocal());
 
   /** Autorização no próprio caixa: quem está logado tem a tela, ou outra pessoa digita o PIN dela. */
   async function autorizar(tx: Tx, s: Sessao, loja: string, aut: { usuario_id: string; pin: string } | undefined, oque: string): Promise<string | null> {
@@ -126,20 +121,6 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     });
     return c.json(r);
   });
-
-  async function emAbertoPorCliente(tx: Tx, tenantId: string, ids: readonly string[]): Promise<Map<string, number>> {
-    if (!ids.length) return new Map();
-    const r = await tx
-      .selectFrom("titulo_receber")
-      .select(["cliente_id", sql<string>`coalesce(sum(valor), 0)`.as("aberto")])
-      .where("tenant_id", "=", tenantId)
-      .where("cliente_id", "in", ids)
-      .where("status", "=", "aberto")
-      .where("apagado_em", "is", null)
-      .groupBy("cliente_id")
-      .execute();
-    return new Map(r.map((x) => [x.cliente_id, Number(x.aberto)]));
-  }
 
   /** Quem pode autorizar no caixa (para a pessoa escolher o nome e digitar o PIN). */
   rota("GET", "/v1/pdv/autorizadores", { tela: "pdv" }, async (c) => {
@@ -218,6 +199,9 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
         const efetivo = valorEfetivo(pags.filter((p) => p.venda_id === v.id).map((p) => ({ forma: p.forma as Forma, valor: p.valor })), v.troco);
         for (const [forma, valor] of efetivo) recebimentos.push({ forma, valor });
       }
+      // recebimentos de crediário feitos neste caixa também entram na gaveta
+      const baixas = await tx.selectFrom("baixa").select(["forma", "total_recebido"]).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", sessao.id).execute();
+      for (const b of baixas) recebimentos.push({ forma: b.forma as Forma, valor: b.total_recebido });
       const resumo = resumoCaixa(sessao.valor_abertura, movs as { tipo: "sangria" | "suprimento"; valor: number }[], recebimentos);
       // o crediário não entra na gaveta: não se confere no fechamento
       const esperado: Record<string, number> = { ...resumo.porForma, dinheiro: resumo.dinheiroEsperado };
@@ -364,7 +348,8 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
         .selectFrom("venda as v")
         .leftJoin("usuario as u", "u.id", "v.operador_id")
         .leftJoin("cliente as cl", "cl.id", "v.cliente_id")
-        .select(["v.id", "v.numero", "v.terminal_id", "v.status", "v.total", "v.desconto", "v.momento", "u.nome as operador", "cl.nome as cliente"])
+        .leftJoin("terminal as te", "te.id", "v.terminal_id")
+        .select(["v.id", "v.numero", "v.terminal_id", "v.status", "v.total", "v.desconto", "v.momento", "u.nome as operador", "cl.nome as cliente", "te.nome as caixa"])
         .where("v.tenant_id", "=", s.tenantId)
         .where("v.loja_id", "=", loja)
         .where("v.momento", ">=", de)

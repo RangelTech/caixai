@@ -32,3 +32,15 @@ describe("números das telas", () => {
     expect(formatarTelefone("1134567890")).toBe("(11) 3456-7890");
   });
 });
+
+import { intervalo } from "../src/telas/Vendas";
+describe("período das vendas", () => {
+  const agora = new Date(2026, 10, 25, 15, 30);
+  it("hoje, ontem e 7 dias", () => {
+    const h = intervalo("hoje", agora);
+    expect(new Date(h.de).getHours()).toBe(0);
+    expect(h.ate - h.de).toBe(86_400_000 - 1);
+    expect(intervalo("ontem", agora).ate).toBe(h.de - 1);
+    expect(intervalo("7", agora).de).toBe(h.de - 6 * 86_400_000);
+  });
+});

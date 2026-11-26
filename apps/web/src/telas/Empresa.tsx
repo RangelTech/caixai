@@ -1,0 +1,103 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, Store } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, ErroApi, type LojaApi } from "../api";
+import { useSessao } from "../app";
+import { Aviso, Botao, Campo, Cartao, Selo, Titulo } from "../ui/base";
+import { Linha } from "../ui/busca";
+import { PainelLateral } from "../ui/painel";
+import { formatarDocumento, formatarTelefone } from "./Pessoas";
+
+type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string };
+
+export function Empresa() {
+  const { eu } = useSessao();
+  const qc = useQueryClient();
+  const [nome, setNome] = useState(eu.empresa.nome);
+  useEffect(() => setNome(eu.empresa.nome), [eu.empresa.nome]);
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const lojas = useQuery({ queryKey: ["lojas"], queryFn: () => api<LojaApi[]>("GET", "/v1/lojas") });
+  const [edicao, setEdicao] = useState<Rascunho | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const salvarNome = useMutation({
+    mutationFn: () => api("PATCH", "/v1/empresa", { nome }),
+    onSuccess: () => (setMsg({ tipo: "ok", texto: "Nome salvo. Ele aparece no cupom." }), void qc.invalidateQueries({ queryKey: ["eu"] })),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível salvar." }),
+  });
+  const salvarLoja = useMutation({
+    mutationFn: (r: Rascunho) => {
+      const corpo = { nome: r.nome, cnpj: r.cnpj.replace(/\D/g, "") || null, telefone: r.telefone.replace(/\D/g, "") || null };
+      return r.id ? api("PATCH", `/v1/lojas/${r.id}`, corpo) : api("POST", "/v1/lojas", corpo);
+    },
+    onSuccess: () => (setEdicao(null), void qc.invalidateQueries({ queryKey: ["lojas"] })),
+    onError: (e) => setErro(e instanceof ErroApi ? (e.campos?.map((c) => c.mensagem).join(" ") || e.message) : "Não foi possível salvar."),
+  });
+
+  return (
+    <>
+      <Titulo titulo="Empresa e lojas" descricao="Dados que aparecem no cupom e nas notas." />
+      <Cartao className="mb-8">
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="min-w-[280px] flex-1">
+            <Campo rotulo="Nome da empresa" value={nome} onChange={(e) => setNome(e.target.value)} />
+          </div>
+          <Botao disabled={nome.trim().length < 2 || nome === eu.empresa.nome} carregando={salvarNome.isPending} onClick={() => (setMsg(null), salvarNome.mutate())}>
+            Salvar
+          </Botao>
+        </div>
+        {msg && (
+          <div className="mt-4">
+            <Aviso tipo={msg.tipo === "ok" ? "ok" : "erro"}>{msg.texto}</Aviso>
+          </div>
+        )}
+      </Cartao>
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Lojas</h2>
+        <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "" }))}>
+          <Plus className="size-4" aria-hidden /> Nova loja
+        </Botao>
+      </div>
+      <div className="flex flex-col gap-3">
+        {(lojas.data ?? []).map((l) => (
+          <Linha key={l.id} aoClicar={() => (setErro(null), setEdicao({ id: l.id, nome: l.nome, cnpj: formatarDocumento(l.cnpj), telefone: formatarTelefone(l.telefone) }))}>
+            <div className="flex min-w-0 items-center gap-4">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600">
+                <Store className="size-5" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <div className="truncate font-medium">{l.nome}</div>
+                <div className="truncate text-sm text-zinc-500">{[formatarDocumento(l.cnpj), formatarTelefone(l.telefone)].filter(Boolean).join(" · ") || "Sem CNPJ"}</div>
+              </div>
+            </div>
+            {!l.ativa && <Selo tom="alerta">Inativa</Selo>}
+          </Linha>
+        ))}
+      </div>
+      <PainelLateral
+        aberto={!!edicao}
+        titulo={edicao?.id ? "Editar loja" : "Nova loja"}
+        aoFechar={() => setEdicao(null)}
+        rodape={
+          <>
+            <Botao variante="secundario" onClick={() => setEdicao(null)}>
+              Cancelar
+            </Botao>
+            <Botao carregando={salvarLoja.isPending} onClick={() => edicao && (setErro(null), salvarLoja.mutate(edicao))}>
+              Salvar
+            </Botao>
+          </>
+        }
+      >
+        {edicao && (
+          <div className="flex flex-col gap-6">
+            <Campo rotulo="Nome da loja" autoFocus value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} />
+            <Campo rotulo="CNPJ" inputMode="numeric" ajuda="Necessário para emitir nota fiscal." value={edicao.cnpj} onChange={(e) => setEdicao({ ...edicao, cnpj: e.target.value })} />
+            <Campo rotulo="Telefone" inputMode="tel" value={edicao.telefone} onChange={(e) => setEdicao({ ...edicao, telefone: e.target.value })} />
+            {erro && <Aviso>{erro}</Aviso>}
+          </div>
+        )}
+      </PainelLateral>
+    </>
+  );
+}

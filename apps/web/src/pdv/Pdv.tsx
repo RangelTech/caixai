@@ -7,6 +7,7 @@ import { useSessao } from "../app";
 import { IndicadorSync } from "../telas/Layout";
 import { Aviso, Botao, cn } from "../ui/base";
 import { CampoDinheiro, qtd, reais } from "../ui/numeros";
+import { ReceberDoCliente } from "../telas/Receber";
 import { carrinhoVazio, corpoVenda, lerEntrada, reduzir, totais, type Carrinho, type ProdutoCaixa } from "./carrinho";
 import { BuscaProduto, Desconto, EscolherCliente, FecharCaixa, Modal, Pagamento, PinAutorizacao, Quantidade, type ResultadoPagamento } from "./modais";
 
@@ -43,7 +44,9 @@ type Janela =
   | { tipo: "pagamento"; forma: Forma }
   | { tipo: "pin"; pagamento: ResultadoPagamento; erro: string | null }
   | { tipo: "fechar" }
-  | { tipo: "consulta"; produto: ProdutoCaixa };
+  | { tipo: "consulta"; produto: ProdutoCaixa }
+  | { tipo: "receber" }
+  | { tipo: "receber_de"; cliente: { cliente_id: string; nome: string } };
 
 const ATALHOS = [
   ["F2", "Buscar"],
@@ -54,6 +57,7 @@ const ATALHOS = [
   ["F8", "Tirar item"],
   ["F9", "Consultar preço"],
   ["F10", "Finalizar"],
+  ["F11", "Receber crediário"],
   ["F12", "Pix"],
 ] as const;
 
@@ -88,6 +92,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   const campo = useRef<HTMLInputElement>(null);
   const t = totais(carrinho);
   const podeFecharCaixa = eu.telas.includes("caixa_sessao");
+  const podeReceber = eu.telas.includes("contas_receber");
 
   // a venda em andamento sobrevive a fechar o app ou faltar energia
   useEffect(() => {
@@ -184,6 +189,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
         },
         F7: () => ultima && void imprimir(ultima, true),
         F9: () => (setConsultando(true), focar()),
+        F11: () => podeReceber && carrinho.itens.length === 0 && setJanela({ tipo: "receber" }),
         F10: () => t && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" })),
         F12: () => t && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "pix" })),
       };
@@ -195,7 +201,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
     };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
-  }, [janela, feita, t, carrinho.itens, selecionado, focar, ultima, imprimir]);
+  }, [janela, feita, t, carrinho.itens, selecionado, focar, ultima, imprimir, podeReceber]);
 
   // ---- caixa fechado ----
   if (caixa.isSuccess && !caixa.data.sessao) {
@@ -365,6 +371,17 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
       {janela?.tipo === "pagamento" && t && <Pagamento total={t.total} cliente={carrinho.cliente} formaInicial={janela.forma} enviando={enviando} erro={erroPagamento} aoFechar={() => setJanela(null)} aoConfirmar={(p) => void concluir(p)} />}
       {janela?.tipo === "pin" && <PinAutorizacao motivo="Desconto acima de 10% precisa da autorização de um gerente." erro={janela.erro} aoFechar={() => setJanela(null)} aoConfirmar={(a) => void concluir(janela.pagamento, a)} />}
       {janela?.tipo === "fechar" && <FecharCaixa aoFechar={() => setJanela(null)} aoFechado={() => (setJanela(null), void qc.invalidateQueries({ queryKey: ["caixa-atual"] }))} />}
+      {janela?.tipo === "receber" && (
+        <EscolherCliente
+          aoFechar={() => setJanela(null)}
+          aoEscolher={(c) => setJanela(c ? { tipo: "receber_de", cliente: { cliente_id: c.id, nome: c.nome } } : null)}
+        />
+      )}
+      {janela?.tipo === "receber_de" && (
+        <Modal titulo={`Receber de ${janela.cliente.nome}`} aoFechar={() => setJanela(null)} largura="lg">
+          <ReceberDoCliente cliente={janela.cliente} aoReceber={() => setJanela(null)} />
+        </Modal>
+      )}
       {janela?.tipo === "consulta" && (
         <Modal titulo="Consulta de preço" aoFechar={() => setJanela(null)}>
           <div className="text-lg">{janela.produto.descricao}</div>

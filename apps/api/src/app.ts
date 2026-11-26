@@ -13,6 +13,7 @@ import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
 import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
+import { registrarReceber } from "./rotas/receber.js";
 export type { Guarda, Sessao } from "./contexto.js";
 
 export interface RotaRegistrada {
@@ -420,6 +421,35 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json(r.map((l) => ({ ...l, ativa: l.ativa === 1 })));
   });
 
+  rota("PATCH", "/v1/lojas/:id", { tela: "empresa_lojas" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, EntradaLoja.partial().extend({ ativa: z.boolean().optional() }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const l = await tx.selectFrom("loja").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!l) throw naoEncontrado("Loja");
+      if (e.ativa === false) {
+        const ativas = await tx.selectFrom("loja").select("id").where("tenant_id", "=", s.tenantId).where("ativa", "=", 1).where("apagado_em", "is", null).execute();
+        if (ativas.length <= 1) throw new ErroApi(409, "ultima_loja", "A empresa precisa de pelo menos uma loja ativa.");
+      }
+      const ctl = a.controle();
+      await tx
+        .updateTable("loja")
+        .set({
+          ...(e.nome !== undefined ? { nome: e.nome } : {}),
+          ...(e.cnpj !== undefined ? { cnpj: e.cnpj ?? null } : {}),
+          ...(e.telefone !== undefined ? { telefone: e.telefone ?? null } : {}),
+          ...(e.ativa !== undefined ? { ativa: e.ativa ? 1 : 0 } : {}),
+          atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
+        })
+        .where("tenant_id", "=", s.tenantId)
+        .where("id", "=", id)
+        .execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "alterar", entidade: "loja", entidadeId: id, antes: { nome: l.nome }, depois: e });
+    });
+    return c.json({ id });
+  });
+
   rota("POST", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, EntradaLoja);
@@ -531,6 +561,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null };
   registrarCadastros(ctx);
   registrarEstoque(ctx);
+  // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id
+  registrarReceber(ctx);
   registrarPdv(ctx);
   registrarImpressao(ctx);
 

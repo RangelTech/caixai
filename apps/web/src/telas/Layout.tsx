@@ -1,4 +1,4 @@
-import { Boxes, Cloud, Printer, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
+import { Boxes, Building2, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import type { StatusLocal } from "../api";
 import { useCaminho, useSessao } from "../app";
@@ -6,7 +6,7 @@ import { montarMenu } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
 
-const ICONES: Record<string, typeof Home> = { perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
+const ICONES: Record<string, typeof Home> = { vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
 
 /** Indicador fixo de conexão e fila de sincronização (spec §12). */
 export function IndicadorSync({ status }: { status: StatusLocal }) {
@@ -36,7 +36,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
 
   return (
     <div className="flex min-h-full">
-      <aside className="sticky top-0 flex h-screen w-[248px] shrink-0 flex-col border-r border-zinc-200 bg-white px-4 py-6">
+      <aside className="sticky top-0 flex h-screen w-[248px] shrink-0 flex-col border-r border-zinc-200 bg-white px-4 py-5">
         <div className="mb-8 flex items-center gap-3 px-2">
           <div className="flex size-8 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white">C</div>
           <div className="min-w-0">
@@ -44,7 +44,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
             <div className="truncate text-xs text-zinc-500">{eu.usuario.nome}</div>
           </div>
         </div>
-        <nav className="flex flex-1 flex-col gap-6 overflow-y-auto" aria-label="Menu">
+        <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto" aria-label="Menu">
           <a href="#/" className={cn("flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", caminho === "/" ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}>
             <Home className="size-4" aria-hidden /> Início
           </a>
@@ -59,7 +59,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
                       key={i.tela}
                       href={`#${i.caminho}`}
                       aria-current={ativo(i.caminho) ? "page" : undefined}
-                      className={cn("flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", ativo(i.caminho) ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}
+                      className={cn("flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors", ativo(i.caminho) ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}
                     >
                       <Icone className="size-4" aria-hidden /> {i.nome}
                     </a>
