@@ -4,7 +4,7 @@ import { BASE, api, ErroApi, token } from "../api";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Linha, Seletor, Vazio } from "../ui/busca";
-import { reais } from "../ui/numeros";
+import { CampoDinheiro, reais } from "../ui/numeros";
 import { Abas, PainelLateral } from "../ui/painel";
 import { useContextoIa } from "../ia/contexto";
 import { PerguntaCampo } from "../ia/GavetaIa";
@@ -90,6 +90,9 @@ export const SITUACAO: Record<string, { nome: string; tom: "neutro" | "marca" | 
   cancelada: { nome: "Cancelada", tom: "alerta" },
 };
 
+/** Nome do documento pelo modelo (0 = NFS-e Nacional). */
+export const nomeModelo = (m: number) => (m === 65 ? "NFC-e" : m === 0 ? "NFS-e" : "NF-e");
+
 export const chaveEmBlocos = (c: string | null) => (c ?? "").replace(/(\d{4})(?=\d)/g, "$1 ");
 
 function arquivoBase64(f: File): Promise<string> {
@@ -159,6 +162,23 @@ export function Notas() {
   const det = useQuery({ queryKey: ["nota", aberta], queryFn: () => api<NotaDetalhe>("GET", `/v1/notas/${aberta}`), enabled: !!aberta });
   const [cancelando, setCancelando] = useState(false);
   const [devolvendo, setDevolvendo] = useState(false);
+  const [servico, setServico] = useState<{ documento: string; nome: string; descricao: string; valor: number | null; ctribnac: string } | null>(null);
+  const [erroServico, setErroServico] = useState<string | null>(null);
+  const emitirNfse = useMutation({
+    mutationFn: () =>
+      api<{ id: string; status: string; erros?: { codigo: string; descricao: string }[] }>("POST", "/v1/nfse", {
+        ...(servico!.documento.trim() ? { tomador: { documento: servico!.documento.trim(), nome: servico!.nome.trim() || "Consumidor" } } : {}),
+        descricao: servico!.descricao,
+        valor: servico!.valor ?? 0,
+        ...(servico!.ctribnac.trim() ? { ctribnac: servico!.ctribnac.trim() } : {}),
+      }),
+    onSuccess: (r) => {
+      setServico(null);
+      void qc.invalidateQueries({ queryKey: ["notas"] });
+      setAberta(r.id);
+    },
+    onError: (e) => setErroServico(e instanceof ErroApi ? e.message : "Não foi possível emitir."),
+  });
   const [motivo, setMotivo] = useState("");
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const cancelar = useMutation({
@@ -187,7 +207,7 @@ export function Notas() {
     n
       ? {
           tela: "notas",
-          titulo: `Notas fiscais · ${n.modelo === 65 ? "NFC-e" : "NF-e"} nº ${n.numero}`,
+          titulo: `Notas fiscais · ${nomeModelo(n.modelo)} nº ${n.numero}`,
           dados: { nota: { modelo: n.modelo, numero: n.numero, serie: n.serie, status: n.status, cstat: n.cstat, motivo: n.motivo, protocolo: n.protocolo, total: n.total, ambiente: n.ambiente === 1 ? "produção" : "homologação", eventos: n.eventos } },
           sugestoes:
             n.status === "rejeitada" || n.status === "pendente"
@@ -201,7 +221,7 @@ export function Notas() {
 
   return (
     <>
-      <Titulo titulo="Notas fiscais" descricao="NFC-e emitidas nas vendas: situação, XML e cancelamento." />
+      <Titulo titulo="Notas fiscais" descricao="NFC-e, NF-e e NFS-e: situação, XML, devolução e cancelamento." acao={<Botao onClick={() => (setMsg(null), setServico({ documento: "", nome: "", descricao: "", valor: null, ctribnac: "" }))}>Emitir NFS-e</Botao>} />
       <Abas abas={ABAS} atual="/notas" />
       <div className="mb-6 flex flex-wrap gap-2">
         {FILTROS.map(([v, nome]) => (
@@ -215,7 +235,7 @@ export function Notas() {
           <Linha key={x.id} aoClicar={() => (setMsg(null), setCancelando(false), setAberta(x.id))}>
             <div className="min-w-0">
               <div className="truncate font-medium">
-                {x.modelo === 65 ? "NFC-e" : "NF-e"} nº {x.numero} <span className="text-zinc-400">· série {x.serie}</span>
+                {nomeModelo(x.modelo)} nº {x.numero} <span className="text-zinc-400">· série {x.serie}</span>
                 {x.ambiente === 2 && <span className="ml-2 text-xs font-normal text-amber-700">homologação</span>}
               </div>
               <div className="truncate text-sm text-zinc-500">
@@ -234,8 +254,44 @@ export function Notas() {
       </div>
 
       <PainelLateral
+        aberto={!!servico}
+        titulo="Emitir NFS-e (nota de serviço)"
+        aoFechar={() => (setServico(null), setErroServico(null))}
+        rodape={
+          <Botao tamanho="lg" carregando={emitirNfse.isPending} disabled={!servico || servico.descricao.trim().length < 5 || !servico.valor} onClick={() => (setErroServico(null), emitirNfse.mutate())}>
+            Emitir na Sefin Nacional
+          </Botao>
+        }
+      >
+        {servico && (
+          <div className="flex flex-col gap-5">
+            {erroServico && <Aviso>{erroServico}</Aviso>}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Campo rotulo="CPF ou CNPJ do cliente" inputMode="numeric" ajuda="Opcional para pessoa física." value={servico.documento} onChange={(e) => setServico({ ...servico, documento: e.target.value })} autoFocus />
+              <Campo rotulo="Nome do cliente" value={servico.nome} onChange={(e) => setServico({ ...servico, nome: e.target.value })} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <label htmlFor="desc-servico" className="text-sm font-medium text-zinc-800">
+                O que foi feito
+              </label>
+              <textarea id="desc-servico" rows={4} value={servico.descricao} onChange={(e) => setServico({ ...servico, descricao: e.target.value })} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+            </div>
+            <CampoDinheiro rotulo="Valor do serviço" valor={servico.valor} aoMudar={(v) => setServico({ ...servico, valor: v })} />
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <Campo rotulo="Código do serviço (tributação nacional)" inputMode="numeric" maxLength={6} placeholder="usa o padrão da configuração" value={servico.ctribnac} onChange={(e) => setServico({ ...servico, ctribnac: e.target.value })} />
+              </div>
+              <div className="pb-3">
+                <PerguntaCampo pergunta={`Qual código de tributação nacional (cTribNac) da NFS-e uso para este serviço: "${servico.descricao || "descreva o serviço"}"?`} />
+              </div>
+            </div>
+          </div>
+        )}
+      </PainelLateral>
+
+      <PainelLateral
         aberto={!!aberta}
-        titulo={n ? `${n.modelo === 65 ? "NFC-e" : "NF-e"} nº ${n.numero}` : "Nota"}
+        titulo={n ? `${nomeModelo(n.modelo)} nº ${n.numero}` : "Nota"}
         aoFechar={() => setAberta(null)}
         rodape={
           n && !cancelando && !devolvendo ? (
@@ -348,6 +404,7 @@ interface Config {
   csc_id: string | null;
   tem_csc: boolean;
   certificado: { titular: string; validade: number; dias_para_vencer: number } | null;
+  nfse: { im: string | null; serie_dps: number; proximo_dps: number; ctribnac_padrao: string | null; cnbs_padrao: string | null; aliq_iss_bp: number | null; ptottribsn_bp: number | null };
 }
 
 const REGIMES = [
@@ -389,6 +446,11 @@ export function ConfigFiscal() {
       proximo_nfce: String(c.proximo_nfce),
       csc_id: c.csc_id ?? "",
       csc: "",
+      im: c.nfse?.im ?? "",
+      ctribnac_padrao: c.nfse?.ctribnac_padrao ?? "",
+      cnbs_padrao: c.nfse?.cnbs_padrao ?? "",
+      aliq_iss: bpParaPercentual(c.nfse?.aliq_iss_bp),
+      ptottribsn: bpParaPercentual(c.nfse?.ptottribsn_bp),
     });
     setRegime(c.regime ?? "simples");
     setAmbiente(c.ambiente);
@@ -408,6 +470,11 @@ export function ConfigFiscal() {
         serie_nfce: Number(f.serie_nfce || 1),
         proximo_nfce: Number(f.proximo_nfce || 1),
         csc_id: f.csc_id || null,
+        im: (f.im ?? "").trim() || null,
+        ctribnac_padrao: (f.ctribnac_padrao ?? "").trim() || null,
+        cnbs_padrao: (f.cnbs_padrao ?? "").trim() || null,
+        aliq_iss_bp: percentualParaBp(f.aliq_iss ?? "") ?? null,
+        ptottribsn_bp: percentualParaBp(f.ptottribsn ?? "") ?? null,
         ...(f.csc ? { csc: f.csc } : {}),
       }),
     onSuccess: () => {
@@ -520,6 +587,21 @@ export function ConfigFiscal() {
           <Botao tamanho="lg" carregando={salvar.isPending} onClick={() => (setMsg(null), salvar.mutate())}>
             Salvar dados fiscais
           </Botao>
+        </Cartao>
+        <Cartao className="flex flex-col gap-5">
+          <div className="flex items-center gap-2 text-lg font-semibold">
+            Nota de serviço (NFS-e Nacional) <PerguntaCampo pergunta="Como descubro o código de tributação nacional e a NBS do meu serviço na NFS-e Nacional?" />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {campo("im", "Inscrição municipal")}
+            {campo("ctribnac_padrao", "Código do serviço padrão", { inputMode: "numeric", maxLength: 6, ajuda: "Tributação nacional, 6 números" })}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {campo("cnbs_padrao", "NBS", { inputMode: "numeric", maxLength: 9 })}
+            {campo("aliq_iss", "ISS (%)", { inputMode: "decimal", ajuda: "Regime normal" })}
+            {campo("ptottribsn", "Simples aprox. (%)", { inputMode: "decimal", ajuda: "Alíquota efetiva do Simples" })}
+          </div>
+          <p className="text-sm text-zinc-500">Próxima DPS: nº {c?.nfse?.proximo_dps ?? 1} · série {c?.nfse?.serie_dps ?? 1}. Não precisa de inscrição estadual nem de CSC.</p>
         </Cartao>
         {eu.usuario.dono && (
           <Cartao className="flex flex-col gap-5">

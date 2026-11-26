@@ -111,3 +111,10 @@ describe("arquivos fiscais", () => {
     expect(mesesRecentes(3, new Date(2026, 0, 15))).toEqual(["2026-01", "2025-12", "2025-11"]);
   });
 });
+
+import { nomeModelo } from "../src/telas/Notas";
+describe("modelos de nota", () => {
+  it("nome pelo modelo", () => {
+    expect([nomeModelo(65), nomeModelo(55), nomeModelo(0)]).toEqual(["NFC-e", "NF-e", "NFS-e"]);
+  });
+});
