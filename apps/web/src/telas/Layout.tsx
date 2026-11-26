@@ -1,12 +1,12 @@
-import { Boxes, Building2, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { Boxes, Building2, ClipboardList, Menu, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { StatusLocal } from "../api";
 import { useCaminho, useSessao } from "../app";
 import { montarMenu } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
 
-const ICONES: Record<string, typeof Home> = { vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
+const ICONES: Record<string, typeof Home> = { pedidos: ClipboardList, vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck };
 
 /** Indicador fixo de conexão e fila de sincronização (spec §12). */
 export function IndicadorSync({ status }: { status: StatusLocal }) {
@@ -33,10 +33,23 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
   const caminho = useCaminho();
   const grupos = montarMenu(eu.telas);
   const ativo = (c: string) => caminho === c || caminho.startsWith(`${c}/`);
+  const [menuAberto, setMenuAberto] = useState(false);
+  // no celular o menu é uma gaveta: fecha ao trocar de tela
+  useEffect(() => setMenuAberto(false), [caminho]);
 
   return (
-    <div className="flex min-h-full">
-      <aside className="sticky top-0 flex h-screen w-[248px] shrink-0 flex-col border-r border-zinc-200 bg-white px-4 py-5">
+    <div className="flex min-h-full flex-col md:flex-row">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 md:hidden">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white">C</div>
+          <span className="truncate text-sm font-semibold">{eu.empresa.nome || "Caixaí"}</span>
+        </div>
+        <button aria-label="Abrir menu" onClick={() => setMenuAberto(true)} className="rounded-lg p-2 text-zinc-700 hover:bg-zinc-100">
+          <Menu className="size-5" />
+        </button>
+      </header>
+      {menuAberto && <div className="fixed inset-0 z-40 bg-zinc-900/30 md:hidden" onClick={() => setMenuAberto(false)} aria-hidden />}
+      <aside className={cn("fixed inset-y-0 left-0 z-50 flex h-screen w-[264px] shrink-0 flex-col border-r border-zinc-200 bg-white px-4 py-5 transition-transform duration-200 md:sticky md:top-0 md:z-auto md:w-[248px] md:translate-x-0", menuAberto ? "translate-x-0" : "-translate-x-full")}>
         <div className="mb-8 flex items-center gap-3 px-2">
           <div className="flex size-8 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white">C</div>
           <div className="min-w-0">
@@ -77,7 +90,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 px-12 py-10">
+      <main className="min-w-0 flex-1 px-4 py-6 md:px-12 md:py-10">
         <div className="entrar mx-auto max-w-[1040px]">{children}</div>
       </main>
     </div>

@@ -8,6 +8,7 @@ import {
   hojeEm,
   orcamentoValido,
   somarDiasIso,
+  textoBusca,
   transicaoValida,
   uuidv7,
   type ItemEntrada,
@@ -22,6 +23,7 @@ import { TETO_DESCONTO_PB, autorizar } from "../servicos/autorizacao.js";
 import { sessaoAberta } from "../servicos/caixa.js";
 import { auditar } from "../servicos/empresa.js";
 import { gravarVenda } from "../servicos/vendas.js";
+import { saldos } from "./estoque.js";
 
 const centavos = z.number().int().min(0).max(1_000_000_000_00);
 const Autorizacao = z.object({ usuario_id: z.uuid(), pin: z.string().regex(/^\d{4,8}$/) }).optional();
@@ -93,14 +95,17 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
   }
 
   // ================= orçamentos =================
-  const EntradaOrcamento = z.object({ loja_id: z.uuid().optional(), cliente_id: z.uuid().nullable().optional(), itens: Itens, desconto: centavos.default(0), validade_dias: z.number().int().min(1).max(90).default(7), observacao: z.string().max(500).nullable().optional(), autorizacao: Autorizacao });
+  const EntradaOrcamento = z.object({ id: z.uuid().optional(), loja_id: z.uuid().optional(), cliente_id: z.uuid().nullable().optional(), itens: Itens, desconto: centavos.default(0), validade_dias: z.number().int().min(1).max(90).default(7), observacao: z.string().max(500).nullable().optional(), autorizacao: Autorizacao });
 
   rota("POST", "/v1/orcamentos", { tela: "pedidos" }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, EntradaOrcamento);
     const loja = lojaDe(s, e.loja_id);
-    const id = uuidv7();
+    const id = e.id ?? uuidv7();
     const r = await a.emTenant(s.tenantId, async (tx) => {
+      // reenvio do celular com sinal fraco: devolve o que já foi gravado
+      const ja = await detalhe(tx, s.tenantId, "orcamento", id);
+      if (ja) return ja;
       const { entrada, totais } = await precificar(tx, s.tenantId, e.itens, e.desconto);
       if (exigeAutorizacaoDesconto(totais, TETO_DESCONTO_PB)) await autorizar(tx, s, loja, e.autorizacao, "Desconto acima de 10%");
       const numero = await proximoNumero(tx, "orcamento", s.tenantId, loja);
@@ -184,8 +189,10 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const e = await corpo(c, EntradaPedido);
     const loja = lojaDe(s, e.loja_id);
     if (e.entrega && !e.endereco) throw new ErroApi(422, "endereco", "Informe o endereço da entrega.");
-    const id = uuidv7();
+    const id = e.id ?? uuidv7();
     const r = await a.emTenant(s.tenantId, async (tx) => {
+      const ja = await detalhe(tx, s.tenantId, "pedido", id);
+      if (ja) return ja;
       const { entrada, totais } = await precificar(tx, s.tenantId, e.itens, e.desconto);
       if (exigeAutorizacaoDesconto(totais, TETO_DESCONTO_PB)) await autorizar(tx, s, loja, e.autorizacao, "Desconto acima de 10%");
       const numero = await proximoNumero(tx, "pedido", s.tenantId, loja);
@@ -210,6 +217,22 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
       return q.orderBy("p.momento", "desc").limit(300).execute();
     });
     return c.json(r.map((p) => ({ ...p, entrega: p.entrega === 1 })));
+  });
+
+  /** Catálogo de quem vende (força de vendas): preço e quanto tem disponível, sem dar acesso ao cadastro de produtos. */
+  rota("GET", "/v1/pedidos/catalogo", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const palavras = textoBusca(c.req.query("q") ?? "").split(" ").filter(Boolean).slice(0, 6);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      let q = tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null);
+      for (const p of palavras) q = q.where("busca", "like", `%${p}%`);
+      const ps = await q.orderBy("descricao").limit(40).execute();
+      const sal = await saldos(tx, s.tenantId, loja, ps.map((p) => p.id));
+      const res = await reservas(tx, s.tenantId, loja);
+      return ps.map((p) => ({ ...p, por_peso: p.por_peso === 1, disponivel: p.controla_estoque === 1 ? (sal.get(p.id) ?? 0) - (res.get(p.id) ?? 0) : null }));
+    });
+    return c.json(r);
   });
 
   rota("GET", "/v1/pedidos/:id", { tela: "pedidos" }, async (c) => {

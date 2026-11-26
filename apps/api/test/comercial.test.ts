@@ -101,6 +101,19 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("GET", "/v1/orcamentos")).json.find((x: { id: string }) => x.id === o.id).status).toBe("vencido");
     });
 
+    it("catálogo do vendedor e reenvio idempotente (sinal fraco)", async () => {
+      const cat = (await req("GET", "/v1/pedidos/catalogo?q=cimento", undefined, vendedor)).json;
+      expect(cat[0]).toMatchObject({ descricao: "Cimento 50kg", preco: 4490 });
+      expect(typeof cat[0].disponivel).toBe("number");
+      const id = "01a2b3c4-0000-7000-8000-000000000001";
+      const p1 = await req("POST", "/v1/pedidos", { id, itens: [{ produto_id: areia, quantidade: 1000 }] }, vendedor);
+      const p2 = await req("POST", "/v1/pedidos", { id, itens: [{ produto_id: areia, quantidade: 1000 }] }, vendedor);
+      expect(p1.status).toBe(201);
+      expect(p2.json.numero).toBe(p1.json.numero);
+      expect(((await req("GET", "/v1/pedidos")).json as { id: string }[]).filter((x) => x.id === id)).toHaveLength(1);
+      await req("POST", `/v1/pedidos/${id}/status`, { para: "cancelado", motivo: "teste" });
+    });
+
     it("pedido direto, cancelado com motivo libera a reserva", async () => {
       const p = (await req("POST", "/v1/pedidos", { itens: [{ produto_id: areia, quantidade: 3000 }] })).json;
       expect((await req("GET", "/v1/estoque/reservas")).json[areia]).toBe(3000);

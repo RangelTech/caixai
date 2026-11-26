@@ -11,6 +11,7 @@ import { Pdv } from "./pdv/Pdv";
 import { Estoque } from "./telas/Estoque";
 import { Perfis } from "./telas/Perfis";
 import { Empresa } from "./telas/Empresa";
+import { Pedidos } from "./telas/Pedidos";
 import { Perifericos } from "./telas/Perifericos";
 import { Receber } from "./telas/Receber";
 import { Vendas } from "./telas/Vendas";
@@ -106,13 +107,13 @@ function Raiz() {
   return (
     <Sessao.Provider value={ctx}>
       <Layout status={local.data ?? null}>
-        <Pagina caminho={caminho} telas={ctx.eu.telas} />
+        <Pagina caminho={caminho} telas={ctx.eu.telas} empresa={ctx.eu.empresa.nome} />
       </Layout>
     </Sessao.Provider>
   );
 }
 
-function Pagina({ caminho, telas }: { caminho: string; telas: string[] }) {
+function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[]; empresa: string }) {
   const exigida = telaDoCaminho(caminho);
   if (exigida && !telas.includes(exigida)) return <Aviso>Seu perfil não tem acesso a esta tela. Peça ao responsável da empresa.</Aviso>;
   if (caminho.startsWith("/usuarios/perfis")) return <Perfis />;
@@ -121,6 +122,7 @@ function Pagina({ caminho, telas }: { caminho: string; telas: string[] }) {
   if (caminho.startsWith("/produtos")) return <Produtos />;
   if (caminho.startsWith("/perifericos")) return <Perifericos />;
   if (caminho.startsWith("/vendas")) return <Vendas />;
+  if (caminho.startsWith("/pedidos")) return <Pedidos empresa={empresa} />;
   if (caminho.startsWith("/receber")) return <Receber />;
   if (caminho.startsWith("/empresa")) return <Empresa />;
   if (caminho.startsWith("/estoque")) return <Estoque />;

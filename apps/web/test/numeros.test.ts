@@ -44,3 +44,15 @@ describe("período das vendas", () => {
     expect(intervalo("7", agora).de).toBe(h.de - 6 * 86_400_000);
   });
 });
+
+import { textoWhatsApp } from "../src/telas/Pedidos";
+describe("orçamento pelo WhatsApp", () => {
+  it("texto com itens, total e validade", () => {
+    const t = textoWhatsApp({ numero: 7, tipo: "orcamento", empresa: "Depósito Forte", total: 107820, validade: "2026-12-02", itens: [{ produto_id: "x", descricao: "Cimento 50kg", unidade: "UN", quantidade: 20000, preco_unitario: 3990, desconto: 0, total: 79800 }] });
+    expect(t).toContain("*Depósito Forte*");
+    expect(t).toContain("Orçamento nº 7");
+    expect(t).toContain("• 20 UN Cimento 50kg — R$ 798,00");
+    expect(t).toContain("*Total: R$ 1.078,20*");
+    expect(t).toContain("Válido até 02/12/2026");
+  });
+});
