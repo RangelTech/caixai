@@ -61,6 +61,7 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
   async function gravar(s: Sessao, e: z.infer<typeof EntradaImpressora>, id: string | null) {
     const l = loja(s, e.loja_id, "perifericos");
     if (e.tipo === "rede" && !RE_REDE.test(e.endereco)) throw new ErroApi(422, "endereco", "Endereço de rede: IP ou nome, com porta opcional (ex.: 192.168.0.50:9100).");
+    if (e.tipo === "serial" && !/^COM\d{1,3}(:\d{4,6})?$/i.test(e.endereco)) throw new ErroApi(422, "endereco", "Impressora serial: porta e velocidade (ex.: COM3:9600).");
     const terminal = e.so_este_computador ? terminalLocal() : null;
     const novoId = id ?? uuidv7();
     await a.emTenant(s.tenantId, async (tx) => {

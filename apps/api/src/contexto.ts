@@ -29,4 +29,11 @@ export interface Contexto {
   terminalLocal: () => string | null;
   /** Envia bytes à impressora. Só existe no instalado (a nuvem não alcança a impressora da loja). */
   imprimir: ((impressora: { tipo: string; endereco: string }, dados: Uint8Array) => Promise<void>) | null;
+  /** Periféricos do computador do caixa (só no instalado): balança e listas do Windows. */
+  perifericos: PerifericosLocais | null;
+}
+
+export interface PerifericosLocais {
+  lerBalanca: (b: { protocolo: string; tipo: string; endereco: string; baud: number }) => Promise<{ peso: number | null; situacao: string }>;
+  listar: () => Promise<{ impressoras: { nome: string; porta: string; driver: string }[]; portas: string[] }>;
 }

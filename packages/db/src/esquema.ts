@@ -406,6 +406,16 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, conversa_id: c.uuid, papel: c.texto, texto: c.texto, contexto_json: { tipo: "json", nulo: true }, momento: c.momento },
     indices: [["conversa_id", "momento"]],
   },
+  balanca: {
+    // balança de checkout ligada a um computador (serial COM ou rede); protocolo toledo|filizola|urano
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, terminal_id: c.uuidNulo, nome: c.texto, protocolo: c.texto, tipo: c.texto, endereco: c.texto,
+      baud: { tipo: "inteiro", padrao: 9600 }, ativa: c.sim,
+    },
+    indices: [["tenant_id", "loja_id"]],
+  },
   impressora: {
     porTenant: true,
     controle: true,

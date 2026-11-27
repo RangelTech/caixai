@@ -8,7 +8,7 @@ import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/
 import { aplicarLinhas, mudancasDesde, type LinhaSync } from "@caixai/sync";
 import { conferirSenha, gerarToken, hashSenha, hashToken, tenantDoToken, validarSenhaNova } from "./seguranca.js";
 
-import type { Contexto, Env, Guarda, Sessao } from "./contexto.js";
+import type { Contexto, Env, Guarda, PerifericosLocais, Sessao } from "./contexto.js";
 import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
 import { registrarEntradas } from "./rotas/entradas.js";
@@ -17,6 +17,7 @@ import { registrarFood } from "./rotas/food.js";
 import { registrarOs } from "./rotas/os.js";
 import { registrarRelatorios } from "./rotas/relatorios.js";
 import { registrarPagamentos, type OpcoesPagamentos } from "./rotas/pagamentos.js";
+import { registrarBalanca } from "./rotas/balanca.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
@@ -25,7 +26,7 @@ import type { OpcoesRoteador } from "./servicos/roteador.js";
 import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
 import { registrarReceber } from "./rotas/receber.js";
-export type { Guarda, Sessao } from "./contexto.js";
+export type { Guarda, PerifericosLocais, Sessao } from "./contexto.js";
 
 export interface RotaRegistrada {
   metodo: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -44,6 +45,8 @@ export interface OpcoesApp {
   login?: ProvedorLogin;
   /** No instalado: envia bytes à impressora (rede, depois USB/serial pelo app). */
   imprimir?: (impressora: { tipo: string; endereco: string }, dados: Uint8Array) => Promise<void>;
+  /** Balança e listas do Windows (servidor local). */
+  perifericos?: PerifericosLocais;
   /** No instalado: o terminal deste computador (as vendas e o caixa do dia ficam nele). */
   terminalLocal?: () => string | null;
   /** Chamado depois de toda gravação bem-sucedida (o instalado usa para sincronizar logo). */
@@ -585,7 +588,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   });
 
   // ---------------- módulos ----------------
-  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null };
+  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null };
   registrarCadastros(ctx);
   registrarEstoque(ctx);
   registrarEntradas(ctx);
@@ -596,6 +599,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarOs(ctx);
   registrarRelatorios(ctx);
   registrarPagamentos(ctx, o.pagamentos ?? null);
+  registrarBalanca(ctx);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
