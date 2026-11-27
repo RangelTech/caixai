@@ -25,6 +25,7 @@ import { Usuarios } from "./telas/Usuarios";
 import { Aviso } from "./ui/base";
 import { ProvedorIa } from "./ia/contexto";
 import { TelaIa } from "./ia/TelaIa";
+import { ProvedoresIa } from "./ia/Provedores";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -127,6 +128,7 @@ function Raiz() {
 function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[]; empresa: string }) {
   const exigida = telaDoCaminho(caminho);
   if (exigida && !telas.includes(exigida)) return <Aviso>Seu perfil não tem acesso a esta tela. Peça ao responsável da empresa.</Aviso>;
+  if (caminho.startsWith("/ia/provedores")) return <ProvedoresIa />;
   if (caminho.startsWith("/ia")) return <TelaIa />;
   if (caminho.startsWith("/usuarios/perfis")) return <Perfis />;
   if (caminho.startsWith("/usuarios")) return <Usuarios />;

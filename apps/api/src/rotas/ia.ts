@@ -3,9 +3,10 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
+import { auditar } from "../servicos/empresa.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
-import { modeloDoTenant, provisionarTenant, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
+import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
 const HISTORICO = 20;
 
@@ -30,6 +31,73 @@ export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modeloFixo: 
     }
     return p;
   }
+
+  // ---------------- IA > Provedores: o dono liga os provedores dele; a IA da casa fica de reserva ----------------
+  function exigirRoteador() {
+    if (!roteador) throw new ErroApi(503, "sem_roteador", "Os provedores próprios ficam disponíveis quando a IA da empresa estiver ligada.");
+    return roteador;
+  }
+  function soDono(s: { acesso: { dono?: boolean } }) {
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono da empresa liga ou desliga provedores de IA.");
+  }
+  async function comRoteador<T>(f: () => Promise<T>): Promise<T> {
+    try {
+      return await f();
+    } catch (err) {
+      if (err instanceof ErroApi) throw err;
+      console.error("ia provedores:", err instanceof Error ? err.message : err);
+      if (err instanceof ErroRoteador && /respondeu 400/.test(err.message)) throw new ErroApi(422, "provedor_recusado", "O provedor não aceitou os dados. Confira a chave e o modelo.");
+      throw new ErroApi(503, "ia_indisponivel", "Não consegui falar com a central de IA agora. Tente de novo em instantes.");
+    }
+  }
+
+  rota("GET", "/v1/ia/provedores", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    soDono(s);
+    const r = exigirRoteador();
+    return comRoteador(async () => {
+      await modeloDa(s.tenantId);
+      return c.json({ catalogo: CATALOGO_PROVEDORES, provedores: await listarProvedores(r, s.tenantId), reserva: "IA da casa (Rangel Tech)" });
+    });
+  });
+
+  rota("POST", "/v1/ia/provedores", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    soDono(s);
+    const r = exigirRoteador();
+    const e = await corpo(
+      c,
+      z.object({
+        provedor: z.enum(CATALOGO_PROVEDORES.map((p) => p.id) as [string, ...string[]]),
+        chave: z.string().trim().min(10, "Cole a chave de API do provedor.").max(400),
+        modelo: z.string().trim().max(120).optional(),
+      }),
+    );
+    return comRoteador(async () => {
+      await modeloDa(s.tenantId);
+      const novo = await adicionarProvedor(r, s.tenantId, { provedor: e.provedor, chave: e.chave, modelo: e.modelo ?? null });
+      await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "ia", acao: "ligar_provedor", entidade: "ia_provedor", entidadeId: novo.id ?? e.provedor, depois: { provedor: e.provedor, modelo: e.modelo ?? null } }));
+      return c.json({ ok: true, id: novo.id }, 201);
+    });
+  });
+
+  rota("DELETE", "/v1/ia/provedores/:id", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    soDono(s);
+    const r = exigirRoteador();
+    const id = c.req.param("id") ?? "";
+    if (!/^[A-Za-z0-9_-]{6,80}$/.test(id)) throw naoEncontrado("Provedor");
+    return comRoteador(async () => {
+      try {
+        await removerProvedor(r, s.tenantId, id);
+      } catch (err) {
+        if (err instanceof ErroRoteador && /não encontrado/.test(err.message)) throw naoEncontrado("Provedor");
+        throw err;
+      }
+      await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "ia", acao: "desligar_provedor", entidade: "ia_provedor", entidadeId: id, depois: null }));
+      return c.body(null, 204);
+    });
+  });
 
   /** Uso da IA no mês (para a cota do plano). */
   rota("GET", "/v1/ia/uso", { autenticado: true }, async (c) => {

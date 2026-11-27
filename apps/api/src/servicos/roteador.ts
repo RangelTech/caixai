@@ -79,3 +79,88 @@ export async function usoDoTenant(o: OpcoesRoteador, tenantId: string, desde: st
   const r = await api<{ requests?: number; promptTokens?: number; completionTokens?: number; cost?: number; errors?: number }>("GET", `/api/tenants/${tenantId}/usage?since=${encodeURIComponent(desde)}&until=${encodeURIComponent(ate)}`, undefined, tenantId);
   return { perguntas: r.json.requests ?? 0, tokens: (r.json.promptTokens ?? 0) + (r.json.completionTokens ?? 0), custo: r.json.cost ?? 0, erros: r.json.errors ?? 0 };
 }
+
+// ---------------- provedores do cliente (tela IA > Provedores) ----------------
+
+/** Provedores que o Caixaí oferece na tela, com o id do 9Router e o modelo padrão (nomes que o dono reconhece). */
+export const CATALOGO_PROVEDORES = [
+  { id: "openai", nome: "ChatGPT (OpenAI)", modelo: "gpt-5.4-mini", ajuda: "Chave em platform.openai.com > API keys" },
+  { id: "anthropic", nome: "Claude (Anthropic)", modelo: "claude-sonnet-4-20250514", ajuda: "Chave em console.anthropic.com > API Keys" },
+  { id: "gemini", nome: "Gemini (Google)", modelo: "gemini-3.8-flash", ajuda: "Chave em aistudio.google.com > Get API key" },
+  { id: "deepseek", nome: "DeepSeek", modelo: "deepseek-v4-pro", ajuda: "Chave em platform.deepseek.com > API keys" },
+  { id: "openrouter", nome: "OpenRouter", modelo: "openai/gpt-5.4-mini", ajuda: "Chave em openrouter.ai > Keys (dá acesso a vários modelos)" },
+] as const;
+
+export interface ProvedorCliente {
+  id: string;
+  provedor: string;
+  nome: string;
+  modelo: string | null;
+  situacao: string | null;
+  erro: string | null;
+}
+
+interface Conexao {
+  id: string;
+  provider: string;
+  name?: string;
+  defaultModel?: string | null;
+  testStatus?: string | null;
+  lastError?: string | null;
+}
+
+async function conexoes(o: OpcoesRoteador, tenantId: string) {
+  const api = cliente(o);
+  const nos = (await api<{ nodes?: { id: string; prefix: string }[] }>("GET", "/api/provider-nodes", undefined, tenantId)).json.nodes ?? [];
+  const casa = nos.find((n) => n.prefix === PREFIXO_CASA)?.id ?? null;
+  const lista = (await api<{ connections?: Conexao[] }>("GET", "/api/providers", undefined, tenantId)).json.connections ?? [];
+  return { casa, lista };
+}
+
+/** Provedores do cliente (sem a IA da casa e nunca com a chave). */
+export async function listarProvedores(o: OpcoesRoteador, tenantId: string): Promise<ProvedorCliente[]> {
+  const { casa, lista } = await conexoes(o, tenantId);
+  return lista
+    .filter((c) => c.provider !== casa)
+    .map((c) => ({ id: c.id, provedor: c.provider, nome: c.name ?? c.provider, modelo: c.defaultModel ?? null, situacao: c.testStatus ?? null, erro: motivoProvedor(c.lastError) }));
+}
+
+/** Último erro do provedor em português (o 9Router devolve o corpo cru do provedor). */
+export function motivoProvedor(erro: string | null | undefined): string | null {
+  if (!erro) return null;
+  if (/\b401\b|\b403\b|api key|unauthorized|invalid.*key/i.test(erro)) return "O provedor recusou a chave. Confira se copiou a chave inteira e se ela está ativa.";
+  if (/\b402\b|quota|billing|insufficient|credit/i.test(erro)) return "A conta no provedor está sem crédito ou estourou a cota.";
+  if (/\b429\b|rate.?limit/i.test(erro)) return "O provedor está limitando as perguntas agora. Enquanto isso, a IA da casa responde.";
+  if (/\b404\b|model.*not.*found|does not exist/i.test(erro)) return "O provedor não tem esse modelo. Troque o modelo ou use o padrão.";
+  return "O provedor não respondeu. Enquanto isso, a IA da casa responde.";
+}
+
+/** O combo do Caixaí: provedores do cliente primeiro (na ordem em que foram ligados), a IA da casa por último como reserva. */
+export async function reconstruirCombo(o: OpcoesRoteador, tenantId: string) {
+  const api = cliente(o);
+  const { casa, lista } = await conexoes(o, tenantId);
+  const modelos = lista.filter((c) => c.provider !== casa && c.defaultModel).map((c) => `${c.provider}/${c.defaultModel}`);
+  modelos.push(`${PREFIXO_CASA}/${o.casa.modelo}`);
+  const combo = ((await api<{ combos?: { id: string; name: string }[] }>("GET", "/api/combos", undefined, tenantId)).json.combos ?? []).find((c) => c.name === COMBO_CAIXAI);
+  if (!combo) throw new ErroRoteador("combo do Caixaí não existe neste tenant");
+  await api("PUT", `/api/combos/${combo.id}`, { name: COMBO_CAIXAI, models: [...new Set(modelos)], strategy: { fallbackStrategy: "fallback" } }, tenantId);
+  return modelos;
+}
+
+/** Liga um provedor do cliente pela chave de API e o põe na frente da IA da casa. */
+export async function adicionarProvedor(o: OpcoesRoteador, tenantId: string, p: { provedor: string; chave: string; modelo?: string | null }) {
+  const cat = CATALOGO_PROVEDORES.find((x) => x.id === p.provedor);
+  if (!cat) throw new ErroRoteador(`provedor fora do catálogo: ${p.provedor}`);
+  const api = cliente(o);
+  const r = await api<{ connection?: { id: string } }>("POST", "/api/providers", { provider: cat.id, apiKey: p.chave, name: cat.nome, defaultModel: p.modelo?.trim() || cat.modelo }, tenantId);
+  await reconstruirCombo(o, tenantId);
+  return { id: r.json.connection?.id ?? null };
+}
+
+export async function removerProvedor(o: OpcoesRoteador, tenantId: string, id: string) {
+  const { casa, lista } = await conexoes(o, tenantId);
+  const c = lista.find((x) => x.id === id);
+  if (!c || c.provider === casa) throw new ErroRoteador("provedor não encontrado");
+  await cliente(o)("DELETE", `/api/providers/${id}`, undefined, tenantId);
+  await reconstruirCombo(o, tenantId);
+}

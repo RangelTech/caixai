@@ -12,8 +12,8 @@ function roteadorFalso() {
   const st = {
     tenants: new Map<string, string>(),
     nos: [] as { id: string; prefix: string; tenantId: string; baseUrl: string }[],
-    conexoes: [] as { provider: string; tenantId: string; apiKey: string }[],
-    combos: [] as { name: string; models: string[]; tenantId: string }[],
+    conexoes: [] as { id: string; provider: string; tenantId: string; apiKey: string; name?: string; defaultModel?: string }[],
+    combos: [] as { id: string; name: string; models: string[]; tenantId: string }[],
     chaves: [] as { key: string; tenantId: string; allowedCombos: string[] }[],
     perguntas: [] as { auth: string; model: string }[],
     chamadas: [] as string[],
@@ -47,14 +47,30 @@ function roteadorFalso() {
       return json(201, { node });
     }
     if (u.pathname === "/api/providers") {
-      if (metodo === "GET") return json(200, { connections: st.conexoes.filter((c) => c.tenantId === t).map((c) => ({ provider: c.provider })) });
-      if (!st.nos.some((n) => n.id === corpo.provider && n.tenantId === t)) return json(404, { error: "node" });
-      st.conexoes.push({ provider: corpo.provider, tenantId: t, apiKey: corpo.apiKey });
-      return json(201, { connection: { id: "c" } });
+      if (metodo === "GET") return json(200, { connections: st.conexoes.filter((c) => c.tenantId === t).map(({ apiKey: _k, ...c }) => c) });
+      const ehNo = corpo.provider.startsWith("openai-compatible-");
+      if (ehNo && !st.nos.some((n) => n.id === corpo.provider && n.tenantId === t)) return json(404, { error: "node" });
+      const id = `conn-${st.conexoes.length + 1}`;
+      st.conexoes.push({ id, provider: corpo.provider, tenantId: t, apiKey: corpo.apiKey, name: corpo.name, defaultModel: corpo.defaultModel });
+      return json(201, { connection: { id } });
+    }
+    const mProv = /^\/api\/providers\/([^/]+)$/.exec(u.pathname);
+    if (mProv && metodo === "DELETE") {
+      const i = st.conexoes.findIndex((c) => c.id === mProv[1] && c.tenantId === t);
+      if (i < 0) return json(404, { error: "not found" });
+      st.conexoes.splice(i, 1);
+      return json(200, { ok: true });
+    }
+    const mCombo = /^\/api\/combos\/([^/]+)$/.exec(u.pathname);
+    if (mCombo && metodo === "PUT") {
+      const cb = st.combos.find((c) => c.id === mCombo[1] && c.tenantId === t);
+      if (!cb) return json(404, { error: "not found" });
+      cb.models = corpo.models;
+      return json(200, { combo: cb });
     }
     if (u.pathname === "/api/combos") {
       if (metodo === "GET") return json(200, { combos: st.combos.filter((c) => c.tenantId === t) });
-      st.combos.push({ name: corpo.name, models: corpo.models, tenantId: t });
+      st.combos.push({ id: `combo-${st.combos.length + 1}`, name: corpo.name, models: corpo.models, tenantId: t });
       return json(201, { combo: corpo });
     }
     if (u.pathname === "/api/keys" && metodo === "POST") {
@@ -75,8 +91,8 @@ describe("9Router multi-tenant: provisionamento", () => {
     const p1 = await provisionarTenant(o, "tenant-aaaa-1111", "Mercadinho");
     expect(p1.combo).toBe("caixai");
     expect(r.st.nos).toEqual([{ id: "openai-compatible-chat-0", prefix: "casa", tenantId: "tenant-aaaa-1111", baseUrl: CASA.url }]);
-    expect(r.st.conexoes).toEqual([{ provider: "openai-compatible-chat-0", tenantId: "tenant-aaaa-1111", apiKey: CASA.chave }]);
-    expect(r.st.combos).toEqual([{ name: "caixai", models: ["casa/hermes-produtos"], tenantId: "tenant-aaaa-1111" }]);
+    expect(r.st.conexoes).toEqual([{ id: "conn-1", provider: "openai-compatible-chat-0", tenantId: "tenant-aaaa-1111", apiKey: CASA.chave, name: "IA da casa", defaultModel: "hermes-produtos" }]);
+    expect(r.st.combos).toEqual([{ id: "combo-1", name: "caixai", models: ["casa/hermes-produtos"], tenantId: "tenant-aaaa-1111" }]);
     expect(r.st.chaves[0]).toMatchObject({ tenantId: "tenant-aaaa-1111", allowedCombos: ["caixai"] });
     await provisionarTenant(o, "tenant-aaaa-1111", "Mercadinho");
     expect([r.st.nos.length, r.st.conexoes.length, r.st.combos.length]).toEqual([1, 1, 1]);
@@ -148,11 +164,61 @@ describe("IA da empresa pelo 9Router (Caixaí de ponta a ponta)", () => {
     expect(u).toMatchObject({ perguntas: 3, tokens: 150, fonte: "9router", desde: "2026-11-01T00:00:00.000Z" });
   });
 
+  it("IA > Provedores: o dono liga o ChatGPT dele, que entra na frente da IA da casa; a chave nunca volta", async () => {
+    const req = async (m: string, c: string, corpo?: unknown, t = tk) => {
+      const res = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: `Bearer ${t}` }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
+      const txt = await res.text();
+      return { status: res.status, json: txt ? JSON.parse(txt) : null };
+    };
+    const vazio = await req("GET", "/v1/ia/provedores");
+    expect(vazio.status).toBe(200);
+    expect(vazio.json.provedores).toEqual([]);
+    expect(vazio.json.catalogo.map((p: { id: string }) => p.id)).toEqual(["openai", "anthropic", "gemini", "deepseek", "openrouter"]);
+    expect((await req("POST", "/v1/ia/provedores", { provedor: "skynet", chave: "sk-1234567890" })).status).toBe(422);
+    const lig = await req("POST", "/v1/ia/provedores", { provedor: "openai", chave: "sk-cliente-1234567890" });
+    expect(lig.status, JSON.stringify(lig.json)).toBe(201);
+    const t1 = (await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("nome", "=", "Mercadinho Bom Preço").executeTakeFirstOrThrow())).id;
+    expect(r.st.combos.find((c) => c.tenantId === t1)!.models).toEqual(["openai/gpt-5.4-mini", "casa/hermes-produtos"]);
+    const lista = await req("GET", "/v1/ia/provedores");
+    expect(lista.json.provedores).toEqual([expect.objectContaining({ provedor: "openai", nome: "ChatGPT (OpenAI)", modelo: "gpt-5.4-mini" })]);
+    expect(JSON.stringify(lista.json)).not.toContain("sk-cliente");
+    // a outra empresa não vê nem usa
+    expect((await req("GET", "/v1/ia/provedores", undefined, tk2)).json.provedores).toEqual([]);
+    expect(r.st.combos.find((c) => c.tenantId !== t1)!.models).toEqual(["casa/hermes-produtos"]);
+    // desligar devolve o combo para a IA da casa
+    expect((await req("DELETE", `/v1/ia/provedores/${lista.json.provedores[0].id}`)).status).toBe(204);
+    expect(r.st.combos.find((c) => c.tenantId === t1)!.models).toEqual(["casa/hermes-produtos"]);
+    // a conexão da casa não pode ser removida por aqui
+    const casa = r.st.conexoes.find((c) => c.tenantId === t1)!.id;
+    expect((await req("DELETE", `/v1/ia/provedores/${casa}`)).status).toBe(404);
+  });
+
+  it("só o dono mexe nos provedores", async () => {
+    const h = (t: string) => ({ "content-type": "application/json", authorization: `Bearer ${t}` });
+    const perfil = (await (await app.request("/v1/perfis", { method: "POST", headers: h(tk), body: JSON.stringify({ nome: "Só caixa", telas: ["pdv"] }) })).json()).id;
+    const lojas = (await (await app.request("/v1/eu", { headers: h(tk) })).json()).lojas;
+    await app.request("/v1/usuarios", { method: "POST", headers: h(tk), body: JSON.stringify({ nome: "Beto", email: "beto@m.com", senha: "senha-forte-2", perfis: [perfil], lojas }) });
+    const tkBeto = (await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "beto@m.com", senha: "senha-forte-2" }) })).json()).token;
+    const res = await app.request("/v1/ia/provedores", { headers: h(tkBeto) });
+    expect(res.status).toBe(403);
+    expect((await res.json()).erro).toBe("so_dono");
+  });
+
   it("9Router fora do ar no primeiro uso: 503 claro, sem guardar nada", async () => {
     const quebrado = criarApp(a, { permiteCadastro: true, roteador: { url: "http://9router", adminToken: TOKEN, casa: CASA, chaveCofre: cofre, fetch: async () => { throw new Error("ECONNREFUSED"); } } });
     const t3 = (await (await quebrado.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Loja Nova", nome: "Bia", email: "bia@n.com", senha: "senha-forte-1" }) })).json()).token;
     const res = await quebrado.request("/v1/ia/perguntar", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${t3}` }, body: JSON.stringify({ mensagem: "oi" }) });
     expect(res.status).toBe(503);
     expect((await res.json()).erro).toBe("ia_indisponivel");
+  });
+});
+
+describe("motivoProvedor", () => {
+  it("traduz o erro cru do provedor", async () => {
+    const { motivoProvedor } = await import("../src/servicos/roteador.js");
+    expect(motivoProvedor('[401]: {"error": {"message": "Incorrect API key provided"}}')).toMatch(/recusou a chave/);
+    expect(motivoProvedor("[429] rate limit")).toMatch(/limitando/);
+    expect(motivoProvedor("insufficient_quota")).toMatch(/sem crédito/);
+    expect(motivoProvedor(null)).toBeNull();
   });
 });
