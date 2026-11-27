@@ -124,6 +124,32 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       await req("POST", `/v1/delivery/${r.json.pedido_id}/cancelar`, { motivo: "teste de adicional" });
     });
 
+    it("cardápio de delivery pelo link: cliente pede de casa, só bairro atendido, cai no quadro", async () => {
+      expect((await req("GET", "/v1/delivery/link")).json.token).toBeNull();
+      const tok = (await req("POST", "/v1/delivery/link", { ligado: true })).json.token as string;
+      const pub = await req("GET", `/v1/publico/delivery/${tok}`, undefined, null);
+      expect(pub.json.loja).toBe("Lanchonete do Zé");
+      expect(pub.json.bairros.map((b: { bairro: string }) => b.bairro)).toEqual(["Centro", "Setor Bueno"]);
+      expect(pub.json.cardapio.flatMap((g: { produtos: unknown[] }) => g.produtos).length).toBeGreaterThanOrEqual(2);
+      const base = { nome: "Lia", telefone: "(62) 99888-7766", endereco: "Rua 5, 12", itens: [{ produto_id: refri, quantidade: 2000, obs: "bem gelado" }], forma_prevista: "pix" };
+      expect((await req("POST", `/v1/publico/delivery/${tok}/pedido`, { ...base, bairro: "Jardim Longe" }, null)).json.erro).toBe("bairro_fora");
+      expect((await req("POST", `/v1/publico/delivery/${tok}/pedido`, { ...base, telefone: "123", bairro: "Centro" }, null)).status).toBe(422);
+      const r = await req("POST", `/v1/publico/delivery/${tok}/pedido`, { ...base, bairro: "centro" }, null);
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      expect(r.json).toMatchObject({ total: 1400 + 500, taxa: 500 });
+      expect((await req("GET", `/v1/publico/entregas/${r.json.acompanhar}`, undefined, null)).json.etapa).toBe("recebido");
+      const card = (await req("GET", "/v1/delivery")).json.find((x: { numero: number }) => x.numero === r.json.numero);
+      expect(card).toMatchObject({ coluna: "novo", nome: "Lia", forma_prevista: "pix" });
+      expect(card.observacao).toContain("Pedido pelo site");
+      expect(card.observacao).toContain("bem gelado");
+      // trocar o link desliga o antigo
+      const novo = (await req("POST", "/v1/delivery/link", { ligado: true })).json.token;
+      expect(novo).not.toBe(tok);
+      expect((await req("GET", `/v1/publico/delivery/${tok}`, undefined, null)).status).toBe(404);
+      await req("POST", "/v1/delivery/link", { ligado: false });
+      expect((await req("GET", `/v1/publico/delivery/${novo}`, undefined, null)).status).toBe(404);
+    });
+
     it("acerto do dia: comissão de 50% da taxa e dinheiro com o entregador", async () => {
       const r = (await req("GET", "/v1/delivery/acerto")).json;
       expect(r.entregadores).toEqual([{ entregador_id: motoboy, nome: "Carlos Moto", entregas: 1, taxas: 800, comissao: 400, recebido_dinheiro: 6500 }]);

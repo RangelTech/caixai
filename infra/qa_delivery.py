@@ -160,6 +160,26 @@ try:
     checar(texto("Carlos Moto") and texto("Comissão a pagar") and texto("R$ 5,00"), "acerto do dia com a comissão")
     tela(390, 844, True); cdp("Page.navigate", url=B + f"/?c=z#/e/{token}"); time.sleep(2.5)
     checar(texto("Entregue"), "cliente vê entregue")
+
+    # ---- cliente pede de casa pelo link do cardápio de delivery ----
+    tok = http("POST", "/v1/delivery/link", {"ligado": True}, tk)["token"]
+    cdp("Page.navigate", url=B + f"/?c=dl#/d/{tok}"); time.sleep(3)
+    foto("9_cardapio_delivery")
+    checar(texto("Burguer do Zé") and texto("X-Salada"), "cardápio de delivery abre sem login")
+    rotulo("Adicionar X-Salada"); rotulo("Adicionar Batata frita"); time.sleep(0.5)
+    clicar("Ver pedido"); time.sleep(1)
+    clicar("Continuar para a entrega"); time.sleep(1)
+    preencher("Seu nome", "Marcos Lima")
+    preencher("Telefone (WhatsApp)", "62 99777-1234")
+    preencher("Endereço", "Rua 20, 45")
+    clicar("Centro · R$ 5,00"); time.sleep(0.4)
+    foto("10_delivery_dados")
+    checar(texto("R$ 52,00"), "total com a entrega do Centro (28 + 19 + 5)")
+    clicar("Fazer pedido"); time.sleep(3)
+    foto("11_delivery_acompanhar")
+    checar(texto("Olá, Marcos!") and texto("Pedido recebido"), "depois de pedir, o cliente cai no acompanhamento")
+    novos = [x for x in http("GET", "/v1/delivery", None, tk) if x.get("coluna") == "novo"]
+    checar(any(x["nome"] == "Marcos Lima" and "Pedido pelo site" in (x.get("observacao") or "") for x in novos), "pedido do site aparece em Novos no quadro")
     checar(not erros, "sem erro de JavaScript: " + "; ".join(erros[:3]))
 finally:
     for p in (edge, nuvem):

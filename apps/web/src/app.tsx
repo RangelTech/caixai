@@ -1,4 +1,4 @@
-import { AcompanharEntrega, Delivery } from "./food/Delivery";
+import { AcompanharEntrega, CardapioDelivery, Delivery } from "./food/Delivery";
 import { Canais, Conversas } from "./telas/Canais";
 import { Pagamentos } from "./telas/Pagamentos";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -111,6 +111,8 @@ function Raiz() {
   if (caminho.startsWith("/o/")) return <OrcamentoOs token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   // acompanhamento do delivery: o cliente vê o andamento sem login
   if (caminho.startsWith("/e/")) return <AcompanharEntrega token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
+  // cardápio de delivery: o cliente pede de casa, sem login
+  if (caminho.startsWith("/d/")) return <CardapioDelivery token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   if (local.isLoading) return null;
   if (instalado && !local.data?.ativado) return <AtivarComputador aoAtivar={() => void local.refetch()} />;
   if (!tem || eu.isError) {

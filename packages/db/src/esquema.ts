@@ -529,6 +529,14 @@ export const ESQUEMA = {
     unicos: [["pedido_id"], ["token"]],
     indices: [["tenant_id", "loja_id", "status"]],
   },
+  delivery_link: {
+    // sem RLS: link público do cardápio de delivery da loja (o cliente pede de casa)
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, loja_id: c.uuid, ativo: c.sim, criado_em: c.momento },
+    unicos: [["token"]],
+    indices: [["tenant_id", "loja_id"]],
+  },
   entrega_indice: {
     // sem RLS: a página pública de acompanhamento acha a empresa pelo token
     porTenant: false,

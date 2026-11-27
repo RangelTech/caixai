@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, Check, ChefHat, Link2, MapPin, Plus, Trash2 } from "lucide-react";
+import { Bike, Check, ChefHat, ChevronLeft, Copy, Link2, MapPin, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Titulo, cn } from "../ui/base";
 import { CampoDinheiro, reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
-import { ListaCardapio } from "./Cardapio";
+import QRCode from "qrcode";
+import { useEffect } from "react";
+import { ListaCardapio, RevisaoSacola } from "./Cardapio";
 import { contarItens, haQuanto, itensParaApi, qtdTela, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
 
 interface Entregador {
@@ -354,6 +356,7 @@ function Configurar({ entregadores }: { entregadores: Entregador[] }) {
   });
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      <LinkCardapio />
       <Cartao className="flex flex-col gap-4 p-6">
         <p className="font-semibold">Entregadores</p>
         {entregadores.map((e) => (
@@ -514,6 +517,190 @@ export function AcompanharEntrega({ token }: { token: string }) {
         </p>
       </Cartao>
       <p className="text-center text-xs text-zinc-400">Esta página se atualiza sozinha.</p>
+    </div>
+  );
+}
+
+/** Endereço do cardápio de delivery (o cliente abre no celular). */
+export function urlCardapioDelivery(token: string, origem = typeof window !== "undefined" ? window.location.origin + window.location.pathname : ""): string {
+  return `${origem.replace(/\/$/, "")}/#/d/${token}`;
+}
+
+function QrSvg({ texto }: { texto: string }) {
+  const [svg, setSvg] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    void QRCode.toString(texto, { type: "svg", margin: 1, width: 140 }).then((x) => {
+      if (vivo) setSvg(x);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [texto]);
+  return <div role="img" aria-label="QR do cardápio de delivery" className="size-[140px] shrink-0" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+/** Liga o link público: o cliente pede de casa, escolhe o bairro e acompanha a entrega. */
+function LinkCardapio() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["delivery-link"], queryFn: () => api<{ token: string | null }>("GET", "/v1/delivery/link") });
+  const [copiado, setCopiado] = useState(false);
+  const mudar = useMutation({ mutationFn: (ligado: boolean) => api("POST", "/v1/delivery/link", { ligado }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["delivery-link"] }) });
+  const url = q.data?.token ? urlCardapioDelivery(q.data.token) : null;
+  return (
+    <Cartao className="flex flex-col gap-4 p-6 lg:col-span-2">
+      <div>
+        <p className="font-semibold">Cardápio de delivery</p>
+        <p className="text-sm text-zinc-500">Um link para o cliente pedir pelo celular: escolhe os itens, o bairro (só os da lista abaixo) e como vai pagar na entrega. O pedido cai aqui no quadro.</p>
+      </div>
+      {url ? (
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <QrSvg texto={url} />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <code className="block break-all rounded-xl bg-zinc-50 px-3 py-2 text-sm text-zinc-600">{url}</code>
+            <div className="flex flex-wrap gap-2">
+              <Botao
+                variante="secundario"
+                onClick={() =>
+                  void navigator.clipboard.writeText(url).then(
+                    () => (setCopiado(true), setTimeout(() => setCopiado(false), 2000)),
+                    () => undefined,
+                  )
+                }
+              >
+                <Copy className="size-4" aria-hidden /> {copiado ? "Copiado" : "Copiar link"}
+              </Botao>
+              <a className="inline-flex h-10 items-center rounded-xl border border-zinc-200 px-4 text-sm font-medium" target="_blank" rel="noreferrer" href={url}>
+                Abrir
+              </a>
+              <Botao variante="secundario" onClick={() => mudar.mutate(true)}>
+                Gerar outro link
+              </Botao>
+              <Botao variante="perigo" onClick={() => mudar.mutate(false)}>
+                Desligar
+              </Botao>
+            </div>
+            <p className="text-xs text-zinc-500">Coloque na bio do Instagram, no WhatsApp e em panfletos. Gerar outro link desliga o anterior.</p>
+          </div>
+        </div>
+      ) : (
+        <Botao className="self-start" carregando={mudar.isPending} onClick={() => mudar.mutate(true)}>
+          Ligar cardápio de delivery
+        </Botao>
+      )}
+    </Cartao>
+  );
+}
+
+interface CardapioPublico {
+  loja: string;
+  telefone: string | null;
+  cardapio: GrupoCardapio[];
+  bairros: { bairro: string; taxa: number }[];
+}
+
+/** O cliente pede de casa pelo celular (sem login) e depois acompanha a entrega. */
+export function CardapioDelivery({ token }: { token: string }) {
+  const q = useQuery({ queryKey: ["cardapio-delivery", token], queryFn: () => api<CardapioPublico>("GET", `/v1/publico/delivery/${token}`), retry: false });
+  const [sacola, setSacola] = useState<Sacola>([]);
+  const [etapa, setEtapa] = useState<"cardapio" | "revisar" | "dados">("cardapio");
+  const [nome, setNome] = useState("");
+  const [telefone, setTelefone] = useState("");
+  const [endereco, setEndereco] = useState("");
+  const [bairro, setBairro] = useState<string | null>(null);
+  const [forma, setForma] = useState<Forma>("pix");
+  const [troco, setTroco] = useState<number | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const taxa = q.data?.bairros.find((b) => b.bairro === bairro)?.taxa ?? 0;
+  const pedir = useMutation({
+    mutationFn: () =>
+      api<{ acompanhar: string }>("POST", `/v1/publico/delivery/${token}/pedido`, {
+        nome: nome.trim(),
+        telefone: telefone.trim(),
+        endereco: endereco.trim(),
+        bairro,
+        itens: itensParaApi(sacola),
+        forma_prevista: forma,
+        ...(forma === "dinheiro" && troco ? { troco_para: troco } : {}),
+      }),
+    onSuccess: (r) => {
+      window.location.hash = `#/e/${r.acompanhar}`;
+    },
+    onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não deu para enviar. Tente de novo."),
+  });
+  if (q.isError) return <div className="mx-auto max-w-md p-6 pt-24 text-center text-zinc-600">Este cardápio não está disponível. Fale com a loja.</div>;
+  if (!q.data) return <div className="p-6 pt-24 text-center text-zinc-400">Carregando…</div>;
+  const d = q.data;
+  const n = contarItens(sacola);
+  const sub = totalSacola(sacola);
+  function enviar() {
+    setErro(null);
+    if (nome.trim().length < 2) return setErro("Diga o seu nome.");
+    if (telefone.replace(/\D/g, "").length < 10) return setErro("Informe o telefone com DDD.");
+    if (endereco.trim().length < 5) return setErro("Informe o endereço da entrega.");
+    if (!bairro) return setErro("Escolha o bairro.");
+    pedir.mutate();
+  }
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-zinc-50">
+      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-zinc-200 bg-white px-4 py-3">
+        {etapa !== "cardapio" && (
+          <button type="button" aria-label="Voltar" onClick={() => setEtapa(etapa === "dados" ? "revisar" : "cardapio")} className="flex size-10 items-center justify-center rounded-xl active:bg-zinc-100">
+            <ChevronLeft className="size-6" aria-hidden />
+          </button>
+        )}
+        <div>
+          <div className="text-lg font-bold leading-tight">{d.loja}</div>
+          <div className="text-sm text-zinc-500">{etapa === "cardapio" ? "Delivery" : etapa === "revisar" ? "Seu pedido" : "Entrega e pagamento"}</div>
+        </div>
+      </header>
+      <main className="flex-1 px-4 pb-32 pt-4">
+        {etapa === "cardapio" && <ListaCardapio grupos={d.cardapio} sacola={sacola} aoMudar={setSacola} />}
+        {etapa === "revisar" && <RevisaoSacola sacola={sacola} aoMudar={setSacola} />}
+        {etapa === "dados" && (
+          <div className="flex flex-col gap-5">
+            <Campo rotulo="Seu nome" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="name" />
+            <Campo rotulo="Telefone (WhatsApp)" inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} autoComplete="tel" placeholder="(62) 9 9999-0000" />
+            <Campo rotulo="Endereço" value={endereco} onChange={(e) => setEndereco(e.target.value)} autoComplete="street-address" placeholder="Rua, número, complemento" />
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium text-zinc-700">Bairro</span>
+              <Chips opcoes={d.bairros.map((b) => [b.bairro, `${b.bairro} · ${reais(b.taxa)}`] as [string, string])} valor={bairro} aoEscolher={setBairro} />
+              {d.bairros.length === 0 && <p className="text-sm text-zinc-500">A loja ainda não cadastrou os bairros atendidos.</p>}
+            </div>
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium text-zinc-700">Pagamento na entrega</span>
+              <Chips opcoes={FORMAS.filter(([f]) => f !== "pago") as [Forma, string][]} valor={forma} aoEscolher={setForma} />
+              {forma === "dinheiro" && <CampoDinheiro rotulo="Troco para" valor={troco} aoMudar={setTroco} ajuda="Deixe em branco se não precisar de troco." />}
+            </div>
+            <div className="rounded-2xl bg-white p-4 text-[15px]">
+              <div className="flex justify-between"><span>Itens</span><span className="tabular-nums">{reais(sub)}</span></div>
+              <div className="flex justify-between"><span>Entrega</span><span className="tabular-nums">{bairro ? reais(taxa) : "escolha o bairro"}</span></div>
+              <div className="mt-2 flex justify-between border-t border-zinc-100 pt-2 text-lg font-bold"><span>Total</span><span className="tabular-nums">{reais(sub + taxa)}</span></div>
+            </div>
+            {erro && <Aviso>{erro}</Aviso>}
+          </div>
+        )}
+      </main>
+      {n > 0 && (
+        <footer className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md border-t border-zinc-200 bg-white p-4">
+          {etapa === "cardapio" && (
+            <button type="button" onClick={() => setEtapa("revisar")} className="flex h-14 w-full items-center justify-between rounded-2xl bg-zinc-900 px-5 text-[16px] font-semibold text-white active:scale-[.99]">
+              <span className="flex items-center gap-2"><ShoppingBag className="size-5" aria-hidden /> Ver pedido · {n} {n === 1 ? "item" : "itens"}</span>
+              <span className="tabular-nums">{reais(sub)}</span>
+            </button>
+          )}
+          {etapa === "revisar" && (
+            <button type="button" onClick={() => setEtapa("dados")} className="h-14 w-full rounded-2xl bg-zinc-900 text-[16px] font-semibold text-white active:scale-[.99]">
+              Continuar para a entrega
+            </button>
+          )}
+          {etapa === "dados" && (
+            <button type="button" disabled={pedir.isPending} onClick={enviar} className="h-14 w-full rounded-2xl bg-emerald-600 text-[16px] font-semibold text-white disabled:opacity-50 active:scale-[.99]">
+              {pedir.isPending ? "Enviando…" : `Fazer pedido · ${reais(sub + taxa)}`}
+            </button>
+          )}
+        </footer>
+      )}
     </div>
   );
 }
