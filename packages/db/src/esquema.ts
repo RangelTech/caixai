@@ -450,6 +450,43 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, mesa_id: c.uuid, tipo: c.texto, momento: c.momento, atendido_em: c.momentoNulo },
     indices: [["tenant_id", "loja_id", "atendido_em"]],
   },
+  ordem_servico: {
+    // OS: aberta -> orcamento (link ao cliente) -> aprovada | recusada -> execucao -> pronta -> entregue (vira venda) | cancelada
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, numero: c.inteiro, status: c.texto, cliente_id: c.uuidNulo, cliente_nome: c.texto,
+      telefone: c.textoNulo, equipamento: c.texto, marca_modelo: c.textoNulo, serie: c.textoNulo, defeito: c.texto, observacoes: c.textoNulo,
+      laudo: c.textoNulo, responsavel_id: c.uuidNulo, previsao: c.textoNulo, token: c.texto, aprovada_em: c.momentoNulo, aprovado_por: c.textoNulo,
+      recusa_motivo: c.textoNulo, entregue_em: c.momentoNulo, recebido_por: c.textoNulo, assinatura: c.textoNulo, venda_id: c.uuidNulo,
+      usuario_id: c.uuid, momento: c.momento,
+    },
+    unicos: [["tenant_id", "loja_id", "numero"], ["token"]],
+    indices: [["tenant_id", "loja_id", "status"]],
+  },
+  os_item: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, os_id: c.uuid, produto_id: c.uuid, tipo: c.texto, descricao: c.texto, unidade: c.texto,
+      quantidade: c.inteiro, preco_unitario: c.inteiro, total: c.inteiro, momento: c.momento,
+    },
+    indices: [["os_id"]],
+  },
+  os_foto: {
+    // fotos do equipamento na entrada (JPEG reduzido no aparelho, até ~600 KB)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, os_id: c.uuid, imagem: c.texto, legenda: c.textoNulo, momento: c.momento },
+    indices: [["os_id"]],
+  },
+  os_indice: {
+    // sem RLS: o link de aprovação do orçamento acha a empresa pelo token
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, os_id: c.uuid, criado_em: c.momento },
+    unicos: [["token"]],
+  },
   mesa_qr_indice: {
     // sem RLS: o cardápio público acha a empresa e a mesa pelo token do QR antes de saber o tenant
     porTenant: false,

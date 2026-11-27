@@ -14,6 +14,7 @@ import { registrarEstoque } from "./rotas/estoque.js";
 import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFood } from "./rotas/food.js";
+import { registrarOs } from "./rotas/os.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
@@ -588,6 +589,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarReceber(ctx);
   registrarComercial(ctx);
   registrarFood(ctx);
+  registrarOs(ctx);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta

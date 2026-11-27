@@ -39,3 +39,12 @@ describe("aparelhos e downloads", () => {
     expect(enderecoTela("/mesas", "https://loja.caixai.app/")).toBe("https://loja.caixai.app/#/mesas");
   });
 });
+
+describe("OS na tela", () => {
+  it("link do orçamento e mensagem de WhatsApp com DDI", async () => {
+    const { linkOrcamento, linkWhatsApp } = await import("../src/telas/Os");
+    expect(linkOrcamento("tok123", "https://x.app/")).toBe("https://x.app/#/o/tok123");
+    expect(linkWhatsApp("(62) 99999-0000", "oi")).toBe("https://wa.me/5562999990000?text=oi");
+    expect(linkWhatsApp(null, "a b")).toBe("https://wa.me/?text=a%20b");
+  });
+});

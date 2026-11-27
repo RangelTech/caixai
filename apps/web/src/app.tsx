@@ -31,6 +31,7 @@ import { Cozinha } from "./food/Cozinha";
 import { Garcom } from "./food/Garcom";
 import { Totem } from "./food/Totem";
 import { Aparelhos } from "./telas/Aparelhos";
+import { OrcamentoOs, OrdensServico } from "./telas/Os";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -102,6 +103,8 @@ function Raiz() {
 
   // cardápio do QR da mesa: público, sem login (o cliente do restaurante)
   if (caminho.startsWith("/m/")) return <CardapioMesa token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
+  // orçamento da OS: o cliente aprova pelo celular, sem login
+  if (caminho.startsWith("/o/")) return <OrcamentoOs token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   if (local.isLoading) return null;
   if (instalado && !local.data?.ativado) return <AtivarComputador aoAtivar={() => void local.refetch()} />;
   if (!tem || eu.isError) {
@@ -155,6 +158,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/pedidos")) return <Pedidos empresa={empresa} />;
   if (caminho.startsWith("/mesas")) return <Garcom />;
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
+  if (caminho.startsWith("/os")) return <OrdensServico />;
   if (caminho.startsWith("/cozinha")) return <Cozinha />;
   if (caminho.startsWith("/receber")) return <Receber />;
   if (caminho.startsWith("/pagar")) return <Pagar />;

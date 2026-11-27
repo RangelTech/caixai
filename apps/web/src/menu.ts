@@ -7,6 +7,7 @@ export const ROTAS_PRONTAS: Partial<Record<Tela, string>> = {
   pedidos: "/pedidos",
   mesas_comandas: "/mesas",
   cozinha: "/cozinha",
+  ordens_servico: "/os",
   contas_receber: "/receber",
   contas_pagar: "/pagar",
   fluxo_caixa: "/fluxo",
