@@ -1,0 +1,161 @@
+import { PGlite } from "@electric-sql/pglite";
+import { abrirSqliteNode, criarArmazem, gerarDdl, kyselyPglite, type Armazem } from "@caixai/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { criarApp, type AppCaixai } from "../src/index.js";
+
+const AGORA = Date.UTC(2026, 10, 27, 20, 0);
+const bancos: Record<string, () => Promise<Armazem>> = {
+  SQLite: async () => criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => AGORA }),
+  Postgres: async () => {
+    const pgl = new PGlite();
+    for (const s of gerarDdl("postgres")) await pgl.exec(s);
+    return criarArmazem("postgres", kyselyPglite(pgl), { no: "nuvem", agora: () => AGORA });
+  },
+};
+
+for (const [nome, fabrica] of Object.entries(bancos)) {
+  describe(`Food: mesas, QR, garçom, produção e conta (${nome})`, () => {
+    let a: Armazem;
+    let app: AppCaixai;
+    let tk: string;
+    let tkOutra: string;
+    let mesas: { id: string; numero: number; token_qr: string; situacao: string; comanda_id: string | null; total: number; chamados: { id: string; tipo: string }[]; prontos: number }[];
+    let chopp: string;
+    let burger: string;
+    let agua: string;
+    const req = async (m: string, c: string, corpo?: unknown, t: string | null = tk) => {
+      const r = await app.request(c, { method: m, headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
+      const txt = await r.text();
+      return { status: r.status, json: txt ? JSON.parse(txt) : null };
+    };
+    const cadastrar = async (empresa: string, email: string) =>
+      (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa, nome: "Ana", email, senha: "senha-forte-1" }) })).json()).token as string;
+    const listar = async () => (mesas = (await req("GET", "/v1/mesas")).json);
+
+    beforeAll(async () => {
+      a = await fabrica();
+      app = criarApp(a, { permiteCadastro: true });
+      tk = await cadastrar("Bar do Zé", "ze@bar.com");
+      tkOutra = await cadastrar("Outro Bar", "outro@bar.com");
+      const bebidas = (await req("POST", "/v1/categorias", { nome: "Bebidas" })).json.id;
+      const lanches = (await req("POST", "/v1/categorias", { nome: "Lanches" })).json.id;
+      chopp = (await req("POST", "/v1/produtos", { descricao: "Chopp 300ml", preco: 1200, categoria_id: bebidas, setor: "bar", controla_estoque: false })).json.id;
+      burger = (await req("POST", "/v1/produtos", { descricao: "X-Burguer", preco: 3200, categoria_id: lanches, setor: "cozinha", controla_estoque: false })).json.id;
+      agua = (await req("POST", "/v1/produtos", { descricao: "Água 500ml", preco: 500, categoria_id: bebidas, controla_estoque: false })).json.id;
+    });
+    afterAll(async () => a.fechar());
+
+    it("cria as mesas em lote, cada uma com o seu QR", async () => {
+      expect((await req("POST", "/v1/mesas", { de: 1, ate: 6, area: "Salão" })).json).toEqual({ criadas: 6 });
+      expect((await req("POST", "/v1/mesas", { de: 5, ate: 8 })).json).toEqual({ criadas: 2 }); // 5 e 6 já existem
+      await listar();
+      expect(mesas.map((m) => m.numero)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(new Set(mesas.map((m) => m.token_qr)).size).toBe(8);
+      expect(mesas.every((m) => m.situacao === "livre" && m.token_qr.length >= 20)).toBe(true);
+    });
+
+    it("cliente abre o QR da mesa 3, vê o cardápio por categoria e pede pelo celular", async () => {
+      const qr = mesas[2]!.token_qr;
+      const pub = await req("GET", `/v1/publico/mesas/${qr}`, undefined, null);
+      expect(pub.status).toBe(200);
+      expect(pub.json).toMatchObject({ loja: expect.any(String), mesa: { numero: 3 }, comanda: null });
+      expect(pub.json.cardapio.map((g: { nome: string }) => g.nome)).toEqual(["Bebidas", "Lanches"]);
+      expect(JSON.stringify(pub.json)).not.toContain("custo");
+      const ped = await req("POST", `/v1/publico/mesas/${qr}/pedido`, { itens: [{ produto_id: chopp, quantidade: 2000 }, { produto_id: burger, obs: "sem cebola" }], nome: "Carla" }, null);
+      expect(ped.status, JSON.stringify(ped.json)).toBe(201);
+      const depois = (await req("GET", `/v1/publico/mesas/${qr}`, undefined, null)).json;
+      expect(depois.comanda).toMatchObject({ status: "aberta", subtotal: 5600, taxa_servico: 560, total_com_taxa: 6160 });
+      await listar();
+      expect(mesas[2]).toMatchObject({ situacao: "ocupada", total: 5600 });
+    });
+
+    it("o pedido do QR chega na produção certa: chopp no bar, lanche na cozinha (com a observação)", async () => {
+      const bar = (await req("GET", "/v1/producao?setor=bar")).json;
+      const cozinha = (await req("GET", "/v1/producao?setor=cozinha")).json;
+      expect(bar).toEqual([expect.objectContaining({ descricao: "Chopp 300ml", quantidade: 2000, mesa: 3, status: "pendente", canal: "qr" })]);
+      expect(cozinha).toEqual([expect.objectContaining({ descricao: "X-Burguer", obs: "sem cebola", mesa: 3, cliente_nome: "Carla" })]);
+      expect((await req("POST", `/v1/producao/${cozinha[0].id}/status`, { status: "preparo" })).status).toBe(204);
+      expect((await req("POST", `/v1/producao/${cozinha[0].id}/status`, { status: "pronto" })).status).toBe(204);
+      await listar();
+      expect(mesas[2]!.prontos).toBe(1);
+    });
+
+    it("o garçom lança na mesma mesa; item sem setor (água) já sai entregue; cancela item com motivo", async () => {
+      const r = await req("POST", `/v1/mesas/${mesas[2]!.id}/itens`, { itens: [{ produto_id: agua }, { produto_id: chopp }], pessoas: 2 });
+      expect(r.status).toBe(201);
+      expect(r.json.itens).toHaveLength(4);
+      expect(r.json.itens.find((i: { descricao: string }) => i.descricao === "Água 500ml").status).toBe("entregue");
+      expect(r.json.pessoas).toBe(2);
+      const choppGarcom = r.json.itens.filter((i: { descricao: string; canal: string }) => i.descricao === "Chopp 300ml" && i.canal === "garcom")[0];
+      expect((await req("POST", `/v1/comandas/${r.json.id}/itens/${choppGarcom.id}/cancelar`, { motivo: "x" })).status).toBe(422);
+      const c = await req("POST", `/v1/comandas/${r.json.id}/itens/${choppGarcom.id}/cancelar`, { motivo: "pediu errado" });
+      expect(c.json.subtotal).toBe(5600 + 500);
+    });
+
+    it("cliente chama o garçom e pede a conta pelo celular; o garçom vê na mesa", async () => {
+      const qr = mesas[2]!.token_qr;
+      await req("POST", `/v1/publico/mesas/${qr}/chamar`, { tipo: "garcom" }, null);
+      await req("POST", `/v1/publico/mesas/${qr}/chamar`, { tipo: "garcom" }, null); // não duplica
+      await req("POST", `/v1/publico/mesas/${qr}/chamar`, { tipo: "conta" }, null);
+      await listar();
+      expect(mesas[2]!.situacao).toBe("conta");
+      expect(mesas[2]!.chamados.map((x) => x.tipo).sort()).toEqual(["conta", "garcom"]);
+      const garcom = mesas[2]!.chamados.find((x) => x.tipo === "garcom")!;
+      expect((await req("POST", `/v1/chamados/${garcom.id}/atender`)).status).toBe(204);
+      await listar();
+      expect(mesas[2]!.chamados.map((x) => x.tipo)).toEqual(["conta"]);
+    });
+
+    it("transferir: mesa 3 vai para a 5 (livre); juntar: mesa 4 junta na 5", async () => {
+      const cm3 = mesas[2]!.comanda_id!;
+      expect((await req("POST", `/v1/comandas/${cm3}/transferir`, { mesa_id: mesas[4]!.id })).json.mesa).toEqual({ numero: 5, nome: null });
+      await req("POST", `/v1/mesas/${mesas[3]!.id}/itens`, { itens: [{ produto_id: agua }] });
+      await listar();
+      const cm4 = mesas[3]!.comanda_id!;
+      const junta = await req("POST", `/v1/comandas/${cm4}/transferir`, { mesa_id: mesas[4]!.id });
+      expect(junta.json.id).toBe(cm3);
+      expect(junta.json.subtotal).toBe(6100 + 500);
+      await listar();
+      expect(mesas.filter((m) => m.situacao !== "livre").map((m) => m.numero)).toEqual([5]);
+    });
+
+    it("fecha a conta: vira venda com a taxa de serviço, mesa livre e chamados encerrados", async () => {
+      const cm = mesas[4]!.comanda_id!;
+      const d = (await req("GET", `/v1/comandas/${cm}`)).json;
+      expect(d).toMatchObject({ subtotal: 6600, taxa_servico: 660, total_com_taxa: 7260 });
+      expect((await req("POST", `/v1/comandas/${cm}/fechar`, { pagamentos: [{ forma: "dinheiro", valor: 7260 }] })).json.erro).toBe("caixa_fechado");
+      const f = await req("POST", `/v1/comandas/${cm}/fechar`, { pagamentos: [{ forma: "pix", valor: 7260 }] });
+      expect(f.status, JSON.stringify(f.json)).toBe(201);
+      const venda = (await req("GET", `/v1/vendas/${f.json.venda.id}`)).json;
+      expect(venda.total).toBe(7260);
+      expect(venda.itens.map((i: { descricao: string }) => i.descricao)).toContain("Taxa de serviço (10%)");
+      await listar();
+      expect(mesas.every((m) => m.situacao === "livre" && m.chamados.length === 0)).toBe(true);
+      expect((await req("POST", `/v1/comandas/${cm}/fechar`, { pagamentos: [{ forma: "pix", valor: 1 }] })).json.erro).toBe("comanda_fechada");
+      // sem taxa
+      await req("POST", `/v1/mesas/${mesas[0]!.id}/itens`, { itens: [{ produto_id: agua }] });
+      await listar();
+      const s = await req("POST", `/v1/comandas/${mesas[0]!.comanda_id}/fechar`, { pagamentos: [{ forma: "pix", valor: 500 }], taxa_servico: false });
+      expect(s.status).toBe(201);
+      // a taxa de serviço não aparece no cardápio
+      expect(JSON.stringify((await req("GET", "/v1/cardapio")).json)).not.toContain("Taxa de serviço");
+    });
+
+    it("segurança do QR: token inválido, QR trocado, mesa desativada e outra empresa", async () => {
+      expect((await req("GET", "/v1/publico/mesas/nao-existe-esse-token-aqui", undefined, null)).status).toBe(404);
+      const antigo = mesas[1]!.token_qr;
+      const novo = (await req("PATCH", `/v1/mesas/${mesas[1]!.id}`, { novo_qr: true })).json.token_qr;
+      expect(novo).not.toBe(antigo);
+      expect((await req("GET", `/v1/publico/mesas/${antigo}`, undefined, null)).status).toBe(404);
+      expect((await req("GET", `/v1/publico/mesas/${novo}`, undefined, null)).status).toBe(200);
+      await req("PATCH", `/v1/mesas/${mesas[1]!.id}`, { ativa: false });
+      expect((await req("POST", `/v1/publico/mesas/${novo}/pedido`, { itens: [{ produto_id: agua }] }, null)).status).toBe(404);
+      // a outra empresa não enxerga as mesas nem lança nelas
+      expect((await req("GET", "/v1/mesas", undefined, tkOutra)).json).toEqual([]);
+      expect((await req("POST", `/v1/mesas/${mesas[2]!.id}/itens`, { itens: [{ produto_id: agua }] }, tkOutra)).status).toBe(404);
+      // produto de outra empresa não entra pelo QR
+      const outroProd = (await req("POST", "/v1/produtos", { descricao: "Coisa", preco: 100 }, tkOutra)).json.id;
+      expect((await req("POST", `/v1/publico/mesas/${mesas[2]!.token_qr}/pedido`, { itens: [{ produto_id: outroProd }] }, null)).json.erro).toBe("produto_indisponivel");
+    });
+  });
+}

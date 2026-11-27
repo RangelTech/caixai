@@ -85,6 +85,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     modelo_tributario_id: z.uuid().nullable().default(null),
     codigos: z.array(z.string().max(30)).max(20).default([]),
     ativo: z.boolean().default(true),
+    /** Food: setor que prepara (cozinha, bar...); vazio = sai pronto. */
+    setor: z.string().trim().max(30).nullable().default(null),
   });
   type EntradaP = z.infer<typeof EntradaProduto>;
 
@@ -175,7 +177,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         .insertInto("produto")
         .values({
           id, tenant_id: s.tenantId, codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0,
-          preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo,
+          preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, setor: e.setor || null,
           categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
           busca: textoBusca(e.descricao, cod), ...a.controle(),
         })
@@ -211,6 +213,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         categoria_id: parcial.categoria_id !== undefined ? parcial.categoria_id : atual.categoria_id,
         ncm: parcial.ncm !== undefined ? parcial.ncm : atual.ncm,
         cest: parcial.cest !== undefined ? parcial.cest : atual.cest,
+        setor: parcial.setor !== undefined ? parcial.setor : atual.setor,
         modelo_tributario_id: parcial.modelo_tributario_id !== undefined ? parcial.modelo_tributario_id : atual.modelo_tributario_id,
         codigos: parcial.codigos ?? codigosAtuais,
         ativo: parcial.ativo ?? atual.ativo === 1,
@@ -227,7 +230,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         .updateTable("produto")
         .set({
           codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0, preco: e.preco, custo: e.custo,
-          controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, categoria_id: e.categoria_id,
+          controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, categoria_id: e.categoria_id, setor: e.setor || null,
           ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod),
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })

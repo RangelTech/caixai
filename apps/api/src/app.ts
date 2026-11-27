@@ -13,6 +13,7 @@ import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
 import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
+import { registrarFood } from "./rotas/food.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
@@ -578,6 +579,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id
   registrarReceber(ctx);
   registrarComercial(ctx);
+  registrarFood(ctx);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta

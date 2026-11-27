@@ -114,6 +114,8 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, codigo: c.texto, descricao: c.texto, tipo: c.texto, unidade: c.texto,
       por_peso: c.nao, preco: c.inteiro, custo: c.inteiroNulo, controla_estoque: c.sim, estoque_minimo: c.inteiroNulo,
       categoria_id: c.uuidNulo, ncm: c.textoNulo, cest: c.textoNulo, modelo_tributario_id: c.uuidNulo, ativo: c.sim,
+      /** Food: setor que prepara (cozinha, bar...); vazio = sai pronto, não vai para a produção. */
+      setor: c.textoNulo,
       busca: c.texto,
     },
     unicos: [["tenant_id", "codigo"]],
@@ -412,6 +414,48 @@ export const ESQUEMA = {
       largura: { tipo: "inteiro", padrao: 48 }, abre_gaveta: c.nao, padrao: c.nao, ativa: c.sim, rodape: c.textoNulo,
     },
     indices: [["tenant_id", "loja_id"]],
+  },
+  mesa: {
+    // food: cada mesa tem um QR (token) que abre o cardápio no celular do cliente
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, numero: c.inteiro, nome: c.textoNulo, area: c.textoNulo, token_qr: c.texto, ativa: c.sim },
+    unicos: [["tenant_id", "loja_id", "numero"], ["token_qr"]],
+  },
+  comanda: {
+    // conta aberta de uma mesa (ou balcão/totem): aberta -> conta (pediu a conta) -> fechada (virou venda) | cancelada
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, mesa_id: c.uuidNulo, numero: c.inteiro, status: c.texto, canal: c.texto,
+      pessoas: c.inteiroNulo, garcom_id: c.uuidNulo, cliente_nome: c.textoNulo, aberta_em: c.momento, fechada_em: c.momentoNulo, venda_id: c.uuidNulo,
+    },
+    indices: [["tenant_id", "loja_id", "status"], ["mesa_id"]],
+  },
+  comanda_item: {
+    // item lançado pelo garçom, pelo QR da mesa ou pelo totem; status da produção: pendente -> preparo -> pronto -> entregue | cancelado
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, comanda_id: c.uuid, produto_id: c.uuid, descricao: c.texto, unidade: c.texto, quantidade: c.inteiro,
+      preco_unitario: c.inteiro, total: c.inteiro, obs: c.textoNulo, setor: c.textoNulo, status: c.texto, canal: c.texto, usuario_id: c.uuidNulo,
+      momento: c.momento, pronto_em: c.momentoNulo, motivo_cancelamento: c.textoNulo,
+    },
+    indices: [["comanda_id"], ["tenant_id", "status"]],
+  },
+  mesa_chamado: {
+    // cliente chamou o garçom ou pediu a conta pelo celular
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, mesa_id: c.uuid, tipo: c.texto, momento: c.momento, atendido_em: c.momentoNulo },
+    indices: [["tenant_id", "loja_id", "atendido_em"]],
+  },
+  mesa_qr_indice: {
+    // sem RLS: o cardápio público acha a empresa e a mesa pelo token do QR antes de saber o tenant
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, loja_id: c.uuid, mesa_id: c.uuid, criado_em: c.momento },
+    unicos: [["token"]],
   },
   login_indice: {
     // sem RLS: o login precisa achar a empresa pelo e-mail antes de saber o tenant
