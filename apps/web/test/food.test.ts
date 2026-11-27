@@ -34,7 +34,8 @@ describe("totem: teclado da tela", () => {
 describe("aparelhos e downloads", () => {
   it("cada aparelho só aparece para quem tem a tela; endereço da tela", async () => {
     const { aparelhosDoUsuario, enderecoTela } = await import("../src/telas/Aparelhos");
-    expect(aparelhosDoUsuario(["pdv"])).toEqual({ caixa: true, garcom: false, cozinha: false, totem: false, qrMesas: false, vendedor: false });
+    expect(aparelhosDoUsuario(["pdv"])).toEqual({ caixa: true, garcom: false, cozinha: false, totem: false, qrMesas: false, vendedor: false, delivery: false, canais: false, maquininha: false });
+    expect(aparelhosDoUsuario(["delivery", "canais"])).toMatchObject({ delivery: true, canais: true, maquininha: false });
     expect(aparelhosDoUsuario(["mesas_comandas", "cozinha"])).toMatchObject({ garcom: true, cozinha: true, totem: true, caixa: false });
     expect(enderecoTela("/mesas", "https://loja.caixai.app/")).toBe("https://loja.caixai.app/#/mesas");
   });

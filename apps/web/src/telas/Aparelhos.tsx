@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChefHat, Copy, Download, LayoutGrid, Monitor, QrCode, ShoppingCart, Smartphone, Tablet } from "lucide-react";
+import { Bike, ChefHat, Copy, CreditCard, Download, LayoutGrid, MessageCircle, Monitor, QrCode, ShoppingCart, Smartphone, Tablet } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
@@ -29,6 +29,9 @@ export function aparelhosDoUsuario(telas: readonly string[]) {
     totem: tem("mesas_comandas"),
     qrMesas: tem("mesas_comandas"),
     vendedor: tem("pedidos"),
+    delivery: tem("delivery"),
+    canais: tem("canais"),
+    maquininha: tem("config_pagamentos"),
   };
 }
 
@@ -114,7 +117,7 @@ export function Aparelhos() {
           </Cartao>
         )}
         {v.totem && (
-          <Cartao icone={<Tablet className="size-5" aria-hidden />} titulo="Totem de autoatendimento" texto="Num tablet grande ou tela de toque: abra o totem, entre com um usuário da loja e deixe em tela cheia (no Chrome, F11). O cliente pede, digita o nome e recebe a senha." qr={enderecoTela("/totem")}>
+          <Cartao icone={<Tablet className="size-5" aria-hidden />} titulo="Totem de autoatendimento" texto="Num tablet grande ou tela de toque: abra o totem, entre com um usuário da loja e deixe em tela cheia (no Chrome, F11). O cliente pede, digita o nome, paga no Pix ou na maquininha (ou no caixa) e recebe a senha." qr={enderecoTela("/totem")}>
             <a href="#/totem" className={botao}><Tablet className="size-4" aria-hidden /> Abrir totem</a>
           </Cartao>
         )}
@@ -126,6 +129,21 @@ export function Aparelhos() {
         {v.vendedor && (
           <Cartao icone={<ShoppingCart className="size-5" aria-hidden />} titulo="Celular do vendedor" texto="Orçamentos e pedidos na rua, pelo celular. Funciona como app depois de instalado pelo navegador." qr={enderecoTela("/pedidos")}>
             <a href="#/pedidos" className={botao}><ShoppingCart className="size-4" aria-hidden /> Abrir pedidos</a>
+          </Cartao>
+        )}
+        {v.delivery && (
+          <Cartao icone={<Bike className="size-5" aria-hidden />} titulo="Delivery e entregadores" texto="Quadro de entregas num tablet do balcão: preparo, saída com o entregador e acerto do dia. O cliente acompanha o pedido por um link que você manda no WhatsApp." qr={enderecoTela("/delivery")}>
+            <a href="#/delivery" className={botao}><Bike className="size-4" aria-hidden /> Abrir delivery</a>
+          </Cartao>
+        )}
+        {v.canais && (
+          <Cartao icone={<MessageCircle className="size-5" aria-hidden />} titulo="WhatsApp e Instagram" texto="Conecte o WhatsApp e o Instagram da loja lendo um QR. As conversas ficam no Caixaí e a IA responde preço, anota pedidos e consulta o crediário quando você ligar.">
+            <a href="#/canais" className={botao}><MessageCircle className="size-4" aria-hidden /> Conectar canais</a>
+          </Cartao>
+        )}
+        {v.maquininha && (
+          <Cartao icone={<CreditCard className="size-5" aria-hidden />} titulo="Pix e maquininha Point" texto="Ligue a conta Mercado Pago da loja: Pix com QR na tela do caixa, do garçom e do totem, link de pagamento e a maquininha Point recebendo o valor direto do caixa.">
+            <a href="#/pagamentos" className={botao}><CreditCard className="size-4" aria-hidden /> Configurar pagamentos</a>
           </Cartao>
         )}
       </div>
