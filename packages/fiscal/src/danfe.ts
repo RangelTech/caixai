@@ -43,6 +43,7 @@ export function dadosDanfe(xml: string) {
   const dest = valorTag(inf, "dest") ?? "";
   const ed = valorTag(dest, "enderDest") ?? "";
   const tot = valorTag(inf, "ICMSTot") ?? "";
+  const ibs = valorTag(inf, "IBSCBSTot");
   const prot = valorTag(xml, "infProt");
   const end = (e: string) => ({
     logradouro: `${des(valorTag(e, "xLgr"))}, ${valorTag(e, "nro") ?? ""}${valorTag(e, "xCpl") ? ` ${des(valorTag(e, "xCpl"))}` : ""}`,
@@ -68,6 +69,10 @@ export function dadosDanfe(xml: string) {
       vProd: cent(valorTag(tot, "vProd")), vFrete: cent(valorTag(tot, "vFrete")), vSeg: cent(valorTag(tot, "vSeg")), vDesc: cent(valorTag(tot, "vDesc")),
       vOutro: cent(valorTag(tot, "vOutro")), vIPI: cent(valorTag(tot, "vIPI")), vNF: cent(valorTag(tot, "vNF")), vTotTrib: cent(valorTag(tot, "vTotTrib")),
     },
+    /** Reforma (LC 214/2025): totais de IBS e CBS quando a nota traz o grupo IBSCBSTot. */
+    ibscbs: ibs
+      ? { vBC: cent(valorTag(ibs, "vBCIBSCBS")), vIBSUF: cent(valorTag(ibs, "vIBSUF")), vIBSMun: cent(valorTag(ibs, "vIBSMun")), vIBS: cent(valorTag(valorTag(ibs, "gIBS") ?? "", "vIBS")), vCBS: cent(valorTag(valorTag(ibs, "gCBS") ?? "", "vCBS")) }
+      : null,
     modFrete: valorTag(valorTag(inf, "transp") ?? "", "modFrete") ?? "9",
     itens: [...inf.matchAll(/<det\s+nItem="\d+"[^>]*>([\s\S]*?)<\/det>/g)].map((m) => {
       const p = valorTag(m[1]!, "prod") ?? "";
@@ -235,7 +240,10 @@ export async function gerarDanfePdf(xml: string): Promise<Uint8Array> {
       const t = d.totais;
       const l1: [string, number][] = [["Base de cálc. do ICMS", t.vBC], ["Valor do ICMS", t.vICMS], ["Base de cálc. ICMS ST", t.vBCST], ["Valor do ICMS ST", t.vST], ["Valor aprox. tributos", t.vTotTrib], ["Valor total dos produtos", t.vProd]];
       const l2: [string, number][] = [["Valor do frete", t.vFrete], ["Valor do seguro", t.vSeg], ["Desconto", t.vDesc], ["Outras despesas", t.vOutro], ["Valor total do IPI", t.vIPI], ["Valor total da nota", t.vNF]];
-      for (const linha of [l1, l2]) {
+      const l3: [string, number][] | null = d.ibscbs
+        ? [["Base de cálc. IBS/CBS", d.ibscbs.vBC], ["IBS estadual", d.ibscbs.vIBSUF], ["IBS municipal", d.ibscbs.vIBSMun], ["Valor total do IBS", d.ibscbs.vIBS], ["Valor total da CBS", d.ibscbs.vCBS], ["IBS + CBS", d.ibscbs.vIBS + d.ibscbs.vCBS]]
+        : null;
+      for (const linha of l3 ? [l1, l2, l3] : [l1, l2]) {
         linha.forEach(([r, v], i) => campo(pg, r, moeda(v), x0 + (i * L) / 6, y, L / 6, 7.5 * MM, "d"));
         y -= 7.5 * MM;
       }

@@ -20,6 +20,24 @@ describe("Code 128-C", () => {
 });
 
 describe("DANFE A4", () => {
+  it("reforma: linha de IBS/CBS no cálculo do imposto quando a nota traz IBSCBSTot", async () => {
+    const { gerarNota, aliquotasReforma } = await import("../src/index.js");
+    const end = { logradouro: "Rua A", numero: "1", bairro: "Centro", cMun: "5208707", municipio: "Goiania", uf: "GO", cep: "74000000" };
+    const n = gerarNota({
+      ambiente: 2, modelo: 55, serie: 1, numero: 7, cNF: 12345678, dhEmi: "2026-11-26T10:00:00-03:00",
+      emitente: { cnpj: "65505647000110", razao: "Loja", ie: "109876543", regime: "real", endereco: end },
+      destinatario: { cnpj: "11222333000181", nome: "Cliente", indIEDest: 9, endereco: end },
+      itens: [{ codigo: "A", descricao: "Item", unidade: "UN", entrada: { ncm: "22021000", origem: 0, quantidade: 1000, valor_unitario: 10000, perfil: { icms: "tributado", aliq_icms_bp: 1900, pis_cofins: "tributado" } } }],
+      pagamentos: [{ tPag: "01", valor: 10000 }],
+      reforma: aliquotasReforma(2026),
+    });
+    const d = dadosDanfe(n.xml);
+    // base 100 - ICMS 19 - PIS/COFINS sobre 81 (1,34 + 6,16) = 73,50; CBS 0,9% = 0,66; IBS UF 0,1% = 0,07
+    expect(d.ibscbs).toEqual({ vBC: 7350, vIBSUF: 7, vIBSMun: 0, vIBS: 7, vCBS: 66 });
+    expect(Buffer.from(await gerarDanfePdf(n.xml)).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(dadosDanfe(notaDeCompra().xml).ibscbs).toBeNull();
+  });
+
   it("lê o XML e gera PDF", async () => {
     const { xml } = notaDeCompra();
     const d = dadosDanfe(xml);
