@@ -12,6 +12,8 @@ import {
   gerarDanfsePdf,
   enviarDps,
   consultarAliquotaIss,
+  consultarDfeNfse,
+  resumoNfse,
   consultarConvenio,
   type TransporteGet,
   enviarEventoNfse,
@@ -231,7 +233,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       } else {
         await tx
           .insertInto("config_fiscal")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, ult_nsu_nfse: 0, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
           .execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "notas", acao: "config_fiscal", entidade: "loja", entidadeId: loja, depois: { ...e, csc: e.csc ? "***" : undefined } });
@@ -660,6 +662,75 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   /** opSimpNac / regApTribSN da DPS a partir do regime da empresa. */
   const regimeDps = (r: Regime): { opSimpNac: 1 | 2 | 3; regApTribSN: 1 | 2 | 3 | null } =>
     r === "mei" ? { opSimpNac: 2, regApTribSN: null } : r === "simples" ? { opSimpNac: 3, regApTribSN: 1 } : r === "simples_excesso" ? { opSimpNac: 3, regApTribSN: 2 } : { opSimpNac: 1, regApTribSN: null };
+
+  /** Busca no ADN as NFS-e e eventos em que a loja aparece (serviços tomados), do último NSU lido em diante. */
+  rota("POST", "/v1/nfse/recebidas/sincronizar", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = exigirFiscal();
+    const e = await corpo(c, z.object({ loja: z.uuid().optional() }));
+    const loja = lojaDe(s, e.loja, "notas");
+    const ini = await a.emTenant(s.tenantId, async (tx) => ({ l: await tx.selectFrom("loja").select("cnpj").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst(), cf: await configDaLoja(tx, s.tenantId, loja) }));
+    if (!ini.l?.cnpj || !ini.cf?.certificado_cifrado || !ini.cf.senha_cifrada) throw new ErroApi(422, "sem_certificado", "Configure o CNPJ e o certificado digital da loja.");
+    const cert = lerPfx(decifrar(fs.chave, ini.cf.certificado_cifrado), decifrar(fs.chave, ini.cf.senha_cifrada).toString("utf8"));
+    const ambiente = ini.cf.ambiente === 1 ? 1 : 2;
+    let ultimo = ini.cf.ult_nsu_nfse ?? 0;
+    let novos = 0;
+    // no máximo 10 lotes por vez; o resto vem na próxima sincronização
+    for (let pagina = 0; pagina < 10; pagina++) {
+      let r;
+      try {
+        r = await consultarDfeNfse({ ambiente, cnpj: ini.l.cnpj, ultimoNsu: ultimo, cert, ...(fs.transporteAdn ? { transporte: fs.transporteAdn } : {}) });
+      } catch (err) {
+        if (novos) break;
+        throw new ErroApi(422, "adn_indisponivel", `Não consegui buscar as notas no Ambiente Nacional (${err instanceof Error ? err.message : "erro"}).`);
+      }
+      if (!r.documentos.length) break;
+      await a.emTenant(s.tenantId, async (tx) => {
+        for (const d of r.documentos) {
+          const ja = await tx.selectFrom("nfse_recebida").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("nsu", "=", d.nsu).executeTakeFirst();
+          if (ja) continue;
+          const rs = d.tipo === "NFSE" ? resumoNfse(d.xml) : null;
+          await tx
+            .insertInto("nfse_recebida")
+            .values({
+              id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, nsu: d.nsu, tipo: d.tipo, tipo_evento: d.tipoEvento, chave: rs?.chave ?? d.chave, numero: rs?.numero ?? null,
+              prestador_doc: rs?.prestadorDoc ?? null, prestador_nome: rs?.prestadorNome ?? null, tomador_doc: rs?.tomadorDoc ?? null, emissao: rs?.emissao ?? null,
+              valor: rs?.valor ?? 0, descricao: rs?.descricao ?? null, cancelada: 0, xml: d.xml, momento: a.agora(), ...a.controle(),
+            })
+            .execute();
+          novos++;
+          // evento de cancelamento marca a NFS-e
+          if (d.tipo === "EVENTO" && d.tipoEvento?.startsWith("CANCELAMENTO") && d.chave)
+            await tx.updateTable("nfse_recebida").set({ cancelada: 1, atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("chave", "=", d.chave).where("tipo", "=", "NFSE").execute();
+        }
+        ultimo = Math.max(ultimo, ...r.documentos.map((d) => d.nsu));
+        const ctl = a.controle();
+        await tx.updateTable("config_fiscal").set({ ult_nsu_nfse: ultimo, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", ini.cf!.id).execute();
+      });
+    }
+    return c.json({ novos, ultimo_nsu: ultimo });
+  });
+
+  /** NFS-e lidas do ADN; papel "tomada" = a loja é a tomadora (serviço que a loja contratou). */
+  rota("GET", "/v1/nfse/recebidas", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"), "notas");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await tx.selectFrom("loja").select("cnpj").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const linhas = await tx
+        .selectFrom("nfse_recebida")
+        .select(["id", "nsu", "chave", "numero", "prestador_doc", "prestador_nome", "tomador_doc", "emissao", "valor", "descricao", "cancelada"])
+        .where("tenant_id", "=", s.tenantId)
+        .where("loja_id", "=", loja)
+        .where("tipo", "=", "NFSE")
+        .orderBy("nsu", "desc")
+        .limit(200)
+        .execute();
+      return linhas.map((x) => ({ ...x, cancelada: !!x.cancelada, papel: x.tomador_doc && x.tomador_doc === l?.cnpj ? "tomada" : x.prestador_doc === l?.cnpj ? "emitida" : "outra" }));
+    });
+    const papel = c.req.query("papel");
+    return c.json(papel ? r.filter((x) => x.papel === papel) : r);
+  });
 
   /** Alíquota do ISS do serviço no município e situação do convênio (API oficial de parâmetros municipais). */
   rota("GET", "/v1/nfse/parametros", { tela: "notas" }, async (c) => {

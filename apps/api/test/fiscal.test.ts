@@ -45,6 +45,21 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     let semNcm: string;
     const impressos: Uint8Array[] = [];
     const dpsEnviadas: string[] = [];
+    // distribuição do ADN simulada: NSU 1 = NFS-e tomada pela loja, NSU 2 = evento que a cancela
+    const dfeUrls: string[] = [];
+    const chaveTomada = "5208707".padEnd(50, "3");
+    const nfseTomada = `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS${chaveTomada}"><nNFSe>77</nNFSe><dhProc>2026-11-20T10:00:00-03:00</dhProc><emit><CNPJ>11222333000181</CNPJ><xNome>Contabilidade Silva</xNome></emit><valores><vLiq>350.00</vLiq></valores><DPS><infDPS><toma><CNPJ>65505647000110</CNPJ></toma><serv><cServ><xDescServ>Honorarios</xDescServ></cServ></serv></infDPS></DPS></infNFSe></NFSe>`;
+    const dfeAdn = async (url: string) => {
+      dfeUrls.push(url);
+      const nsu = Number(/DFe\/(\d+)/.exec(url)![1]);
+      const lote = [
+        { NSU: 1, TipoDocumento: "NFSE", ChaveAcesso: chaveTomada, ArquivoXml: gzipSync(nfseTomada).toString("base64") },
+        { NSU: 2, TipoDocumento: "EVENTO", TipoEvento: "CANCELAMENTO", ChaveAcesso: chaveTomada, ArquivoXml: gzipSync("<evento/>").toString("base64") },
+      ].filter((d) => d.NSU > nsu);
+      return lote.length
+        ? { status: 200, corpo: JSON.stringify({ StatusProcessamento: "DOCUMENTOS_LOCALIZADOS", LoteDFe: lote }) }
+        : { status: 404, corpo: JSON.stringify({ StatusProcessamento: "NENHUM_DOCUMENTO_LOCALIZADO", Erros: [{ Codigo: "E2220", Descricao: "Nenhum documento localizado" }] }) };
+    };
     let sefinErro: string | null = null;
 
     const req = async (m: string, c: string, corpo?: unknown) => {
@@ -71,7 +86,9 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
           chave: CHAVE_CIFRA,
           transporte: sefaz.t,
           transporteAdn: async (url) =>
-            url.endsWith("/convenio")
+            url.includes("/DFe/")
+              ? dfeAdn(url)
+              : url.endsWith("/convenio")
               ? { status: 200, corpo: JSON.stringify({ parametrosConvenio: { aderenteAmbienteNacional: 1, aderenteEmissorNacional: 1 } }) }
               : { status: 200, corpo: JSON.stringify({ aliquotas: { [url.split("/")[5]!]: [{ Incidencia: "SIM", Aliq: 3.5, DtIni: "2025-12-31T00:00:00" }] } }) },
           transporteNfse: async (url, corpo) => {
@@ -405,6 +422,17 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("POST", `/v1/vendas/${soServico}/nfce`)).json.erro).toBe("venda_so_servico");
       const soProduto = await vender([{ produto_id: refri }], 550);
       expect((await req("POST", "/v1/nfse", { venda_id: soProduto })).json.erro).toBe("venda_sem_servico");
+    });
+
+    it("NFS-e recebidas: lê a distribuição do ADN do último NSU em diante e marca o cancelamento", async () => {
+      const r = await req("POST", "/v1/nfse/recebidas/sincronizar", {});
+      expect(r.json, JSON.stringify(r.json)).toEqual({ novos: 2, ultimo_nsu: 2 });
+      expect(dfeUrls[0]).toContain("/DFe/0?cnpjConsulta=65505647000110");
+      const l = (await req("GET", "/v1/nfse/recebidas?papel=tomada")).json;
+      expect(l).toHaveLength(1);
+      expect(l[0]).toMatchObject({ numero: "77", prestador_nome: "Contabilidade Silva", valor: 35000, papel: "tomada", cancelada: true });
+      expect((await req("POST", "/v1/nfse/recebidas/sincronizar", {})).json).toEqual({ novos: 0, ultimo_nsu: 2 });
+      expect(dfeUrls.at(-1)).toContain("/DFe/2?");
     });
 
     it("cancela a nota autorizada", async () => {

@@ -135,8 +135,65 @@ interface EntradaDetalhe {
   itens: { n: number; codigo: string; descricao: string; unidade: string; quantidade: number; vProd: number; vDesc: number }[];
 }
 
+interface NfseRecebida {
+  id: string;
+  numero: string | null;
+  prestador_nome: string | null;
+  prestador_doc: string | null;
+  emissao: string | null;
+  valor: number;
+  descricao: string | null;
+  cancelada: boolean;
+}
+
+/** NFS-e em que a loja é a tomadora, lidas da distribuição do Ambiente de Dados Nacional. */
+function ServicosTomados() {
+  const qc = useQueryClient();
+  const lista = useQuery({ queryKey: ["nfse-recebidas"], queryFn: () => api<NfseRecebida[]>("GET", "/v1/nfse/recebidas?papel=tomada") });
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const buscar = useMutation({
+    mutationFn: () => api<{ novos: number }>("POST", "/v1/nfse/recebidas/sincronizar", {}),
+    onSuccess: (r) => {
+      setMsg({ tipo: "ok", texto: r.novos ? `${r.novos} documento(s) novo(s) do Ambiente Nacional.` : "Nada novo no Ambiente Nacional." });
+      void qc.invalidateQueries({ queryKey: ["nfse-recebidas"] });
+    },
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível buscar." }),
+  });
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[15px] text-zinc-500">Notas de serviço que outras empresas emitiram para a sua (contador, manutenção, aluguel de sistema).</p>
+        <Botao variante="secundario" carregando={buscar.isPending} onClick={() => (setMsg(null), buscar.mutate())}>
+          Buscar no Ambiente Nacional
+        </Botao>
+      </div>
+      {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+      {(lista.data ?? []).map((x) => (
+        <div key={x.id} className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-5 py-4">
+          <div className="min-w-0">
+            <div className="truncate font-medium">
+              {x.prestador_nome ?? x.prestador_doc ?? "Prestador"} <span className="text-zinc-400">· NFS-e nº {x.numero}</span>
+            </div>
+            <div className="truncate text-sm text-zinc-500">
+              {x.emissao ? new Date(x.emissao).toLocaleDateString("pt-BR") : ""}
+              {x.descricao ? ` · ${x.descricao}` : ""}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            {x.cancelada && <Selo tom="alerta">Cancelada</Selo>}
+            <span className={cn("w-28 text-right font-semibold tabular-nums", x.cancelada && "text-zinc-400 line-through")}>{reais(x.valor)}</span>
+          </div>
+        </div>
+      ))}
+      {lista.isSuccess && lista.data.length === 0 && <Vazio>Nenhuma nota de serviço recebida ainda. Clique em buscar.</Vazio>}
+      {lista.isError && <Aviso>{lista.error instanceof ErroApi ? lista.error.message : "Falha ao carregar."}</Aviso>}
+    </div>
+  );
+}
+
 export function ComprasRecebidas({ abas }: { abas: { caminho: string; nome: string }[] }) {
-  const lista = useQuery({ queryKey: ["entradas"], queryFn: () => api<EntradaLista[]>("GET", "/v1/entradas") });
+  const [tipo, setTipo] = useState<"mercadorias" | "servicos">("mercadorias");
+  const lista = useQuery({ queryKey: ["entradas"], queryFn: () => api<EntradaLista[]>("GET", "/v1/entradas"), enabled: tipo === "mercadorias" });
   const [aberta, setAberta] = useState<string | null>(null);
   const det = useQuery({ queryKey: ["entrada", aberta], queryFn: () => api<EntradaDetalhe>("GET", `/v1/entradas/${aberta}`), enabled: !!aberta });
   const [devolvendo, setDevolvendo] = useState(false);
@@ -152,7 +209,20 @@ export function ComprasRecebidas({ abas }: { abas: { caminho: string; nome: stri
     <>
       <Titulo titulo="Notas fiscais" descricao="Notas de compra lançadas pelo XML. Daqui sai a devolução ao fornecedor." />
       <Abas abas={abas} atual="/notas/compras" />
-      <div className="flex flex-col gap-3">
+      <div className="mb-6 flex gap-1 rounded-xl bg-zinc-100 p-1 sm:w-fit">
+        {(
+          [
+            ["mercadorias", "Mercadorias (NF-e)"],
+            ["servicos", "Serviços (NFS-e)"],
+          ] as const
+        ).map(([v, nome]) => (
+          <button key={v} onClick={() => setTipo(v)} className={cn("rounded-lg px-5 py-2 text-sm font-medium transition-all", tipo === v ? "bg-white shadow-sm" : "text-zinc-600")}>
+            {nome}
+          </button>
+        ))}
+      </div>
+      {tipo === "servicos" && <ServicosTomados />}
+      <div className={cn("flex flex-col gap-3", tipo !== "mercadorias" && "hidden")}>
         {(lista.data ?? []).map((x) => (
           <Linha key={x.id} aoClicar={() => (setMsg(null), setDevolvendo(false), setAberta(x.id))}>
             <div className="min-w-0">

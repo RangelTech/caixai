@@ -134,3 +134,30 @@ describe("parâmetros municipais (ADN)", () => {
     expect(await consultarAliquotaIss({ cMun: "3550308", cTribNac: "010101", competencia: "2026-11-26", cert, transporte: async () => ({ status: 404, corpo: "" }) })).toBeNull();
   });
 });
+
+describe("distribuição de DF-e da NFS-e (ADN)", () => {
+  const nfse = `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS${"5208707".padEnd(50, "2")}"><nNFSe>42</nNFSe><dhProc>2026-11-20T10:00:00-03:00</dhProc><emit><CNPJ>11222333000181</CNPJ><xNome>Contabilidade Silva</xNome></emit><valores><vLiq>350.00</vLiq></valores><DPS><infDPS><toma><CNPJ>65505647000110</CNPJ><xNome>Rangel</xNome></toma><serv><cServ><xDescServ>Honorarios contabeis</xDescServ></cServ></serv></infDPS></DPS></infNFSe></NFSe>`;
+  it("lê o lote (gzip base64), ordena por NSU e manda cnpjConsulta", async () => {
+    const { consultarDfeNfse, resumoNfse } = await import("../src/index.js");
+    const { gzipSync } = await import("node:zlib");
+    const urls: string[] = [];
+    const r = await consultarDfeNfse({
+      ambiente: 2, cnpj: "65505647000110", ultimoNsu: 7, cert: { pfx: Buffer.alloc(0), senha: "" },
+      transporte: async (url) => (urls.push(url), { status: 200, corpo: JSON.stringify({ StatusProcessamento: "DOCUMENTOS_LOCALIZADOS", LoteDFe: [
+        { NSU: 9, TipoDocumento: "EVENTO", TipoEvento: "CANCELAMENTO", ChaveAcesso: "x", ArquivoXml: gzipSync("<evento/>").toString("base64") },
+        { NSU: 8, TipoDocumento: "NFSE", ChaveAcesso: "5208707".padEnd(50, "2"), ArquivoXml: gzipSync(nfse).toString("base64"), DataHoraGeracao: "2026-11-20T10:00:01" },
+      ] }) }),
+    });
+    expect(urls[0]).toBe("https://adn.producaorestrita.nfse.gov.br/contribuintes/DFe/7?cnpjConsulta=65505647000110&lote=true");
+    expect(r.documentos.map((d) => d.nsu)).toEqual([8, 9]);
+    expect(r.documentos[1]).toMatchObject({ tipo: "EVENTO", tipoEvento: "CANCELAMENTO", xml: "<evento/>" });
+    expect(resumoNfse(r.documentos[0]!.xml)).toEqual({ chave: "5208707".padEnd(50, "2"), numero: "42", prestadorDoc: "11222333000181", prestadorNome: "Contabilidade Silva", tomadorDoc: "65505647000110", emissao: "2026-11-20T10:00:00-03:00", valor: 35000, descricao: "Honorarios contabeis" });
+  });
+  it("sem documento novo (E2220, medido na produção restrita) é lista vazia; rejeição lança", async () => {
+    const { consultarDfeNfse } = await import("../src/index.js");
+    const cert = { pfx: Buffer.alloc(0), senha: "" };
+    const vazio = await consultarDfeNfse({ ambiente: 2, cnpj: "1", ultimoNsu: 0, cert, transporte: async () => ({ status: 404, corpo: JSON.stringify({ StatusProcessamento: "NENHUM_DOCUMENTO_LOCALIZADO", Erros: [{ Codigo: "E2220", Descricao: "Nenhum documento localizado" }] }) }) });
+    expect(vazio.documentos).toEqual([]);
+    await expect(consultarDfeNfse({ ambiente: 2, cnpj: "1", ultimoNsu: 0, cert, transporte: async () => ({ status: 400, corpo: JSON.stringify({ StatusProcessamento: "REJEICAO", Erros: [] }) }) })).rejects.toThrow(/rejeitou/);
+  });
+});

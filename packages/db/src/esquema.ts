@@ -315,6 +315,8 @@ export const ESQUEMA = {
       cnbs_padrao: c.textoNulo, aliq_iss_bp: c.inteiroNulo, ptottribsn_bp: c.inteiroNulo,
       /** Reforma: tpRegimeIBSCBS da NF-e (1 = Simples com opção pelo regime regular do IBS/CBS; 2 a 4 = regime normal com opção pendente pelo Simples). */
       tp_regime_ibscbs: c.inteiroNulo,
+      /** Último NSU lido da distribuição de DF-e da NFS-e (ADN). */
+      ult_nsu_nfse: { tipo: "inteiro", padrao: 0 },
     },
     unicos: [["tenant_id", "loja_id"]],
   },
@@ -340,6 +342,18 @@ export const ESQUEMA = {
       protocolo: c.textoNulo, texto: c.textoNulo, xml: c.textoNulo, usuario_id: c.uuid, momento: c.momento,
     },
     indices: [["nota_id"]],
+  },
+  nfse_recebida: {
+    // documentos da distribuição do ADN em que a empresa aparece (NFS-e tomada, eventos); só na nuvem
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nsu: c.inteiro, tipo: c.texto, tipo_evento: c.textoNulo, chave: c.textoNulo,
+      numero: c.textoNulo, prestador_doc: c.textoNulo, prestador_nome: c.textoNulo, tomador_doc: c.textoNulo, emissao: c.textoNulo,
+      valor: c.inteiro, descricao: c.textoNulo, cancelada: c.nao, xml: c.texto, momento: c.momento,
+    },
+    unicos: [["tenant_id", "loja_id", "nsu"]],
+    indices: [["tenant_id", "loja_id", "momento"], ["chave"]],
   },
   entrada_nota: {
     // NF-e de compra importada pelo XML: conferindo → lancada (estoque, custo e contas a pagar)

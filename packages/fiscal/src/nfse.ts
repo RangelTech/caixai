@@ -365,3 +365,67 @@ export async function consultarConvenio(o: { cMun: string; cert: Pick<Certificad
   const p = j.parametrosConvenio;
   return { aderenteAmbienteNacional: p?.aderenteAmbienteNacional === 1, aderenteEmissorNacional: p?.aderenteEmissorNacional === 1, mensagem: j.mensagem ?? null };
 }
+
+// ---------------- distribuição de DF-e (ADN): NFS-e e eventos em que a empresa aparece ----------------
+
+/** Distribuição do Ambiente de Dados Nacional (exige cnpjConsulta; sem ele a produção restrita rejeita sem dizer o motivo). */
+export const URL_ADN_CONTRIBUINTES = {
+  producao: "https://adn.nfse.gov.br/contribuintes",
+  homologacao: "https://adn.producaorestrita.nfse.gov.br/contribuintes",
+} as const;
+
+export interface DfeNfse {
+  nsu: number;
+  /** NFSE, EVENTO, DPS, PEDIDO_REGISTRO_EVENTO ou CNC. */
+  tipo: string;
+  tipoEvento: string | null;
+  chave: string | null;
+  geradoEm: string | null;
+  xml: string;
+}
+
+/** Resumo de uma NFS-e lida do XML (para a lista de notas recebidas). */
+export function resumoNfse(xml: string) {
+  const inf = /<infNFSe[\s>][\s\S]*<\/infNFSe>/.exec(xml)?.[0] ?? xml;
+  const tag = (t: string, de = inf) => new RegExp(`<${t}>([^<]*)</${t}>`).exec(de)?.[1] ?? null;
+  const emit = /<emit>[\s\S]*?<\/emit>/.exec(inf)?.[0] ?? "";
+  const toma = /<toma>[\s\S]*?<\/toma>/.exec(inf)?.[0] ?? "";
+  const valor = tag("vLiq") ?? tag("vServ");
+  return {
+    chave: /Id="NFS(\d{50})"/.exec(inf)?.[1] ?? null,
+    numero: tag("nNFSe"),
+    prestadorDoc: tag("CNPJ", emit) ?? tag("CPF", emit),
+    prestadorNome: tag("xNome", emit),
+    tomadorDoc: tag("CNPJ", toma) ?? tag("CPF", toma),
+    emissao: tag("dhProc") ?? tag("dhEmi"),
+    valor: valor ? Math.round(Number(valor) * 100) : 0,
+    descricao: tag("xDescServ"),
+  };
+}
+
+/** Documentos a partir do NSU informado (exclusive). Sem documento novo devolve lista vazia (E2220). */
+export async function consultarDfeNfse(o: { ambiente: 1 | 2; cnpj: string; ultimoNsu: number; cert: Pick<CertificadoA1, "pfx" | "senha">; transporte?: TransporteGet }): Promise<{ documentos: DfeNfse[]; erros: { codigo: string; descricao: string }[] }> {
+  const base = o.ambiente === 1 ? URL_ADN_CONTRIBUINTES.producao : URL_ADN_CONTRIBUINTES.homologacao;
+  const r = await (o.transporte ?? transporteGetHttps)(`${base}/DFe/${o.ultimoNsu}?cnpjConsulta=${o.cnpj}&lote=true`, o.cert);
+  let j: { StatusProcessamento?: string; LoteDFe?: { NSU?: number; ChaveAcesso?: string; TipoDocumento?: string; TipoEvento?: string; ArquivoXml?: string; DataHoraGeracao?: string }[] | null; Erros?: { Codigo?: string; Descricao?: string }[] | null } = {};
+  try {
+    j = JSON.parse(r.corpo || "{}");
+  } catch {
+    throw new ErroNfse(`ADN respondeu ${r.status} sem JSON`);
+  }
+  const erros = (j.Erros ?? []).map((e) => ({ codigo: e.Codigo ?? "", descricao: e.Descricao ?? "" }));
+  if (j.StatusProcessamento === "NENHUM_DOCUMENTO_LOCALIZADO" || erros.some((e) => e.codigo === "E2220")) return { documentos: [], erros: [] };
+  if (r.status >= 400 || j.StatusProcessamento === "REJEICAO") throw new ErroNfse(erros.map((e) => `${e.codigo} ${e.descricao}`).join("; ") || `ADN rejeitou a consulta (${r.status})`);
+  const documentos = (j.LoteDFe ?? [])
+    .filter((d) => d.NSU != null && d.ArquivoXml)
+    .map((d) => ({
+      nsu: Number(d.NSU),
+      tipo: d.TipoDocumento ?? "NENHUM",
+      tipoEvento: d.TipoEvento ?? null,
+      chave: d.ChaveAcesso ?? null,
+      geradoEm: d.DataHoraGeracao ?? null,
+      xml: gunzipSync(Buffer.from(d.ArquivoXml!, "base64")).toString("utf8"),
+    }))
+    .sort((a, b) => a.nsu - b.nsu);
+  return { documentos, erros };
+}
