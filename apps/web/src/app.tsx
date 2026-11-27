@@ -87,7 +87,9 @@ function Raiz() {
     ir("/");
   }, [qc]);
 
-  useEffect(() => quandoSessaoExpirar(() => (token.gravar(null), setTem(false))), []);
+  useEffect(() => {
+    quandoSessaoExpirar(() => (token.gravar(null), setTem(false)));
+  }, []);
 
   const eu = useQuery({ queryKey: ["eu"], queryFn: () => api<Eu>("GET", "/v1/eu"), enabled: tem, retry: false });
   const ctx = useMemo(() => (eu.data ? { eu: eu.data, sair, instalado } : null), [eu.data, sair, instalado]);

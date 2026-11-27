@@ -14,7 +14,9 @@ export function Empresa() {
   const { eu } = useSessao();
   const qc = useQueryClient();
   const [nome, setNome] = useState(eu.empresa.nome);
-  useEffect(() => setNome(eu.empresa.nome), [eu.empresa.nome]);
+  useEffect(() => {
+    setNome(eu.empresa.nome);
+  }, [eu.empresa.nome]);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const lojas = useQuery({ queryKey: ["lojas"], queryFn: () => api<LojaApi[]>("GET", "/v1/lojas") });
   const [edicao, setEdicao] = useState<Rascunho | null>(null);

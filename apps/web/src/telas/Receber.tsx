@@ -46,7 +46,9 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
   const [valor, setValor] = useState<number | null>(null);
   const [feito, setFeito] = useState<null | { recebido: number; saldo_restante: number; troco: number }>(null);
   const [erro, setErro] = useState<string | null>(null);
-  useEffect(() => setValor(devido || null), [devido]);
+  useEffect(() => {
+    setValor(devido || null);
+  }, [devido]);
 
   const receber = useMutation({
     mutationFn: () => {

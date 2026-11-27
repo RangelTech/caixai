@@ -40,7 +40,10 @@ export function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversaId]);
 
-  useEffect(() => fim.current?.scrollIntoView({ block: "end" }), [msgs]);
+  // corpo em bloco: no Chrome/Edge novo scrollIntoView devolve uma Promise, e efeito que devolve algo que não é função quebra o React
+  useEffect(() => {
+    fim.current?.scrollIntoView({ block: "end" });
+  }, [msgs]);
 
   async function enviar(pergunta: string) {
     const p = pergunta.trim();

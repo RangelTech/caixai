@@ -211,7 +211,9 @@ export function Pagamento({ total, cliente, formaInicial, aoConfirmar, aoFechar,
   const temCrediario = pags.some((p) => p.forma === "crediario");
   const refValor = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setValor(falta || null), [falta]);
+  useEffect(() => {
+    setValor(falta || null);
+  }, [falta]);
   useEffect(() => {
     refValor.current?.querySelector("input")?.focus();
   }, [forma, pags.length]);

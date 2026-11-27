@@ -35,7 +35,9 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
   const ativo = (c: string) => caminho === c || caminho.startsWith(`${c}/`);
   const [menuAberto, setMenuAberto] = useState(false);
   // no celular o menu é uma gaveta: fecha ao trocar de tela
-  useEffect(() => setMenuAberto(false), [caminho]);
+  useEffect(() => {
+    setMenuAberto(false);
+  }, [caminho]);
 
   return (
     <div className="flex min-h-full flex-col md:flex-row">
