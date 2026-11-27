@@ -26,6 +26,9 @@ import { Aviso } from "./ui/base";
 import { ProvedorIa } from "./ia/contexto";
 import { TelaIa } from "./ia/TelaIa";
 import { ProvedoresIa } from "./ia/Provedores";
+import { CardapioMesa } from "./food/Cardapio";
+import { Cozinha } from "./food/Cozinha";
+import { Garcom } from "./food/Garcom";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -95,6 +98,8 @@ function Raiz() {
   const eu = useQuery({ queryKey: ["eu"], queryFn: () => api<Eu>("GET", "/v1/eu"), enabled: tem, retry: false });
   const ctx = useMemo(() => (eu.data ? { eu: eu.data, sair, instalado } : null), [eu.data, sair, instalado]);
 
+  // cardápio do QR da mesa: público, sem login (o cliente do restaurante)
+  if (caminho.startsWith("/m/")) return <CardapioMesa token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   if (local.isLoading) return null;
   if (instalado && !local.data?.ativado) return <AtivarComputador aoAtivar={() => void local.refetch()} />;
   if (!tem || eu.isError) {
@@ -137,6 +142,8 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/perifericos")) return <Perifericos />;
   if (caminho.startsWith("/vendas")) return <Vendas />;
   if (caminho.startsWith("/pedidos")) return <Pedidos empresa={empresa} />;
+  if (caminho.startsWith("/mesas")) return <Garcom />;
+  if (caminho.startsWith("/cozinha")) return <Cozinha />;
   if (caminho.startsWith("/receber")) return <Receber />;
   if (caminho.startsWith("/pagar")) return <Pagar />;
   if (caminho.startsWith("/fluxo")) return <Fluxo />;

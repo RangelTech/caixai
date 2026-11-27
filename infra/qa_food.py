@@ -1,0 +1,162 @@
+"""QA visual da food: cardápio do QR no celular (pede, chama garçom, pede conta), garçom no tablet (mesas, lançar, entregar,
+fechar conta), cozinha (avançar pedido) e folha de QR. Nuvem dev em :8099 com PGlite novo; Edge headless via CDP."""
+import base64, json, os, secrets, subprocess, sys, tempfile, time, urllib.request
+import websocket
+
+S = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(S)
+B = "http://127.0.0.1:8099"
+SAIDA = sys.argv[1] if len(sys.argv) > 1 else os.path.join(tempfile.gettempdir(), "caixai_qa_food")
+os.makedirs(SAIDA, exist_ok=True)
+falhas = []
+
+
+def checar(cond, texto):
+    print(("OK   " if cond else "FALHA"), texto)
+    if not cond:
+        falhas.append(texto)
+
+
+def http(m, c, corpo=None, tk=None):
+    r = urllib.request.Request(B + c, method=m, data=json.dumps(corpo).encode() if corpo is not None else None, headers={"content-type": "application/json", **({"authorization": "Bearer " + tk} if tk else {})})
+    try:
+        return json.loads(urllib.request.urlopen(r, timeout=60).read() or b"null")
+    except urllib.error.HTTPError as e:
+        return {"erro_http": e.code, **json.loads(e.read() or b"{}")}
+
+
+env = {**os.environ, "CAIXAI_PGLITE": os.path.join(SAIDA, f"pg_{int(time.time())}"), "CAIXAI_PORTA": "8099", "CAIXAI_CHAVE_FISCAL": secrets.token_hex(32), "CAIXAI_WEB": os.path.join(REPO, "apps", "web", "dist")}
+for k in ("CAIXAI_IA_URL", "CAIXAI_ROTEADOR_URL"):
+    env.pop(k, None)
+nuvem = subprocess.Popen(["node", os.path.join(REPO, "apps", "api", "dist", "main.js")], cwd=os.path.join(REPO, "apps", "api"), env=env, stdout=open(os.path.join(SAIDA, "nuvem.log"), "w"), stderr=subprocess.STDOUT)
+edge = None
+try:
+    for _ in range(80):
+        try:
+            urllib.request.urlopen(B + "/v1/saude"); break
+        except Exception:
+            time.sleep(0.5)
+    tk = http("POST", "/v1/empresas", {"empresa": "Bar do Zé", "nome": "Zé", "email": "ze@bar.com", "senha": "senha-forte-1"})["token"]
+    cats = {n: http("POST", "/v1/categorias", {"nome": n}, tk)["id"] for n in ["Bebidas", "Lanches", "Porções"]}
+    prods = [("Chopp 300ml", 1200, "Bebidas", "bar"), ("Caipirinha", 1800, "Bebidas", "bar"), ("Água 500ml", 500, "Bebidas", None), ("Refrigerante lata", 700, "Bebidas", None),
+             ("X-Burguer", 3200, "Lanches", "cozinha"), ("X-Salada", 3400, "Lanches", "cozinha"), ("Batata frita", 2900, "Porções", "cozinha"), ("Calabresa acebolada", 3900, "Porções", "cozinha")]
+    for d, p, c, s in prods:
+        http("POST", "/v1/produtos", {"descricao": d, "preco": p, "categoria_id": cats[c], "setor": s, "controla_estoque": False}, tk)
+    checar(http("POST", "/v1/mesas", {"de": 1, "ate": 12, "area": "Salão"}, tk).get("criadas") == 12, "12 mesas criadas")
+    mesas = http("GET", "/v1/mesas", None, tk)
+    qr3 = mesas[2]["token_qr"]
+
+    EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+    edge = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9449", "--window-size=1366,900", "--hide-scrollbars", f"--user-data-dir={os.path.join(SAIDA, 'edge')}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(50):
+        try:
+            pagina = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9449/json").read()) if t["type"] == "page"); break
+        except Exception:
+            time.sleep(0.2)
+    ws = websocket.create_connection(pagina["webSocketDebuggerUrl"], timeout=60)
+    n = [0]
+    erros = []
+
+    def cdp(m, **p):
+        n[0] += 1
+        ws.send(json.dumps({"id": n[0], "method": m, "params": p}))
+        while True:
+            x = json.loads(ws.recv())
+            if x.get("method") == "Runtime.exceptionThrown":
+                erros.append(x["params"]["exceptionDetails"].get("exception", {}).get("description", "?")[:200])
+            if x.get("id") == n[0]:
+                return x.get("result", x)
+
+    def js(e):
+        return cdp("Runtime.evaluate", expression=e, awaitPromise=True, returnByValue=True).get("result", {}).get("value")
+
+    def foto(nome):
+        arq = os.path.join(SAIDA, f"food_{nome}.png")
+        open(arq, "wb").write(base64.b64decode(cdp("Page.captureScreenshot", format="png")["data"]))
+        print("print", arq)
+
+    def clicar(texto, contem=False):
+        cond = f"b.textContent.includes({json.dumps(texto)})" if contem else f"b.textContent.trim().startsWith({json.dumps(texto)})"
+        return js(f"(()=>{{const b=[...document.querySelectorAll('button,a')].find(b=>{cond});if(b){{b.click();return true}}return false}})()")
+
+    def rotulo(label):
+        return js(f"(()=>{{const b=document.querySelector('[aria-label={json.dumps(label)}]');if(b){{b.click();return true}}return false}})()")
+
+    def tela(largura, altura, movel):
+        cdp("Emulation.setDeviceMetricsOverride", width=largura, height=altura, deviceScaleFactor=1, mobile=movel)
+
+    cdp("Page.enable"); cdp("Runtime.enable"); cdp("Network.enable"); cdp("Network.setCacheDisabled", cacheDisabled=True)
+
+    # ---------- cliente no celular: QR da mesa 3 ----------
+    tela(390, 844, True)
+    cdp("Page.navigate", url=f"{B}/?c=1#/m/{qr3}"); time.sleep(4)
+    foto("1_cardapio_celular")
+    checar(bool(js("document.body.innerText.toLowerCase().includes('mesa') && document.body.innerText.includes('Chopp 300ml')")), "cardápio do QR abre sem login, com a mesa e os produtos")
+    checar(rotulo("Adicionar Chopp 300ml") and rotulo("Mais um Chopp 300ml") and rotulo("Adicionar X-Burguer"), "adiciona 2 chopps e 1 X-Burguer com toque")
+    time.sleep(0.5)
+    checar(bool(js("document.body.innerText.includes('Ver pedido · 3 itens')")), "barra mostra 3 itens")
+    clicar("Ver pedido", True); time.sleep(1)
+    js("""(()=>{const i=document.querySelector('input[aria-label="Observação de X-Burguer"]');const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;s.call(i,'sem cebola');i.dispatchEvent(new Event('input',{bubbles:true}))})()""")
+    time.sleep(0.4); foto("2_sacola_celular")
+    clicar("Enviar pedido"); time.sleep(2.5)
+    foto("3_conta_celular")
+    checar(bool(js("document.body.innerText.includes('Pedido enviado')")), "pedido enviado e aparece na conta")
+    clicar("Chamar garçom", True); time.sleep(1.5)
+    checar(bool(js("document.body.innerText.includes('Chamamos o garçom')")), "chamar garçom")
+
+    # ---------- garçom no tablet ----------
+    tela(1024, 1366, True)
+    cdp("Page.navigate", url=f"{B}/?c=2#/"); time.sleep(2)
+    js(f"localStorage.setItem('caixai.token', {json.dumps(tk)})")
+    cdp("Page.navigate", url=f"{B}/?c=3#/mesas"); time.sleep(4)
+    foto("4_garcom_mesas_tablet")
+    checar(bool(js("document.body.innerText.includes('Chamando: mesa 3')")), "garçom vê a mesa 3 chamando")
+    rotulo("Mesa 3"); time.sleep(2.5)
+    foto("5_garcom_mesa3")
+    checar(bool(js("document.body.innerText.includes('sem cebola') && document.body.innerText.includes('pelo QR')")), "garçom vê o pedido do QR com a observação")
+    clicar("Chamou o garçom", True); time.sleep(2)
+    checar(not js("document.body.innerText.includes('Chamou o garçom')"), "chamado some da mesa depois de atendido")
+    clicar("Lançar", True); time.sleep(2)
+    checar(rotulo("Adicionar Batata frita") and rotulo("Adicionar Água 500ml"), "garçom lança batata e água")
+    clicar("Revisar", True); time.sleep(1)
+    clicar("Mandar para a produção", True); time.sleep(2.5)
+    foto("6_garcom_lancado")
+    checar(bool(js("document.body.innerText.includes('Enviado para a produção') && document.body.innerText.includes('Batata frita')")), "itens do garçom entram na comanda")
+
+    # ---------- cozinha ----------
+    tela(1366, 900, False)
+    cdp("Page.navigate", url=f"{B}/?c=4#/cozinha"); time.sleep(4)
+    foto("7_cozinha")
+    checar(bool(js("document.body.innerText.includes('X-Burguer') && document.body.innerText.includes('sem cebola') && document.body.innerText.includes('Batata frita')")), "cozinha vê os pedidos com observação")
+    for _ in range(2):
+        js("[...document.querySelectorAll('main button')].find(b=>b.textContent.includes('X-Burguer'))?.click()"); time.sleep(1.5)
+    foto("8_cozinha_pronto")
+    checar(bool(js("(()=>{const s=[...document.querySelectorAll('section')].find(x=>x.querySelector('h2')?.textContent.startsWith('Pronto'));return !!s && s.innerText.includes('X-Burguer')})()")), "X-Burguer avançou até Pronto")
+
+    # ---------- garçom entrega e fecha ----------
+    tela(1024, 1366, True)
+    cdp("Page.navigate", url=f"{B}/?c=5#/mesas"); time.sleep(3.5)
+    rotulo("Mesa 3"); time.sleep(2.5)
+    checar(bool(js("document.body.innerText.includes('Prontos para levar')")), "garçom vê o que está pronto")
+    clicar("1× X-Burguer", True); time.sleep(1.5)
+    clicar("Fechar conta", True); time.sleep(1.5)
+    foto("9_fechar_conta")
+    clicar("Pix"); time.sleep(3)
+    foto("10_mesas_depois")
+    checar(bool(js("document.body.innerText.includes('Toque na mesa')")) and http("GET", "/v1/mesas", None, tk)[2]["situacao"] == "livre", "conta fechada em Pix e mesa 3 livre")
+    vendas = http("GET", "/v1/vendas?de=0&ate=9999999999999", None, tk)
+    checar(isinstance(vendas, list) and len(vendas) == 1, f"virou 1 venda ({str(vendas)[:120]})")
+
+    # ---------- QR para imprimir ----------
+    tela(1366, 900, False)
+    cdp("Page.navigate", url=f"{B}/?c=6#/mesas"); time.sleep(3)
+    clicar("QR das mesas"); time.sleep(3)
+    foto("11_qr_mesas")
+    checar(bool(js("document.querySelectorAll('[role=img] svg').length >= 12")), "12 QR Codes desenhados")
+    checar(not erros, f"sem erro de JavaScript {erros[:2]}")
+    ws.close()
+finally:
+    if edge:
+        edge.kill()
+    nuvem.kill()
+print("FALHAS:", falhas if falhas else "nenhuma")
