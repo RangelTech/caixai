@@ -16,6 +16,7 @@ import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFood } from "./rotas/food.js";
 import { registrarOs } from "./rotas/os.js";
 import { registrarRelatorios } from "./rotas/relatorios.js";
+import { registrarPagamentos, type OpcoesPagamentos } from "./rotas/pagamentos.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
@@ -51,6 +52,8 @@ export interface OpcoesApp {
   fiscal?: OpcoesFiscal;
   /** Modelo de IA (Hermes dos produtos na nuvem). Sem ele, /v1/ia/perguntar responde 503. */
   ia?: ModeloIa;
+  /** Mercado Pago com a conta do cliente (sem isto: modo simulado). */
+  pagamentos?: OpcoesPagamentos;
   /** Links dos instaladores do app desktop (publicados pelo CI). */
   downloads?: { versao?: string; windows?: string; mac?: string; linux?: string };
   /** IA por empresa no 9Router multi-tenant (spec 67 §22.5); tem preferência sobre `ia`. A chave cifra a chave de consumo. */
@@ -592,6 +595,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarFood(ctx);
   registrarOs(ctx);
   registrarRelatorios(ctx);
+  registrarPagamentos(ctx, o.pagamentos ?? null);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta

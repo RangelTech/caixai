@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { api } from "../api";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { CampoDinheiro, lerQuantidade, reais } from "../ui/numeros";
+import { CobrancaNaTela } from "../ui/Pix";
 import type { ProdutoCaixa } from "./carrinho";
 
 export function Modal({ titulo, aoFechar, children, largura = "md" }: { titulo: string; aoFechar: () => void; children: ReactNode; largura?: "md" | "lg" }) {
@@ -210,6 +211,7 @@ export function Pagamento({ total, cliente, formaInicial, aoConfirmar, aoFechar,
   const troco = Math.max(pago - total, 0);
   const temCrediario = pags.some((p) => p.forma === "crediario");
   const refValor = useRef<HTMLDivElement>(null);
+  const [pixNaTela, setPixNaTela] = useState<number | null>(null);
 
   useEffect(() => {
     setValor(falta || null);
@@ -236,6 +238,31 @@ export function Pagamento({ total, cliente, formaInicial, aoConfirmar, aoFechar,
     aoConfirmar({ pagamentos: pags, ...(temCrediario ? { crediario: { parcelas, primeiro_vencimento: vencimento } } : {}) });
   }
 
+  function abrirPix() {
+    setAviso(null);
+    const v = valor ?? 0;
+    if (v <= 0) return;
+    if (semDinheiro + v > total) return setAviso(`Pix não pode passar do que falta (${reais(falta)}).`);
+    setPixNaTela(v);
+  }
+
+  if (pixNaTela !== null)
+    return (
+      <Modal titulo="Pix na tela" aoFechar={() => setPixNaTela(null)}>
+        <CobrancaNaTela
+          pedido={{ tipo: "pix", valor: pixNaTela, descricao: "Venda no caixa", origem_tipo: "venda" }}
+          aoVoltar={() => setPixNaTela(null)}
+          aoPago={() => {
+            const novos = [...pags, { forma: "pix" as const, valor: pixNaTela }];
+            setPags(novos);
+            setPixNaTela(null);
+            // caiu tudo o que faltava: conclui a venda sozinho
+            if (novos.reduce((x, p) => x + p.valor, 0) >= total) aoConfirmar({ pagamentos: novos, ...(novos.some((p) => p.forma === "crediario") ? { crediario: { parcelas, primeiro_vencimento: vencimento } } : {}) });
+          }}
+        />
+      </Modal>
+    );
+
   return (
     <Modal titulo="Pagamento" aoFechar={aoFechar} largura="lg">
       <div
@@ -257,6 +284,11 @@ export function Pagamento({ total, cliente, formaInicial, aoConfirmar, aoFechar,
           <div ref={refValor} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), pago >= total ? finalizar() : lancar())}>
             <CampoDinheiro rotulo={`Valor em ${NOME_FORMA[forma].toLowerCase()}`} valor={valor} aoMudar={setValor} ajuda={forma === "dinheiro" ? "Digite o valor que o cliente entregou." : undefined} />
           </div>
+          {forma === "pix" && pago < total && (
+            <Botao variante="secundario" tamanho="lg" onClick={abrirPix}>
+              Mostrar QR do Pix na tela
+            </Botao>
+          )}
           {temCrediario && (
             <div className="grid grid-cols-2 gap-4">
               <Campo rotulo="Parcelas" type="number" min={1} max={12} value={parcelas} onChange={(e) => setParcelas(Math.min(12, Math.max(1, Number(e.target.value) || 1)))} />

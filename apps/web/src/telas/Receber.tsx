@@ -7,6 +7,7 @@ import { Aviso, Botao, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { CaixaBusca, Interruptor, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
+import { CobrancaNaTela } from "../ui/Pix";
 import { formatarTelefone } from "./Pessoas";
 
 export interface ClienteDevedor {
@@ -46,6 +47,8 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
   const [valor, setValor] = useState<number | null>(null);
   const [feito, setFeito] = useState<null | { recebido: number; saldo_restante: number; troco: number }>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [link, setLink] = useState<number | null>(null);
+  const [pagoPorLink, setPagoPorLink] = useState(false);
   useEffect(() => {
     setValor(devido || null);
   }, [devido]);
@@ -79,8 +82,23 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
     );
   }
 
+  if (link !== null)
+    return (
+      <CobrancaNaTela
+        pedido={{ tipo: "link", valor: link, descricao: `Parcelas de ${cliente.nome}`.slice(0, 200), origem_tipo: "titulo", cliente_id: cliente.cliente_id }}
+        aoVoltar={() => setLink(null)}
+        aoPago={() => {
+          setLink(null);
+          setPagoPorLink(true);
+          void qc.invalidateQueries({ queryKey: ["parcelas"] });
+          void qc.invalidateQueries({ queryKey: ["devedores"] });
+        }}
+      />
+    );
+
   return (
     <div className="flex flex-col gap-6">
+      {pagoPorLink && <Aviso tipo="ok">O cliente pagou pelo link. As parcelas já foram baixadas.</Aviso>}
       <div className="flex flex-col gap-2">
         {(parcelas.data ?? []).map((p) => (
           <div key={p.id} className={cn("flex items-center justify-between rounded-xl px-4 py-3 text-sm", p.situacao === "vencido" ? "bg-amber-50" : p.saldo === 0 ? "bg-zinc-50 text-zinc-400" : "bg-zinc-50")}>
@@ -119,6 +137,10 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
           <Botao tamanho="lg" disabled={!valor} carregando={receber.isPending} onClick={() => (setErro(null), receber.mutate())}>
             Receber {valor ? reais(forma === "dinheiro" ? Math.min(valor, devido) : valor) : ""}
           </Botao>
+          <Botao variante="secundario" tamanho="lg" disabled={!valor || (valor ?? 0) > devido} onClick={() => setLink(Math.min(valor ?? 0, devido))}>
+            Mandar link de pagamento
+          </Botao>
+          <p className="-mt-3 text-center text-xs text-zinc-400">O cliente paga com Pix, cartão ou boleto. Quando cair, as parcelas são baixadas sozinhas.</p>
         </>
       )}
     </div>

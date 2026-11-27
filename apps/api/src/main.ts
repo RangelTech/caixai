@@ -53,7 +53,9 @@ const downloads = {
   ...(process.env.CAIXAI_DOWNLOAD_MAC ? { mac: process.env.CAIXAI_DOWNLOAD_MAC } : {}),
   ...(process.env.CAIXAI_DOWNLOAD_LINUX ? { linux: process.env.CAIXAI_DOWNLOAD_LINUX } : {}),
 };
-const app = criarApp(armazem, { downloads, permiteCadastro: true, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
+// Mercado Pago: o token de cada loja fica cifrado com a chave do cofre; o aviso chega no endereço público da API
+const pagamentos = chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre) && process.env.CAIXAI_URL_PUBLICA ? { chave: Buffer.from(chaveCofre, "hex"), urlPublica: process.env.CAIXAI_URL_PUBLICA } : undefined;
+const app = criarApp(armazem, { ...(pagamentos ? { pagamentos } : {}), downloads, permiteCadastro: true, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? "../web/dist"));
 app.get("*", async (c, next) => {
   // caminho de API nunca vira tela: senão o navegador recebe o index.html no lugar de um 404

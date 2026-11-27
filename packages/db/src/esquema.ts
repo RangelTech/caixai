@@ -487,6 +487,32 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, os_id: c.uuid, criado_em: c.momento },
     unicos: [["token"]],
   },
+  config_pagamento: {
+    // conta do PRÓPRIO cliente no Mercado Pago (token cifrado); sem token = modo simulado (para testar)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, provedor: c.texto, token_cifrado: c.textoNulo, conta: c.textoNulo, ativo: c.sim },
+    unicos: [["tenant_id", "loja_id"]],
+  },
+  cobranca: {
+    // Pix na tela ou link de pagamento; pendente -> pago | cancelado | expirado
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, tipo: c.texto, modo: c.texto, valor: c.inteiro, descricao: c.texto, origem_tipo: c.textoNulo, origem_id: c.uuidNulo,
+      cliente_id: c.uuidNulo, status: c.texto, provedor_id: c.textoNulo, qr_code: c.textoNulo, qr_base64: c.textoNulo, link: c.textoNulo, token: c.texto,
+      pago_em: c.momentoNulo, usuario_id: c.uuid, momento: c.momento,
+    },
+    unicos: [["token"]],
+    indices: [["tenant_id", "loja_id", "status"], ["provedor_id"]],
+  },
+  cobranca_indice: {
+    // sem RLS: o aviso do Mercado Pago (webhook) acha a empresa pelo token da cobrança
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, cobranca_id: c.uuid, criado_em: c.momento },
+    unicos: [["token"]],
+  },
   mesa_qr_indice: {
     // sem RLS: o cardápio público acha a empresa e a mesa pelo token do QR antes de saber o tenant
     porTenant: false,
