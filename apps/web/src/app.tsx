@@ -32,6 +32,7 @@ import { Garcom } from "./food/Garcom";
 import { Totem } from "./food/Totem";
 import { Aparelhos } from "./telas/Aparelhos";
 import { OrcamentoOs, OrdensServico } from "./telas/Os";
+import { Relatorios } from "./telas/Relatorios";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -159,6 +160,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/mesas")) return <Garcom />;
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
   if (caminho.startsWith("/os")) return <OrdensServico />;
+  if (caminho.startsWith("/relatorios")) return <Relatorios />;
   if (caminho.startsWith("/cozinha")) return <Cozinha />;
   if (caminho.startsWith("/receber")) return <Receber />;
   if (caminho.startsWith("/pagar")) return <Pagar />;

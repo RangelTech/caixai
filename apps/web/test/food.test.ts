@@ -48,3 +48,14 @@ describe("OS na tela", () => {
     expect(linkWhatsApp(null, "a b")).toBe("https://wa.me/?text=a%20b");
   });
 });
+
+describe("relatórios na tela", () => {
+  it("períodos em Brasília e CSV para o Excel", async () => {
+    const { intervalo, paraCsv } = await import("../src/telas/Relatorios");
+    const agora = Date.UTC(2026, 10, 27, 15, 0); // 12h em Brasília
+    expect(intervalo("hoje", agora)).toEqual({ de: Date.UTC(2026, 10, 27, 3), ate: agora });
+    expect(intervalo("mes", agora).de).toBe(Date.UTC(2026, 10, 1, 3));
+    expect(intervalo("mes_passado", agora)).toEqual({ de: Date.UTC(2026, 9, 1, 3), ate: Date.UTC(2026, 10, 1, 3) - 1 });
+    expect(paraCsv(["a", "b"], [["x;y", 1], [null, 'diz "oi"']])).toBe('﻿a;b\r\n"x;y";1\r\n;"diz ""oi"""');
+  });
+});

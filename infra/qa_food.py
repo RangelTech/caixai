@@ -188,6 +188,16 @@ try:
     cdp("Page.navigate", url=f"{B}/?c=9#/aparelhos"); time.sleep(3.5)
     foto("17_aparelhos")
     checar(bool(js("document.body.innerText.includes('Celular do garçom') && document.body.innerText.includes('Totem de autoatendimento') && document.querySelectorAll('[role=img] svg').length >= 3")), "central de aparelhos com QR para abrir no celular")
+    # ---------- relatórios (com as vendas de verdade desta rodada) ----------
+    cdp("Page.navigate", url=f"{B}/?c=10#/relatorios"); time.sleep(3.5)
+    clicar("Hoje"); time.sleep(2)
+    foto("18_relatorios")
+    checar(bool(js("document.body.innerText.includes('Vendido') && document.body.innerText.includes('Ticket médio')")), "relatório de vendas com resumo")
+    clicar("Por produto"); time.sleep(2)
+    checar(bool(js("document.body.innerText.includes('X-Burguer')")), "vendas por produto")
+    clicar("Mais vendidos"); time.sleep(2)
+    foto("19_abc")
+    checar(bool(js("document.body.innerText.includes('Classe A')")), "curva ABC")
     checar(not erros, f"sem erro de JavaScript {erros[:2]}")
     ws.close()
 finally:
