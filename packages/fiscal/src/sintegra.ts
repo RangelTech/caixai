@@ -3,7 +3,7 @@
  * 10 e 11 (empresa), 50 (nota por CFOP e alíquota), 54 (itens), 75 (produtos) e 90 (totais).
  * Só NF-e modelo 55 entra (a NFC-e não vai para o Sintegra). Rascunho para o contador validar no programa da UF.
  */
-import { cfopEntrada, lerItens, type DocumentoEfd, type EmpresaEfd } from "./sped.js";
+import { cfopEntrada, lerItens, type DocumentoEfd, type InutilizadaFiscal, type EmpresaEfd } from "./sped.js";
 import { valorTag } from "./sefaz.js";
 
 const so = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "");
@@ -26,6 +26,7 @@ export interface EntradaSintegra {
   de: string;
   ate: string;
   documentos: DocumentoEfd[];
+  inutilizadas?: InutilizadaFiscal[];
 }
 
 export function gerarSintegra(e: EntradaSintegra): string {
@@ -99,6 +100,15 @@ export function gerarSintegra(e: EntradaSintegra): string {
       );
       r54++;
       if (!produtos.has(cod)) produtos.set(cod, { ncm: nosso?.ncm ?? it.ncm, descricao: nosso?.descricao ?? it.xProd, unidade: nosso?.unidade ?? it.un, aliq: it.pICMS });
+    }
+  }
+
+  // 50 da numeração inutilizada de NF-e (situação 4): do próprio emitente, valores zerados
+  for (const f of e.inutilizadas ?? []) {
+    if (f.modelo !== 55) continue;
+    for (let nn = f.inicio; nn <= f.fim; nn++) {
+      add(`50${num(emp.cnpj, 14)}${alfa(so(emp.ie) || "ISENTO", 14)}${data(f.data)}${alfa(emp.uf, 2)}55${alfa(String(f.serie), 3)}${num(nn, 6)}${num(0, 4)}P${num(0, 13)}${num(0, 13)}${num(0, 13)}${num(0, 13)}${num(0, 13)}${num(0, 4)}4`);
+      r50++;
     }
   }
 

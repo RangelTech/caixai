@@ -961,7 +961,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
             .where("pf.fornecedor_id", "in", fornecedores)
             .execute()
         : [];
-      return { l, cf, notas, entradas, casados };
+      const inutilizadas = await tx.selectFrom("inutilizacao").select(["modelo", "serie", "inicio", "fim", "momento"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "homologada").where("momento", ">=", ini).where("momento", "<=", fim).where("apagado_em", "is", null).orderBy("momento").execute();
+      return { l, cf, notas, entradas, casados, inutilizadas };
     });
     const endereco = JSON.parse(r.l.endereco_json!) as Endereco;
     const docs: DocumentoEfd[] = [
@@ -977,12 +978,13 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       }),
     ];
     const empresa = { nome: r.cf.razao_social ?? r.l.nome, fantasia: r.l.nome, cnpj: r.l.cnpj!, uf: endereco.uf, ie: r.l.ie ?? "", cMun: endereco.cMun, cep: endereco.cep, endereco: endereco.logradouro, numero: endereco.numero, complemento: endereco.complemento ?? null, bairro: endereco.bairro, fone: r.l.telefone };
-    return { r, mes, de: `${mes}-01`, ate: `${mes}-${String(ultimo).padStart(2, "0")}`, docs, empresa, endereco };
+    const inutilizadas = r.inutilizadas.map((x) => ({ modelo: (x.modelo === 65 ? 65 : 55) as 55 | 65, serie: x.serie, inicio: x.inicio, fim: x.fim, data: dhBrasilia(x.momento).slice(0, 10) }));
+    return { r, mes, de: `${mes}-01`, ate: `${mes}-${String(ultimo).padStart(2, "0")}`, docs, empresa, endereco, inutilizadas };
   }
 
   rota("GET", "/v1/fiscal/sped", { tela: "notas" }, async (c) => {
-    const { r, mes, de, ate, docs, empresa } = await documentosDoMes(c);
-    const texto = gerarEfd({ empresa, contador: r.cf.contador_json ? JSON.parse(r.cf.contador_json) : null, de, ate, documentos: docs });
+    const { r, mes, de, ate, docs, empresa, inutilizadas } = await documentosDoMes(c);
+    const texto = gerarEfd({ empresa, contador: r.cf.contador_json ? JSON.parse(r.cf.contador_json) : null, de, ate, documentos: docs, inutilizadas });
     return c.body(texto, 200, {
       "content-type": "text/plain; charset=utf-8",
       "content-disposition": `attachment; filename="EFD_${r.l.cnpj}_${mes}.txt"`,
@@ -992,9 +994,9 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
 
   // ================= Sintegra (Convênio 57/95) do mês =================
   rota("GET", "/v1/fiscal/sintegra", { tela: "notas" }, async (c) => {
-    const { r, mes, de, ate, docs, empresa, endereco } = await documentosDoMes(c);
+    const { r, mes, de, ate, docs, empresa, endereco, inutilizadas } = await documentosDoMes(c);
     const contador = r.cf.contador_json ? (JSON.parse(r.cf.contador_json) as { nome?: string }) : null;
-    const texto = gerarSintegra({ empresa: { ...empresa, municipio: endereco.municipio, contato: contador?.nome ?? null }, de, ate, documentos: docs });
+    const texto = gerarSintegra({ empresa: { ...empresa, municipio: endereco.municipio, contato: contador?.nome ?? null }, de, ate, documentos: docs, inutilizadas });
     return c.body(texto, 200, {
       "content-type": "text/plain; charset=utf-8",
       "content-disposition": `attachment; filename="SINTEGRA_${r.l.cnpj}_${mes}.txt"`,

@@ -67,3 +67,22 @@ describe("Sintegra", () => {
     expect(r90[0]!.at(-1)).toBe("1");
   });
 });
+
+describe("Sintegra: numeração inutilizada", () => {
+  it("registro 50 situação 4 para cada NF-e inutilizada (NFC-e fica fora)", () => {
+    const txt = gerarSintegra({
+      empresa: { nome: "Mercadinho Ltda", cnpj: "65505647000110", uf: "GO", ie: "101234567", cMun: "5208707", municipio: "Goiânia", cep: "74520070", endereco: "Av Rio Grande do Sul", numero: "343", bairro: "Setor Campinas" },
+      de: "2026-11-01",
+      ate: "2026-11-30",
+      documentos: [],
+      inutilizadas: [
+        { modelo: 55, serie: 1, inicio: 7, fim: 8, data: "2026-11-26" },
+        { modelo: 65, serie: 1, inicio: 15, fim: 17, data: "2026-11-26" },
+      ],
+    });
+    const r50 = txt.trimEnd().split("\r\n").filter((l) => l.startsWith("50"));
+    expect(r50).toHaveLength(2);
+    expect(r50[0]).toBe(`5065505647000110101234567     20261126GO551  0000070000P${"0".repeat(69)}4`);
+    for (const l of r50) expect(l).toHaveLength(126);
+  });
+});

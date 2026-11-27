@@ -461,6 +461,10 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("GET", "/v1/fiscal/config")).json.proximo_nfce).toBe(p + 3);
       expect((await req("GET", "/v1/fiscal/inutilizacoes")).json[0]).toMatchObject({ modelo: 65, inicio: p, fim: p + 2, status: "homologada", protocolo: "152260000000999" });
       expect((await req("POST", "/v1/fiscal/inutilizacoes", { modelo: 65, serie: 1, inicio: 9, fim: 3, justificativa: "Numeracao pulada por falha do sistema" })).status).toBe(422);
+      // entra no SPED do mês como C100 situação 05, um por número
+      const mes = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
+      const sped = await (await app.request(`/v1/fiscal/sped?mes=${mes}`, { headers: { authorization: `Bearer ${tk}` } })).text();
+      for (const nn of [p, p + 1, p + 2]) expect(sped).toContain(`|C100|1|0||65|05|${cfg.serie_nfce}|${nn}|`);
     });
 
     it("cancela a nota autorizada", async () => {

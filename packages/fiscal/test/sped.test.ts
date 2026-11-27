@@ -90,3 +90,22 @@ describe("EFD ICMS/IPI", () => {
     expect(cfopEntrada("5910")).toBe("1910");
   });
 });
+
+describe("EFD: numeração inutilizada", () => {
+  it("um C100 COD_SIT 05 por número, sem chave nem valores; contagens fecham", () => {
+    const efd = gerarEfd({
+      empresa: { nome: "Mercadinho Ltda", cnpj: "65505647000110", uf: "GO", ie: "101234567", cMun: "5208707", cep: "74520070", endereco: "Av Rio Grande do Sul", numero: "343", bairro: "Setor Campinas" },
+      contador: null,
+      de: "2026-11-01",
+      ate: "2026-11-30",
+      documentos: [],
+      inutilizadas: [{ modelo: 65, serie: 1, inicio: 15, fim: 17, data: "2026-11-26" }],
+    });
+    const linhas = efd.trimEnd().split("\r\n");
+    const c100 = linhas.filter((l) => l.startsWith("|C100|"));
+    expect(c100).toEqual([15, 16, 17].map((n) => `|C100|1|0||65|05|1|${n}${"|".repeat(22)}`));
+    expect(linhas).toContain("|C001|0|");
+    for (const l of c100) expect(l.split("|").length - 3).toBe(28);
+    expect(linhas).toContain("|9900|C100|3|");
+  });
+});

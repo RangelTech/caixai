@@ -56,6 +56,16 @@ export interface DocumentoEfd {
   dataEntrada?: string;
 }
 
+/** Faixa de numeração inutilizada na SEFAZ (entra no mês da inutilização). */
+export interface InutilizadaFiscal {
+  modelo: 55 | 65;
+  serie: number;
+  inicio: number;
+  fim: number;
+  /** AAAA-MM-DD da homologação. */
+  data: string;
+}
+
 export interface EntradaEfd {
   empresa: EmpresaEfd;
   contador: ContadorEfd | null;
@@ -65,6 +75,7 @@ export interface EntradaEfd {
   documentos: DocumentoEfd[];
   /** Saldo credor do mês anterior (centavos). */
   saldoCredorAnterior?: number;
+  inutilizadas?: InutilizadaFiscal[];
 }
 
 const so = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "");
@@ -212,7 +223,8 @@ export function gerarEfd(e: EntradaEfd): string {
   // ---- bloco C ----
   const iniC = linhas.length;
   const validos = docs.filter((x) => x.chave);
-  reg("C001", validos.length ? "0" : "1");
+  const inut = e.inutilizadas ?? [];
+  reg("C001", validos.length || inut.length ? "0" : "1");
   let debitos = 0;
   let creditos = 0;
   for (const x of validos) {
@@ -260,6 +272,8 @@ export function gerarEfd(e: EntradaEfd): string {
       else debitos += g.icms;
     }
   }
+  // numeração inutilizada (COD_SIT 05): um C100 por número, só identificação e sem chave
+  for (const f of inut) for (let nn = f.inicio; nn <= f.fim; nn++) reg("C100", "1", "0", "", String(f.modelo), "05", f.serie, nn, "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "");
   reg("C990", linhas.length - iniC + 1);
 
   // ---- bloco D (sem transporte/comunicação) ----
