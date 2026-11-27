@@ -316,6 +316,8 @@ export function Pagamento({
   const temCrediario = pags.some((p) => p.forma === "crediario");
   const refValor = useRef<HTMLDivElement>(null);
   const [pixNaTela, setPixNaTela] = useState<number | null>(null);
+  const [naPoint, setNaPoint] = useState<{ valor: number; forma: Forma } | null>(null);
+  const pagStatus = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
 
   useEffect(() => {
     setValor(falta || null);
@@ -352,6 +354,22 @@ export function Pagamento({
     if (semDinheiro + v > total) return setAviso(`Pix não pode passar do que falta (${reais(falta)}).`);
     setPixNaTela(v);
   }
+
+  if (naPoint)
+    return (
+      <Modal titulo="Maquininha" aoFechar={() => setNaPoint(null)}>
+        <CobrancaNaTela
+          pedido={{ tipo: "point", valor: naPoint.valor, descricao: "Venda no caixa", origem_tipo: "venda" }}
+          aoVoltar={() => setNaPoint(null)}
+          aoPago={() => {
+            const novos = [...pags, { forma: naPoint.forma, valor: naPoint.valor }];
+            setPags(novos);
+            setNaPoint(null);
+            if (novos.reduce((x, p) => x + p.valor, 0) >= total) aoConfirmar({ pagamentos: novos, ...(novos.some((p) => p.forma === "crediario") ? { crediario: { parcelas, primeiro_vencimento: vencimento } } : {}) });
+          }}
+        />
+      </Modal>
+    );
 
   if (pixNaTela !== null)
     return (
@@ -412,6 +430,20 @@ export function Pagamento({
               ajuda={forma === "dinheiro" ? "Digite o valor que o cliente entregou." : undefined}
             />
           </div>
+          {(forma === "cartao_debito" || forma === "cartao_credito") && pago < total && pagStatus.data?.point && (
+            <Botao
+              variante="secundario"
+              tamanho="lg"
+              onClick={() => {
+                const v = valor ?? 0;
+                if (v <= 0) return;
+                if (semDinheiro + v > total) return setAviso(`Cartão não pode passar do que falta (${reais(falta)}).`);
+                setNaPoint({ valor: v, forma });
+              }}
+            >
+              Cobrar na maquininha
+            </Botao>
+          )}
           {forma === "pix" && pago < total && (
             <Botao variante="secundario" tamanho="lg" onClick={abrirPix}>
               Mostrar QR do Pix na tela

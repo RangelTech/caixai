@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, Copy, Link2 } from "lucide-react";
+import { Check, Copy, CreditCard, Link2 } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
@@ -9,7 +9,7 @@ import { reais } from "./numeros";
 export interface Cobranca {
   id: string;
   modo: "mercadopago" | "simulado";
-  tipo: "pix" | "link";
+  tipo: "pix" | "link" | "point";
   valor: number;
   status: "pendente" | "pago" | "cancelado" | "expirado";
   qr_code: string | null;
@@ -18,7 +18,7 @@ export interface Cobranca {
 }
 
 export interface PedidoCobranca {
-  tipo: "pix" | "link";
+  tipo: "pix" | "link" | "point";
   valor: number;
   descricao: string;
   origem_tipo?: "venda" | "titulo" | "comanda" | "os" | "pedido" | "avulsa";
@@ -127,15 +127,21 @@ export function CobrancaNaTela({ pedido, aoPago, aoVoltar }: { pedido: PedidoCob
         {cob.modo === "simulado" && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">Modo teste</span>}
       </div>
       <div className={cn("relative rounded-2xl border border-zinc-200 bg-white p-4 transition-opacity", pago && "opacity-30")}>
-        {cob.tipo === "pix" ? <QrDoTexto texto={cob.qr_code} base64={cob.qr_base64} /> : <Link2 className="m-16 h-20 w-20 text-zinc-300" aria-hidden />}
+        {cob.tipo === "pix" ? <QrDoTexto texto={cob.qr_code} base64={cob.qr_base64} /> : cob.tipo === "point" ? <CreditCard className="m-16 h-20 w-20 text-zinc-400" aria-hidden /> : <Link2 className="m-16 h-20 w-20 text-zinc-300" aria-hidden />}
       </div>
-      {pago ? (
+      {status === "cancelado" || status === "expirado" ? (
+        <p className="text-lg font-semibold text-red-700">{status === "expirado" ? "A maquininha não recebeu a tempo." : "Cobrança cancelada na maquininha."} Escolha outra forma.</p>
+      ) : pago ? (
         <p className="flex items-center gap-2 text-lg font-semibold text-emerald-700">
           <Check className="h-6 w-6" aria-hidden /> Pagamento recebido
         </p>
       ) : (
         <p className="text-zinc-600">
-          {cob.tipo === "pix"
+          {cob.tipo === "point"
+            ? cob.modo === "simulado"
+              ? "Modo teste: aqui o valor iria para a maquininha. Confirme abaixo para simular."
+              : "O valor já está na maquininha. Peça para o cliente passar ou aproximar o cartão. A tela avisa sozinha."
+            : cob.tipo === "pix"
             ? "Peça para o cliente ler o QR no app do banco. A tela avisa sozinha quando cair."
             : cob.link
               ? "Mande o link para o cliente pagar com Pix, cartão ou boleto. As parcelas baixam sozinhas quando cair."

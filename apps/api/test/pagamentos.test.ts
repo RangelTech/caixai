@@ -24,6 +24,7 @@ const TOKEN_MP = "APP_USR-1234567890123456-112726-abcdefabcdefabcdefabcdef-99887
 
 /** Mercado Pago de mentira: guarda os pagamentos criados e deixa o teste aprovar. */
 function mpFalso() {
+  const ordens = new Map<string, { status: string; external_reference: string; amount: string; terminal: string }>();
   const pagamentos = new Map<
     string,
     {
@@ -83,6 +84,18 @@ function mpFalso() {
         id: "pref-1",
         init_point: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1",
       });
+    if (u.pathname === "/terminals/v1/list") return resp(200, { data: { terminals: [{ id: "NEWLAND_N950__N950NCB801293324", operating_mode: "PDV" }] } });
+    if (u.pathname === "/v1/orders" && init?.method === "POST") {
+      const id = `ORD${++seq}`;
+      ordens.set(id, { status: "at_terminal", external_reference: corpo.external_reference, amount: corpo.transactions.payments[0].amount, terminal: corpo.config.point.terminal_id });
+      return resp(201, { id, status: "created" });
+    }
+    const mo = u.pathname.match(/^\/v1\/orders\/(ORD\d+)(\/cancel)?$/);
+    if (mo) {
+      const o = ordens.get(mo[1]!)!;
+      if (mo[2]) return (o.status = "canceled"), resp(200, { id: mo[1], status: "canceled" });
+      return resp(200, { id: mo[1], status: o.status, external_reference: o.external_reference, transactions: { payments: [{ amount: o.amount, paid_amount: o.amount, payment_method: { type: "debit_card" } }] } });
+    }
     const m = u.pathname.match(/^\/v1\/payments\/(\d+)$/);
     if (m) {
       const p = pagamentos.get(m[1]!);
@@ -90,7 +103,7 @@ function mpFalso() {
     }
     return resp(404, { message: "?" });
   }) as typeof fetch;
-  return { f, pagamentos, chamadas };
+  return { f, pagamentos, chamadas, ordens };
 }
 
 for (const [nome, fabrica] of Object.entries(bancos)) {
@@ -309,6 +322,24 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       // aviso repetido não dá baixa duas vezes
       await req("POST", caminho, { type: "payment", data: { id: "888" } }, null);
       expect((await req("GET", `/v1/receber/titulos?cliente_id=${cli}`)).json[0].baixas).toHaveLength(1);
+    });
+
+    it("maquininha Point: escolhe o terminal, manda o valor, paga no débito; cancelar cancela a ordem", async () => {
+      expect((await req("POST", "/v1/cobrancas", { tipo: "point", valor: 3100, descricao: "Venda" })).json.erro).toBe("sem_point");
+      const t = (await req("GET", "/v1/pagamentos/terminais")).json;
+      expect(t.terminais[0].id).toBe("NEWLAND_N950__N950NCB801293324");
+      await req("PUT", "/v1/pagamentos/point", { terminal_id: t.terminais[0].id });
+      expect((await req("GET", "/v1/pagamentos/status")).json).toEqual({ modo: "mercadopago", point: true });
+      const c = await req("POST", "/v1/cobrancas", { tipo: "point", valor: 3100, descricao: "Venda" });
+      expect(c.status, JSON.stringify(c.json)).toBe(201);
+      const ord = [...mp.ordens.entries()].at(-1)!;
+      expect(ord[1]).toMatchObject({ amount: "31.00", terminal: "NEWLAND_N950__N950NCB801293324", external_reference: c.json.id });
+      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe("pendente");
+      ord[1].status = "processed";
+      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe("pago");
+      const c2 = await req("POST", "/v1/cobrancas", { tipo: "point", valor: 500, descricao: "Venda 2" });
+      expect((await req("POST", `/v1/cobrancas/${c2.json.id}/cancelar`)).status).toBe(204);
+      expect([...mp.ordens.values()].at(-1)!.status).toBe("canceled");
     });
 
     it("desliga a conta e volta ao simulado", async () => {

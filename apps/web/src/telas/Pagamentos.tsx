@@ -109,6 +109,7 @@ export function Pagamentos() {
         )}
         {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
       </Cartao>
+      {ligada && eu.usuario.dono && lojaAtual && <MaquininhaPoint loja={lojaAtual} />}
       <Cartao className="flex items-center justify-between gap-4 p-6">
         <div>
           <p className="font-semibold">Testar uma cobrança</p>
@@ -133,5 +134,36 @@ export function Pagamentos() {
         </Modal>
       )}
     </div>
+  );
+}
+
+/** Maquininha Point da loja: escolhida por toque entre as da conta (precisam estar em modo PDV). */
+function MaquininhaPoint({ loja }: { loja: string }) {
+  const qc = useQueryClient();
+  const t = useQuery({ queryKey: ["terminais", loja], queryFn: () => api<{ terminais: { id: string; modo: string | null }[]; escolhido: string | null }>("GET", `/v1/pagamentos/terminais?loja=${loja}`), retry: false });
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const escolher = useMutation({
+    mutationFn: (id: string | null) => api("PUT", "/v1/pagamentos/point", { loja, terminal_id: id }),
+    onSuccess: (_r, id) => (setMsg({ tipo: "ok", texto: id ? "Maquininha ligada ao caixa. No pagamento em cartão aparece \"Cobrar na maquininha\"." : "Maquininha desligada do caixa." }), void qc.invalidateQueries({ queryKey: ["terminais"] }), void qc.invalidateQueries({ queryKey: ["pagamentos-status"] })),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível." }),
+  });
+  return (
+    <Cartao className="flex flex-col gap-4 p-6">
+      <div>
+        <p className="font-semibold">Maquininha Point</p>
+        <p className="text-sm text-zinc-500">O caixa manda o valor para a maquininha e a venda fecha sozinha quando o cartão passa.</p>
+      </div>
+      {t.isError && <Aviso>Não deu para listar as maquininhas da conta.</Aviso>}
+      {t.data && t.data.terminais.length === 0 && <Aviso tipo="info">Nenhuma maquininha Point nesta conta. Vincule a maquininha no app do Mercado Pago e volte aqui.</Aviso>}
+      <div className="flex flex-wrap gap-2">
+        {(t.data?.terminais ?? []).map((m) => (
+          <button key={m.id} type="button" onClick={() => escolher.mutate(m.id === t.data?.escolhido ? null : m.id)} className={cn("rounded-xl border px-4 py-3 text-left text-sm transition-colors", m.id === t.data?.escolhido ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 hover:border-zinc-300")}>
+            <span className="block font-medium">{m.id.split("__")[1] ?? m.id}</span>
+            <span className={cn("block text-xs", m.id === t.data?.escolhido ? "text-zinc-300" : "text-zinc-500")}>{m.id === t.data?.escolhido ? "Ligada a este caixa" : m.modo === "PDV" ? "Pronta (modo PDV)" : "Mude para modo PDV no app"}</span>
+          </button>
+        ))}
+      </div>
+      {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+    </Cartao>
   );
 }

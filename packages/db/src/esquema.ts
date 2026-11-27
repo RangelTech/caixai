@@ -589,7 +589,7 @@ export const ESQUEMA = {
     // conta do PRÓPRIO cliente no Mercado Pago (token cifrado); sem token = modo simulado (para testar)
     porTenant: true,
     controle: true,
-    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, provedor: c.texto, token_cifrado: c.textoNulo, conta: c.textoNulo, ativo: c.sim },
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, provedor: c.texto, token_cifrado: c.textoNulo, conta: c.textoNulo, ativo: c.sim, point_terminal: c.textoNulo },
     unicos: [["tenant_id", "loja_id"]],
   },
   cobranca: {

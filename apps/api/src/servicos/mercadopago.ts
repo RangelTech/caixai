@@ -81,3 +81,33 @@ export function pixSimulado(valor: number, referencia: string): ResultadoCobranc
   const v = (valor / 100).toFixed(2);
   return { id: `sim-${referencia}`, qr_code: `00020101021226360014BR.GOV.BCB.PIX0114CAIXAI-TESTE5204000053039865406${v.length.toString().padStart(2, "0")}${v}5802BR5913CAIXAI TESTE6009GOIANIA62140510${referencia.slice(0, 10)}6304TEST`, qr_base64: null, link: null };
 }
+
+/** Maquininhas Point da conta (modo PDV = o caixa manda o valor). */
+export async function listarTerminais(o: { token: string; fetch?: typeof fetch }): Promise<{ id: string; modo: string | null }[]> {
+  const j = await chamar<{ data?: { terminals?: { id: string; operating_mode?: string }[] } }>(o.fetch ?? fetch, o.token, "GET", "/terminals/v1/list?limit=50");
+  return (j.data?.terminals ?? []).map((t) => ({ id: t.id, modo: t.operating_mode ?? null }));
+}
+
+/** Manda o valor para a maquininha (API de Orders, tipo point). */
+export async function cobrarNaPoint(o: { token: string; terminal: string; valor: number; referencia: string; fetch?: typeof fetch }): Promise<ResultadoCobranca> {
+  const j = await chamar<{ id: string }>(
+    o.fetch ?? fetch,
+    o.token,
+    "POST",
+    "/v1/orders",
+    { type: "point", external_reference: o.referencia, transactions: { payments: [{ amount: (o.valor / 100).toFixed(2) }] }, config: { point: { terminal_id: o.terminal, print_on_terminal: "no_ticket" } } },
+    o.referencia,
+  );
+  return { id: String(j.id), qr_code: null, qr_base64: null, link: null };
+}
+
+/** Situação da ordem na maquininha: processed = pago; canceled/failed/expired = não vai pagar. */
+export async function consultarOrdem(o: { token: string; id: string; fetch?: typeof fetch }): Promise<{ status: string; referencia: string | null; valor: number; forma: "pix" | "cartao_credito" | "cartao_debito" | "outro" }> {
+  const j = await chamar<{ status: string; external_reference?: string; transactions?: { payments?: { amount?: string; paid_amount?: string; payment_method?: { type?: string } }[] } }>(o.fetch ?? fetch, o.token, "GET", `/v1/orders/${encodeURIComponent(o.id)}`);
+  const p = j.transactions?.payments?.[0];
+  return { status: j.status, referencia: j.external_reference ?? null, valor: Math.round(Number(p?.paid_amount ?? p?.amount ?? 0) * 100), forma: formaDoTipo(p?.payment_method?.type) };
+}
+
+export async function cancelarOrdem(o: { token: string; id: string; fetch?: typeof fetch }): Promise<void> {
+  await chamar<unknown>(o.fetch ?? fetch, o.token, "POST", `/v1/orders/${encodeURIComponent(o.id)}/cancel`, {});
+}

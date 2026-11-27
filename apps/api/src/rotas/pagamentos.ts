@@ -11,7 +11,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 import { receberPorCobranca } from "./receber.js";
-import { consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, pixSimulado } from "../servicos/mercadopago.js";
+import { cancelarOrdem, cobrarNaPoint, consultarOrdem, consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, listarTerminais, pixSimulado } from "../servicos/mercadopago.js";
 
 export interface OpcoesPagamentos {
   /** Chave (32 bytes) que cifra o token do Mercado Pago no banco. */
@@ -30,6 +30,9 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
     return l;
   };
   /** Token da conta da loja (null = modo simulado). */
+  /** Maquininha Point ligada à loja (só vale com a conta ligada). */
+  const terminalDa = async (tx: Tx, tenantId: string, loja: string) =>
+    (await tx.selectFrom("config_pagamento").select("point_terminal").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst())?.point_terminal ?? null;
   const tokenDa = async (tx: Tx, tenantId: string, loja: string) => {
     const cf = await tx
       .selectFrom("config_pagamento")
@@ -180,12 +183,37 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
     return c.json({ modo: e.token ? "mercadopago" : "simulado", conta });
   });
 
+  /** Maquininhas Point da conta ligada (para escolher sem digitar). */
+  rota("GET", "/v1/pagamentos/terminais", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaPara(s, c.req.query("loja"));
+    const { token, terminal } = await a.emTenant(s.tenantId, async (tx) => ({ token: await tokenDa(tx, s.tenantId, loja), terminal: await terminalDa(tx, s.tenantId, loja) }));
+    if (!token) return c.json({ terminais: [], escolhido: null });
+    const ts = await listarTerminais({ token, ...(f ? { fetch: f } : {}) }).catch(erroMp);
+    return c.json({ terminais: ts, escolhido: terminal });
+  });
+
+  rota("PUT", "/v1/pagamentos/point", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono escolhe a maquininha.");
+    const e = await corpo(c, z.object({ loja: z.uuid().optional(), terminal_id: z.string().trim().regex(/^[A-Za-z0-9_-]{4,80}$/).nullable() }));
+    const loja = lojaPara(s, e.loja);
+    exigirTela(s.acesso, "config_pagamentos", loja);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const n = await tx.updateTable("config_pagamento").set({ point_terminal: e.terminal_id, atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("token_cifrado", "is not", null).executeTakeFirst();
+      if (!Number(n.numUpdatedRows)) throw new ErroApi(409, "sem_conta", "Ligue a conta Mercado Pago antes de escolher a maquininha.");
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "config_pagamentos", acao: "point", entidade: "config_pagamento", entidadeId: loja, depois: { terminal: e.terminal_id } });
+    });
+    return c.json({ terminal_id: e.terminal_id });
+  });
+
   /** Quem cobra (caixa, contas a receber, pedidos, OS) pergunta se o Pix está ligado. */
   rota("GET", "/v1/pagamentos/status", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
     const loja = lojaPara(s, c.req.query("loja"));
-    const token = await a.emTenant(s.tenantId, (tx) => tokenDa(tx, s.tenantId, loja));
-    return c.json({ modo: token ? "mercadopago" : "simulado" });
+    const r = await a.emTenant(s.tenantId, async (tx) => ({ token: await tokenDa(tx, s.tenantId, loja), terminal: await terminalDa(tx, s.tenantId, loja) }));
+    // no modo teste a maquininha é simulada; com a conta ligada, só aparece se houver uma escolhida
+    return c.json({ modo: r.token ? "mercadopago" : "simulado", point: r.token ? !!r.terminal : true });
   });
 
   /** Cria a cobrança (Mercado Pago da loja, ou simulada) e o índice do aviso. Usada pela tela e pelo atendente dos canais. */
@@ -193,13 +221,20 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
     tenantId: string,
     loja: string,
     usuarioId: string,
-    e: { tipo: "pix" | "link"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined },
+    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined },
   ) {
     const id = uuidv7();
     const tokenCob = randomBytes(18).toString("base64url");
     const token = await a.emTenant(tenantId, (tx) => tokenDa(tx, tenantId, loja));
     let r;
-    if (!token) r = pixSimulado(e.valor, id);
+    if (e.tipo === "point") {
+      if (!token) r = { id: `sim-${id}`, qr_code: null, qr_base64: null, link: null };
+      else {
+        const terminal = await a.emTenant(tenantId, (tx) => terminalDa(tx, tenantId, loja));
+        if (!terminal) throw new ErroApi(409, "sem_point", "Nenhuma maquininha Point ligada a esta loja. Escolha em Configurações > Pagamentos online.");
+        r = await cobrarNaPoint({ token, terminal, valor: e.valor, referencia: id, ...(f ? { fetch: f } : {}) }).catch(erroMp);
+      }
+    } else if (!token) r = pixSimulado(e.valor, id);
     else {
       const aviso = `${o!.urlPublica.replace(/\/$/, "")}/v1/webhooks/mercadopago?c=${tokenCob}`;
       const email = e.cliente_id
@@ -275,7 +310,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
       c,
       z.object({
         loja: z.uuid().optional(),
-        tipo: z.enum(["pix", "link"]),
+        tipo: z.enum(["pix", "link", "point"]),
         valor: centavos,
         descricao: z.string().trim().min(2).max(200),
         origem_tipo: z.enum(["venda", "titulo", "comanda", "os", "pedido", "avulsa"]).default("avulsa"),
@@ -310,6 +345,19 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const cb = await tx.selectFrom("cobranca").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
       if (!cb) throw naoEncontrado("Cobrança");
+      if (cb.status === "pendente" && cb.modo === "mercadopago" && cb.tipo === "point" && cb.provedor_id) {
+        const token = await tokenDa(tx, s.tenantId, cb.loja_id);
+        const o2 = token ? await consultarOrdem({ token, id: cb.provedor_id, ...(f ? { fetch: f } : {}) }).catch(() => null) : null;
+        if (o2?.status === "processed" && o2.referencia === cb.id && o2.valor >= cb.valor) {
+          await marcarPago(tx, s.tenantId, id, { forma: o2.forma, valor: o2.valor });
+          return { ...cb, status: "pago" };
+        }
+        if (o2 && ["canceled", "failed", "expired"].includes(o2.status)) {
+          const st = o2.status === "expired" ? "expirado" : "cancelado";
+          await tx.updateTable("cobranca").set({ status: st, atualizado_em: a.agora() }).where("id", "=", id).where("status", "=", "pendente").execute();
+          return { ...cb, status: st };
+        }
+      }
       if (cb.status === "pendente" && cb.modo === "mercadopago" && cb.tipo === "pix" && cb.provedor_id) {
         const token = await tokenDa(tx, s.tenantId, cb.loja_id);
         if (token) {
@@ -374,6 +422,12 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
         .where("status", "=", "pendente")
         .executeTakeFirst();
       if (!Number(n.numUpdatedRows)) throw new ErroApi(409, "nao_pendente", "Esta cobrança não está mais pendente.");
+      // na maquininha, cancela também a ordem (se ainda não foi paga lá)
+      const cb = await tx.selectFrom("cobranca").select(["tipo", "modo", "provedor_id", "loja_id"]).where("id", "=", id).executeTakeFirstOrThrow();
+      if (cb.tipo === "point" && cb.modo === "mercadopago" && cb.provedor_id) {
+        const token = await tokenDa(tx, s.tenantId, cb.loja_id);
+        if (token) await cancelarOrdem({ token, id: cb.provedor_id, ...(f ? { fetch: f } : {}) }).catch(() => undefined);
+      }
     });
     return c.body(null, 204);
   });

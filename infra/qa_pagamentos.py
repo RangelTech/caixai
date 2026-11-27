@@ -146,6 +146,21 @@ try:
     print("ultima venda:", json.dumps(ult)[:300])
     checar(ult.get("total") == 3100 and ult.get("status") == "concluida", "venda de R$ 31,00 concluída sozinha quando o Pix caiu")
 
+    # ---------- caixa: maquininha (modo teste) ----------
+    cdp("Page.navigate", url=f"{B}/?c=3b#/pdv"); time.sleep(3)
+    cdp("Input.insertText", text=bolo["codigo"]); tecla("Enter", 13, "\r")
+    time.sleep(0.5)
+    tecla("F10", 121); time.sleep(1)
+    clicar("3Débito") or clicar("Débito", True)
+    time.sleep(0.6)
+    checar(clicar("Cobrar na maquininha", True), "botão da maquininha no cartão")
+    time.sleep(2.5)
+    foto("6b_point")
+    checar(texto("R$ 25,00") and texto("maquininha"), "tela da maquininha com o valor")
+    clicar("Confirmar pagamento (teste)"); time.sleep(5)
+    v2 = http("GET", "/v1/vendas", None, tk)
+    checar(isinstance(v2, list) and v2[0].get("total") == 2500 and v2[0].get("status") == "concluida", "venda no débito pela maquininha concluída sozinha")
+
     # ---------- contas a receber: link ----------
     cdp("Page.navigate", url=f"{B}/?c=4#/receber"); time.sleep(3)
     clicar("João Silva", True); time.sleep(2.5)
