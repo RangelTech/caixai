@@ -43,6 +43,7 @@ function modeloAtendente() {
       if (ult.role === "user") {
         if (cliente.includes("reclama")) return void (yield pedir("chamar_atendente", { motivo: "reclamação" }));
         if (cliente.includes("devo")) return void (yield pedir("meu_crediario", {}));
+        if (cliente.includes("cardápio")) return void (yield pedir("link_cardapio", {}));
         if (cliente.includes("banana")) return void (yield pedir("buscar_produtos", { termo: "banana" }));
         yield "Olá! Como posso ajudar?";
         return;
@@ -63,6 +64,11 @@ function modeloAtendente() {
       if (nome === "anotar_pedido") {
         const r = JSON.parse(dados) as { numero: number; total: string; link_pagamento: string | null };
         yield `Pedido ${r.numero} anotado, total ${r.total}.${r.link_pagamento ? ` Pague aqui: ${r.link_pagamento}` : ""}`;
+        return;
+      }
+      if (nome === "link_cardapio") {
+        const r = dados.startsWith("{") ? (JSON.parse(dados) as { link: string }) : null;
+        yield r ? `Nosso cardápio: ${r.link}` : "Não temos cardápio online.";
         return;
       }
       if (nome === "meu_crediario") {
@@ -122,6 +128,10 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     const r = await req("POST", "/v1/atendimento/testar", { mensagens: [{ de: "cliente", texto: "Quanto está a banana?" }] });
     expect(r.json).toEqual({ texto: "A Banana prata está R$ 6,99 o kg.", acoes: ['buscou "banana" (1)'] });
     expect(m.vistos.at(-1)!.sistema).toContain("Entrega grátis acima de R$ 50.");
+    expect((await req("POST", "/v1/atendimento/testar", { mensagens: [{ de: "cliente", texto: "me manda o cardápio" }] })).json.texto).toBe("Não temos cardápio online.");
+    const tok = (await req("POST", "/v1/delivery/link", { ligado: true })).json.token;
+    expect((await req("POST", "/v1/atendimento/testar", { mensagens: [{ de: "cliente", texto: "me manda o cardápio" }] })).json.texto).toBe(`Nosso cardápio: https://api.caixai.test/#/d/${tok}`);
+    await req("POST", "/v1/delivery/link", { ligado: false });
     const p = await req("POST", "/v1/atendimento/testar", { mensagens: [{ de: "cliente", texto: "quero 2 kg de banana" }] });
     expect(p.json.acoes).toContain("pedido de teste (não gravado)");
     expect((await req("GET", "/v1/pedidos")).json).toHaveLength(0);

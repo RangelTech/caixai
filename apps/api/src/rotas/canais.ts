@@ -66,6 +66,10 @@ const FERRAMENTAS_ATENDENTE: FerramentaModelo[] = [
   },
   {
     type: "function",
+    function: { name: "link_cardapio", description: "Link do cardápio de delivery da loja, para o cliente ver tudo e pedir pelo celular. Use quando pedir o cardápio ou quiser ver as opções.", parameters: { type: "object", properties: {} } },
+  },
+  {
+    type: "function",
     function: { name: "meu_crediario", description: "Saldo do crediário (fiado) do cliente desta conversa: quanto deve, quanto venceu e a próxima parcela.", parameters: { type: "object", properties: {} } },
   },
   {
@@ -332,6 +336,11 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
         return ps.map((p) => ({ produto_id: p.id, nome: p.descricao, preco: `${reais(p.preco)}${p.por_peso === 1 ? ` o ${p.unidade.toLowerCase()}` : ""}`, disponivel: p.controla_estoque !== 1 || (saldo.get(p.id) ?? 0) > 0 }));
       });
       return { resumo: `buscou "${termo}" (${r.length})`, conteudo: r.length ? JSON.stringify(r) : "Nenhum produto com esse nome." };
+    }
+    if (ch.nome === "link_cardapio") {
+      const l = await a.semTenant((tx) => tx.selectFrom("delivery_link").select("token").where("tenant_id", "=", cv.tenantId).where("loja_id", "=", cv.loja).where("ativo", "=", 1).executeTakeFirst());
+      if (!l || !o.urlPublica) return { resumo: "sem cardápio online", conteudo: "A loja não tem cardápio online. Use buscar_produtos para responder." };
+      return { resumo: "mandou o link do cardápio", conteudo: JSON.stringify({ link: `${o.urlPublica.replace(/\/$/, "")}/#/d/${l.token}` }) };
     }
     if (ch.nome === "meu_crediario") {
       const fone = soDigitos(cv.contatoRef).slice(-11);
