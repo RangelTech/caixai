@@ -114,6 +114,16 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(q.find((x: { pedido_id: string }) => x.pedido_id === id).coluna).toBe("entregue");
     });
 
+    it("delivery com adicional: preço e nome somados no pedido", async () => {
+      await req("PUT", `/v1/produtos/${xburguer}/adicionais`, { adicionais: [{ nome: "Bacon", preco: 400 }] });
+      const ad = (await req("GET", `/v1/produtos/${xburguer}/adicionais`)).json[0].id;
+      const r = await req("POST", "/v1/delivery", { nome: "Caio", endereco: "Rua 2, 30", bairro: "Centro", itens: [{ produto_id: xburguer, quantidade: 1000, adicionais: [ad] }] });
+      expect(r.json).toMatchObject({ total: 2900 + 500, taxa: 500 });
+      const p = (await req("GET", `/v1/pedidos/${r.json.pedido_id}`)).json;
+      expect(p.itens[0]).toMatchObject({ descricao: "X-Burguer + Bacon", preco_unitario: 2900 });
+      await req("POST", `/v1/delivery/${r.json.pedido_id}/cancelar`, { motivo: "teste de adicional" });
+    });
+
     it("acerto do dia: comissão de 50% da taxa e dinheiro com o entregador", async () => {
       const r = (await req("GET", "/v1/delivery/acerto")).json;
       expect(r.entregadores).toEqual([{ entregador_id: motoboy, nome: "Carlos Moto", entregas: 1, taxas: 800, comissao: 400, recebido_dinheiro: 6500 }]);

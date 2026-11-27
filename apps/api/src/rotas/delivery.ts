@@ -38,7 +38,7 @@ export function sugerirRota<T extends { bairro: string | null; endereco: string 
 export interface DependenciasDelivery {
   criarPedidoCanal: (
     tx: Tx,
-    o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number },
+    o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number; adicionais?: string[] | undefined }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number },
   ) => Promise<{ id: string; numero: number; total: number }>;
   faturarPedido: (tx: Tx, s: Sessao, id: string, e: { pagamentos: { forma: Forma; valor: number }[] }) => Promise<unknown>;
   historico: (tx: Tx, tenantId: string, pedidoId: string, de: string | null, para: string, usuarioId: string) => Promise<void>;
@@ -138,7 +138,7 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
         telefone: z.string().trim().max(30).optional(),
         endereco: z.string().trim().min(5, "Informe o endereço da entrega.").max(300),
         bairro: z.string().trim().min(2).max(80),
-        itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1) })).min(1).max(100),
+        itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1), adicionais: z.array(z.uuid()).max(15).optional() })).min(1).max(100),
         forma_prevista: z.enum(FORMAS_ENTREGA).default("dinheiro"),
         troco_para: z.number().int().min(0).max(1_000_000).optional(),
         observacao: z.string().max(300).optional(),

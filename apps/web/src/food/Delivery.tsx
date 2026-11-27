@@ -87,7 +87,7 @@ function NovoDelivery({ aoFechar, aoCriar }: { aoFechar: () => void; aoCriar: (r
         ...(telefone.trim() ? { telefone: telefone.trim() } : {}),
         endereco: endereco.trim(),
         bairro: bairro.trim(),
-        itens: itensParaApi(sacola).map(({ produto_id, quantidade }) => ({ produto_id, quantidade })),
+        itens: itensParaApi(sacola).map(({ produto_id, quantidade, adicionais }) => ({ produto_id, quantidade, ...(adicionais ? { adicionais } : {}) })),
         forma_prevista: forma,
         ...(forma === "dinheiro" && troco ? { troco_para: troco } : {}),
       }),
@@ -138,7 +138,7 @@ function NovoDelivery({ aoFechar, aoCriar }: { aoFechar: () => void; aoCriar: (r
         </div>
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-zinc-700">Itens · {contarItens(sacola)}</span>
-          <ListaCardapio grupos={cardapio.data ?? []} sacola={sacola} aoMudar={setSacola} adicionais={false} />
+          <ListaCardapio grupos={cardapio.data ?? []} sacola={sacola} aoMudar={setSacola} />
         </div>
         {erro && <Aviso>{erro}</Aviso>}
       </div>

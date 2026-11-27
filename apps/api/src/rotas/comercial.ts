@@ -39,13 +39,19 @@ function lojaDe(s: Sessao, pedida: string | undefined): string {
 }
 
 /** Monta os itens com o preço do cadastro e confere quantidades. */
-async function precificar(tx: Tx, tenantId: string, itens: z.infer<typeof Itens>, desconto: number) {
+async function precificar(tx: Tx, tenantId: string, itens: (z.infer<typeof Itens>[number] & { adicionais?: string[] | undefined })[], desconto: number) {
   const ids = [...new Set(itens.map((i) => i.produto_id))];
   const ps = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque"]).where("tenant_id", "=", tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
   const porId = new Map(ps.map((p) => [p.id, p as Produto]));
+  const idsAdic = [...new Set(itens.flatMap((i) => i.adicionais ?? []))];
+  const adics = idsAdic.length ? await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco"]).where("tenant_id", "=", tenantId).where("id", "in", idsAdic).where("ativo", "=", 1).where("apagado_em", "is", null).execute() : [];
   const entrada = itens.map((i, n) => {
-    const p = porId.get(i.produto_id);
-    if (!p) throw new ErroApi(422, "produto_inexistente", `Produto do item ${n + 1} não encontrado ou inativo.`);
+    const p0 = porId.get(i.produto_id);
+    if (!p0) throw new ErroApi(422, "produto_inexistente", `Produto do item ${n + 1} não encontrado ou inativo.`);
+    // adicionais (bacon, queijo...) somam no preço e entram no nome do item
+    const ex = (i.adicionais ?? []).map((id) => adics.find((x) => x.id === id && x.produto_id === p0.id));
+    if (ex.some((x) => !x)) throw new ErroApi(422, "adicional_indisponivel", `Um adicional de ${p0.descricao} não está mais disponível.`);
+    const p = ex.length ? { ...p0, descricao: `${p0.descricao} + ${ex.map((x) => x!.nome).join(", ")}`.slice(0, 120), preco: p0.preco + ex.reduce((t, x) => t + x!.preco, 0) } : p0;
     if (p.por_peso !== 1 && i.quantidade % 1000 !== 0) throw new ErroApi(422, "quantidade_fracionada", `"${p.descricao}" é vendido por unidade.`);
     return { produto: p, precoUnitario: p.preco, quantidade: i.quantidade, ...(i.desconto ? { desconto: i.desconto } : {}) };
   });
@@ -327,7 +333,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     faturarPedido,
     historico,
     /** Pedido anotado fora da tela (atendente do WhatsApp/Instagram): entra como "aberto" para a loja confirmar. */
-    async criarPedidoCanal(tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number }) {
+    async criarPedidoCanal(tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number; adicionais?: string[] | undefined }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number }) {
       const { entrada, totais } = await precificar(tx, o.tenantId, o.itens, 0);
       const id = uuidv7();
       const numero = await proximoNumero(tx, "pedido", o.tenantId, o.loja);
