@@ -21,7 +21,7 @@ Antes de rodar: `pnpm -r build` (ou `npx tsc -p .` em `apps/api` e `apps/local`,
 | `qa_pdv_combo.py` | 8090 | combo na frente de caixa pelo teclado (números marcam, Enter lança) |
 | `qa_v46.py` | 8099 | compras recebidas, devolução ao fornecedor, NFS-e |
 
-Rodar todos: `for q in qa_food qa_delivery qa_pagamentos qa_canais qa_perifericos qa_os qa_ia qa_inicio qa_v46; do python infra/$q.py; done`
+Rodar todos: `for q in qa_food qa_delivery qa_pagamentos qa_canais qa_perifericos qa_os qa_ia qa_inicio qa_pdv_combo qa_v46; do python infra/$q.py; done`
 
 ## Roteiros antigos (precisam da nuvem já de pé em 8099 e de `infra/tk.txt`)
 
