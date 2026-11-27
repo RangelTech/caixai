@@ -141,6 +141,23 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(JSON.stringify((await req("GET", "/v1/cardapio")).json)).not.toContain("Taxa de serviço");
     });
 
+    it("totem: pedido sem mesa vira senha, vai para a produção e aparece no balcão; fecha como venda", async () => {
+      const t = await req("POST", "/v1/totem/pedido", { itens: [{ produto_id: burger }, { produto_id: agua, quantidade: 2000 }], nome: "Bia", viagem: true });
+      expect(t.status, JSON.stringify(t.json)).toBe(201);
+      expect(t.json).toMatchObject({ total: 4200, nome: "Bia" });
+      expect(t.json.senha).toBeGreaterThan(0);
+      expect((await req("POST", "/v1/totem/pedido", { itens: [{ produto_id: agua }], nome: "" })).status).toBe(422);
+      const coz = (await req("GET", "/v1/producao?setor=cozinha")).json.find((i: { cliente_nome: string }) => i.cliente_nome === "Bia (viagem)");
+      expect(coz).toMatchObject({ descricao: "X-Burguer", mesa: null, comanda_numero: t.json.senha, canal: "totem" });
+      const balcao = (await req("GET", "/v1/comandas")).json;
+      expect(balcao).toEqual([expect.objectContaining({ id: t.json.comanda_id, numero: t.json.senha, cliente_nome: "Bia (viagem)", subtotal: 4200 })]);
+      // o caixa acrescenta um item no balcão e fecha sem taxa de serviço
+      expect((await req("POST", `/v1/comandas/${t.json.comanda_id}/itens`, { itens: [{ produto_id: agua }] })).json.subtotal).toBe(4700);
+      const f = await req("POST", `/v1/comandas/${t.json.comanda_id}/fechar`, { pagamentos: [{ forma: "pix", valor: 4700 }], taxa_servico: false });
+      expect(f.status, JSON.stringify(f.json)).toBe(201);
+      expect((await req("GET", "/v1/comandas")).json).toEqual([]);
+    });
+
     it("segurança do QR: token inválido, QR trocado, mesa desativada e outra empresa", async () => {
       expect((await req("GET", "/v1/publico/mesas/nao-existe-esse-token-aqui", undefined, null)).status).toBe(404);
       const antigo = mesas[1]!.token_qr;

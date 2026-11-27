@@ -231,6 +231,49 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
     return c.json(r, 201);
   });
 
+  /** Comandas abertas sem mesa (balcão e totem): o caixa e o garçom acompanham e fecham por aqui. */
+  rota("GET", "/v1/comandas", { tela: "mesas_comandas" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const cms = await tx.selectFrom("comanda").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("mesa_id", "is", null).where("status", "in", ["aberta", "conta"]).where("apagado_em", "is", null).orderBy("aberta_em").execute();
+      const out = [];
+      for (const cm of cms) out.push(await detalheComanda(tx, s.tenantId, cm.id));
+      return out;
+    });
+    return c.json(r);
+  });
+
+  /** Lança na comanda pelo id (balcão/totem sem mesa). */
+  rota("POST", "/v1/comandas/:id/itens", { tela: "mesas_comandas" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ itens: ItensPedido }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const cm = await tx.selectFrom("comanda").select(["loja_id", "mesa_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!cm) throw naoEncontrado("Comanda");
+      exigirTela(s.acesso, "mesas_comandas", cm.loja_id);
+      await lancar(tx, a, { tenantId: s.tenantId, loja: cm.loja_id, mesaId: cm.mesa_id, comandaId: id, origem: "garcom", usuarioId: s.usuarioId, itens: e.itens });
+      return detalheComanda(tx, s.tenantId, id);
+    });
+    return c.json(r, 201);
+  });
+
+  /**
+   * Totem de autoatendimento (spec 67 §21.4): o cliente monta o pedido na tela de toque; vira uma comanda sem mesa e o número dela
+   * é a senha que aparece na tela e é chamada no balcão. Paga no caixa (Pix e maquininha integrada entram com o Mercado Pago).
+   */
+  rota("POST", "/v1/totem/pedido", { tela: "mesas_comandas" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja: z.uuid().optional(), itens: ItensPedido, nome: z.string().trim().min(1, "Digite o seu nome.").max(40), viagem: z.boolean().default(false) }));
+    const loja = lojaDe(s, e.loja);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await lancar(tx, a, { tenantId: s.tenantId, loja, mesaId: null, origem: "totem", usuarioId: s.usuarioId, itens: e.itens, clienteNome: e.viagem ? `${e.nome} (viagem)` : e.nome });
+      return detalheComanda(tx, s.tenantId, l.comandaId);
+    });
+    return c.json({ senha: r!.numero, comanda_id: r!.id, total: r!.subtotal, nome: e.nome }, 201);
+  });
+
   rota("POST", "/v1/comandas/:id/itens/:item/cancelar", { tela: "mesas_comandas" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);

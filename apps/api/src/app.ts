@@ -49,6 +49,8 @@ export interface OpcoesApp {
   fiscal?: OpcoesFiscal;
   /** Modelo de IA (Hermes dos produtos na nuvem). Sem ele, /v1/ia/perguntar responde 503. */
   ia?: ModeloIa;
+  /** Links dos instaladores do app desktop (publicados pelo CI). */
+  downloads?: { versao?: string; windows?: string; mac?: string; linux?: string };
   /** IA por empresa no 9Router multi-tenant (spec 67 §22.5); tem preferência sobre `ia`. A chave cifra a chave de consumo. */
   roteador?: OpcoesRoteador & { chaveCofre: Uint8Array };
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
@@ -169,6 +171,12 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   // ---------------- saúde ----------------
   rota("GET", "/v1/saude", { publica: true }, async (c) => c.json({ ok: true, dialeto: a.dialeto, no: a.no }));
+
+  /** Central de aparelhos e downloads: links dos instaladores publicados (CAIXAI_DOWNLOAD_WINDOWS/MAC/LINUX e a versão). */
+  rota("GET", "/v1/downloads", { autenticado: true }, async (c) => {
+    const d = o.downloads ?? {};
+    return c.json({ versao: d.versao ?? null, windows: d.windows ?? null, mac: d.mac ?? null, linux: d.linux ?? null });
+  });
 
   // ---------------- empresa e sessão ----------------
   rota("POST", "/v1/empresas", { publica: true }, async (c) => {

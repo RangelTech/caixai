@@ -153,6 +153,41 @@ try:
     clicar("QR das mesas"); time.sleep(3)
     foto("11_qr_mesas")
     checar(bool(js("document.querySelectorAll('[role=img] svg').length >= 12")), "12 QR Codes desenhados")
+    # ---------- totem (tela de toque) ----------
+    tela(1280, 800, True)
+    cdp("Page.navigate", url=f"{B}/?c=7#/totem"); time.sleep(3.5)
+    foto("12_totem_inicio")
+    clicar("Toque para começar", True); time.sleep(1.5)
+    checar(rotulo("Adicionar X-Salada") and rotulo("Adicionar Refrigerante lata") and rotulo("Mais um Refrigerante lata"), "totem: escolhe X-Salada e 2 refrigerantes")
+    foto("13_totem_cardapio")
+    clicar("Continuar"); time.sleep(1)
+    clicar("Está certo"); time.sleep(1)
+    for t in "BIA":
+        js(f"[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==={json.dumps(t)})?.click()")
+        time.sleep(0.15)
+    clicar("Para viagem", True); time.sleep(0.4)
+    foto("14_totem_nome")
+    checar(bool(js("document.body.innerText.includes('Bia')")), "teclado da tela escreve o nome")
+    clicar("Fazer pedido"); time.sleep(2.5)
+    foto("15_totem_senha")
+    checar(bool(js("document.body.innerText.includes('A sua senha é')")), "totem mostra a senha")
+
+    # ---------- balcão no garçom: fecha a senha do totem ----------
+    tela(1024, 1366, True)
+    cdp("Page.navigate", url=f"{B}/?c=8#/mesas"); time.sleep(4)
+    foto("16_garcom_balcao")
+    checar(bool(js("document.body.innerText.includes('Balcão e totem') && document.body.innerText.includes('Bia (viagem)')")), "senha do totem aparece no balcão")
+    js("document.querySelector('[aria-label^=\"Senha \"]')?.click()"); time.sleep(2.5)
+    clicar("Fechar conta", True); time.sleep(1.5)
+    clicar("Serviço 10%", True); time.sleep(0.5)
+    clicar("Pix"); time.sleep(3)
+    checar(http("GET", "/v1/comandas", None, tk) == [], "senha do totem fechada no caixa (Pix, sem serviço)")
+
+    # ---------- aparelhos e downloads ----------
+    tela(1366, 900, False)
+    cdp("Page.navigate", url=f"{B}/?c=9#/aparelhos"); time.sleep(3.5)
+    foto("17_aparelhos")
+    checar(bool(js("document.body.innerText.includes('Celular do garçom') && document.body.innerText.includes('Totem de autoatendimento') && document.querySelectorAll('[role=img] svg').length >= 3")), "central de aparelhos com QR para abrir no celular")
     checar(not erros, f"sem erro de JavaScript {erros[:2]}")
     ws.close()
 finally:

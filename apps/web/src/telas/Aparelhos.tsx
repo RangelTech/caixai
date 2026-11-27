@@ -1,0 +1,134 @@
+import { useQuery } from "@tanstack/react-query";
+import { ChefHat, Copy, Download, LayoutGrid, Monitor, QrCode, ShoppingCart, Smartphone, Tablet } from "lucide-react";
+import QRCode from "qrcode";
+import { useEffect, useState, type ReactNode } from "react";
+import { api } from "../api";
+import { useSessao } from "../app";
+import { Titulo } from "../ui/base";
+import { useContextoIa } from "../ia/contexto";
+
+interface Downloads {
+  versao: string | null;
+  windows: string | null;
+  mac: string | null;
+  linux: string | null;
+}
+
+/** Endereço de uma tela do Caixaí nesta instalação (para abrir no celular ou no tablet). */
+export function enderecoTela(caminho: string, origem = typeof window !== "undefined" ? window.location.origin + window.location.pathname : ""): string {
+  return `${origem.replace(/\/$/, "")}/#${caminho}`;
+}
+
+/** Quais cartões o usuário vê: cada aparelho só aparece para quem tem a tela dele. */
+export function aparelhosDoUsuario(telas: readonly string[]) {
+  const tem = (t: string) => telas.includes(t);
+  return {
+    caixa: tem("pdv") || tem("terminais"),
+    garcom: tem("mesas_comandas"),
+    cozinha: tem("cozinha"),
+    totem: tem("mesas_comandas"),
+    qrMesas: tem("mesas_comandas"),
+    vendedor: tem("pedidos"),
+  };
+}
+
+function Qr({ texto }: { texto: string }) {
+  const [svg, setSvg] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    void QRCode.toString(texto, { type: "svg", margin: 1, width: 132 }).then((s) => vivo && setSvg(s));
+    return () => {
+      vivo = false;
+    };
+  }, [texto]);
+  return <div role="img" aria-label="QR para abrir no celular" className="size-[132px] shrink-0" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+function Cartao({ icone, titulo, texto, children, qr }: { icone: ReactNode; titulo: string; texto: string; children?: ReactNode; qr?: string }) {
+  const [copiado, setCopiado] = useState(false);
+  return (
+    <div className="flex flex-col gap-4 rounded-3xl border border-zinc-200 bg-white p-6 shadow-xs sm:flex-row sm:items-start">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex size-11 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-700">{icone}</div>
+          <h2 className="text-lg font-semibold">{titulo}</h2>
+        </div>
+        <p className="text-[15px] leading-relaxed text-zinc-600">{texto}</p>
+        <div className="flex flex-wrap gap-2">
+          {children}
+          {qr && (
+            <button
+              type="button"
+              onClick={() => void navigator.clipboard?.writeText(qr).then(() => (setCopiado(true), setTimeout(() => setCopiado(false), 2000)))}
+              className="flex h-11 items-center gap-2 rounded-xl border border-zinc-200 px-4 text-sm font-medium active:bg-zinc-50"
+            >
+              <Copy className="size-4" aria-hidden /> {copiado ? "Link copiado" : "Copiar link"}
+            </button>
+          )}
+        </div>
+      </div>
+      {qr && (
+        <div className="flex flex-col items-center gap-1 self-center">
+          <Qr texto={qr} />
+          <span className="text-xs text-zinc-500">Aponte a câmera</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const botao = "flex h-11 items-center gap-2 rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white active:scale-[.98]";
+
+/** Central de aparelhos e downloads: onde o dono acha o instalador do caixa, o app do garçom, a tela da cozinha e o totem. */
+export function Aparelhos() {
+  const { eu } = useSessao();
+  const d = useQuery({ queryKey: ["downloads"], queryFn: () => api<Downloads>("GET", "/v1/downloads") });
+  const v = aparelhosDoUsuario(eu.telas);
+  useContextoIa({ tela: "aparelhos", titulo: "Aparelhos e downloads", sugestoes: ["Como instalo o Caixaí no computador do caixa?", "Como o garçom usa o celular dele?", "Que tablet serve para a cozinha?"] });
+  return (
+    <>
+      <Titulo titulo="Aparelhos e downloads" descricao="Tudo o que você instala ou abre em cada aparelho da loja, num lugar só." />
+      <div className="flex flex-col gap-4">
+        {v.caixa && (
+          <Cartao icone={<Monitor className="size-5" aria-hidden />} titulo="Computador do caixa" texto="O Caixaí instalado vende mesmo sem internet, imprime o cupom e fala com a balança. Instale e ative com o código que aparece em Computadores.">
+            {d.data?.windows ? (
+              <a href={d.data.windows} className={botao}>
+                <Download className="size-4" aria-hidden /> Baixar para Windows{d.data.versao ? ` (${d.data.versao})` : ""}
+              </a>
+            ) : (
+              <span className="flex h-11 items-center rounded-xl bg-zinc-100 px-4 text-sm text-zinc-600">O instalador aparece aqui assim que a versão for publicada.</span>
+            )}
+            {d.data?.mac && <a href={d.data.mac} className={botao}>Mac</a>}
+            {d.data?.linux && <a href={d.data.linux} className={botao}>Linux</a>}
+            <a href="#/terminais" className="flex h-11 items-center rounded-xl border border-zinc-200 px-4 text-sm font-medium active:bg-zinc-50">Ativar computador</a>
+          </Cartao>
+        )}
+        {v.garcom && (
+          <Cartao icone={<Smartphone className="size-5" aria-hidden />} titulo="Celular do garçom" texto="Abra no celular e entre com o usuário do garçom. Para virar um app: no Android, menu ⋮ > Instalar app; no iPhone, Compartilhar > Adicionar à Tela de Início." qr={enderecoTela("/mesas")}>
+            <a href="#/mesas" className={botao}><LayoutGrid className="size-4" aria-hidden /> Abrir mesas</a>
+          </Cartao>
+        )}
+        {v.cozinha && (
+          <Cartao icone={<ChefHat className="size-5" aria-hidden />} titulo="Tablet ou TV da cozinha e do bar" texto="Deixe a tela de produção aberta num tablet ou numa TV com navegador. Cada setor filtra só o que é dele; o toque avança o pedido." qr={enderecoTela("/cozinha")}>
+            <a href="#/cozinha" className={botao}><ChefHat className="size-4" aria-hidden /> Abrir produção</a>
+          </Cartao>
+        )}
+        {v.totem && (
+          <Cartao icone={<Tablet className="size-5" aria-hidden />} titulo="Totem de autoatendimento" texto="Num tablet grande ou tela de toque: abra o totem, entre com um usuário da loja e deixe em tela cheia (no Chrome, F11). O cliente pede, digita o nome e recebe a senha." qr={enderecoTela("/totem")}>
+            <a href="#/totem" className={botao}><Tablet className="size-4" aria-hidden /> Abrir totem</a>
+          </Cartao>
+        )}
+        {v.qrMesas && (
+          <Cartao icone={<QrCode className="size-5" aria-hidden />} titulo="QR Code das mesas" texto="Crie as mesas, imprima a folha de QR e cole uma em cada mesa. O cliente pede pelo celular e o pedido cai direto na produção.">
+            <a href="#/mesas" className={botao}><QrCode className="size-4" aria-hidden /> Criar e imprimir QRs</a>
+          </Cartao>
+        )}
+        {v.vendedor && (
+          <Cartao icone={<ShoppingCart className="size-5" aria-hidden />} titulo="Celular do vendedor" texto="Orçamentos e pedidos na rua, pelo celular. Funciona como app depois de instalado pelo navegador." qr={enderecoTela("/pedidos")}>
+            <a href="#/pedidos" className={botao}><ShoppingCart className="size-4" aria-hidden /> Abrir pedidos</a>
+          </Cartao>
+        )}
+      </div>
+    </>
+  );
+}

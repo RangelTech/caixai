@@ -1,0 +1,146 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ChevronLeft, Delete, ShoppingBag, Store, Utensils } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, ErroApi } from "../api";
+import { cn } from "../ui/base";
+import { reais } from "../ui/numeros";
+import { ListaCardapio, RevisaoSacola } from "./Cardapio";
+import { contarItens, itensParaApi, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
+
+const LINHAS = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+
+/** Digita no teclado da tela (totem não tem teclado físico). */
+export function teclar(atual: string, tecla: string): string {
+  if (tecla === "apagar") return atual.slice(0, -1);
+  if (tecla === "espaco") return atual.endsWith(" ") || !atual ? atual : `${atual} `;
+  const proximo = atual.length === 0 || atual.endsWith(" ") ? tecla.toUpperCase() : tecla.toLowerCase();
+  return (atual + proximo).slice(0, 20);
+}
+
+function TecladoTela({ valor, aoMudar }: { valor: string; aoMudar: (v: string) => void }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {LINHAS.map((l) => (
+        <div key={l} className="flex justify-center gap-2">
+          {[...l].map((t) => (
+            <button key={t} type="button" onClick={() => aoMudar(teclar(valor, t))} className="flex h-16 w-14 items-center justify-center rounded-2xl bg-white text-2xl font-semibold shadow-sm active:scale-95 active:bg-zinc-100">
+              {t}
+            </button>
+          ))}
+        </div>
+      ))}
+      <div className="flex justify-center gap-2">
+        <button type="button" onClick={() => aoMudar(teclar(valor, "espaco"))} className="h-16 w-80 rounded-2xl bg-white text-lg font-medium shadow-sm active:scale-[.98]">
+          espaço
+        </button>
+        <button type="button" aria-label="Apagar" onClick={() => aoMudar(teclar(valor, "apagar"))} className="flex h-16 w-28 items-center justify-center rounded-2xl bg-white shadow-sm active:scale-95">
+          <Delete className="size-7" aria-hidden />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Totem de autoatendimento (spec 67 §21.4): toque para pedir, digite o nome, receba a senha e pague no caixa. */
+export function Totem({ loja }: { loja: string }) {
+  const cardapio = useQuery({ queryKey: ["cardapio"], queryFn: () => api<GrupoCardapio[]>("GET", "/v1/cardapio"), refetchInterval: 60_000 });
+  const [etapa, setEtapa] = useState<"inicio" | "cardapio" | "revisar" | "nome" | "senha">("inicio");
+  const [sacola, setSacola] = useState<Sacola>([]);
+  const [nome, setNome] = useState("");
+  const [viagem, setViagem] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [senha, setSenha] = useState<{ senha: number; total: number } | null>(null);
+  const recomecar = () => (setSacola([]), setNome(""), setViagem(false), setErro(null), setSenha(null), setEtapa("inicio"));
+  const enviar = useMutation({
+    mutationFn: () => api<{ senha: number; total: number }>("POST", "/v1/totem/pedido", { itens: itensParaApi(sacola), nome: nome.trim(), viagem }),
+    onSuccess: (r) => (setSenha(r), setEtapa("senha")),
+    onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não deu certo. Tente de novo ou chame um atendente."),
+  });
+  // a tela da senha volta sozinha ao início; abandono no meio do pedido também (2 min parado)
+  useEffect(() => {
+    if (etapa === "inicio") return;
+    const t = setTimeout(recomecar, etapa === "senha" ? 15_000 : 120_000);
+    return () => clearTimeout(t);
+  }, [etapa, sacola, nome]);
+  const qtd = contarItens(sacola);
+
+  if (etapa === "inicio")
+    return (
+      <button type="button" onClick={() => setEtapa("cardapio")} className="flex min-h-dvh w-full flex-col items-center justify-center gap-6 bg-zinc-900 px-8 text-white">
+        <Store className="size-16 text-zinc-400" aria-hidden />
+        <div className="text-center text-5xl font-bold tracking-tight">{loja}</div>
+        <div className="text-2xl text-zinc-300">Faça o seu pedido aqui</div>
+        <div className="mt-6 rounded-3xl bg-white px-12 py-6 text-3xl font-bold text-zinc-900 shadow-lg">Toque para começar</div>
+      </button>
+    );
+
+  if (etapa === "senha" && senha)
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-emerald-600 px-8 text-center text-white">
+        <div className="text-3xl font-medium">Pedido feito, {nome.trim()}!</div>
+        <div className="text-2xl text-emerald-100">A sua senha é</div>
+        <div className="text-[160px] font-black leading-none tabular-nums">{senha.senha}</div>
+        <div className="text-2xl">Pague {reais(senha.total)} no caixa e aguarde chamar a sua senha.</div>
+        <button type="button" onClick={recomecar} className="mt-8 h-16 rounded-3xl bg-white px-10 text-2xl font-semibold text-emerald-800 active:scale-[.98]">
+          Novo pedido
+        </button>
+      </div>
+    );
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-zinc-50">
+      <header className="flex items-center justify-between gap-4 bg-white px-8 py-5 shadow-xs">
+        <button type="button" onClick={etapa === "cardapio" ? recomecar : () => setEtapa(etapa === "nome" ? "revisar" : "cardapio")} className="flex h-14 items-center gap-2 rounded-2xl px-4 text-xl font-medium active:bg-zinc-100">
+          <ChevronLeft className="size-7" aria-hidden /> {etapa === "cardapio" ? "Cancelar" : "Voltar"}
+        </button>
+        <div className="text-2xl font-bold tracking-tight">{etapa === "cardapio" ? "Escolha o que vai querer" : etapa === "revisar" ? "Confira o seu pedido" : "Para quem é o pedido?"}</div>
+        <div className="w-32" />
+      </header>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-8 py-6 pb-40">
+        {erro && <div role="alert" className="mb-4 rounded-2xl bg-red-50 px-5 py-4 text-xl font-medium text-red-800">{erro}</div>}
+        {etapa === "cardapio" && <ListaCardapio grupos={cardapio.data ?? []} sacola={sacola} aoMudar={setSacola} grande />}
+        {etapa === "revisar" && <RevisaoSacola sacola={sacola} aoMudar={setSacola} />}
+        {etapa === "nome" && (
+          <div className="flex flex-col items-center gap-6">
+            <div className="flex h-20 w-full max-w-xl items-center justify-center rounded-3xl border-2 border-zinc-300 bg-white text-4xl font-bold">{nome || <span className="text-zinc-300">Seu nome</span>}</div>
+            <TecladoTela valor={nome} aoMudar={setNome} />
+            <div className="grid w-full max-w-xl grid-cols-2 gap-3">
+              {(
+                [
+                  [false, "Comer aqui", Utensils],
+                  [true, "Para viagem", ShoppingBag],
+                ] as const
+              ).map(([v, n, Icone]) => (
+                <button key={n} type="button" onClick={() => setViagem(v)} className={cn("flex h-20 items-center justify-center gap-3 rounded-3xl border-2 text-2xl font-semibold", viagem === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white")}>
+                  <Icone className="size-7" aria-hidden /> {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+      <footer className="fixed inset-x-0 bottom-0 border-t border-zinc-200 bg-white px-8 py-5">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-6">
+          <div className="text-2xl">
+            {qtd} {qtd === 1 ? "item" : "itens"} · <span className="font-bold tabular-nums">{reais(totalSacola(sacola))}</span>
+          </div>
+          {etapa === "cardapio" && (
+            <button type="button" disabled={!qtd} onClick={() => setEtapa("revisar")} className="h-20 rounded-3xl bg-zinc-900 px-12 text-2xl font-bold text-white disabled:opacity-30 active:scale-[.98]">
+              Continuar
+            </button>
+          )}
+          {etapa === "revisar" && (
+            <button type="button" disabled={!qtd} onClick={() => setEtapa("nome")} className="h-20 rounded-3xl bg-zinc-900 px-12 text-2xl font-bold text-white disabled:opacity-30 active:scale-[.98]">
+              Está certo
+            </button>
+          )}
+          {etapa === "nome" && (
+            <button type="button" disabled={!nome.trim() || enviar.isPending} onClick={() => (setErro(null), enviar.mutate())} className="h-20 rounded-3xl bg-emerald-600 px-12 text-2xl font-bold text-white disabled:opacity-30 active:scale-[.98]">
+              {enviar.isPending ? "Enviando…" : "Fazer pedido"}
+            </button>
+          )}
+        </div>
+      </footer>
+    </div>
+  );
+}

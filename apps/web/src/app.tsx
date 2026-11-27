@@ -29,6 +29,8 @@ import { ProvedoresIa } from "./ia/Provedores";
 import { CardapioMesa } from "./food/Cardapio";
 import { Cozinha } from "./food/Cozinha";
 import { Garcom } from "./food/Garcom";
+import { Totem } from "./food/Totem";
+import { Aparelhos } from "./telas/Aparelhos";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -108,6 +110,15 @@ function Raiz() {
   }
   if (!ctx) return null;
 
+  // totem de autoatendimento: tela inteira, modo quiosque (o dono entra uma vez com um usuário da loja)
+  if (caminho.startsWith("/totem") && ctx.eu.telas.includes("mesas_comandas")) {
+    return (
+      <Sessao.Provider value={ctx}>
+        <Totem loja={ctx.eu.empresa.nome} />
+      </Sessao.Provider>
+    );
+  }
+
   // a frente de caixa ocupa a tela inteira (sem menu lateral)
   if (caminho.startsWith("/pdv") && ctx.eu.telas.includes("pdv")) {
     return (
@@ -143,6 +154,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/vendas")) return <Vendas />;
   if (caminho.startsWith("/pedidos")) return <Pedidos empresa={empresa} />;
   if (caminho.startsWith("/mesas")) return <Garcom />;
+  if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
   if (caminho.startsWith("/cozinha")) return <Cozinha />;
   if (caminho.startsWith("/receber")) return <Receber />;
   if (caminho.startsWith("/pagar")) return <Pagar />;

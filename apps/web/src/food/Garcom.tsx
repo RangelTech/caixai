@@ -38,6 +38,7 @@ interface Comanda {
   id: string;
   numero: number;
   status: string;
+  cliente_nome: string | null;
   mesa: { numero: number; nome: string | null } | null;
   pessoas: number | null;
   itens: ItemComanda[];
@@ -79,6 +80,7 @@ export function Garcom() {
   const [aberta, setAberta] = useState<MesaResumo | null>(null);
   const [aba, setAba] = useState<"mesas" | "qr">("mesas");
   const lista = ordenarMesas(mesas.data ?? []);
+  const balcao = useQuery({ queryKey: ["comandas-balcao"], queryFn: () => api<Comanda[]>("GET", "/v1/comandas"), refetchInterval: 5000 });
   const chamando = lista.filter((m) => m.chamados.length);
   useContextoIa({
     tela: "mesas_comandas",
@@ -86,7 +88,7 @@ export function Garcom() {
     dados: { mesas: lista.map((m) => ({ mesa: m.numero, situacao: m.situacao, total: m.total, prontos: m.prontos, chamados: m.chamados.map((c) => c.tipo) })) },
     sugestoes: ["Quais mesas estão esperando há mais tempo?", "Quanto tem em aberto nas mesas agora?", "Como junto duas mesas?"],
   });
-  if (aberta) return <MesaAberta mesa={aberta} todas={lista} aoVoltar={() => (setAberta(null), void qc.invalidateQueries({ queryKey: ["mesas"] }))} />;
+  if (aberta) return <MesaAberta mesa={aberta} todas={lista} aoVoltar={() => (setAberta(null), void qc.invalidateQueries({ queryKey: ["mesas"] }), void qc.invalidateQueries({ queryKey: ["comandas-balcao"] }))} />;
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -129,6 +131,31 @@ export function Garcom() {
               </button>
             ))}
           </div>
+          {(balcao.data ?? []).length > 0 && (
+            <section className="flex flex-col gap-3">
+              <h2 className="text-lg font-semibold">Balcão e totem</h2>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {balcao.data!.map((cm) => {
+                  const prontos = cm.itens.filter((i) => i.status === "pronto").length;
+                  return (
+                    <button
+                      key={cm.id}
+                      type="button"
+                      aria-label={`Senha ${cm.numero}`}
+                      onClick={() => setAberta({ id: "", numero: cm.numero, nome: `Senha ${cm.numero}`, area: null, ativa: true, token_qr: "", situacao: "ocupada", comanda_id: cm.id, aberta_em: null, total: cm.subtotal, prontos, chamados: [] })}
+                      className="relative flex flex-col items-start gap-1 rounded-3xl border-2 border-zinc-200 bg-white p-4 text-left shadow-xs active:scale-[.98]"
+                    >
+                      {prontos > 0 && <span className="absolute right-3 top-3 rounded-full bg-emerald-500 px-2 text-xs font-bold text-white">{prontos} pronto</span>}
+                      <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">Senha</span>
+                      <span className="text-3xl font-bold leading-none tabular-nums">{cm.numero}</span>
+                      <span className="truncate text-sm text-zinc-600">{cm.cliente_nome ?? "Balcão"}</span>
+                      <span className="text-sm font-semibold tabular-nums">{reais(cm.subtotal)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           {mesas.isSuccess && lista.length === 0 && (
             <div className="rounded-3xl border border-dashed border-zinc-300 p-10 text-center text-zinc-500">
               Nenhuma mesa ainda.{" "}
@@ -162,7 +189,7 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
     void qc.invalidateQueries({ queryKey: ["mesas"] });
   };
   const lancar = useMutation({
-    mutationFn: () => api<Comanda>("POST", `/v1/mesas/${mesa.id}/itens`, { itens: itensParaApi(sacola) }),
+    mutationFn: () => (mesa.id ? api<Comanda>("POST", `/v1/mesas/${mesa.id}/itens`, { itens: itensParaApi(sacola) }) : api<Comanda>("POST", `/v1/comandas/${comandaId}/itens`, { itens: itensParaApi(sacola) })),
     onSuccess: (c) => {
       setSacola([]);
       setComandaId(c.id);
@@ -191,7 +218,7 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
   const total = comanda.data ? (taxa ? comanda.data.total_com_taxa : comanda.data.subtotal) : 0;
   const fechar = useMutation({
     mutationFn: (forma: string) => api("POST", `/v1/comandas/${comandaId}/fechar`, { pagamentos: [{ forma, valor: total }], taxa_servico: taxa }),
-    onSuccess: () => aoVoltar(),
+    onSuccess: () => (void qc.invalidateQueries({ queryKey: ["comandas-balcao"] }), aoVoltar()),
     onError: (e) => erro(e, "Não foi possível fechar a conta."),
   });
   const c = comanda.data;
@@ -204,7 +231,7 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
           <ChevronLeft className="size-6" aria-hidden /> Mesas
         </button>
         <div className="text-right">
-          <div className="text-2xl font-bold tracking-tight">Mesa {mesa.nome ?? mesa.numero}</div>
+          <div className="text-2xl font-bold tracking-tight">{mesa.id ? `Mesa ${mesa.nome ?? mesa.numero}` : mesa.nome}</div>
           {c && <div className="text-sm text-zinc-500">Comanda {c.numero} · {reais(c.subtotal)}</div>}
         </div>
       </div>
@@ -336,7 +363,7 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
               <button type="button" disabled={!c || modo === "trocar"} onClick={() => (setMsg(null), setModo(modo === "fechar" ? "conta" : "fechar"))} className="flex h-14 flex-col items-center justify-center rounded-2xl border border-zinc-200 text-sm font-semibold disabled:opacity-40 active:bg-zinc-50">
                 <Receipt className="size-5" aria-hidden /> {modo === "fechar" ? "Ver itens" : "Fechar conta"}
               </button>
-              <button type="button" disabled={!c} onClick={() => (setMsg(null), setModo(modo === "trocar" ? "conta" : "trocar"))} className="flex h-14 flex-col items-center justify-center rounded-2xl border border-zinc-200 text-sm font-semibold disabled:opacity-40 active:bg-zinc-50">
+              <button type="button" disabled={!c || !mesa.id} onClick={() => (setMsg(null), setModo(modo === "trocar" ? "conta" : "trocar"))} className="flex h-14 flex-col items-center justify-center rounded-2xl border border-zinc-200 text-sm font-semibold disabled:opacity-40 active:bg-zinc-50">
                 <ArrowLeftRight className="size-5" aria-hidden /> {modo === "trocar" ? "Cancelar" : "Trocar mesa"}
               </button>
             </>

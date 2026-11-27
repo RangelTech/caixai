@@ -19,3 +19,23 @@ describe("food na tela", () => {
     expect(urlDaMesa("abc123", "https://caixai.app/")).toBe("https://caixai.app/#/m/abc123");
   });
 });
+
+describe("totem: teclado da tela", () => {
+  it("primeira letra maiúscula, espaço e apagar", async () => {
+    const { teclar } = await import("../src/food/Totem");
+    let v = "";
+    for (const t of ["A", "N", "A", "espaco", "B"]) v = teclar(v, t);
+    expect(v).toBe("Ana B");
+    expect(teclar(v, "apagar")).toBe("Ana ");
+    expect(teclar("", "espaco")).toBe("");
+  });
+});
+
+describe("aparelhos e downloads", () => {
+  it("cada aparelho só aparece para quem tem a tela; endereço da tela", async () => {
+    const { aparelhosDoUsuario, enderecoTela } = await import("../src/telas/Aparelhos");
+    expect(aparelhosDoUsuario(["pdv"])).toEqual({ caixa: true, garcom: false, cozinha: false, totem: false, qrMesas: false, vendedor: false });
+    expect(aparelhosDoUsuario(["mesas_comandas", "cozinha"])).toMatchObject({ garcom: true, cozinha: true, totem: true, caixa: false });
+    expect(enderecoTela("/mesas", "https://loja.caixai.app/")).toBe("https://loja.caixai.app/#/mesas");
+  });
+});
