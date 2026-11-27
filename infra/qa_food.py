@@ -147,6 +147,27 @@ try:
     vendas = http("GET", "/v1/vendas?de=0&ate=9999999999999", None, tk)
     checar(isinstance(vendas, list) and len(vendas) == 1, f"virou 1 venda ({str(vendas)[:120]})")
 
+    # ---------- dividir a conta em 2: metade no dinheiro, metade no Pix com QR ----------
+    m5 = http("GET", "/v1/mesas", None, tk)[4]
+    prods_ = {p["descricao"]: p["id"] for g in http("GET", "/v1/cardapio", None, tk) for p in g["produtos"]}
+    http("POST", f"/v1/mesas/{m5['id']}/itens", {"itens": [{"produto_id": prods_["Calabresa acebolada"]}, {"produto_id": prods_["Chopp 300ml"], "quantidade": 3000}]}, tk)
+    http("POST", "/v1/caixa/abrir", {"valor_abertura": 0}, tk)
+    cdp("Page.navigate", url=f"{B}/?c=5b#/mesas"); time.sleep(3)
+    rotulo("Mesa 5"); time.sleep(2.5)
+    clicar("Fechar conta", True); time.sleep(1.5)
+    rotulo("Dividir por 2"); time.sleep(0.8)
+    foto("10b_dividir")
+    checar(bool(js("document.body.innerText.includes('Pessoa 1 de 2') && document.body.innerText.includes('R$ 41,25')")), "conta de R$ 82,50 dividida em 2 (R$ 41,25 cada)")
+    js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Dinheiro')?.click()"); time.sleep(1.5)
+    checar(bool(js("document.body.innerText.includes('Pessoa 2 de 2') && document.body.innerText.includes('Já pagaram')")), "primeira pessoa pagou; vez da segunda")
+    clicar("Pix com QR na tela", True); time.sleep(2.5)
+    clicar("Confirmar pagamento (teste)"); time.sleep(4)
+    vendas = http("GET", "/v1/vendas?de=0&ate=9999999999999", None, tk)
+    det = http("GET", f"/v1/vendas/{vendas[0]['id']}", None, tk) if isinstance(vendas, list) and vendas else {}
+    formas = sorted(p["forma"] for p in det.get("pagamentos", []))
+    checar(det.get("total") == 8250 and formas == ["dinheiro", "pix"], f"venda dividida: R$ 82,50 em dinheiro + Pix ({formas})")
+    checar(http("GET", "/v1/mesas", None, tk)[4]["situacao"] == "livre", "mesa 5 livre depois da divisão")
+
     # ---------- QR para imprimir ----------
     tela(1366, 900, False)
     cdp("Page.navigate", url=f"{B}/?c=6#/mesas"); time.sleep(3)

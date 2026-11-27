@@ -66,6 +66,14 @@ const FORMAS_RAPIDAS = [
   ["cartao_debito", "Débito"],
   ["dinheiro", "Dinheiro"],
 ] as const;
+/** Divide o total em partes iguais; os centavos que sobram vão para as primeiras pessoas. */
+export function dividirConta(total: number, pessoas: number): number[] {
+  const n = Math.max(1, Math.floor(pessoas));
+  const base = Math.floor(total / n);
+  const resto = total - base * n;
+  return Array.from({ length: n }, (_, i) => base + (i < resto ? 1 : 0));
+}
+
 const MOTIVOS = ["Pediu errado", "Cliente desistiu", "Demorou demais", "Lançado em dobro"];
 
 /** Ordena mesas: chamados e pedidos de conta primeiro, depois prontos, depois o número. */
@@ -292,15 +300,26 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
   });
   const total = comanda.data ? (taxa ? comanda.data.total_com_taxa : comanda.data.subtotal) : 0;
   const [pixQr, setPixQr] = useState(false);
+  const [pessoas, setPessoas] = useState(1);
+  const [pagos, setPagos] = useState<{ forma: string; valor: number }[]>([]);
+  const partes = dividirConta(total, pessoas);
+  const proxima = partes[pagos.length] ?? 0;
   const fechar = useMutation({
-    mutationFn: (forma: string) =>
+    mutationFn: (pagamentos: { forma: string; valor: number }[]) =>
       api("POST", `/v1/comandas/${comandaId}/fechar`, {
-        pagamentos: [{ forma, valor: total }],
+        pagamentos,
         taxa_servico: taxa,
       }),
     onSuccess: () => (void qc.invalidateQueries({ queryKey: ["comandas-balcao"] }), aoVoltar()),
     onError: (e) => erro(e, "Não foi possível fechar a conta."),
   });
+  /** Paga a parte da vez; na última, fecha a conta com todas as formas. */
+  function pagarParte(forma: string) {
+    setMsg(null);
+    const novos = [...pagos, { forma, valor: proxima }];
+    if (novos.length >= pessoas) fechar.mutate(novos);
+    else setPagos(novos);
+  }
   const c = comanda.data;
   const prontos = c?.itens.filter((i) => i.status === "pronto") ?? [];
 
@@ -430,7 +449,7 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
               <span>Consumo</span>
               <span className="tabular-nums">{reais(c.subtotal)}</span>
             </div>
-            <button type="button" onClick={() => setTaxa(!taxa)} className="mt-3 flex h-12 w-full items-center justify-between rounded-xl bg-zinc-50 px-3 text-[15px]">
+            <button type="button" disabled={pagos.length > 0} onClick={() => setTaxa(!taxa)} className="mt-3 flex h-12 w-full items-center justify-between rounded-xl bg-zinc-50 px-3 text-[15px]">
               <span>Serviço 10%</span>
               <span className={cn("rounded-full px-3 py-1 text-sm font-semibold", taxa ? "bg-zinc-900 text-white" : "bg-zinc-200 text-zinc-600")}>
                 {taxa ? `${reais(c.taxa_servico)} · incluído` : "sem serviço"}
@@ -441,18 +460,46 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
               <span className="tabular-nums">{reais(total)}</span>
             </div>
           </div>
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-zinc-600">Dividir a conta</span>
+            <div className="grid grid-cols-6 gap-2" role="group" aria-label="Dividir a conta">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  disabled={pagos.length > 0}
+                  aria-label={n === 1 ? "Conta inteira" : `Dividir por ${n}`}
+                  onClick={() => setPessoas(n)}
+                  className={cn("h-14 rounded-2xl border-2 text-lg font-bold disabled:opacity-40", pessoas === n ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white")}
+                >
+                  {n === 1 ? "1" : `÷${n}`}
+                </button>
+              ))}
+            </div>
+            {pessoas > 1 && (
+              <div className="rounded-2xl bg-amber-50 px-4 py-3 text-[15px]">
+                <div className="flex justify-between font-semibold">
+                  <span>
+                    Pessoa {Math.min(pagos.length + 1, pessoas)} de {pessoas}
+                  </span>
+                  <span className="tabular-nums">{reais(proxima)}</span>
+                </div>
+                {pagos.length > 0 && <div className="mt-1 text-sm text-zinc-600">Já pagaram: {pagos.map((p) => `${reais(p.valor)} (${FORMAS_RAPIDAS.find(([f]) => f === p.forma)?.[1] ?? p.forma})`).join(", ")}</div>}
+              </div>
+            )}
+          </div>
           {pixQr ? (
             <div className="rounded-2xl border border-zinc-200 bg-white p-5">
               <CobrancaNaTela
                 pedido={{
                   tipo: "pix",
-                  valor: total,
-                  descricao: `Mesa ${mesa.numero}`,
+                  valor: proxima,
+                  descricao: pessoas > 1 ? `Mesa ${mesa.numero} · pessoa ${pagos.length + 1}/${pessoas}` : `Mesa ${mesa.numero}`,
                   origem_tipo: "comanda",
                   ...(comandaId ? { origem_id: comandaId } : {}),
                 }}
                 aoVoltar={() => setPixQr(false)}
-                aoPago={() => (setPixQr(false), fechar.mutate("pix"))}
+                aoPago={() => (setPixQr(false), pagarParte("pix"))}
               />
             </div>
           ) : (
@@ -469,7 +516,7 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
                     key={f}
                     type="button"
                     disabled={fechar.isPending}
-                    onClick={() => (setMsg(null), fechar.mutate(f))}
+                    onClick={() => pagarParte(f)}
                     className="h-16 rounded-2xl bg-zinc-900 text-lg font-semibold text-white shadow-sm disabled:opacity-40 active:scale-[.98]"
                   >
                     {n}

@@ -31,6 +31,16 @@ describe("totem: teclado da tela", () => {
   });
 });
 
+describe("dividir a conta", () => {
+  it("partes iguais e o centavo que sobra fica com os primeiros", async () => {
+    const { dividirConta } = await import("../src/food/Garcom");
+    expect(dividirConta(9000, 3)).toEqual([3000, 3000, 3000]);
+    expect(dividirConta(10000, 3)).toEqual([3334, 3333, 3333]);
+    expect(dividirConta(10000, 3).reduce((a, b) => a + b, 0)).toBe(10000);
+    expect(dividirConta(500, 1)).toEqual([500]);
+  });
+});
+
 describe("aparelhos e downloads", () => {
   it("cada aparelho só aparece para quem tem a tela; endereço da tela", async () => {
     const { aparelhosDoUsuario, enderecoTela } = await import("../src/telas/Aparelhos");
