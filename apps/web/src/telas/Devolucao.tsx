@@ -88,7 +88,8 @@ export function FormDevolucao({ tipo, origemId, itens, texto, aoConcluir, aoVolt
                   inputMode="decimal"
                   value={t}
                   onChange={(e) => setEscolha({ ...escolha, [i.n]: e.target.value })}
-                  className="h-10 w-24 rounded-xl border border-zinc-200 px-3 text-right tabular-nums focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+                  aria-invalid={(lerQtd(t) ?? Infinity) > i.quantidade}
+                  className={cn("h-10 w-24 rounded-xl border px-3 text-right tabular-nums focus:outline-none focus:ring-4", (lerQtd(t) ?? Infinity) > i.quantidade ? "border-red-300 focus:ring-red-100" : "border-zinc-200 focus:border-zinc-400 focus:ring-zinc-100")}
                 />
               </div>
             );
@@ -207,7 +208,7 @@ export function ComprasRecebidas({ abas }: { abas: { caminho: string; nome: stri
   });
   return (
     <>
-      <Titulo titulo="Notas fiscais" descricao="Notas de compra lançadas pelo XML. Daqui sai a devolução ao fornecedor." />
+      <Titulo titulo="Notas fiscais" descricao="O que a sua loja recebeu: mercadorias (NF-e de compra) e serviços (NFS-e)." />
       <Abas abas={abas} atual="/notas/compras" />
       <div className="mb-6 flex gap-1 rounded-xl bg-zinc-100 p-1 sm:w-fit">
         {(

@@ -52,6 +52,14 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 
+
+/** Falha de conexão com o Ambiente Nacional em linguagem de quem usa (o texto técnico do OpenSSL não ajuda ninguém). */
+export function motivoAdn(err: unknown): string {
+  const m = err instanceof Error ? err.message : String(err);
+  if (/handshake|alert number 4\d|certificate|unknown ca|bad certificate/i.test(m)) return "o Ambiente Nacional recusou o certificado digital da loja. Confira se é o e-CNPJ A1 da empresa e se está dentro da validade.";
+  if (/não respondeu|timeout|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN/i.test(m)) return "o Ambiente Nacional não respondeu. Tente de novo em alguns minutos.";
+  return m.replace(/^falha de conexão com o ADN:\s*/i, "").slice(0, 200);
+}
 export interface OpcoesFiscal {
   /** 32 bytes que cifram certificado, senha e CSC no banco (variável CAIXAI_CHAVE_FISCAL). */
   chave: Uint8Array;
@@ -682,7 +690,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         r = await consultarDfeNfse({ ambiente, cnpj: ini.l.cnpj, ultimoNsu: ultimo, cert, ...(fs.transporteAdn ? { transporte: fs.transporteAdn } : {}) });
       } catch (err) {
         if (novos) break;
-        throw new ErroApi(422, "adn_indisponivel", `Não consegui buscar as notas no Ambiente Nacional (${err instanceof Error ? err.message : "erro"}).`);
+        throw new ErroApi(422, "adn_indisponivel", `Não consegui buscar as notas no Ambiente Nacional: ${motivoAdn(err)}`);
       }
       if (!r.documentos.length) break;
       await a.emTenant(s.tenantId, async (tx) => {
@@ -748,7 +756,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       const [aliq, conv] = await Promise.all([consultarAliquotaIss({ cMun, cTribNac: ctribnac, competencia: dhBrasilia(a.agora()).slice(0, 10), cert, ...t }), consultarConvenio({ cMun, cert, ...t })]);
       return c.json({ cmun: cMun, aliquota_iss_bp: aliq?.aliquotaBp ?? null, incidencia: aliq?.incidencia ?? null, desde: aliq?.desde ?? null, aderente_emissor_nacional: conv.aderenteEmissorNacional, aderente_ambiente_nacional: conv.aderenteAmbienteNacional });
     } catch (err) {
-      throw new ErroApi(422, "adn_indisponivel", `Não consegui consultar os parâmetros do município agora (${err instanceof Error ? err.message : "erro"}).`);
+      throw new ErroApi(422, "adn_indisponivel", `Não consegui consultar os parâmetros do município agora: ${motivoAdn(err)}`);
     }
   });
 
