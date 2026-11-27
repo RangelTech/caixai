@@ -15,6 +15,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "test:desempenho": "node -e \"process.env.CAIXAI_DESEMPENHO='1';require('child_process').execSync('vitest run test/desempenho.test.ts',{stdio:'inherit',env:process.env})\"",
     "iniciar": "node dist/main.js"
   },
   "dependencies": {

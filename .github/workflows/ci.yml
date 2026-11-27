@@ -26,3 +26,5 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+      - name: metas de velocidade (spec 67 §12), sozinhas
+        run: pnpm --filter @caixai/api test:desempenho
