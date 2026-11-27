@@ -17,6 +17,7 @@ import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
 import type { ModeloIa } from "./servicos/ia.js";
+import type { OpcoesRoteador } from "./servicos/roteador.js";
 import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
 import { registrarReceber } from "./rotas/receber.js";
@@ -47,6 +48,8 @@ export interface OpcoesApp {
   fiscal?: OpcoesFiscal;
   /** Modelo de IA (Hermes dos produtos na nuvem). Sem ele, /v1/ia/perguntar responde 503. */
   ia?: ModeloIa;
+  /** IA por empresa no 9Router multi-tenant (spec 67 §22.5); tem preferência sobre `ia`. A chave cifra a chave de consumo. */
+  roteador?: OpcoesRoteador & { chaveCofre: Uint8Array };
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
   permiteCadastro: boolean;
   duracaoSessaoMs?: number;
@@ -577,7 +580,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarComercial(ctx);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null);
-  registrarIa(ctx, o.ia ?? null);
+  registrarIa(ctx, o.ia ?? null, o.roteador ?? null);
   registrarPdv(ctx);
   registrarImpressao(ctx);
 

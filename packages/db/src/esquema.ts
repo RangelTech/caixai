@@ -354,6 +354,13 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "loja_id", "momento"]],
   },
+  ia_roteador: {
+    // a empresa no 9Router multi-tenant: chave de consumo restrita ao combo do Caixaí, cifrada (só na nuvem)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, chave_cifrada: c.texto, combo: c.texto, momento: c.momento },
+    unicos: [["tenant_id"]],
+  },
   nfse_recebida: {
     // documentos da distribuição do ADN em que a empresa aparece (NFS-e tomada, eventos); só na nuvem
     porTenant: true,

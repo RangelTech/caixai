@@ -3,11 +3,47 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
+import { cifrar, decifrar } from "../servicos/cofre.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
+import { modeloDoTenant, provisionarTenant, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
 const HISTORICO = 20;
 
-export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modelo: ModeloIa | null) {
+export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null) {
+  /** O modelo da empresa: no 9Router, a chave de consumo dela (criada no primeiro uso); sem roteador, o modelo fixo. */
+  const provisionando = new Map<string, Promise<ModeloIa>>();
+  async function modeloDa(tenantId: string): Promise<ModeloIa | null> {
+    if (!roteador) return modeloFixo;
+    const r = roteador;
+    const salvo = await a.emTenant(tenantId, (tx) => tx.selectFrom("ia_roteador").select(["chave_cifrada", "combo"]).where("tenant_id", "=", tenantId).executeTakeFirst());
+    if (salvo) return modeloDoTenant(r, decifrar(r.chaveCofre, salvo.chave_cifrada).toString("utf8"), salvo.combo);
+    // duas perguntas ao mesmo tempo no primeiro uso dividem o mesmo provisionamento
+    let p = provisionando.get(tenantId);
+    if (!p) {
+      p = (async () => {
+        const nome = (await a.emTenant(tenantId, (tx) => tx.selectFrom("tenant").select("nome").where("id", "=", tenantId).executeTakeFirst()))?.nome ?? tenantId;
+        const { chave, combo } = await provisionarTenant(r, tenantId, nome);
+        await a.emTenant(tenantId, (tx) => tx.insertInto("ia_roteador").values({ id: uuidv7(), tenant_id: tenantId, chave_cifrada: cifrar(r.chaveCofre, chave), combo, momento: a.agora(), ...a.controle() }).execute());
+        return modeloDoTenant(r, chave, combo);
+      })().finally(() => provisionando.delete(tenantId));
+      provisionando.set(tenantId, p);
+    }
+    return p;
+  }
+
+  /** Uso da IA no mês (para a cota do plano). */
+  rota("GET", "/v1/ia/uso", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    if (!roteador) return c.json({ perguntas: null, tokens: null, custo: null, fonte: "sem_roteador" });
+    const hoje = new Date(a.agora());
+    const desde = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), 1)).toISOString();
+    try {
+      return c.json({ ...(await usoDoTenant(roteador, s.tenantId, desde, new Date(a.agora() + 1000).toISOString())), desde, fonte: "9router" });
+    } catch {
+      return c.json({ perguntas: null, tokens: null, custo: null, desde, fonte: "indisponivel" });
+    }
+  });
+
   rota("GET", "/v1/ia/conversas", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
     const r = await a.emTenant(s.tenantId, (tx) =>
@@ -43,7 +79,15 @@ export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modelo: Mode
   /** Pergunta (nova conversa ou continuação). Resposta em fluxo (SSE): inicio → texto… → fim (ou erro). */
   rota("POST", "/v1/ia/perguntar", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
+    let modelo: ModeloIa | null;
+    try {
+      modelo = await modeloDa(s.tenantId);
+    } catch (err) {
+      console.error("ia roteador:", err instanceof Error ? err.message : err);
+      throw new ErroApi(503, "ia_indisponivel", "A IA está se preparando para a sua empresa. Tente de novo em instantes.");
+    }
     if (!modelo) throw new ErroApi(503, "ia_desligada", "A IA não está ligada neste servidor.");
+    const m = modelo;
     const e = await corpo(
       c,
       z.object({
@@ -84,7 +128,7 @@ export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modelo: Mode
       const parar = new AbortController();
       sse.onAbort(() => parar.abort());
       try {
-        for await (const pedaco of modelo.responder(mensagens, parar.signal)) {
+        for await (const pedaco of m.responder(mensagens, parar.signal)) {
           texto += pedaco;
           await sse.writeSSE({ data: JSON.stringify({ tipo: "texto", t: pedaco }) });
         }
