@@ -5,12 +5,13 @@ import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
-import { instrucoesSistema, textoContexto, tituloConversa, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
+import { executarFerramenta, FERRAMENTAS_LEITURA } from "../servicos/ferramentas.js";
+import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
 import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
 const HISTORICO = 20;
 
-export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null) {
+export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null, interno: ((r: Request) => Promise<Response>) | null = null) {
   /** O modelo da empresa: no 9Router, a chave de consumo dela (criada no primeiro uso); sem roteador, o modelo fixo. */
   const provisionando = new Map<string, Promise<ModeloIa>>();
   async function modeloDa(tenantId: string): Promise<ModeloIa | null> {
@@ -190,15 +191,45 @@ export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modeloFixo: 
       { role: "user", content: e.mensagem },
     ];
 
+    // ferramentas de leitura: chamam a API com o token de quem pergunta (permissão por tela vale igual)
+    const autorizacao = c.req.header("authorization") ?? "";
+    const chamar = async (caminho: string) => {
+      const r = await interno!(new Request(`http://interno${caminho}`, { headers: { authorization: autorizacao } }));
+      const t = await r.text();
+      let json: unknown = null;
+      try {
+        json = t ? JSON.parse(t) : null;
+      } catch {
+        json = t.slice(0, 200);
+      }
+      return { status: r.status, json };
+    };
+    const ferramentas = interno ? FERRAMENTAS_LEITURA : undefined;
+
     return streamSSE(c, async (sse) => {
       await sse.writeSSE({ data: JSON.stringify({ tipo: "inicio", conversa_id: prep.convId }) });
       let texto = "";
+      const consultas: string[] = [];
       const parar = new AbortController();
       sse.onAbort(() => parar.abort());
       try {
-        for await (const pedaco of m.responder(mensagens, parar.signal)) {
-          texto += pedaco;
-          await sse.writeSSE({ data: JSON.stringify({ tipo: "texto", t: pedaco }) });
+        // até 4 rodadas: o modelo pede consultas, o Caixaí executa e devolve, o modelo responde
+        for (let rodada = 0; rodada < 4; rodada++) {
+          const pedidas: ChamadaFerramenta[] = [];
+          for await (const pedaco of m.responder(mensagens, parar.signal, rodada < 3 ? ferramentas : undefined)) {
+            if (typeof pedaco === "string") {
+              texto += pedaco;
+              await sse.writeSSE({ data: JSON.stringify({ tipo: "texto", t: pedaco }) });
+            } else pedidas.push(pedaco);
+          }
+          if (!pedidas.length) break;
+          mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
+          for (const [i, p] of pedidas.entries()) {
+            const r = await executarFerramenta(p.nome, p.argumentos, chamar);
+            consultas.push(r.resumo);
+            await sse.writeSSE({ data: JSON.stringify({ tipo: "consulta", resumo: r.resumo }) });
+            mensagens.push({ role: "tool", tool_call_id: p.id || `chamada_${rodada}_${i}`, content: r.conteudo });
+          }
         }
       } catch (err) {
         if (!texto) {
@@ -208,7 +239,7 @@ export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modeloFixo: 
         }
       }
       await a.emTenant(s.tenantId, async (tx) => {
-        await tx.insertInto("ia_mensagem").values({ id: uuidv7(), tenant_id: s.tenantId, conversa_id: prep.convId, papel: "ia", texto, contexto_json: null, momento: a.agora(), ...a.controle() }).execute();
+        await tx.insertInto("ia_mensagem").values({ id: uuidv7(), tenant_id: s.tenantId, conversa_id: prep.convId, papel: "ia", texto, contexto_json: consultas.length ? JSON.stringify({ consultas }) : null, momento: a.agora(), ...a.controle() }).execute();
         await tx.updateTable("ia_conversa").set({ atualizada_em: a.agora() }).where("id", "=", prep.convId).execute();
       });
       await sse.writeSSE({ data: JSON.stringify({ tipo: "fim" }) });

@@ -3,31 +3,52 @@
  * nos testes, um modelo falso. O contexto da tela passa por filtro antes de ir ao modelo.
  */
 
-export interface MensagemModelo {
-  role: "system" | "user" | "assistant";
-  content: string;
+export interface ChamadaFerramenta {
+  id: string;
+  nome: string;
+  /** JSON dos argumentos, como o modelo mandou. */
+  argumentos: string;
+}
+
+export type MensagemModelo =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
+  | { role: "tool"; content: string; tool_call_id: string };
+
+/** Ferramenta no formato OpenAI (function calling). */
+export interface FerramentaModelo {
+  type: "function";
+  function: { name: string; description: string; parameters: Record<string, unknown> };
 }
 
 export interface ModeloIa {
-  /** Devolve o texto em pedaços, à medida que o modelo gera. */
-  responder(mensagens: MensagemModelo[], sinal?: AbortSignal): AsyncIterable<string>;
+  /**
+   * Devolve o texto em pedaços, à medida que o modelo gera. Com ferramentas, o modelo pode pedir para chamar uma ou mais:
+   * elas chegam no fim do fluxo como objetos ChamadaFerramenta (quem chama executa e pergunta de novo).
+   */
+  responder(mensagens: MensagemModelo[], sinal?: AbortSignal, ferramentas?: FerramentaModelo[]): AsyncIterable<string | ChamadaFerramenta>;
 }
 
 /** Hermes dos produtos (ou qualquer endpoint /v1/chat/completions com stream). */
 export function modeloOpenAi(o: { url: string; chave: string; modelo: string; fetch?: typeof fetch }): ModeloIa {
   const f = o.fetch ?? fetch;
   return {
-    async *responder(mensagens, sinal) {
+    async *responder(mensagens, sinal, ferramentas) {
       const r = await f(`${o.url.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${o.chave}` },
-        body: JSON.stringify({ model: o.modelo, messages: mensagens, stream: true, reasoning_effort: "none" }),
+        body: JSON.stringify({ model: o.modelo, messages: mensagens, stream: true, reasoning_effort: "none", ...(ferramentas?.length ? { tools: ferramentas, tool_choice: "auto" } : {}) }),
         ...(sinal ? { signal: sinal } : {}),
       });
       if (!r.ok || !r.body) throw new Error(`IA respondeu HTTP ${r.status}`);
       const leitor = r.body.getReader();
       const dec = new TextDecoder();
       let resto = "";
+      // pedidos de ferramenta chegam em pedaços (por índice): junta e entrega no fim
+      const chamadas = new Map<number, ChamadaFerramenta>();
+      const entregar = function* () {
+        for (const ch of [...chamadas.entries()].sort((x, y) => x[0] - y[0]).map(([, c]) => c)) if (ch.nome) yield ch;
+      };
       for (;;) {
         const { value, done } = await leitor.read();
         if (done) break;
@@ -38,16 +59,29 @@ export function modeloOpenAi(o: { url: string; chave: string; modelo: string; fe
           const t = l.trim();
           if (!t.startsWith("data:")) continue;
           const d = t.slice(5).trim();
-          if (d === "[DONE]") return;
+          if (d === "[DONE]") {
+            yield* entregar();
+            return;
+          }
+          let j: { choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[] };
           try {
-            const j = JSON.parse(d) as { choices?: { delta?: { content?: string } }[] };
-            const pedaco = j.choices?.[0]?.delta?.content;
-            if (pedaco) yield pedaco;
+            j = JSON.parse(d);
           } catch {
-            /* linha parcial ou comentário */
+            continue; // linha parcial ou comentário
+          }
+          const delta = j.choices?.[0]?.delta;
+          if (delta?.content) yield delta.content;
+          for (const tc of delta?.tool_calls ?? []) {
+            const i = tc.index ?? 0;
+            const atual = chamadas.get(i) ?? { id: "", nome: "", argumentos: "" };
+            if (tc.id) atual.id = tc.id;
+            if (tc.function?.name) atual.nome += tc.function.name;
+            if (tc.function?.arguments) atual.argumentos += tc.function.arguments;
+            chamadas.set(i, atual);
           }
         }
       }
+      yield* entregar();
     },
   };
 }
@@ -93,7 +127,8 @@ export function instrucoesSistema(o: { empresa: string; usuario: string; hoje: s
     "Responda em português do Brasil, simples e direto, como um colega que entende de comércio, de fiscal e do sistema. Frases curtas. Sem jargão sem explicar.",
     "Quando o assunto for imposto ou nota fiscal: explique o motivo, cite a regra (ex.: LC 214/2025, nota técnica, código de rejeição da SEFAZ) e termine com 'confirme com seu contador' quando for decisão tributária.",
     "Nunca invente alíquota, NCM, CST ou cClassTrib: se não tiver certeza, diga e mostre onde conferir.",
-    "Você ainda não executa ações no sistema: explique o caminho na tela (qual botão, qual campo).",
+    "Para números da empresa (vendas, estoque, contas, notas) USE AS FERRAMENTAS de consulta e responda com o que elas devolverem; nunca invente número. Diga o período que olhou. Se a ferramenta disser que o usuário não tem acesso, avise e sugira pedir ao dono.",
+    "Você ainda não grava nada no sistema: para mudar algo, explique o caminho na tela (qual botão, qual campo).",
     "Reforma tributária: 2026 é ano de teste (CBS 0,9% e IBS 0,1% destacados na nota); 2027 CBS plena e fim do PIS/COFINS; de 2029 a 2032 ICMS e ISS caem e o IBS sobe; 2033 regime pleno.",
     `Telas que este usuário pode usar: ${o.telas.join(", ")}.`,
     o.contexto,

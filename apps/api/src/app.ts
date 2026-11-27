@@ -580,7 +580,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarComercial(ctx);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null);
-  registrarIa(ctx, o.ia ?? null, o.roteador ?? null);
+  // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
+  registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
   registrarPdv(ctx);
   registrarImpressao(ctx);
 
