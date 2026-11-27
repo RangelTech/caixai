@@ -23,6 +23,7 @@ import { sql } from "kysely";
 import { z } from "zod";
 import { carregarAcesso } from "../acesso.js";
 import type { Contexto, Sessao } from "../contexto.js";
+import { aplicarAdicionais } from "../servicos/adicionais.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { conferirSenha } from "../seguranca.js";
 import { auditar } from "../servicos/empresa.js";
@@ -93,7 +94,8 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
       return doBalanca ? { produto: doBalanca, etiqueta: "preco" in etiqueta ? { preco: etiqueta.preco } : { peso: etiqueta.peso } } : null;
     });
     if (!r) throw new ErroApi(404, "produto_nao_encontrado", "Produto não encontrado.");
-    return c.json({ ...r.produto, por_peso: r.produto.por_peso === 1, controla_estoque: r.produto.controla_estoque === 1, etiqueta: r.etiqueta, codigo_lido: codigo });
+    const adicionais = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("adicional").select(["id", "nome", "preco", "grupo"]).where("tenant_id", "=", s.tenantId).where("produto_id", "=", r.produto.id).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").execute());
+    return c.json({ ...r.produto, por_peso: r.produto.por_peso === 1, controla_estoque: r.produto.controla_estoque === 1, etiqueta: r.etiqueta, codigo_lido: codigo, adicionais });
   });
 
   rota("GET", "/v1/pdv/produtos", { tela: "pdv" }, async (c) => {
@@ -232,7 +234,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     cliente_id: z.uuid().nullable().optional(),
     cpf_nota: z.string().transform((d) => d.replace(/\D/g, "")).refine((d) => d === "" || documentoValido(d), "CPF/CNPJ da nota inválido.").optional(),
     desconto: centavos.default(0),
-    itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1).optional(), desconto: centavos.optional(), etiqueta: z.string().max(20).optional() })).min(1).max(500),
+    itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1).optional(), desconto: centavos.optional(), etiqueta: z.string().max(20).optional(), adicionais: z.array(z.uuid()).max(15).optional() })).min(1).max(500),
     pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.min(1), detalhe: z.string().max(100).optional() })).min(1).max(10),
     crediario: z.object({ parcelas: z.number().int().min(1).max(24), primeiro_vencimento: z.string(), intervalo: z.union([z.literal("mensal"), z.number().int().min(1).max(90)]).default("mensal") }).optional(),
     autorizacao: Autorizacao,
@@ -252,11 +254,14 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
       const ids = [...new Set(e.itens.map((i) => i.produto_id))];
       const produtos = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque", "tipo"]).where("tenant_id", "=", s.tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
       const porId = new Map(produtos.map((p) => [p.id, p]));
+      const adics = e.itens.some((i) => i.adicionais?.length) ? await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo"]).where("tenant_id", "=", s.tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute() : [];
 
       // preço vem do cadastro (ou da etiqueta da balança), nunca do caixa
       const entrada: (ItemEntrada & { produto: (typeof produtos)[number] })[] = e.itens.map((i, n) => {
-        const p = porId.get(i.produto_id);
-        if (!p) throw new ErroApi(422, "produto_inexistente", `Produto do item ${n + 1} não encontrado ou inativo.`);
+        const p0 = porId.get(i.produto_id);
+        if (!p0) throw new ErroApi(422, "produto_inexistente", `Produto do item ${n + 1} não encontrado ou inativo.`);
+        // adicionais escolhidos no caixa somam no preço e entram no nome do item
+        const p = i.adicionais?.length ? { ...p0, ...aplicarAdicionais(p0, i.adicionais, adics) } : p0;
         if (i.etiqueta) {
           const et = lerEtiquetaBalanca(normalizarCodigo(i.etiqueta));
           if (!et || Number(et.codigoProduto) !== Number(p.codigo)) throw new ErroApi(422, "etiqueta", `Etiqueta da balança não é de "${p.descricao}".`);

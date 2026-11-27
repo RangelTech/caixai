@@ -59,7 +59,7 @@ export function itensParaApi(s: Sacola): { produto_id: string; quantidade: numbe
 }
 
 /** O produto com os adicionais escolhidos: nome "X-Burguer + Bacon" e preço somado (o servidor confere). */
-export function comAdicionais(p: ProdutoCardapio, escolhidos: string[]): ProdutoCardapio {
+export function comAdicionais<T extends { descricao: string; preco: number; adicionais?: ProdutoCardapio["adicionais"] }>(p: T, escolhidos: string[]): T {
   const ex = (p.adicionais ?? []).filter((a) => escolhidos.includes(a.id));
   if (!ex.length) return p;
   return { ...p, descricao: `${p.descricao} + ${ex.map((a) => a.nome).join(", ")}`, preco: p.preco + ex.reduce((t, a) => t + a.preco, 0) };

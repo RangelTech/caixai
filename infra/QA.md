@@ -18,6 +18,7 @@ Antes de rodar: `pnpm -r build` (ou `npx tsc -p .` em `apps/api` e `apps/local`,
 | `qa_os.py` | — | ordens de serviço, orçamento pelo link e assinatura |
 | `qa_ia.py` | 8099 + 8197 | gaveta "Pergunte à IA" com modelo falso |
 | `qa_inicio.py` | 8091 | tela Início: resumo de hoje e primeiros passos |
+| `qa_pdv_combo.py` | 8090 | combo na frente de caixa pelo teclado (números marcam, Enter lança) |
 | `qa_v46.py` | 8099 | compras recebidas, devolução ao fornecedor, NFS-e |
 
 Rodar todos: `for q in qa_food qa_delivery qa_pagamentos qa_canais qa_perifericos qa_os qa_ia qa_inicio qa_v46; do python infra/$q.py; done`

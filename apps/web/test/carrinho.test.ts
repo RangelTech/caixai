@@ -53,3 +53,15 @@ describe("corpo da venda", () => {
     expect(corpo).toEqual({ id: "v9", itens: [{ produto_id: "r", quantidade: 2000 }, { produto_id: "p", etiqueta: "2000010013858" }], desconto: 0, pagamentos: [{ forma: "dinheiro", valor: 5000 }] });
   });
 });
+
+describe("adicionais no caixa", () => {
+  it("mesma escolha soma na linha; outra escolha vira outra linha; corpo leva os adicionais", () => {
+    const combo: ProdutoCaixa = { id: "c", codigo: "9", descricao: "Combo + Bolo", unidade: "UN", por_peso: false, preco: 1200 };
+    let c = reduzir(carrinhoVazio("v1"), { tipo: "adicionar", produto: combo, quantidade: 1000, extras: ["b"] });
+    c = reduzir(c, { tipo: "adicionar", produto: combo, quantidade: 1000, extras: ["b"] });
+    c = reduzir(c, { tipo: "adicionar", produto: { ...combo, descricao: "Combo + Pão", preco: 1000 }, quantidade: 1000, extras: ["p"] });
+    expect(c.itens.map((i) => [i.produto.descricao, i.quantidade])).toEqual([["Combo + Bolo", 2000], ["Combo + Pão", 1000]]);
+    expect(totais(c)!.total).toBe(3400);
+    expect(corpoVenda(c, []).itens).toEqual([{ produto_id: "c", quantidade: 2000, adicionais: ["b"] }, { produto_id: "c", quantidade: 1000, adicionais: ["p"] }]);
+  });
+});

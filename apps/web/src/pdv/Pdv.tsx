@@ -9,7 +9,8 @@ import { Aviso, Botao, cn } from "../ui/base";
 import { CampoDinheiro, qtd, reais } from "../ui/numeros";
 import { ReceberDoCliente } from "../telas/Receber";
 import { carrinhoVazio, corpoVenda, lerEntrada, reduzir, totais, type Carrinho, type ProdutoCaixa } from "./carrinho";
-import { BuscaProduto, Desconto, EscolherCliente, FecharCaixa, Modal, Pagamento, PinAutorizacao, Quantidade, type ResultadoPagamento } from "./modais";
+import { AdicionaisCaixa, BuscaProduto, Desconto, EscolherCliente, FecharCaixa, Modal, Pagamento, PinAutorizacao, Quantidade, type ResultadoPagamento } from "./modais";
+import { comAdicionais } from "../food/sacola";
 
 const CHAVE = "caixai.pdv.carrinho";
 
@@ -35,6 +36,7 @@ interface VendaFeita {
 }
 
 type Janela =
+  | { tipo: "adicionais"; produto: ProdutoCaixa; quantidade: number }
   | null
   | { tipo: "busca" }
   | { tipo: "quantidade" }
@@ -142,6 +144,11 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
         return;
       } else {
         if (!p.por_peso && quantidade % 1000 !== 0) return setAviso(`"${p.descricao}" é vendido por unidade.`);
+        // produto com adicionais (ou combo): escolhe antes de lançar
+        if (p.adicionais?.length) {
+          setJanela({ tipo: "adicionais", produto: p, quantidade });
+          return;
+        }
         despachar({ tipo: "adicionar", produto: p, quantidade });
       }
       setQtdProxima(null);
@@ -362,6 +369,17 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
           aoEscolher={(p) => {
             setJanela(null);
             adicionar(p, qtdProxima ?? 1000, qtdProxima !== null);
+          }}
+        />
+      )}
+      {janela?.tipo === "adicionais" && (
+        <AdicionaisCaixa
+          produto={janela.produto}
+          aoFechar={() => setJanela(null)}
+          aoConfirmar={(ex) => {
+            despachar({ tipo: "adicionar", produto: comAdicionais(janela.produto, ex), quantidade: janela.quantidade, extras: ex });
+            setQtdProxima(null);
+            setJanela(null);
           }}
         />
       )}

@@ -8,6 +8,7 @@ export interface ProdutoCaixa {
   unidade: string;
   por_peso: boolean;
   preco: number;
+  adicionais?: { id: string; nome: string; preco: number; grupo?: string | null }[];
 }
 
 export interface ItemCarrinho {
@@ -18,6 +19,8 @@ export interface ItemCarrinho {
   etiqueta?: string;
   /** Total da etiqueta de preço. */
   totalFixo?: number;
+  /** Adicionais escolhidos (o produto da linha já vem com nome e preço somados). */
+  extras?: string[];
 }
 
 export interface Carrinho {
@@ -29,7 +32,7 @@ export interface Carrinho {
 }
 
 export type Acao =
-  | { tipo: "adicionar"; produto: ProdutoCaixa; quantidade: number; etiqueta?: string; totalFixo?: number }
+  | { tipo: "adicionar"; produto: ProdutoCaixa; quantidade: number; etiqueta?: string; totalFixo?: number; extras?: string[] }
   | { tipo: "remover"; chave: string }
   | { tipo: "quantidade"; chave: string; quantidade: number }
   | { tipo: "desconto"; valor: number }
@@ -47,14 +50,15 @@ export function reduzir(c: Carrinho, a: Acao): Carrinho {
     case "adicionar": {
       // mesmo produto por unidade, sem etiqueta: soma na linha que já existe (o último item lido fica no fim)
       if (!a.produto.por_peso && !a.etiqueta) {
-        const i = c.itens.findIndex((x) => x.produto.id === a.produto.id && !x.etiqueta);
+        const chave = [...(a.extras ?? [])].sort().join(",");
+        const i = c.itens.findIndex((x) => x.produto.id === a.produto.id && !x.etiqueta && [...(x.extras ?? [])].sort().join(",") === chave);
         if (i >= 0) {
           const atual = c.itens[i]!;
           const resto = c.itens.filter((_, n) => n !== i);
           return { ...c, itens: [...resto, { ...atual, quantidade: atual.quantidade + a.quantidade }] };
         }
       }
-      const item: ItemCarrinho = { chave: novaChave(), produto: a.produto, quantidade: a.quantidade, ...(a.etiqueta ? { etiqueta: a.etiqueta } : {}), ...(a.totalFixo !== undefined ? { totalFixo: a.totalFixo } : {}) };
+      const item: ItemCarrinho = { chave: novaChave(), produto: a.produto, quantidade: a.quantidade, ...(a.etiqueta ? { etiqueta: a.etiqueta } : {}), ...(a.totalFixo !== undefined ? { totalFixo: a.totalFixo } : {}), ...(a.extras?.length ? { extras: a.extras } : {}) };
       return { ...c, itens: [...c.itens, item] };
     }
     case "remover":
@@ -105,7 +109,7 @@ export function corpoVenda(
 ) {
   return {
     id: c.id,
-    itens: c.itens.map((i) => (i.etiqueta ? { produto_id: i.produto.id, etiqueta: i.etiqueta } : { produto_id: i.produto.id, quantidade: i.quantidade })),
+    itens: c.itens.map((i) => (i.etiqueta ? { produto_id: i.produto.id, etiqueta: i.etiqueta } : { produto_id: i.produto.id, quantidade: i.quantidade, ...(i.extras?.length ? { adicionais: i.extras } : {}) })),
     desconto: c.desconto,
     pagamentos,
     ...(c.cliente ? { cliente_id: c.cliente.id } : {}),

@@ -6,6 +6,7 @@ import { api } from "../api";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { CampoDinheiro, lerQuantidade, reais } from "../ui/numeros";
 import { CobrancaNaTela } from "../ui/Pix";
+import { comAdicionais } from "../food/sacola";
 import type { ProdutoCaixa } from "./carrinho";
 
 export function Modal({ titulo, aoFechar, children, largura = "md" }: { titulo: string; aoFechar: () => void; children: ReactNode; largura?: "md" | "lg" }) {
@@ -565,6 +566,54 @@ export function FecharCaixa({ aoFechar, aoFechado }: { aoFechar: () => void; aoF
         {erro && <Aviso>{erro}</Aviso>}
         <Botao tamanho="lg" carregando={enviando} onClick={() => void enviar()}>
           Fechar caixa
+        </Botao>
+      </div>
+    </Modal>
+  );
+}
+
+/** Adicionais no caixa, pelo teclado: o número marca (no grupo do combo troca a opção), Enter confirma, Esc volta. */
+export function AdicionaisCaixa({ produto, aoConfirmar, aoFechar }: { produto: ProdutoCaixa; aoConfirmar: (extras: string[]) => void; aoFechar: () => void }) {
+  const todos = produto.adicionais ?? [];
+  const [sel, setSel] = useState<string[]>([]);
+  const grupos = [...new Set(todos.filter((a) => a.grupo).map((a) => a.grupo!))];
+  const faltam = grupos.filter((g) => !todos.some((a) => a.grupo === g && sel.includes(a.id)));
+  const final = comAdicionais(produto, sel);
+  const alternar = (id: string) => {
+    const a = todos.find((x) => x.id === id);
+    if (!a) return;
+    if (a.grupo) setSel([...sel.filter((x) => todos.find((y) => y.id === x)?.grupo !== a.grupo), id]);
+    else setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
+  };
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      const n = Number(e.key);
+      if (n >= 1 && n <= todos.length) {
+        e.preventDefault();
+        alternar(todos[n - 1]!.id);
+      } else if (e.key === "Enter" && !faltam.length) {
+        e.preventDefault();
+        aoConfirmar(sel);
+      }
+    };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  });
+  return (
+    <Modal titulo={produto.descricao} aoFechar={aoFechar}>
+      <div className="flex flex-col gap-2">
+        {todos.map((a, i) => (
+          <button key={a.id} type="button" onClick={() => alternar(a.id)} className={cn("flex items-center justify-between rounded-xl border px-4 py-3 text-left", sel.includes(a.id) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200")}>
+            <span>
+              <span className={cn("mr-3 text-xs", sel.includes(a.id) ? "text-zinc-300" : "text-zinc-400")}>{i + 1}</span>
+              {a.nome}
+              {a.grupo && <span className={cn("ml-2 text-xs", sel.includes(a.id) ? "text-zinc-300" : "text-zinc-500")}>{a.grupo}</span>}
+            </span>
+            <span className="tabular-nums">{a.preco ? `+ ${reais(a.preco)}` : "incluso"}</span>
+          </button>
+        ))}
+        <Botao tamanho="lg" className="mt-2" disabled={faltam.length > 0} onClick={() => aoConfirmar(sel)}>
+          {faltam.length ? `Escolha ${faltam[0]}` : `Lançar ${reais(final.preco)} (Enter)`}
         </Botao>
       </div>
     </Modal>
