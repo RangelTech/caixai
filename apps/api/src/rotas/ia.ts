@@ -245,4 +245,5 @@ export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modeloFixo: 
       await sse.writeSSE({ data: JSON.stringify({ tipo: "fim" }) });
     });
   });
+  return { modeloDa };
 }

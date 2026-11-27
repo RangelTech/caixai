@@ -42,10 +42,7 @@ export function lerRespostaBalanca(bytes: Uint8Array): LeituraBalanca {
   const urano = [...txt.matchAll(/(-?)\s*(\d{1,3})[.,](\d{3})\s*kg/gi)].at(-1);
   if (urano) {
     if (urano[1] === "-") return { peso: null, situacao: "negativo" };
-    const linha = txt.slice(
-      txt.lastIndexOf("\n", urano.index ?? 0) + 1,
-      urano.index,
-    );
+    const linha = txt.slice(txt.lastIndexOf("\n", urano.index ?? 0) + 1, urano.index);
     if (/inst|movi/i.test(linha)) return { peso: null, situacao: "instavel" };
     return {
       peso: Number(urano[2]) * 1000 + Number(urano[3]),
@@ -71,17 +68,10 @@ export function textoSituacao(l: LeituraBalanca): string {
 }
 
 /** Balança pela rede (conversor serial-ethernet ou emulador): manda ENQ e junta a resposta até o ETX. */
-export function lerBalancaRede(
-  endereco: string,
-  protocolo: ProtocoloBalanca,
-  tempoMs = 2500,
-): Promise<LeituraBalanca> {
-  const [host, portaTxt] = endereco.includes(":")
-    ? endereco.split(":")
-    : [endereco, "4001"];
+export function lerBalancaRede(endereco: string, protocolo: ProtocoloBalanca, tempoMs = 2500): Promise<LeituraBalanca> {
+  const [host, portaTxt] = endereco.includes(":") ? endereco.split(":") : [endereco, "4001"];
   const porta = Number(portaTxt);
-  if (!host || !Number.isInteger(porta) || porta <= 0 || porta > 65535)
-    return Promise.reject(new ErroBalanca(`Endereço inválido: ${endereco}`));
+  if (!host || !Number.isInteger(porta) || porta <= 0 || porta > 65535) return Promise.reject(new ErroBalanca(`Endereço inválido: ${endereco}`));
   return new Promise((ok, erro) => {
     const partes: Buffer[] = [];
     const s = connect({ host, port: porta });
@@ -91,12 +81,7 @@ export function lerBalancaRede(
       if (feito) return;
       feito = true;
       s.destroy();
-      if (!conectou)
-        erro(
-          new ErroBalanca(
-            `A balança ${endereco} não respondeu. Confira se está ligada e na mesma rede.`,
-          ),
-        );
+      if (!conectou) erro(new ErroBalanca(`A balança ${endereco} não respondeu. Confira se está ligada e na mesma rede.`));
       else ok(lerRespostaBalanca(Buffer.concat(partes)));
     };
     s.setTimeout(tempoMs, terminar);
@@ -104,23 +89,13 @@ export function lerBalancaRede(
       if (feito) return;
       feito = true;
       s.destroy();
-      erro(
-        new ErroBalanca(
-          e.code === "ECONNREFUSED"
-            ? `A balança ${endereco} recusou a conexão.`
-            : `Não foi possível falar com a balança ${endereco} (${e.code ?? e.message}).`,
-        ),
-      );
+      erro(new ErroBalanca(e.code === "ECONNREFUSED" ? `A balança ${endereco} recusou a conexão.` : `Não foi possível falar com a balança ${endereco} (${e.code ?? e.message}).`));
     });
     s.on("data", (d: Buffer) => {
       partes.push(d);
       const tudo = Buffer.concat(partes);
       // Toledo/Filizola: chegou o ETX depois de um STX; Urano: chegou uma linha com kg
-      if (
-        (tudo.includes(STX) && tudo.lastIndexOf(ETX) > tudo.lastIndexOf(STX)) ||
-        (protocolo === "urano" && /kg/i.test(tudo.toString("latin1")))
-      )
-        terminar();
+      if ((tudo.includes(STX) && tudo.lastIndexOf(ETX) > tudo.lastIndexOf(STX)) || (protocolo === "urano" && /kg/i.test(tudo.toString("latin1")))) terminar();
     });
     s.once("connect", () => {
       conectou = true;
@@ -146,31 +121,11 @@ export async function emuladorBalanca(
   const resposta = () => {
     const p = peso();
     if (o.protocolo === "urano") {
-      if (typeof p !== "number")
-        return Buffer.from(
-          p === "negativo"
-            ? "PESO L: -0,120 kg\r\n"
-            : "MOVIMENTO PESO L: 0,000 kg\r\n",
-          "latin1",
-        );
-      return Buffer.from(
-        `PESO L: ${(p / 1000).toFixed(3).replace(".", ",")} kg\r\n`,
-        "latin1",
-      );
+      if (typeof p !== "number") return Buffer.from(p === "negativo" ? "PESO L: -0,120 kg\r\n" : "MOVIMENTO PESO L: 0,000 kg\r\n", "latin1");
+      return Buffer.from(`PESO L: ${(p / 1000).toFixed(3).replace(".", ",")} kg\r\n`, "latin1");
     }
-    const corpo =
-      p === "instavel"
-        ? "IIIII"
-        : p === "sobrecarga"
-          ? "SSSSS"
-          : p === "negativo"
-            ? "NNNNN"
-            : String(p).padStart(5, "0");
-    return Buffer.concat([
-      Buffer.from([STX]),
-      Buffer.from(corpo, "latin1"),
-      Buffer.from([ETX]),
-    ]);
+    const corpo = p === "instavel" ? "IIIII" : p === "sobrecarga" ? "SSSSS" : p === "negativo" ? "NNNNN" : String(p).padStart(5, "0");
+    return Buffer.concat([Buffer.from([STX]), Buffer.from(corpo, "latin1"), Buffer.from([ETX])]);
   };
   const srv = createServer((s) => {
     s.on("error", () => undefined);
@@ -186,9 +141,7 @@ export async function emuladorBalanca(
       }
     });
   });
-  await new Promise<void>((ok) =>
-    srv.listen(o.porta ?? 0, o.host ?? "127.0.0.1", ok),
-  );
+  await new Promise<void>((ok) => srv.listen(o.porta ?? 0, o.host ?? "127.0.0.1", ok));
   const end = srv.address();
   return {
     porta: typeof end === "object" && end ? end.port : (o.porta ?? 0),

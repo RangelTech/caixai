@@ -497,6 +497,62 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, os_id: c.uuid, criado_em: c.momento },
     unicos: [["token"]],
   },
+  canal: {
+    // WhatsApp/Instagram pelo gateway de canais da casa (rt-canais); IA desligada até o dono ligar
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, provedor: c.texto, conexao_id: c.texto, estado: c.texto, rotulo: c.textoNulo,
+      ia_ligada: c.nao, token: c.texto, segredo_cifrado: c.textoNulo, entregue: c.nao, ultimo_erro: c.textoNulo,
+    },
+    unicos: [["token"]],
+    indices: [["tenant_id"]],
+  },
+  canal_indice: {
+    // sem RLS: o aviso do gateway acha a empresa pelo token do canal
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, canal_id: c.uuid, criado_em: c.momento },
+    unicos: [["token"]],
+  },
+  canal_conta: {
+    // número da conta da empresa no gateway (account_id), único entre todas as empresas
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, numero: c.inteiro, criado_em: c.momento },
+    unicos: [["tenant_id"], ["numero"]],
+  },
+  canal_evento: {
+    // avisos já recebidos (o gateway pode repetir; replay é recusado)
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, evento_id: c.texto, criado_em: c.momento },
+    unicos: [["evento_id"]],
+  },
+  canal_conversa: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, canal_id: c.uuid, externo: c.texto, contato_nome: c.textoNulo, contato_ref: c.textoNulo,
+      cliente_id: c.uuidNulo, ultima_em: c.momento, nao_lidas: { tipo: "inteiro", padrao: 0 }, ia_pausada: c.nao, ultimo_texto: c.textoNulo,
+    },
+    unicos: [["tenant_id", "canal_id", "externo"]],
+    indices: [["tenant_id", "ultima_em"]],
+  },
+  canal_mensagem: {
+    // direcao: cliente | atendente (pessoa) | ia
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, conversa_id: c.uuid, direcao: c.texto, texto: c.texto, externo_id: c.textoNulo, status: c.textoNulo, usuario_id: c.uuidNulo, momento: c.momento },
+    indices: [["tenant_id", "conversa_id", "momento"], ["externo_id"]],
+  },
+  perfil_atendimento: {
+    // como a IA atende os clientes desta empresa; gerado dos dados e revisado pelo dono antes de ligar
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, texto: c.texto, revisado: c.nao, usuario_id: c.uuidNulo, momento: c.momento },
+    unicos: [["tenant_id"]],
+  },
   config_pagamento: {
     // conta do PRÓPRIO cliente no Mercado Pago (token cifrado); sem token = modo simulado (para testar)
     porTenant: true,

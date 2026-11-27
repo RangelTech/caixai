@@ -1,15 +1,6 @@
 import { CobrancaNaTela } from "../ui/Pix";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowLeftRight,
-  BellRing,
-  Check,
-  ChevronLeft,
-  Plus,
-  Receipt,
-  Send,
-  X,
-} from "lucide-react";
+import { ArrowLeftRight, BellRing, Check, ChevronLeft, Plus, Receipt, Send, X } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
@@ -17,15 +8,7 @@ import { reais } from "../ui/numeros";
 import { useContextoIa } from "../ia/contexto";
 import { ListaCardapio, RevisaoSacola } from "./Cardapio";
 import { MesasQr } from "./MesasQr";
-import {
-  contarItens,
-  haQuanto,
-  itensParaApi,
-  qtdTela,
-  totalSacola,
-  type GrupoCardapio,
-  type Sacola,
-} from "./sacola";
+import { contarItens, haQuanto, itensParaApi, qtdTela, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
 
 export interface MesaResumo {
   id: string;
@@ -83,20 +66,12 @@ const FORMAS_RAPIDAS = [
   ["cartao_debito", "Débito"],
   ["dinheiro", "Dinheiro"],
 ] as const;
-const MOTIVOS = [
-  "Pediu errado",
-  "Cliente desistiu",
-  "Demorou demais",
-  "Lançado em dobro",
-];
+const MOTIVOS = ["Pediu errado", "Cliente desistiu", "Demorou demais", "Lançado em dobro"];
 
 /** Ordena mesas: chamados e pedidos de conta primeiro, depois prontos, depois o número. */
 export function ordenarMesas(m: MesaResumo[]): MesaResumo[] {
-  const peso = (x: MesaResumo) =>
-    x.chamados.length ? 0 : x.situacao === "conta" ? 1 : x.prontos ? 2 : 3;
-  return [...m]
-    .filter((x) => x.ativa)
-    .sort((a, b) => peso(a) - peso(b) || a.numero - b.numero);
+  const peso = (x: MesaResumo) => (x.chamados.length ? 0 : x.situacao === "conta" ? 1 : x.prontos ? 2 : 3);
+  return [...m].filter((x) => x.ativa).sort((a, b) => peso(a) - peso(b) || a.numero - b.numero);
 }
 
 /** Visão do garçom (spec 67 §21.6): mesas em blocos grandes; toque abre a mesa para lançar, entregar, cobrar ou trocar. */
@@ -128,32 +103,18 @@ export function Garcom() {
         chamados: m.chamados.map((c) => c.tipo),
       })),
     },
-    sugestoes: [
-      "Quais mesas estão esperando há mais tempo?",
-      "Quanto tem em aberto nas mesas agora?",
-      "Como junto duas mesas?",
-    ],
+    sugestoes: ["Quais mesas estão esperando há mais tempo?", "Quanto tem em aberto nas mesas agora?", "Como junto duas mesas?"],
   });
   if (aberta)
     return (
-      <MesaAberta
-        mesa={aberta}
-        todas={lista}
-        aoVoltar={() => (
-          setAberta(null),
-          void qc.invalidateQueries({ queryKey: ["mesas"] }),
-          void qc.invalidateQueries({ queryKey: ["comandas-balcao"] })
-        )}
-      />
+      <MesaAberta mesa={aberta} todas={lista} aoVoltar={() => (setAberta(null), void qc.invalidateQueries({ queryKey: ["mesas"] }), void qc.invalidateQueries({ queryKey: ["comandas-balcao"] }))} />
     );
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[28px] font-bold tracking-tight">Mesas</h1>
-          <p className="text-[15px] text-zinc-500">
-            Toque na mesa para lançar, entregar ou fechar a conta.
-          </p>
+          <p className="text-[15px] text-zinc-500">Toque na mesa para lançar, entregar ou fechar a conta.</p>
         </div>
         <div className="flex gap-1 rounded-2xl bg-zinc-100 p-1">
           {(
@@ -162,39 +123,20 @@ export function Garcom() {
               ["qr", "QR das mesas"],
             ] as const
           ).map(([v, n]) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setAba(v)}
-              className={cn(
-                "h-11 rounded-xl px-5 text-sm font-medium",
-                aba === v ? "bg-white shadow-sm" : "text-zinc-600",
-              )}
-            >
+            <button key={v} type="button" onClick={() => setAba(v)} className={cn("h-11 rounded-xl px-5 text-sm font-medium", aba === v ? "bg-white shadow-sm" : "text-zinc-600")}>
               {n}
             </button>
           ))}
         </div>
       </div>
       {aba === "qr" ? (
-        <MesasQr
-          mesas={mesas.data ?? []}
-          aoMudar={() => void qc.invalidateQueries({ queryKey: ["mesas"] })}
-        />
+        <MesasQr mesas={mesas.data ?? []} aoMudar={() => void qc.invalidateQueries({ queryKey: ["mesas"] })} />
       ) : (
         <>
           {chamando.length > 0 && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center gap-2 rounded-2xl bg-amber-100 px-4 py-3 text-[15px] font-medium text-amber-950"
-            >
+            <div role="alert" className="flex flex-wrap items-center gap-2 rounded-2xl bg-amber-100 px-4 py-3 text-[15px] font-medium text-amber-950">
               <BellRing className="size-5" aria-hidden /> Chamando:{" "}
-              {chamando
-                .map(
-                  (m) =>
-                    `mesa ${m.numero} (${m.chamados.map((c) => (c.tipo === "conta" ? "conta" : "garçom")).join(", ")})`,
-                )
-                .join(" · ")}
+              {chamando.map((m) => `mesa ${m.numero} (${m.chamados.map((c) => (c.tipo === "conta" ? "conta" : "garçom")).join(", ")})`).join(" · ")}
             </div>
           )}
           <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
@@ -204,50 +146,19 @@ export function Garcom() {
                 type="button"
                 aria-label={`Mesa ${m.nome ?? m.numero}`}
                 onClick={() => setAberta(m)}
-                className={cn(
-                  "relative flex aspect-square flex-col items-center justify-center rounded-3xl border-2 p-2 shadow-xs transition-transform active:scale-95",
-                  COR[m.situacao],
-                )}
+                className={cn("relative flex aspect-square flex-col items-center justify-center rounded-3xl border-2 p-2 shadow-xs transition-transform active:scale-95", COR[m.situacao])}
               >
                 {m.chamados.length > 0 && (
                   <span className="absolute right-2 top-2 flex size-6 animate-pulse items-center justify-center rounded-full bg-amber-500 text-white">
                     <BellRing className="size-3.5" aria-hidden />
                   </span>
                 )}
-                {m.prontos > 0 && (
-                  <span className="absolute left-2 top-2 rounded-full bg-emerald-500 px-2 text-xs font-bold text-white">
-                    {m.prontos}
-                  </span>
-                )}
-                <span className="text-[34px] font-bold leading-none tabular-nums">
-                  {m.nome ?? m.numero}
+                {m.prontos > 0 && <span className="absolute left-2 top-2 rounded-full bg-emerald-500 px-2 text-xs font-bold text-white">{m.prontos}</span>}
+                <span className="text-[34px] font-bold leading-none tabular-nums">{m.nome ?? m.numero}</span>
+                <span className={cn("mt-1 text-xs font-medium", m.situacao === "ocupada" ? "text-zinc-300" : "text-zinc-500")}>
+                  {m.situacao === "livre" ? "Livre" : m.situacao === "conta" ? "Pediu a conta" : reais(m.total)}
                 </span>
-                <span
-                  className={cn(
-                    "mt-1 text-xs font-medium",
-                    m.situacao === "ocupada"
-                      ? "text-zinc-300"
-                      : "text-zinc-500",
-                  )}
-                >
-                  {m.situacao === "livre"
-                    ? "Livre"
-                    : m.situacao === "conta"
-                      ? "Pediu a conta"
-                      : reais(m.total)}
-                </span>
-                {m.aberta_em && (
-                  <span
-                    className={cn(
-                      "text-[11px]",
-                      m.situacao === "ocupada"
-                        ? "text-zinc-400"
-                        : "text-zinc-500",
-                    )}
-                  >
-                    {haQuanto(m.aberta_em)}
-                  </span>
-                )}
+                {m.aberta_em && <span className={cn("text-[11px]", m.situacao === "ocupada" ? "text-zinc-400" : "text-zinc-500")}>{haQuanto(m.aberta_em)}</span>}
               </button>
             ))}
           </div>
@@ -256,9 +167,7 @@ export function Garcom() {
               <h2 className="text-lg font-semibold">Balcão e totem</h2>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {balcao.data!.map((cm) => {
-                  const prontos = cm.itens.filter(
-                    (i) => i.status === "pronto",
-                  ).length;
+                  const prontos = cm.itens.filter((i) => i.status === "pronto").length;
                   return (
                     <button
                       key={cm.id}
@@ -282,23 +191,11 @@ export function Garcom() {
                       }
                       className="relative flex flex-col items-start gap-1 rounded-3xl border-2 border-zinc-200 bg-white p-4 text-left shadow-xs active:scale-[.98]"
                     >
-                      {prontos > 0 && (
-                        <span className="absolute right-3 top-3 rounded-full bg-emerald-500 px-2 text-xs font-bold text-white">
-                          {prontos} pronto
-                        </span>
-                      )}
-                      <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">
-                        Senha
-                      </span>
-                      <span className="text-3xl font-bold leading-none tabular-nums">
-                        {cm.numero}
-                      </span>
-                      <span className="truncate text-sm text-zinc-600">
-                        {cm.cliente_nome ?? "Balcão"}
-                      </span>
-                      <span className="text-sm font-semibold tabular-nums">
-                        {reais(cm.subtotal)}
-                      </span>
+                      {prontos > 0 && <span className="absolute right-3 top-3 rounded-full bg-emerald-500 px-2 text-xs font-bold text-white">{prontos} pronto</span>}
+                      <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">Senha</span>
+                      <span className="text-3xl font-bold leading-none tabular-nums">{cm.numero}</span>
+                      <span className="truncate text-sm text-zinc-600">{cm.cliente_nome ?? "Balcão"}</span>
+                      <span className="text-sm font-semibold tabular-nums">{reais(cm.subtotal)}</span>
                     </button>
                   );
                 })}
@@ -308,11 +205,7 @@ export function Garcom() {
           {mesas.isSuccess && lista.length === 0 && (
             <div className="rounded-3xl border border-dashed border-zinc-300 p-10 text-center text-zinc-500">
               Nenhuma mesa ainda.{" "}
-              <button
-                type="button"
-                onClick={() => setAba("qr")}
-                className="font-medium text-zinc-900 underline underline-offset-4"
-              >
+              <button type="button" onClick={() => setAba("qr")} className="font-medium text-zinc-900 underline underline-offset-4">
                 Criar mesas
               </button>
             </div>
@@ -323,25 +216,13 @@ export function Garcom() {
   );
 }
 
-function MesaAberta({
-  mesa,
-  todas,
-  aoVoltar,
-}: {
-  mesa: MesaResumo;
-  todas: MesaResumo[];
-  aoVoltar: () => void;
-}) {
+function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaResumo[]; aoVoltar: () => void }) {
   const qc = useQueryClient();
-  const [modo, setModo] = useState<
-    "conta" | "lancar" | "revisar" | "fechar" | "trocar"
-  >(mesa.comanda_id ? "conta" : "lancar");
+  const [modo, setModo] = useState<"conta" | "lancar" | "revisar" | "fechar" | "trocar">(mesa.comanda_id ? "conta" : "lancar");
   const [sacola, setSacola] = useState<Sacola>([]);
   const [cancelar, setCancelar] = useState<ItemComanda | null>(null);
   const [taxa, setTaxa] = useState(true);
-  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(
-    null,
-  );
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [comandaId, setComandaId] = useState(mesa.comanda_id);
   // a mesa ao vivo (chamados e prontos mudam enquanto a tela está aberta)
   const mesasVivas = useQuery({
@@ -361,8 +242,7 @@ function MesaAberta({
     enabled: !!comandaId,
     refetchInterval: 5000,
   });
-  const erro = (e: unknown, padrao: string) =>
-    setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : padrao });
+  const erro = (e: unknown, padrao: string) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : padrao });
   const recarregar = () => {
     void qc.invalidateQueries({ queryKey: ["comanda", comandaId] });
     void qc.invalidateQueries({ queryKey: ["mesas"] });
@@ -387,8 +267,7 @@ function MesaAberta({
     onError: (e) => erro(e, "Não foi possível lançar."),
   });
   const entregar = useMutation({
-    mutationFn: (item: string) =>
-      api("POST", `/v1/comandas/${comandaId}/itens/${item}/entregue`),
+    mutationFn: (item: string) => api("POST", `/v1/comandas/${comandaId}/itens/${item}/entregue`),
     onSuccess: recarregar,
   });
   const cancelarItem = useMutation({
@@ -411,11 +290,7 @@ function MesaAberta({
     onSuccess: () => (setMsg(null), aoVoltar()),
     onError: (e) => erro(e, "Não foi possível trocar de mesa."),
   });
-  const total = comanda.data
-    ? taxa
-      ? comanda.data.total_com_taxa
-      : comanda.data.subtotal
-    : 0;
+  const total = comanda.data ? (taxa ? comanda.data.total_com_taxa : comanda.data.subtotal) : 0;
   const [pixQr, setPixQr] = useState(false);
   const fechar = useMutation({
     mutationFn: (forma: string) =>
@@ -423,10 +298,7 @@ function MesaAberta({
         pagamentos: [{ forma, valor: total }],
         taxa_servico: taxa,
       }),
-    onSuccess: () => (
-      void qc.invalidateQueries({ queryKey: ["comandas-balcao"] }),
-      aoVoltar()
-    ),
+    onSuccess: () => (void qc.invalidateQueries({ queryKey: ["comandas-balcao"] }), aoVoltar()),
     onError: (e) => erro(e, "Não foi possível fechar a conta."),
   });
   const c = comanda.data;
@@ -435,17 +307,11 @@ function MesaAberta({
   return (
     <div className="flex min-h-[calc(100dvh-5rem)] flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={aoVoltar}
-          className="flex h-12 items-center gap-1 rounded-2xl pr-3 text-[16px] font-medium text-zinc-700 active:bg-zinc-100"
-        >
+        <button type="button" onClick={aoVoltar} className="flex h-12 items-center gap-1 rounded-2xl pr-3 text-[16px] font-medium text-zinc-700 active:bg-zinc-100">
           <ChevronLeft className="size-6" aria-hidden /> Mesas
         </button>
         <div className="text-right">
-          <div className="text-2xl font-bold tracking-tight">
-            {mesa.id ? `Mesa ${mesa.nome ?? mesa.numero}` : mesa.nome}
-          </div>
+          <div className="text-2xl font-bold tracking-tight">{mesa.id ? `Mesa ${mesa.nome ?? mesa.numero}` : mesa.nome}</div>
           {c && (
             <div className="text-sm text-zinc-500">
               Comanda {c.numero} · {reais(c.subtotal)}
@@ -454,15 +320,7 @@ function MesaAberta({
         </div>
       </div>
       {msg && (
-        <div
-          role="status"
-          className={cn(
-            "rounded-2xl px-4 py-3 text-[15px] font-medium",
-            msg.tipo === "ok"
-              ? "bg-emerald-50 text-emerald-800"
-              : "bg-red-50 text-red-800",
-          )}
-        >
+        <div role="status" className={cn("rounded-2xl px-4 py-3 text-[15px] font-medium", msg.tipo === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800")}>
           {msg.texto}
         </div>
       )}
@@ -474,9 +332,7 @@ function MesaAberta({
           className="flex h-14 items-center justify-between rounded-2xl bg-amber-100 px-4 text-[15px] font-semibold text-amber-950 active:scale-[.99]"
         >
           <span className="flex items-center gap-2">
-            <BellRing className="size-5" aria-hidden />{" "}
-            {ch.tipo === "conta" ? "Pediu a conta" : "Chamou o garçom"}{" "}
-            {haQuanto(ch.momento)}
+            <BellRing className="size-5" aria-hidden /> {ch.tipo === "conta" ? "Pediu a conta" : "Chamou o garçom"} {haQuanto(ch.momento)}
           </span>
           <span className="text-sm font-medium">Toque quando atender</span>
         </button>
@@ -486,9 +342,7 @@ function MesaAberta({
         <>
           {prontos.length > 0 && (
             <div className="rounded-2xl bg-emerald-50 p-3">
-              <div className="mb-2 px-1 text-sm font-semibold text-emerald-900">
-                Prontos para levar
-              </div>
+              <div className="mb-2 px-1 text-sm font-semibold text-emerald-900">Prontos para levar</div>
               <div className="flex flex-col gap-2">
                 {prontos.map((i) => (
                   <button
@@ -515,36 +369,18 @@ function MesaAberta({
                 cls: "bg-zinc-100",
               };
               return (
-                <div
-                  key={i.id}
-                  className="flex items-center gap-3 border-b border-zinc-100 px-4 py-3 last:border-0"
-                >
+                <div key={i.id} className="flex items-center gap-3 border-b border-zinc-100 px-4 py-3 last:border-0">
                   <div className="min-w-0 flex-1">
-                    <div
-                      className={cn(
-                        "text-[15px] font-medium",
-                        i.status === "cancelado" &&
-                          "text-zinc-400 line-through",
-                      )}
-                    >
+                    <div className={cn("text-[15px] font-medium", i.status === "cancelado" && "text-zinc-400 line-through")}>
                       {qtdTela(i.quantidade)}× {i.descricao}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-                      <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 font-medium",
-                          st.cls,
-                        )}
-                      >
-                        {st.nome}
-                      </span>
+                      <span className={cn("rounded-full px-2 py-0.5 font-medium", st.cls)}>{st.nome}</span>
                       {i.canal === "qr" && <span>pelo QR</span>}
                       {i.obs && <span>· {i.obs}</span>}
                     </div>
                   </div>
-                  <span className="shrink-0 tabular-nums text-[15px]">
-                    {reais(i.total)}
-                  </span>
+                  <span className="shrink-0 tabular-nums text-[15px]">{reais(i.total)}</span>
                   {i.status !== "cancelado" && i.status !== "entregue" && (
                     <button
                       type="button"
@@ -558,17 +394,11 @@ function MesaAberta({
                 </div>
               );
             })}
-            {(!c || c.itens.length === 0) && (
-              <p className="px-4 py-6 text-center text-zinc-500">
-                Mesa sem pedido.
-              </p>
-            )}
+            {(!c || c.itens.length === 0) && <p className="px-4 py-6 text-center text-zinc-500">Mesa sem pedido.</p>}
           </div>
           {cancelar && (
             <div className="rounded-2xl border border-red-200 bg-red-50/60 p-4">
-              <div className="mb-3 text-[15px] font-semibold">
-                Cancelar {cancelar.descricao}? Por quê?
-              </div>
+              <div className="mb-3 text-[15px] font-semibold">Cancelar {cancelar.descricao}? Por quê?</div>
               <div className="grid grid-cols-2 gap-2">
                 {MOTIVOS.map((m) => (
                   <button
@@ -582,11 +412,7 @@ function MesaAberta({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => setCancelar(null)}
-                className="mt-2 h-11 w-full rounded-xl text-sm font-medium text-zinc-600"
-              >
+              <button type="button" onClick={() => setCancelar(null)} className="mt-2 h-11 w-full rounded-xl text-sm font-medium text-zinc-600">
                 Não cancelar
               </button>
             </div>
@@ -594,17 +420,8 @@ function MesaAberta({
         </>
       )}
 
-      {modo === "lancar" && (
-        <ListaCardapio
-          grupos={cardapio.data ?? []}
-          sacola={sacola}
-          aoMudar={setSacola}
-          grande
-        />
-      )}
-      {modo === "revisar" && (
-        <RevisaoSacola sacola={sacola} aoMudar={setSacola} />
-      )}
+      {modo === "lancar" && <ListaCardapio grupos={cardapio.data ?? []} sacola={sacola} aoMudar={setSacola} grande />}
+      {modo === "revisar" && <RevisaoSacola sacola={sacola} aoMudar={setSacola} />}
 
       {modo === "fechar" && c && (
         <div className="flex flex-col gap-3">
@@ -613,18 +430,9 @@ function MesaAberta({
               <span>Consumo</span>
               <span className="tabular-nums">{reais(c.subtotal)}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setTaxa(!taxa)}
-              className="mt-3 flex h-12 w-full items-center justify-between rounded-xl bg-zinc-50 px-3 text-[15px]"
-            >
+            <button type="button" onClick={() => setTaxa(!taxa)} className="mt-3 flex h-12 w-full items-center justify-between rounded-xl bg-zinc-50 px-3 text-[15px]">
               <span>Serviço 10%</span>
-              <span
-                className={cn(
-                  "rounded-full px-3 py-1 text-sm font-semibold",
-                  taxa ? "bg-zinc-900 text-white" : "bg-zinc-200 text-zinc-600",
-                )}
-              >
+              <span className={cn("rounded-full px-3 py-1 text-sm font-semibold", taxa ? "bg-zinc-900 text-white" : "bg-zinc-200 text-zinc-600")}>
                 {taxa ? `${reais(c.taxa_servico)} · incluído` : "sem serviço"}
               </span>
             </button>
@@ -648,19 +456,13 @@ function MesaAberta({
               />
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => (setMsg(null), setPixQr(true))}
-              className="h-16 rounded-2xl border-2 border-zinc-900 bg-white text-lg font-semibold text-zinc-900 active:scale-[.98]"
-            >
+            <button type="button" onClick={() => (setMsg(null), setPixQr(true))} className="h-16 rounded-2xl border-2 border-zinc-900 bg-white text-lg font-semibold text-zinc-900 active:scale-[.98]">
               Pix com QR na tela
             </button>
           )}
           {!pixQr && (
             <>
-              <div className="text-sm font-medium text-zinc-600">
-                Ou, se já pagou:
-              </div>
+              <div className="text-sm font-medium text-zinc-600">Ou, se já pagou:</div>
               <div className="grid grid-cols-2 gap-3">
                 {FORMAS_RAPIDAS.map(([f, n]) => (
                   <button
@@ -681,10 +483,7 @@ function MesaAberta({
 
       {modo === "trocar" && (
         <div className="flex flex-col gap-3">
-          <div className="text-[15px] text-zinc-600">
-            Toque na mesa de destino. Se ela estiver ocupada, as contas se
-            juntam.
-          </div>
+          <div className="text-[15px] text-zinc-600">Toque na mesa de destino. Se ela estiver ocupada, as contas se juntam.</div>
           <div className="grid grid-cols-4 gap-3 sm:grid-cols-6">
             {todas
               .filter((m) => m.id !== mesa.id)
@@ -694,15 +493,10 @@ function MesaAberta({
                   type="button"
                   disabled={trocar.isPending}
                   onClick={() => trocar.mutate(m.id)}
-                  className={cn(
-                    "flex aspect-square flex-col items-center justify-center rounded-2xl border-2 text-2xl font-bold active:scale-95",
-                    COR[m.situacao],
-                  )}
+                  className={cn("flex aspect-square flex-col items-center justify-center rounded-2xl border-2 text-2xl font-bold active:scale-95", COR[m.situacao])}
                 >
                   {m.numero}
-                  <span className="text-[11px] font-medium opacity-70">
-                    {m.situacao === "livre" ? "livre" : "juntar"}
-                  </span>
+                  <span className="text-[11px] font-medium opacity-70">{m.situacao === "livre" ? "livre" : "juntar"}</span>
                 </button>
               ))}
           </div>
@@ -716,10 +510,7 @@ function MesaAberta({
             <>
               <button
                 type="button"
-                onClick={() => (
-                  setSacola([]),
-                  setModo(comandaId ? "conta" : "lancar")
-                )}
+                onClick={() => (setSacola([]), setModo(comandaId ? "conta" : "lancar"))}
                 className="h-14 rounded-2xl border border-zinc-200 text-[15px] font-medium active:bg-zinc-50"
               >
                 {comandaId ? "Voltar" : "Limpar"}
@@ -732,9 +523,7 @@ function MesaAberta({
                   className="col-span-2 flex h-14 items-center justify-between rounded-2xl bg-zinc-900 px-5 text-[15px] font-semibold text-white disabled:opacity-40 active:scale-[.99]"
                 >
                   <span>Revisar · {contarItens(sacola)}</span>
-                  <span className="tabular-nums">
-                    {reais(totalSacola(sacola))}
-                  </span>
+                  <span className="tabular-nums">{reais(totalSacola(sacola))}</span>
                 </button>
               ) : (
                 <button
@@ -743,8 +532,7 @@ function MesaAberta({
                   onClick={() => (setMsg(null), lancar.mutate())}
                   className="col-span-2 flex h-14 items-center justify-center gap-2 rounded-2xl bg-zinc-900 text-[15px] font-semibold text-white disabled:opacity-40 active:scale-[.99]"
                 >
-                  <Send className="size-5" aria-hidden />{" "}
-                  {lancar.isPending ? "Enviando…" : "Mandar para a produção"}
+                  <Send className="size-5" aria-hidden /> {lancar.isPending ? "Enviando…" : "Mandar para a produção"}
                 </button>
               )}
             </>
@@ -760,26 +548,18 @@ function MesaAberta({
               <button
                 type="button"
                 disabled={!c || modo === "trocar"}
-                onClick={() => (
-                  setMsg(null),
-                  setModo(modo === "fechar" ? "conta" : "fechar")
-                )}
+                onClick={() => (setMsg(null), setModo(modo === "fechar" ? "conta" : "fechar"))}
                 className="flex h-14 flex-col items-center justify-center rounded-2xl border border-zinc-200 text-sm font-semibold disabled:opacity-40 active:bg-zinc-50"
               >
-                <Receipt className="size-5" aria-hidden />{" "}
-                {modo === "fechar" ? "Ver itens" : "Fechar conta"}
+                <Receipt className="size-5" aria-hidden /> {modo === "fechar" ? "Ver itens" : "Fechar conta"}
               </button>
               <button
                 type="button"
                 disabled={!c || !mesa.id}
-                onClick={() => (
-                  setMsg(null),
-                  setModo(modo === "trocar" ? "conta" : "trocar")
-                )}
+                onClick={() => (setMsg(null), setModo(modo === "trocar" ? "conta" : "trocar"))}
                 className="flex h-14 flex-col items-center justify-center rounded-2xl border border-zinc-200 text-sm font-semibold disabled:opacity-40 active:bg-zinc-50"
               >
-                <ArrowLeftRight className="size-5" aria-hidden />{" "}
-                {modo === "trocar" ? "Cancelar" : "Trocar mesa"}
+                <ArrowLeftRight className="size-5" aria-hidden /> {modo === "trocar" ? "Cancelar" : "Trocar mesa"}
               </button>
             </>
           )}

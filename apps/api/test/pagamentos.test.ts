@@ -1,11 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import {
-  abrirSqliteNode,
-  criarArmazem,
-  gerarDdl,
-  kyselyPglite,
-  type Armazem,
-} from "@caixai/db";
+import { abrirSqliteNode, criarArmazem, gerarDdl, kyselyPglite, type Armazem } from "@caixai/db";
 import { uuidv7 } from "@caixai/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
@@ -26,8 +20,7 @@ const bancos: Record<string, () => Promise<Armazem>> = {
     });
   },
 };
-const TOKEN_MP =
-  "APP_USR-1234567890123456-112726-abcdefabcdefabcdefabcdef-99887766";
+const TOKEN_MP = "APP_USR-1234567890123456-112726-abcdefabcdefabcdefabcdef-99887766";
 
 /** Mercado Pago de mentira: guarda os pagamentos criados e deixa o teste aprovar. */
 function mpFalso() {
@@ -63,8 +56,7 @@ function mpFalso() {
         status: s,
         headers: { "content-type": "application/json" },
       });
-    if (h.get("authorization") !== `Bearer ${TOKEN_MP}`)
-      return resp(401, { message: "invalid access token" });
+    if (h.get("authorization") !== `Bearer ${TOKEN_MP}`) return resp(401, { message: "invalid access token" });
     const u = new URL(url);
     if (u.pathname === "/users/me") return resp(200, { nickname: "PADARIAZE" });
     if (u.pathname === "/v1/payments" && init?.method === "POST") {
@@ -89,15 +81,12 @@ function mpFalso() {
     if (u.pathname === "/checkout/preferences")
       return resp(201, {
         id: "pref-1",
-        init_point:
-          "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1",
+        init_point: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1",
       });
     const m = u.pathname.match(/^\/v1\/payments\/(\d+)$/);
     if (m) {
       const p = pagamentos.get(m[1]!);
-      return p
-        ? resp(200, { id: Number(m[1]), ...p })
-        : resp(404, { message: "not found" });
+      return p ? resp(200, { id: Number(m[1]), ...p }) : resp(404, { message: "not found" });
     }
     return resp(404, { message: "?" });
   }) as typeof fetch;
@@ -110,12 +99,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     let app: AppCaixai;
     let tk: string;
     const mp = mpFalso();
-    const req = async (
-      m: string,
-      c: string,
-      corpo?: unknown,
-      t: string | null = tk,
-    ) => {
+    const req = async (m: string, c: string, corpo?: unknown, t: string | null = tk) => {
       const r = await app.request(c, {
         method: m,
         headers: {
@@ -156,9 +140,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     afterAll(async () => a.fechar());
 
     it("sem conta ligada: modo simulado, confirma à mão", async () => {
-      expect((await req("GET", "/v1/pagamentos/status")).json.modo).toBe(
-        "simulado",
-      );
+      expect((await req("GET", "/v1/pagamentos/status")).json.modo).toBe("simulado");
       const c = await req("POST", "/v1/cobrancas", {
         tipo: "pix",
         valor: 1250,
@@ -168,23 +150,13 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(c.json).toMatchObject({ modo: "simulado", status: "pendente" });
       expect(c.json.qr_code).toContain("CAIXAI-TESTE");
       expect(mp.chamadas).toHaveLength(0);
-      expect(
-        (await req("POST", `/v1/cobrancas/${c.json.id}/simular-pago`)).status,
-      ).toBe(204);
-      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe(
-        "pago",
-      );
-      expect(
-        (await req("POST", `/v1/cobrancas/${c.json.id}/simular-pago`)).json
-          .erro,
-      ).toBe("nao_pendente");
+      expect((await req("POST", `/v1/cobrancas/${c.json.id}/simular-pago`)).status).toBe(204);
+      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe("pago");
+      expect((await req("POST", `/v1/cobrancas/${c.json.id}/simular-pago`)).json.erro).toBe("nao_pendente");
     });
 
     it("liga a conta: token conferido no Mercado Pago e guardado cifrado", async () => {
-      expect(
-        (await req("PUT", "/v1/pagamentos/config", { token: "qualquer" }))
-          .status,
-      ).toBe(422);
+      expect((await req("PUT", "/v1/pagamentos/config", { token: "qualquer" })).status).toBe(422);
       const ruim = await req("PUT", "/v1/pagamentos/config", {
         token: "APP_USR-0000000000000000-errado-errado-errado",
       });
@@ -198,12 +170,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
         conta: "PADARIAZE",
       });
       expect(JSON.stringify(cf.json)).not.toContain(TOKEN_MP);
-      const linha = await a.semTenant((tx) =>
-        tx
-          .selectFrom("config_pagamento")
-          .select("token_cifrado")
-          .executeTakeFirstOrThrow(),
-      );
+      const linha = await a.semTenant((tx) => tx.selectFrom("config_pagamento").select("token_cifrado").executeTakeFirstOrThrow());
       expect(linha.token_cifrado).not.toContain(TOKEN_MP);
     });
 
@@ -225,11 +192,8 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
         external_reference: c.json.id,
       });
       expect(criada.idem).toBe(c.json.id);
-      const aviso = (criada.corpo as { notification_url: string })
-        .notification_url;
-      expect(aviso).toMatch(
-        /^https:\/\/api\.caixai\.test\/v1\/webhooks\/mercadopago\?c=[A-Za-z0-9_-]{24}$/,
-      );
+      const aviso = (criada.corpo as { notification_url: string }).notification_url;
+      expect(aviso).toMatch(/^https:\/\/api\.caixai\.test\/v1\/webhooks\/mercadopago\?c=[A-Za-z0-9_-]{24}$/);
       const caminho = aviso.replace("https://api.caixai.test", "");
       const pid = [...mp.pagamentos.keys()].at(-1)!;
 
@@ -249,9 +213,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
           )
         ).status,
       ).toBe(200);
-      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe(
-        "pendente",
-      );
+      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe("pendente");
 
       // pagamento de OUTRA cobrança aprovado não paga esta
       mp.pagamentos.set("777", {
@@ -260,9 +222,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
         transaction_amount: 45.9,
       });
       await req("POST", caminho, { data: { id: "777" } }, null);
-      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe(
-        "pendente",
-      );
+      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe("pendente");
 
       mp.pagamentos.get(pid)!.status = "approved";
       await req("POST", caminho, { type: "payment", data: { id: pid } }, null);
@@ -277,29 +237,18 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
         descricao: "Mesa 4",
       });
       const pid = [...mp.pagamentos.keys()].at(-1)!;
-      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe(
-        "pendente",
-      );
+      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe("pendente");
       mp.pagamentos.get(pid)!.status = "approved";
-      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe(
-        "pago",
-      );
+      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe("pago");
       // cobrança real não aceita confirmação à mão
       const c2 = await req("POST", "/v1/cobrancas", {
         tipo: "pix",
         valor: 1000,
         descricao: "Mesa 5",
       });
-      expect(
-        (await req("POST", `/v1/cobrancas/${c2.json.id}/simular-pago`)).json
-          .erro,
-      ).toBe("nao_simulado");
-      expect(
-        (await req("POST", `/v1/cobrancas/${c2.json.id}/cancelar`)).status,
-      ).toBe(204);
-      expect(
-        (await req("GET", `/v1/cobrancas/${c2.json.id}`)).json.status,
-      ).toBe("cancelado");
+      expect((await req("POST", `/v1/cobrancas/${c2.json.id}/simular-pago`)).json.erro).toBe("nao_simulado");
+      expect((await req("POST", `/v1/cobrancas/${c2.json.id}/cancelar`)).status).toBe(204);
+      expect((await req("GET", `/v1/cobrancas/${c2.json.id}`)).json.status).toBe("cancelado");
     });
 
     it("link de pagamento e lista; aviso com token inventado é ignorado", async () => {
@@ -311,25 +260,12 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(l.json.link).toContain("mercadopago.com.br/checkout");
       const lista = await req("GET", "/v1/cobrancas");
       expect(lista.json.length).toBeGreaterThanOrEqual(5);
-      expect(
-        (
-          await req(
-            "POST",
-            "/v1/webhooks/mercadopago?c=inventadoinventado123",
-            { data: { id: "1" } },
-            null,
-          )
-        ).status,
-      ).toBe(200);
-      expect(
-        (await req("POST", "/v1/webhooks/mercadopago", {}, null)).status,
-      ).toBe(200);
+      expect((await req("POST", "/v1/webhooks/mercadopago?c=inventadoinventado123", { data: { id: "1" } }, null)).status).toBe(200);
+      expect((await req("POST", "/v1/webhooks/mercadopago", {}, null)).status).toBe(200);
     });
 
     it("link de parcela do crediário pago: baixa sozinha, sem ninguém na tela", async () => {
-      const prod = (
-        await req("POST", "/v1/produtos", { descricao: "Bolo", preco: 10000 })
-      ).json.id;
+      const prod = (await req("POST", "/v1/produtos", { descricao: "Bolo", preco: 10000 })).json.id;
       const cli = (
         await req("POST", "/v1/clientes", {
           nome: "João Silva",
@@ -354,54 +290,30 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
         cliente_id: cli,
       });
       expect(l.status, JSON.stringify(l.json)).toBe(201);
-      const pref = mp.chamadas
-        .filter((x) => x.url.endsWith("/checkout/preferences"))
-        .at(-1)!;
-      const caminho = (
-        pref.corpo as { notification_url: string }
-      ).notification_url.replace("https://api.caixai.test", "");
+      const pref = mp.chamadas.filter((x) => x.url.endsWith("/checkout/preferences")).at(-1)!;
+      const caminho = (pref.corpo as { notification_url: string }).notification_url.replace("https://api.caixai.test", "");
       mp.pagamentos.set("888", {
         status: "approved",
         external_reference: l.json.id,
         transaction_amount: 100,
         payment_type_id: "credit_card",
       });
-      await req(
-        "POST",
-        caminho,
-        { type: "payment", data: { id: "888" } },
-        null,
-      );
-      expect((await req("GET", `/v1/cobrancas/${l.json.id}`)).json.status).toBe(
-        "pago",
-      );
-      const t = (await req("GET", `/v1/receber/titulos?cliente_id=${cli}`))
-        .json;
+      await req("POST", caminho, { type: "payment", data: { id: "888" } }, null);
+      expect((await req("GET", `/v1/cobrancas/${l.json.id}`)).json.status).toBe("pago");
+      const t = (await req("GET", `/v1/receber/titulos?cliente_id=${cli}`)).json;
       expect(t[0]).toMatchObject({ saldo: 0, situacao: "pago" });
       expect(t[0].baixas[0]).toMatchObject({
         forma: "cartao_credito",
         total_recebido: 10000,
       });
       // aviso repetido não dá baixa duas vezes
-      await req(
-        "POST",
-        caminho,
-        { type: "payment", data: { id: "888" } },
-        null,
-      );
-      expect(
-        (await req("GET", `/v1/receber/titulos?cliente_id=${cli}`)).json[0]
-          .baixas,
-      ).toHaveLength(1);
+      await req("POST", caminho, { type: "payment", data: { id: "888" } }, null);
+      expect((await req("GET", `/v1/receber/titulos?cliente_id=${cli}`)).json[0].baixas).toHaveLength(1);
     });
 
     it("desliga a conta e volta ao simulado", async () => {
-      expect(
-        (await req("PUT", "/v1/pagamentos/config", { token: null })).json.modo,
-      ).toBe("simulado");
-      expect((await req("GET", "/v1/pagamentos/status")).json.modo).toBe(
-        "simulado",
-      );
+      expect((await req("PUT", "/v1/pagamentos/config", { token: null })).json.modo).toBe("simulado");
+      expect((await req("GET", "/v1/pagamentos/status")).json.modo).toBe("simulado");
     });
   });
 }

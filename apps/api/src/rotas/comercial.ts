@@ -308,6 +308,22 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const r = await a.emTenant(s.tenantId, (tx) => reservas(tx, s.tenantId, loja));
     return c.json(Object.fromEntries(r));
   });
+
+  return {
+    /** Pedido anotado fora da tela (atendente do WhatsApp/Instagram): entra como "aberto" para a loja confirmar. */
+    async criarPedidoCanal(tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null }) {
+      const { entrada, totais } = await precificar(tx, o.tenantId, o.itens, 0);
+      const id = uuidv7();
+      const numero = await proximoNumero(tx, "pedido", o.tenantId, o.loja);
+      await tx
+        .insertInto("pedido")
+        .values({ id, tenant_id: o.tenantId, loja_id: o.loja, numero, orcamento_id: null, cliente_id: o.clienteId, vendedor_id: o.usuarioId, status: "aberto", entrega: o.entrega ? 1 : 0, endereco: o.endereco, taxa_entrega: 0, subtotal: totais.subtotal, desconto: totais.descontoTotal, total: totais.total, observacao: o.observacao.slice(0, 500), previsto_para: null, venda_id: null, momento: a.agora(), ...a.controle() })
+        .execute();
+      await gravarItens(tx, "pedido_item", "pedido_id", id, o.tenantId, entrada, totais);
+      await historico(tx, o.tenantId, id, null, "aberto", o.usuarioId);
+      return { id, numero, total: totais.total, itens: entrada.map((e, n) => ({ descricao: e.produto.descricao, quantidade: e.quantidade, total: totais.itens[n]!.total })) };
+    },
+  };
 }
 
 export async function reservas(tx: Tx, tenantId: string, loja: string): Promise<Map<string, number>> {

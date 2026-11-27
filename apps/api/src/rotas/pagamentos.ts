@@ -11,14 +11,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 import { receberPorCobranca } from "./receber.js";
-import {
-  consultarPagamento,
-  contaMercadoPago,
-  criarLink,
-  criarPix,
-  ErroMercadoPago,
-  pixSimulado,
-} from "../servicos/mercadopago.js";
+import { consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, pixSimulado } from "../servicos/mercadopago.js";
 
 export interface OpcoesPagamentos {
   /** Chave (32 bytes) que cifra o token do Mercado Pago no banco. */
@@ -30,13 +23,9 @@ export interface OpcoesPagamentos {
 
 const centavos = z.number().int().min(1).max(100_000_000);
 
-export function registrarPagamentos(
-  { a, rota, corpo, idDaRota }: Contexto,
-  o: OpcoesPagamentos | null,
-) {
+export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: OpcoesPagamentos | null) {
   const lojaPara = (s: Sessao, pedida: string | undefined) => {
-    const l =
-      pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
+    const l = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
     if (!l) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
     return l;
   };
@@ -54,13 +43,8 @@ export function registrarPagamentos(
   };
   const f = o?.fetch;
   const erroMp = (err: unknown): never => {
-    if (err instanceof ErroMercadoPago)
-      throw new ErroApi(422, "mercadopago", err.message);
-    throw new ErroApi(
-      503,
-      "mercadopago_fora",
-      "O Mercado Pago não respondeu. Tente de novo ou receba de outro jeito.",
-    );
+    if (err instanceof ErroMercadoPago) throw new ErroApi(422, "mercadopago", err.message);
+    throw new ErroApi(503, "mercadopago_fora", "O Mercado Pago não respondeu. Tente de novo ou receba de outro jeito.");
   };
 
   /** Cobrança paga: marca e, se era de parcelas do crediário, já dá baixa nelas. Só age se ainda estava pendente. */
@@ -87,11 +71,7 @@ export function registrarPagamentos(
       .where("status", "=", "pendente")
       .executeTakeFirst();
     if (!Number(n.numUpdatedRows)) return;
-    const cb = await tx
-      .selectFrom("cobranca")
-      .select(["origem_tipo", "cliente_id", "valor", "usuario_id"])
-      .where("id", "=", id)
-      .executeTakeFirstOrThrow();
+    const cb = await tx.selectFrom("cobranca").select(["origem_tipo", "cliente_id", "valor", "usuario_id"]).where("id", "=", id).executeTakeFirstOrThrow();
     let baixa = null;
     if (cb.origem_tipo === "titulo" && cb.cliente_id)
       baixa = await receberPorCobranca(a, tx, {
@@ -116,185 +96,114 @@ export function registrarPagamentos(
     });
   };
 
-  rota(
-    "GET",
-    "/v1/pagamentos/config",
-    { tela: "config_pagamentos" },
-    async (c) => {
-      const s = c.get("sessao");
-      const loja = lojaPara(s, c.req.query("loja"));
-      exigirTela(s.acesso, "config_pagamentos", loja);
-      const cf = await a.emTenant(s.tenantId, (tx) =>
-        tx
-          .selectFrom("config_pagamento")
-          .select(["conta", "token_cifrado", "ativo"])
-          .where("tenant_id", "=", s.tenantId)
-          .where("loja_id", "=", loja)
-          .where("apagado_em", "is", null)
-          .executeTakeFirst(),
-      );
-      return c.json({
-        modo:
-          cf?.token_cifrado && cf.ativo === 1 && o ? "mercadopago" : "simulado",
-        conta: cf?.conta ?? null,
-        pode_ligar: !!o,
-      });
-    },
-  );
+  rota("GET", "/v1/pagamentos/config", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaPara(s, c.req.query("loja"));
+    exigirTela(s.acesso, "config_pagamentos", loja);
+    const cf = await a.emTenant(s.tenantId, (tx) =>
+      tx.selectFrom("config_pagamento").select(["conta", "token_cifrado", "ativo"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst(),
+    );
+    return c.json({
+      modo: cf?.token_cifrado && cf.ativo === 1 && o ? "mercadopago" : "simulado",
+      conta: cf?.conta ?? null,
+      pode_ligar: !!o,
+    });
+  });
 
   /** Liga (ou desliga com token null) a conta Mercado Pago da loja. Só o dono: é a conta que recebe o dinheiro. */
-  rota(
-    "PUT",
-    "/v1/pagamentos/config",
-    { tela: "config_pagamentos" },
-    async (c) => {
-      const s = c.get("sessao");
-      if (!s.acesso.dono)
-        throw new ErroApi(
-          403,
-          "so_dono",
-          "Só o dono liga a conta que recebe os pagamentos.",
-        );
-      if (!o)
-        throw new ErroApi(
-          503,
-          "sem_cofre",
-          "Este servidor ainda não guarda credenciais de pagamento.",
-        );
-      const e = await corpo(
-        c,
-        z.object({
-          loja: z.uuid().optional(),
-          token: z
-            .string()
-            .trim()
-            .regex(
-              /^(APP_USR|TEST)-[A-Za-z0-9-]{20,}$/,
-              "Cole o Access Token do Mercado Pago (começa com APP_USR- ou TEST-).",
-            )
-            .nullable(),
-        }),
-      );
-      const loja = lojaPara(s, e.loja);
-      exigirTela(s.acesso, "config_pagamentos", loja);
-      let conta: string | null = null;
-      if (e.token)
-        conta = await contaMercadoPago({
-          token: e.token,
-          ...(f ? { fetch: f } : {}),
-        }).catch(erroMp);
-      await a.emTenant(s.tenantId, async (tx) => {
-        const ja = await tx
-          .selectFrom("config_pagamento")
-          .select("id")
-          .where("tenant_id", "=", s.tenantId)
-          .where("loja_id", "=", loja)
-          .executeTakeFirst();
-        const dados = {
-          provedor: "mercadopago",
-          token_cifrado: e.token ? cifrar(o.chave, e.token) : null,
-          conta,
-          ativo: 1,
-        };
-        const ctl = a.controle();
-        if (ja)
-          await tx
-            .updateTable("config_pagamento")
-            .set({
-              ...dados,
-              atualizado_em: ctl.atualizado_em,
-              versao: ctl.versao,
-              origem: ctl.origem,
-              sinc: ctl.sinc,
-              apagado_em: null,
-            })
-            .where("id", "=", ja.id)
-            .execute();
-        else
-          await tx
-            .insertInto("config_pagamento")
-            .values({
-              id: uuidv7(),
-              tenant_id: s.tenantId,
-              loja_id: loja,
-              ...dados,
-              ...ctl,
-            })
-            .execute();
-        await auditar(a, tx, {
-          tenantId: s.tenantId,
-          usuarioId: s.usuarioId,
-          tela: "config_pagamentos",
-          acao: e.token ? "ligar_mercadopago" : "desligar_mercadopago",
-          entidade: "config_pagamento",
-          entidadeId: loja,
-          depois: { conta },
-        });
+  rota("PUT", "/v1/pagamentos/config", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono liga a conta que recebe os pagamentos.");
+    if (!o) throw new ErroApi(503, "sem_cofre", "Este servidor ainda não guarda credenciais de pagamento.");
+    const e = await corpo(
+      c,
+      z.object({
+        loja: z.uuid().optional(),
+        token: z
+          .string()
+          .trim()
+          .regex(/^(APP_USR|TEST)-[A-Za-z0-9-]{20,}$/, "Cole o Access Token do Mercado Pago (começa com APP_USR- ou TEST-).")
+          .nullable(),
+      }),
+    );
+    const loja = lojaPara(s, e.loja);
+    exigirTela(s.acesso, "config_pagamentos", loja);
+    let conta: string | null = null;
+    if (e.token)
+      conta = await contaMercadoPago({
+        token: e.token,
+        ...(f ? { fetch: f } : {}),
+      }).catch(erroMp);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ja = await tx.selectFrom("config_pagamento").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
+      const dados = {
+        provedor: "mercadopago",
+        token_cifrado: e.token ? cifrar(o.chave, e.token) : null,
+        conta,
+        ativo: 1,
+      };
+      const ctl = a.controle();
+      if (ja)
+        await tx
+          .updateTable("config_pagamento")
+          .set({
+            ...dados,
+            atualizado_em: ctl.atualizado_em,
+            versao: ctl.versao,
+            origem: ctl.origem,
+            sinc: ctl.sinc,
+            apagado_em: null,
+          })
+          .where("id", "=", ja.id)
+          .execute();
+      else
+        await tx
+          .insertInto("config_pagamento")
+          .values({
+            id: uuidv7(),
+            tenant_id: s.tenantId,
+            loja_id: loja,
+            ...dados,
+            ...ctl,
+          })
+          .execute();
+      await auditar(a, tx, {
+        tenantId: s.tenantId,
+        usuarioId: s.usuarioId,
+        tela: "config_pagamentos",
+        acao: e.token ? "ligar_mercadopago" : "desligar_mercadopago",
+        entidade: "config_pagamento",
+        entidadeId: loja,
+        depois: { conta },
       });
-      return c.json({ modo: e.token ? "mercadopago" : "simulado", conta });
-    },
-  );
+    });
+    return c.json({ modo: e.token ? "mercadopago" : "simulado", conta });
+  });
 
   /** Quem cobra (caixa, contas a receber, pedidos, OS) pergunta se o Pix está ligado. */
   rota("GET", "/v1/pagamentos/status", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
     const loja = lojaPara(s, c.req.query("loja"));
-    const token = await a.emTenant(s.tenantId, (tx) =>
-      tokenDa(tx, s.tenantId, loja),
-    );
+    const token = await a.emTenant(s.tenantId, (tx) => tokenDa(tx, s.tenantId, loja));
     return c.json({ modo: token ? "mercadopago" : "simulado" });
   });
 
-  rota("POST", "/v1/cobrancas", { autenticado: true }, async (c) => {
-    const s = c.get("sessao");
-    const e = await corpo(
-      c,
-      z.object({
-        loja: z.uuid().optional(),
-        tipo: z.enum(["pix", "link"]),
-        valor: centavos,
-        descricao: z.string().trim().min(2).max(200),
-        origem_tipo: z
-          .enum(["venda", "titulo", "comanda", "os", "pedido", "avulsa"])
-          .default("avulsa"),
-        origem_id: z.uuid().optional(),
-        cliente_id: z.uuid().optional(),
-      }),
-    );
-    const loja = lojaPara(s, e.loja);
-    // quem pode cobrar: caixa, contas a receber, mesas, OS ou pedidos
-    if (
-      !(
-        [
-          "pdv",
-          "contas_receber",
-          "mesas_comandas",
-          "ordens_servico",
-          "pedidos",
-        ] as const
-      ).some((t) => podeAcessar(s.acesso, t, loja))
-    )
-      throw new ErroApi(403, "sem_tela", "Você não tem acesso a cobranças.");
+  /** Cria a cobrança (Mercado Pago da loja, ou simulada) e o índice do aviso. Usada pela tela e pelo atendente dos canais. */
+  async function criarCobranca(
+    tenantId: string,
+    loja: string,
+    usuarioId: string,
+    e: { tipo: "pix" | "link"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined },
+  ) {
     const id = uuidv7();
     const tokenCob = randomBytes(18).toString("base64url");
-    const token = await a.emTenant(s.tenantId, (tx) =>
-      tokenDa(tx, s.tenantId, loja),
-    );
+    const token = await a.emTenant(tenantId, (tx) => tokenDa(tx, tenantId, loja));
     let r;
     if (!token) r = pixSimulado(e.valor, id);
     else {
       const aviso = `${o!.urlPublica.replace(/\/$/, "")}/v1/webhooks/mercadopago?c=${tokenCob}`;
       const email = e.cliente_id
-        ? (
-            await a.emTenant(s.tenantId, (tx) =>
-              tx
-                .selectFrom("cliente")
-                .select("email")
-                .where("tenant_id", "=", s.tenantId)
-                .where("id", "=", e.cliente_id!)
-                .executeTakeFirst(),
-            )
-          )?.email
+        ? (await a.emTenant(tenantId, (tx) => tx.selectFrom("cliente").select("email").where("tenant_id", "=", tenantId).where("id", "=", e.cliente_id!).executeTakeFirst()))?.email
         : null;
       r = await (
         e.tipo === "pix"
@@ -318,12 +227,12 @@ export function registrarPagamentos(
       ).catch(erroMp);
     }
     const modo = token ? "mercadopago" : "simulado";
-    await a.emTenant(s.tenantId, (tx) =>
+    await a.emTenant(tenantId, (tx) =>
       tx
         .insertInto("cobranca")
         .values({
           id,
-          tenant_id: s.tenantId,
+          tenant_id: tenantId,
           loja_id: loja,
           tipo: e.tipo,
           modo,
@@ -339,7 +248,7 @@ export function registrarPagamentos(
           link: r.link,
           token: tokenCob,
           pago_em: null,
-          usuario_id: s.usuarioId,
+          usuario_id: usuarioId,
           momento: a.agora(),
           ...a.controle(),
         })
@@ -351,12 +260,34 @@ export function registrarPagamentos(
         .values({
           id: uuidv7(),
           token: tokenCob,
-          tenant_id: s.tenantId,
+          tenant_id: tenantId,
           cobranca_id: id,
           criado_em: a.agora(),
         })
         .execute(),
     );
+    return { id, modo, r };
+  }
+
+  rota("POST", "/v1/cobrancas", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(
+      c,
+      z.object({
+        loja: z.uuid().optional(),
+        tipo: z.enum(["pix", "link"]),
+        valor: centavos,
+        descricao: z.string().trim().min(2).max(200),
+        origem_tipo: z.enum(["venda", "titulo", "comanda", "os", "pedido", "avulsa"]).default("avulsa"),
+        origem_id: z.uuid().optional(),
+        cliente_id: z.uuid().optional(),
+      }),
+    );
+    const loja = lojaPara(s, e.loja);
+    // quem pode cobrar: caixa, contas a receber, mesas, OS ou pedidos
+    if (!(["pdv", "contas_receber", "mesas_comandas", "ordens_servico", "pedidos"] as const).some((t) => podeAcessar(s.acesso, t, loja)))
+      throw new ErroApi(403, "sem_tela", "Você não tem acesso a cobranças.");
+    const { id, modo, r } = await criarCobranca(s.tenantId, loja, s.usuarioId, e);
     return c.json(
       {
         id,
@@ -377,19 +308,9 @@ export function registrarPagamentos(
     const s = c.get("sessao");
     const id = idDaRota(c);
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      const cb = await tx
-        .selectFrom("cobranca")
-        .selectAll()
-        .where("tenant_id", "=", s.tenantId)
-        .where("id", "=", id)
-        .executeTakeFirst();
+      const cb = await tx.selectFrom("cobranca").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
       if (!cb) throw naoEncontrado("Cobrança");
-      if (
-        cb.status === "pendente" &&
-        cb.modo === "mercadopago" &&
-        cb.tipo === "pix" &&
-        cb.provedor_id
-      ) {
+      if (cb.status === "pendente" && cb.modo === "mercadopago" && cb.tipo === "pix" && cb.provedor_id) {
         const token = await tokenDa(tx, s.tenantId, cb.loja_id);
         if (token) {
           const p = await consultarPagamento({
@@ -397,11 +318,7 @@ export function registrarPagamentos(
             id: cb.provedor_id,
             ...(f ? { fetch: f } : {}),
           }).catch(() => null);
-          if (
-            p?.status === "approved" &&
-            p.referencia === cb.id &&
-            p.valor >= cb.valor
-          ) {
+          if (p?.status === "approved" && p.referencia === cb.id && p.valor >= cb.valor) {
             await marcarPago(tx, s.tenantId, id, {
               forma: p.forma,
               valor: p.valor,
@@ -436,20 +353,7 @@ export function registrarPagamentos(
     const r = await a.emTenant(s.tenantId, (tx) => {
       let q = tx
         .selectFrom("cobranca")
-        .select([
-          "id",
-          "tipo",
-          "modo",
-          "valor",
-          "descricao",
-          "status",
-          "link",
-          "cliente_id",
-          "origem_tipo",
-          "origem_id",
-          "momento",
-          "pago_em",
-        ])
+        .select(["id", "tipo", "modo", "valor", "descricao", "status", "link", "cliente_id", "origem_tipo", "origem_id", "momento", "pago_em"])
         .where("tenant_id", "=", s.tenantId)
         .where("loja_id", "=", loja);
       if (cliente) q = q.where("cliente_id", "=", cliente);
@@ -458,65 +362,35 @@ export function registrarPagamentos(
     return c.json(r);
   });
 
-  rota(
-    "POST",
-    "/v1/cobrancas/:id/cancelar",
-    { autenticado: true },
-    async (c) => {
-      const s = c.get("sessao");
-      const id = idDaRota(c);
-      await a.emTenant(s.tenantId, async (tx) => {
-        const n = await tx
-          .updateTable("cobranca")
-          .set({ status: "cancelado", atualizado_em: a.agora() })
-          .where("tenant_id", "=", s.tenantId)
-          .where("id", "=", id)
-          .where("status", "=", "pendente")
-          .executeTakeFirst();
-        if (!Number(n.numUpdatedRows))
-          throw new ErroApi(
-            409,
-            "nao_pendente",
-            "Esta cobrança não está mais pendente.",
-          );
-      });
-      return c.body(null, 204);
-    },
-  );
+  rota("POST", "/v1/cobrancas/:id/cancelar", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const n = await tx
+        .updateTable("cobranca")
+        .set({ status: "cancelado", atualizado_em: a.agora() })
+        .where("tenant_id", "=", s.tenantId)
+        .where("id", "=", id)
+        .where("status", "=", "pendente")
+        .executeTakeFirst();
+      if (!Number(n.numUpdatedRows)) throw new ErroApi(409, "nao_pendente", "Esta cobrança não está mais pendente.");
+    });
+    return c.body(null, 204);
+  });
 
   /** Só no modo simulado: confirma o pagamento à mão (treino e testes). */
-  rota(
-    "POST",
-    "/v1/cobrancas/:id/simular-pago",
-    { autenticado: true },
-    async (c) => {
-      const s = c.get("sessao");
-      const id = idDaRota(c);
-      await a.emTenant(s.tenantId, async (tx) => {
-        const cb = await tx
-          .selectFrom("cobranca")
-          .select(["modo", "status"])
-          .where("tenant_id", "=", s.tenantId)
-          .where("id", "=", id)
-          .executeTakeFirst();
-        if (!cb) throw naoEncontrado("Cobrança");
-        if (cb.modo !== "simulado")
-          throw new ErroApi(
-            409,
-            "nao_simulado",
-            "Esta cobrança é real: quem confirma é o Mercado Pago.",
-          );
-        if (cb.status !== "pendente")
-          throw new ErroApi(
-            409,
-            "nao_pendente",
-            "Esta cobrança não está mais pendente.",
-          );
-        await marcarPago(tx, s.tenantId, id, { forma: "pix" });
-      });
-      return c.body(null, 204);
-    },
-  );
+  rota("POST", "/v1/cobrancas/:id/simular-pago", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const cb = await tx.selectFrom("cobranca").select(["modo", "status"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      if (!cb) throw naoEncontrado("Cobrança");
+      if (cb.modo !== "simulado") throw new ErroApi(409, "nao_simulado", "Esta cobrança é real: quem confirma é o Mercado Pago.");
+      if (cb.status !== "pendente") throw new ErroApi(409, "nao_pendente", "Esta cobrança não está mais pendente.");
+      await marcarPago(tx, s.tenantId, id, { forma: "pix" });
+    });
+    return c.body(null, 204);
+  });
 
   /** Aviso do Mercado Pago. O corpo só diz o id do pagamento: a situação vem de uma consulta com o token da loja. */
   rota("POST", "/v1/webhooks/mercadopago", { publica: true }, async (c) => {
@@ -526,25 +400,11 @@ export function registrarPagamentos(
       type?: string;
       data?: { id?: string | number };
     };
-    const pagamento =
-      corpoAviso.data?.id !== undefined
-        ? String(corpoAviso.data.id)
-        : (c.req.query("data.id") ?? c.req.query("id") ?? "");
-    const ix = await a.semTenant((tx) =>
-      tx
-        .selectFrom("cobranca_indice")
-        .select(["tenant_id", "cobranca_id"])
-        .where("token", "=", tokenCob)
-        .executeTakeFirst(),
-    );
-    if (!ix || !pagamento || !/^\d{1,30}$/.test(pagamento))
-      return c.body(null, 200);
+    const pagamento = corpoAviso.data?.id !== undefined ? String(corpoAviso.data.id) : (c.req.query("data.id") ?? c.req.query("id") ?? "");
+    const ix = await a.semTenant((tx) => tx.selectFrom("cobranca_indice").select(["tenant_id", "cobranca_id"]).where("token", "=", tokenCob).executeTakeFirst());
+    if (!ix || !pagamento || !/^\d{1,30}$/.test(pagamento)) return c.body(null, 200);
     await a.emTenant(ix.tenant_id, async (tx) => {
-      const cb = await tx
-        .selectFrom("cobranca")
-        .select(["id", "loja_id", "status", "valor"])
-        .where("id", "=", ix.cobranca_id)
-        .executeTakeFirst();
+      const cb = await tx.selectFrom("cobranca").select(["id", "loja_id", "status", "valor"]).where("id", "=", ix.cobranca_id).executeTakeFirst();
       if (!cb || cb.status !== "pendente") return;
       const token = await tokenDa(tx, ix.tenant_id, cb.loja_id);
       if (!token) return;
@@ -554,11 +414,7 @@ export function registrarPagamentos(
         ...(f ? { fetch: f } : {}),
       }).catch(() => null);
       // só conta se o pagamento é desta cobrança, aprovado e do valor certo
-      if (
-        p?.status === "approved" &&
-        p.referencia === cb.id &&
-        p.valor >= cb.valor
-      ) {
+      if (p?.status === "approved" && p.referencia === cb.id && p.valor >= cb.valor) {
         await marcarPago(tx, ix.tenant_id, cb.id, {
           provedorId: pagamento,
           forma: p.forma,
@@ -568,4 +424,12 @@ export function registrarPagamentos(
     });
     return c.body(null, 200);
   });
+
+  return {
+    /** Link de pagamento para o atendente (null no modo teste: lá não sai link de verdade). */
+    async linkPagamento(tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null) {
+      const { modo, r } = await criarCobranca(tenantId, loja, usuarioId, { tipo: "link", valor, descricao, origem_tipo: origem.tipo, origem_id: origem.id, ...(clienteId ? { cliente_id: clienteId } : {}) });
+      return modo === "mercadopago" ? r.link : null;
+    },
+  };
 }

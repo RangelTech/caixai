@@ -1,3 +1,4 @@
+import { Canais, Conversas } from "./telas/Canais";
 import { Pagamentos } from "./telas/Pagamentos";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -163,6 +164,8 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
   if (caminho.startsWith("/os")) return <OrdensServico />;
   if (caminho.startsWith("/relatorios")) return <Relatorios />;
+  if (caminho.startsWith("/canais/conversas")) return <Conversas />;
+  if (caminho.startsWith("/canais")) return <Canais />;
   if (caminho.startsWith("/cozinha")) return <Cozinha />;
   if (caminho.startsWith("/receber")) return <Receber />;
   if (caminho.startsWith("/pagar")) return <Pagar />;

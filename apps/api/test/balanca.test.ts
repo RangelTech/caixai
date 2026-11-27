@@ -1,9 +1,5 @@
 import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
-import {
-  emuladorBalanca,
-  lerBalancaRede,
-  type ProtocoloBalanca,
-} from "@caixai/impressao";
+import { emuladorBalanca, lerBalancaRede, type ProtocoloBalanca } from "@caixai/impressao";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
 
@@ -37,12 +33,9 @@ describe("balança de checkout", () => {
     caixa = criarApp(a, {
       terminalLocal: () => "01a00000-0000-7000-8000-000000000001",
       perifericos: {
-        lerBalanca: (b) =>
-          lerBalancaRede(b.endereco, b.protocolo as ProtocoloBalanca),
+        lerBalanca: (b) => lerBalancaRede(b.endereco, b.protocolo as ProtocoloBalanca),
         listar: async () => ({
-          impressoras: [
-            { nome: "EPSON TM-T20", porta: "USB001", driver: "EPSON" },
-          ],
+          impressoras: [{ nome: "EPSON TM-T20", porta: "USB001", driver: "EPSON" }],
           portas: ["COM3"],
         }),
       },
@@ -115,9 +108,7 @@ describe("balança de checkout", () => {
     });
     peso = 412;
     const id = (await req(caixa, "GET", "/v1/balancas")).json[0].id;
-    expect(
-      (await req(caixa, "POST", `/v1/balancas/${id}/teste`)).json.peso,
-    ).toBe(412);
+    expect((await req(caixa, "POST", `/v1/balancas/${id}/teste`)).json.peso).toBe(412);
   });
 
   it("na nuvem (navegador): não lê, explica; balança de outro computador não vale aqui", async () => {
@@ -125,15 +116,9 @@ describe("balança de checkout", () => {
       balanca: null,
       pode_ler: false,
     });
-    expect((await req(nuvem, "GET", "/v1/balanca/peso")).json.erro).toBe(
-      "sem_balanca",
-    );
-    expect(
-      (await req(nuvem, "GET", "/v1/perifericos/disponiveis")).json.instalado,
-    ).toBe(false);
-    expect(
-      (await req(caixa, "GET", "/v1/perifericos/disponiveis")).json,
-    ).toMatchObject({ instalado: true, portas: ["COM3"] });
+    expect((await req(nuvem, "GET", "/v1/balanca/peso")).json.erro).toBe("sem_balanca");
+    expect((await req(nuvem, "GET", "/v1/perifericos/disponiveis")).json.instalado).toBe(false);
+    expect((await req(caixa, "GET", "/v1/perifericos/disponiveis")).json).toMatchObject({ instalado: true, portas: ["COM3"] });
   });
 
   it("balança desligada: mensagem clara", async () => {

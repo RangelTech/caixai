@@ -62,19 +62,7 @@ const NOME_PROTOCOLO: Record<BalancaApi["protocolo"], string> = {
 };
 
 /** Botões grandes para escolher da lista (sem digitar nem combobox). */
-function Escolhas({
-  rotulo,
-  opcoes,
-  valor,
-  aoEscolher,
-  vazio,
-}: {
-  rotulo: string;
-  opcoes: string[];
-  valor: string;
-  aoEscolher: (v: string) => void;
-  vazio: string;
-}) {
+function Escolhas({ rotulo, opcoes, valor, aoEscolher, vazio }: { rotulo: string; opcoes: string[]; valor: string; aoEscolher: (v: string) => void; vazio: string }) {
   return (
     <div className="flex flex-col gap-2">
       <span className="text-sm font-medium text-zinc-700">{rotulo}</span>
@@ -87,12 +75,7 @@ function Escolhas({
               key={o}
               type="button"
               onClick={() => aoEscolher(o)}
-              className={cn(
-                "rounded-xl border px-4 py-2.5 text-sm transition-colors",
-                o === valor
-                  ? "border-zinc-900 bg-zinc-900 text-white"
-                  : "border-zinc-200 hover:border-zinc-300",
-              )}
+              className={cn("rounded-xl border px-4 py-2.5 text-sm transition-colors", o === valor ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 hover:border-zinc-300")}
             >
               {o}
             </button>
@@ -122,9 +105,7 @@ export function Perifericos() {
   const [edicao, setEdicao] = useState<Rascunho | null>(null);
   const [balanca, setBalanca] = useState<RascunhoBalanca | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(
-    null,
-  );
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const portas = disp.data?.portas ?? [];
 
   const salvar = useMutation({
@@ -139,24 +120,17 @@ export function Perifericos() {
         so_este_computador: r.so_este_computador,
         rodape: r.rodape.trim() || null,
       };
-      return r.id
-        ? api("PUT", `/v1/impressoras/${r.id}`, corpo)
-        : api("POST", "/v1/impressoras", corpo);
+      return r.id ? api("PUT", `/v1/impressoras/${r.id}`, corpo) : api("POST", "/v1/impressoras", corpo);
     },
-    onSuccess: () => (
-      setEdicao(null),
-      void qc.invalidateQueries({ queryKey: ["impressoras"] })
-    ),
-    onError: (e) =>
-      setErro(e instanceof ErroApi ? e.message : "Não foi possível salvar."),
+    onSuccess: () => (setEdicao(null), void qc.invalidateQueries({ queryKey: ["impressoras"] })),
+    onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não foi possível salvar."),
   });
   const testar = useMutation({
     mutationFn: (id: string) => api("POST", `/v1/impressoras/${id}/teste`, {}),
     onSuccess: () =>
       setMsg({
         tipo: "ok",
-        texto:
-          "Página de teste enviada. Confira os acentos e o corte do papel.",
+        texto: "Página de teste enviada. Confira os acentos e o corte do papel.",
       }),
     onError: (e) =>
       setMsg({
@@ -174,33 +148,17 @@ export function Perifericos() {
         baud: r.baud,
         so_este_computador: r.so_este_computador,
       };
-      return r.id
-        ? api("PUT", `/v1/balancas/${r.id}`, corpo)
-        : api("POST", "/v1/balancas", corpo);
+      return r.id ? api("PUT", `/v1/balancas/${r.id}`, corpo) : api("POST", "/v1/balancas", corpo);
     },
-    onSuccess: () => (
-      setBalanca(null),
-      void qc.invalidateQueries({ queryKey: ["balancas"] }),
-      void qc.invalidateQueries({ queryKey: ["balanca-caixa"] })
-    ),
-    onError: (e) =>
-      setErro(e instanceof ErroApi ? e.message : "Não foi possível salvar."),
+    onSuccess: () => (setBalanca(null), void qc.invalidateQueries({ queryKey: ["balancas"] }), void qc.invalidateQueries({ queryKey: ["balanca-caixa"] })),
+    onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não foi possível salvar."),
   });
   const apagarBalanca = useMutation({
     mutationFn: (id: string) => api("DELETE", `/v1/balancas/${id}`),
-    onSuccess: () => (
-      setBalanca(null),
-      void qc.invalidateQueries({ queryKey: ["balancas"] }),
-      void qc.invalidateQueries({ queryKey: ["balanca-caixa"] })
-    ),
+    onSuccess: () => (setBalanca(null), void qc.invalidateQueries({ queryKey: ["balancas"] }), void qc.invalidateQueries({ queryKey: ["balanca-caixa"] })),
   });
   const testarBalanca = useMutation({
-    mutationFn: (id: string) =>
-      api<{ peso: number | null; mensagem: string | null }>(
-        "POST",
-        `/v1/balancas/${id}/teste`,
-        {},
-      ),
+    mutationFn: (id: string) => api<{ peso: number | null; mensagem: string | null }>("POST", `/v1/balancas/${id}/teste`, {}),
     onSuccess: (r) =>
       setMsg(
         r.peso !== null
@@ -246,10 +204,7 @@ export function Perifericos() {
       />
       {!instalado && (
         <div className="mb-6">
-          <Aviso tipo="info">
-            Você está no navegador. Cadastre aqui, mas o teste, a impressão e a
-            balança funcionam no computador do caixa.
-          </Aviso>
+          <Aviso tipo="info">Você está no navegador. Cadastre aqui, mas o teste, a impressão e a balança funcionam no computador do caixa.</Aviso>
         </div>
       )}
       {msg && (
@@ -283,11 +238,7 @@ export function Perifericos() {
               <div className="min-w-0">
                 <div className="truncate font-medium">{i.nome}</div>
                 <div className="truncate text-sm text-zinc-500">
-                  {i.tipo === "usb"
-                    ? "USB · "
-                    : i.tipo === "serial"
-                      ? "Serial · "
-                      : ""}
+                  {i.tipo === "usb" ? "USB · " : i.tipo === "serial" ? "Serial · " : ""}
                   {i.endereco} · papel {i.largura === 48 ? "80 mm" : "58 mm"}
                   {i.abre_gaveta ? " · abre gaveta" : ""}
                 </div>
@@ -296,29 +247,19 @@ export function Perifericos() {
             <div className="flex shrink-0 items-center gap-3">
               {i.padrao && <Selo tom="marca">Padrão</Selo>}
               {i.deste_computador && <Selo>Este computador</Selo>}
-              <Botao
-                variante="secundario"
-                carregando={testar.isPending && testar.variables === i.id}
-                onClick={() => (setMsg(null), testar.mutate(i.id))}
-              >
+              <Botao variante="secundario" carregando={testar.isPending && testar.variables === i.id} onClick={() => (setMsg(null), testar.mutate(i.id))}>
                 Testar
               </Botao>
             </div>
           </Linha>
         ))}
-        {lista.isSuccess && lista.data.length === 0 && (
-          <Vazio>
-            Nenhuma impressora. Cadastre a do caixa para imprimir o cupom.
-          </Vazio>
-        )}
+        {lista.isSuccess && lista.data.length === 0 && <Vazio>Nenhuma impressora. Cadastre a do caixa para imprimir o cupom.</Vazio>}
       </div>
 
       <div className="mt-12 mb-4 flex items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold">Balança</h2>
-          <p className="text-sm text-zinc-500">
-            Produto vendido por peso pega o peso da balança sozinho no caixa.
-          </p>
+          <p className="text-sm text-zinc-500">Produto vendido por peso pega o peso da balança sozinho no caixa.</p>
         </div>
         <Botao
           variante="secundario"
@@ -361,30 +302,19 @@ export function Perifericos() {
               <div className="min-w-0">
                 <div className="truncate font-medium">{b.nome}</div>
                 <div className="truncate text-sm text-zinc-500">
-                  {NOME_PROTOCOLO[b.protocolo]} ·{" "}
-                  {b.tipo === "serial"
-                    ? `${b.endereco} a ${b.baud}`
-                    : b.endereco}
+                  {NOME_PROTOCOLO[b.protocolo]} · {b.tipo === "serial" ? `${b.endereco} a ${b.baud}` : b.endereco}
                 </div>
               </div>
             </button>
             <div className="flex shrink-0 items-center gap-3">
               {b.deste_computador && <Selo>Este computador</Selo>}
-              <Botao
-                variante="secundario"
-                carregando={
-                  testarBalanca.isPending && testarBalanca.variables === b.id
-                }
-                onClick={() => (setMsg(null), testarBalanca.mutate(b.id))}
-              >
+              <Botao variante="secundario" carregando={testarBalanca.isPending && testarBalanca.variables === b.id} onClick={() => (setMsg(null), testarBalanca.mutate(b.id))}>
                 Ler peso
               </Botao>
             </div>
           </Linha>
         ))}
-        {balancas.isSuccess && balancas.data.length === 0 && (
-          <Vazio>Nenhuma balança. Sem ela, o caixa digita o peso.</Vazio>
-        )}
+        {balancas.isSuccess && balancas.data.length === 0 && <Vazio>Nenhuma balança. Sem ela, o caixa digita o peso.</Vazio>}
       </div>
 
       <PainelLateral
@@ -396,10 +326,7 @@ export function Perifericos() {
             <Botao variante="secundario" onClick={() => setEdicao(null)}>
               Cancelar
             </Botao>
-            <Botao
-              carregando={salvar.isPending}
-              onClick={() => edicao && (setErro(null), salvar.mutate(edicao))}
-            >
+            <Botao carregando={salvar.isPending} onClick={() => edicao && (setErro(null), salvar.mutate(edicao))}>
               Salvar
             </Botao>
           </>
@@ -407,13 +334,7 @@ export function Perifericos() {
       >
         {edicao && (
           <div className="flex flex-col gap-6">
-            <Campo
-              rotulo="Nome"
-              autoFocus
-              placeholder="Balcão"
-              value={edicao.nome}
-              onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })}
-            />
+            <Campo rotulo="Nome" autoFocus placeholder="Balcão" value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} />
             <Seletor
               rotulo="Ligada por"
               valor={edicao.tipo}
@@ -426,12 +347,7 @@ export function Perifericos() {
                 setEdicao({
                   ...edicao,
                   tipo: v,
-                  endereco:
-                    v === "serial"
-                      ? `${portas[0] ?? "COM1"}:9600`
-                      : v === "usb"
-                        ? (disp.data?.impressoras[0]?.nome ?? "")
-                        : "",
+                  endereco: v === "serial" ? `${portas[0] ?? "COM1"}:9600` : v === "usb" ? (disp.data?.impressoras[0]?.nome ?? "") : "",
                 })
               }
             />
@@ -441,9 +357,7 @@ export function Perifericos() {
                 placeholder="192.168.0.50"
                 ajuda="O IP aparece na página de configuração que a impressora imprime ao ligar segurando o botão de avanço."
                 value={edicao.endereco}
-                onChange={(e) =>
-                  setEdicao({ ...edicao, endereco: e.target.value })
-                }
+                onChange={(e) => setEdicao({ ...edicao, endereco: e.target.value })}
               />
             )}
             {edicao.tipo === "usb" && (
@@ -460,14 +374,7 @@ export function Perifericos() {
                   }
                 />
                 {!disp.data?.instalado && (
-                  <Campo
-                    rotulo="Nome no Windows"
-                    placeholder="EPSON TM-T20 Receipt"
-                    value={edicao.endereco}
-                    onChange={(e) =>
-                      setEdicao({ ...edicao, endereco: e.target.value })
-                    }
-                  />
+                  <Campo rotulo="Nome no Windows" placeholder="EPSON TM-T20 Receipt" value={edicao.endereco} onChange={(e) => setEdicao({ ...edicao, endereco: e.target.value })} />
                 )}
               </>
             )}
@@ -475,9 +382,7 @@ export function Perifericos() {
               <>
                 <Escolhas
                   rotulo="Porta"
-                  opcoes={
-                    portas.length ? portas : ["COM1", "COM2", "COM3", "COM4"]
-                  }
+                  opcoes={portas.length ? portas : ["COM1", "COM2", "COM3", "COM4"]}
                   valor={portaSerial ?? ""}
                   aoEscolher={(v) =>
                     setEdicao({
@@ -516,12 +421,7 @@ export function Perifericos() {
               marcado={edicao.abre_gaveta}
               aoMudar={(v) => setEdicao({ ...edicao, abre_gaveta: v })}
             />
-            <Interruptor
-              rotulo="Impressora padrão"
-              ajuda="O cupom sai nela sem perguntar."
-              marcado={edicao.padrao}
-              aoMudar={(v) => setEdicao({ ...edicao, padrao: v })}
-            />
+            <Interruptor rotulo="Impressora padrão" ajuda="O cupom sai nela sem perguntar." marcado={edicao.padrao} aoMudar={(v) => setEdicao({ ...edicao, padrao: v })} />
             {instalado && (
               <Interruptor
                 rotulo="Só deste computador"
@@ -530,12 +430,7 @@ export function Perifericos() {
                 aoMudar={(v) => setEdicao({ ...edicao, so_este_computador: v })}
               />
             )}
-            <Campo
-              rotulo="Mensagem no fim do cupom"
-              placeholder="Obrigado e volte sempre!"
-              value={edicao.rodape}
-              onChange={(e) => setEdicao({ ...edicao, rodape: e.target.value })}
-            />
+            <Campo rotulo="Mensagem no fim do cupom" placeholder="Obrigado e volte sempre!" value={edicao.rodape} onChange={(e) => setEdicao({ ...edicao, rodape: e.target.value })} />
             {erro && <Aviso>{erro}</Aviso>}
           </div>
         )}
@@ -548,22 +443,14 @@ export function Perifericos() {
         rodape={
           <>
             {balanca?.id && (
-              <Botao
-                variante="perigo"
-                onClick={() => balanca.id && apagarBalanca.mutate(balanca.id)}
-              >
+              <Botao variante="perigo" onClick={() => balanca.id && apagarBalanca.mutate(balanca.id)}>
                 Remover
               </Botao>
             )}
             <Botao variante="secundario" onClick={() => setBalanca(null)}>
               Cancelar
             </Botao>
-            <Botao
-              carregando={salvarBalanca.isPending}
-              onClick={() =>
-                balanca && (setErro(null), salvarBalanca.mutate(balanca))
-              }
-            >
+            <Botao carregando={salvarBalanca.isPending} onClick={() => balanca && (setErro(null), salvarBalanca.mutate(balanca))}>
               Salvar
             </Botao>
           </>
@@ -571,13 +458,7 @@ export function Perifericos() {
       >
         {balanca && (
           <div className="flex flex-col gap-6">
-            <Campo
-              rotulo="Nome"
-              autoFocus
-              placeholder="Balança do caixa 1"
-              value={balanca.nome}
-              onChange={(e) => setBalanca({ ...balanca, nome: e.target.value })}
-            />
+            <Campo rotulo="Nome" autoFocus placeholder="Balança do caixa 1" value={balanca.nome} onChange={(e) => setBalanca({ ...balanca, nome: e.target.value })} />
             <Seletor
               rotulo="Marca (protocolo)"
               valor={balanca.protocolo}
@@ -607,9 +488,7 @@ export function Perifericos() {
               <>
                 <Escolhas
                   rotulo="Porta"
-                  opcoes={
-                    portas.length ? portas : ["COM1", "COM2", "COM3", "COM4"]
-                  }
+                  opcoes={portas.length ? portas : ["COM1", "COM2", "COM3", "COM4"]}
                   valor={balanca.endereco}
                   aoEscolher={(v) => setBalanca({ ...balanca, endereco: v })}
                   vazio=""
@@ -626,10 +505,7 @@ export function Perifericos() {
                   }
                   vazio=""
                 />
-                <p className="-mt-3 text-xs text-zinc-500">
-                  Quase todas usam 9600. Cabo USB-serial aparece como uma porta
-                  COM depois de instalar o driver dele.
-                </p>
+                <p className="-mt-3 text-xs text-zinc-500">Quase todas usam 9600. Cabo USB-serial aparece como uma porta COM depois de instalar o driver dele.</p>
               </>
             ) : (
               <Campo
@@ -637,9 +513,7 @@ export function Perifericos() {
                 placeholder="192.168.0.60:4001"
                 ajuda="IP e porta do conversor serial-rede ligado na balança."
                 value={balanca.endereco}
-                onChange={(e) =>
-                  setBalanca({ ...balanca, endereco: e.target.value })
-                }
+                onChange={(e) => setBalanca({ ...balanca, endereco: e.target.value })}
               />
             )}
             {instalado && (
@@ -647,9 +521,7 @@ export function Perifericos() {
                 rotulo="Só deste computador"
                 ajuda="Desligado: vale para todos os caixas da loja."
                 marcado={balanca.so_este_computador}
-                aoMudar={(v) =>
-                  setBalanca({ ...balanca, so_este_computador: v })
-                }
+                aoMudar={(v) => setBalanca({ ...balanca, so_este_computador: v })}
               />
             )}
             {erro && <Aviso>{erro}</Aviso>}

@@ -18,6 +18,7 @@ import { registrarOs } from "./rotas/os.js";
 import { registrarRelatorios } from "./rotas/relatorios.js";
 import { registrarPagamentos, type OpcoesPagamentos } from "./rotas/pagamentos.js";
 import { registrarBalanca } from "./rotas/balanca.js";
+import { registrarCanais, type OpcoesCanais } from "./rotas/canais.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
@@ -57,6 +58,8 @@ export interface OpcoesApp {
   ia?: ModeloIa;
   /** Mercado Pago com a conta do cliente (sem isto: modo simulado). */
   pagamentos?: OpcoesPagamentos;
+  /** WhatsApp/Instagram pelo gateway de canais da casa (sem isto: só o teste do atendimento). */
+  canais?: OpcoesCanais;
   /** Links dos instaladores do app desktop (publicados pelo CI). */
   downloads?: { versao?: string; windows?: string; mac?: string; linux?: string };
   /** IA por empresa no 9Router multi-tenant (spec 67 §22.5); tem preferência sobre `ia`. A chave cifra a chave de consumo. */
@@ -594,16 +597,17 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarEntradas(ctx);
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id
   registrarReceber(ctx);
-  registrarComercial(ctx);
+  const comercial = registrarComercial(ctx);
   registrarFood(ctx);
   registrarOs(ctx);
   registrarRelatorios(ctx);
-  registrarPagamentos(ctx, o.pagamentos ?? null);
+  const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null);
   registrarBalanca(ctx);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
-  registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
+  const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
+  registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento });
   registrarPdv(ctx);
   registrarImpressao(ctx);
 

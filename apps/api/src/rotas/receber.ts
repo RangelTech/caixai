@@ -1,14 +1,4 @@
-import {
-  FORMAS,
-  encargos,
-  exigirTela,
-  hojeEm,
-  situacao,
-  textoBusca,
-  uuidv7,
-  valorEfetivo,
-  type Forma,
-} from "@caixai/core";
+import { FORMAS, encargos, exigirTela, hojeEm, situacao, textoBusca, uuidv7, valorEfetivo, type Forma } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { sql } from "kysely";
 import { z } from "zod";
@@ -18,9 +8,7 @@ import { sessaoAberta } from "../servicos/caixa.js";
 import { auditar } from "../servicos/empresa.js";
 
 const centavos = z.number().int().min(1).max(1_000_000_000_00);
-const formaRecebimento = z
-  .enum(FORMAS)
-  .refine((f) => f !== "crediario", "Crediário não paga crediário.");
+const formaRecebimento = z.enum(FORMAS).refine((f) => f !== "crediario", "Crediário não paga crediário.");
 
 interface TituloSaldo {
   id: string;
@@ -36,33 +24,14 @@ interface TituloSaldo {
   saldo: number;
 }
 
-async function titulosComSaldo(
-  tx: Tx,
-  tenantId: string,
-  filtro: { clienteId?: string; ids?: string[] },
-): Promise<TituloSaldo[]> {
+async function titulosComSaldo(tx: Tx, tenantId: string, filtro: { clienteId?: string; ids?: string[] }): Promise<TituloSaldo[]> {
   let q = tx
     .selectFrom("titulo_receber")
-    .select([
-      "id",
-      "loja_id",
-      "cliente_id",
-      "origem_id",
-      "parcela",
-      "parcelas",
-      "vencimento",
-      "valor",
-      "status",
-    ])
+    .select(["id", "loja_id", "cliente_id", "origem_id", "parcela", "parcelas", "vencimento", "valor", "status"])
     .where("tenant_id", "=", tenantId)
     .where("apagado_em", "is", null);
   if (filtro.clienteId) q = q.where("cliente_id", "=", filtro.clienteId);
-  if (filtro.ids)
-    q = q.where(
-      "id",
-      "in",
-      filtro.ids.length ? filtro.ids : ["00000000-0000-0000-0000-000000000000"],
-    );
+  if (filtro.ids) q = q.where("id", "in", filtro.ids.length ? filtro.ids : ["00000000-0000-0000-0000-000000000000"]);
   const titulos = await q.orderBy("vencimento").orderBy("parcela").execute();
   if (!titulos.length) return [];
   const pagos = await tx
@@ -114,9 +83,7 @@ export async function baixarTitulos(
   }[] = [];
   for (const t of o.abertos) {
     if (resta <= 0) break;
-    const enc = o.cobrarEncargos
-      ? encargos(t.saldo, t.vencimento, o.hoje)
-      : { multa: 0, juros: 0 };
+    const enc = o.cobrarEncargos ? encargos(t.saldo, t.vencimento, o.hoje) : { multa: 0, juros: 0 };
     // primeiro os encargos da parcela, depois o principal
     const encTotal = enc.multa + enc.juros;
     let multa = 0;
@@ -194,18 +161,9 @@ export async function receberPorCobranca(
   },
 ) {
   const hoje = hojeEm("America/Sao_Paulo", a.agora());
-  const abertos = (
-    await titulosComSaldo(tx, o.tenantId, { clienteId: o.clienteId })
-  ).filter((t) => t.saldo > 0);
+  const abertos = (await titulosComSaldo(tx, o.tenantId, { clienteId: o.clienteId })).filter((t) => t.saldo > 0);
   if (!abertos.length) return { recebido: 0 };
-  const devido = abertos.reduce(
-    (x, t) =>
-      x +
-      t.saldo +
-      encargos(t.saldo, t.vencimento, hoje).multa +
-      encargos(t.saldo, t.vencimento, hoje).juros,
-    0,
-  );
+  const devido = abertos.reduce((x, t) => x + t.saldo + encargos(t.saldo, t.vencimento, hoje).multa + encargos(t.saldo, t.vencimento, hoje).juros, 0);
   const { feitas, resta } = await baixarTitulos(a, tx, {
     ...o,
     abertos,
@@ -230,9 +188,7 @@ export function registrarReceber({ a, rota, corpo, terminalLocal }: Contexto) {
     const soVencidos = c.req.query("situacao") === "vencido";
     const h = hoje();
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      const tits = (await titulosComSaldo(tx, s.tenantId, {})).filter(
-        (t) => t.saldo > 0,
-      );
+      const tits = (await titulosComSaldo(tx, s.tenantId, {})).filter((t) => t.saldo > 0);
       const porCliente = new Map<
         string,
         {
@@ -252,12 +208,8 @@ export function registrarReceber({ a, rota, corpo, terminalLocal }: Contexto) {
         x.em_aberto += t.saldo;
         if (t.vencimento < h) {
           x.vencido += t.saldo;
-          x.atraso = Math.max(
-            x.atraso,
-            encargos(t.saldo, t.vencimento, h).atraso,
-          );
-        } else if (!x.proximo || t.vencimento < x.proximo)
-          x.proximo = t.vencimento;
+          x.atraso = Math.max(x.atraso, encargos(t.saldo, t.vencimento, h).atraso);
+        } else if (!x.proximo || t.vencimento < x.proximo) x.proximo = t.vencimento;
         porCliente.set(t.cliente_id, x);
       }
       if (!porCliente.size) return [];
@@ -295,17 +247,7 @@ export function registrarReceber({ a, rota, corpo, terminalLocal }: Contexto) {
         ? await tx
             .selectFrom("baixa as b")
             .leftJoin("usuario as u", "u.id", "b.usuario_id")
-            .select([
-              "b.id",
-              "b.titulo_id",
-              "b.valor",
-              "b.multa",
-              "b.juros",
-              "b.total_recebido",
-              "b.forma",
-              "b.momento",
-              "u.nome as usuario",
-            ])
+            .select(["b.id", "b.titulo_id", "b.valor", "b.multa", "b.juros", "b.total_recebido", "b.forma", "b.momento", "u.nome as usuario"])
             .where("b.tenant_id", "=", s.tenantId)
             .where(
               "b.titulo_id",
@@ -329,108 +271,69 @@ export function registrarReceber({ a, rota, corpo, terminalLocal }: Contexto) {
    * Recebe um valor do cliente e quita os títulos do mais antigo para o mais novo.
    * Com encargos, multa e juros de cada parcela vencida são cobrados junto (e somados ao que entra no caixa).
    */
-  rota(
-    "POST",
-    "/v1/receber/recebimentos",
-    { tela: "contas_receber" },
-    async (c) => {
-      const s = c.get("sessao");
-      const e = await corpo(
-        c,
-        z.object({
-          cliente_id: z.uuid(),
-          valor: centavos,
-          forma: formaRecebimento,
-          cobrar_encargos: z.boolean().default(true),
-          titulos: z.array(z.uuid()).optional(),
-        }),
-      );
-      const h = hoje();
-      const r = await a.emTenant(s.tenantId, async (tx) => {
-        const todos = await titulosComSaldo(tx, s.tenantId, {
-          clienteId: e.cliente_id,
-          ...(e.titulos ? { ids: e.titulos } : {}),
-        });
-        const abertos = todos.filter((t) => t.saldo > 0);
-        if (!abertos.length)
-          throw new ErroApi(
-            409,
-            "nada_a_receber",
-            "Este cliente não tem parcelas em aberto.",
-          );
-        exigirTela(s.acesso, "contas_receber", abertos[0]!.loja_id);
-        const devido = abertos.reduce(
-          (x, t) =>
-            x +
-            t.saldo +
-            (e.cobrar_encargos
-              ? encargos(t.saldo, t.vencimento, h).multa +
-                encargos(t.saldo, t.vencimento, h).juros
-              : 0),
-          0,
-        );
-        if (e.valor > devido)
-          throw new ErroApi(
-            422,
-            "valor_maior",
-            `O cliente deve ${(devido / 100).toFixed(2).replace(".", ",")} com os encargos. Para dar troco, receba esse valor.`,
-          );
-
-        const lojaCaixa = abertos[0]!.loja_id;
-        const sessao = await sessaoAberta(
-          tx,
-          s.tenantId,
-          s.usuarioId,
-          lojaCaixa,
-          terminalLocal(),
-        );
-        const { feitas, resta } = await baixarTitulos(a, tx, {
-          tenantId: s.tenantId,
-          usuarioId: s.usuarioId,
-          clienteId: e.cliente_id,
-          abertos,
-          valor: e.valor,
-          forma: e.forma,
-          cobrarEncargos: e.cobrar_encargos,
-          sessaoId: sessao?.id ?? null,
-          hoje: h,
-        });
-        if (!feitas.length)
-          throw new ErroApi(
-            422,
-            "valor_pequeno",
-            "O valor não cobre nem os encargos da parcela mais antiga.",
-          );
-        await auditar(a, tx, {
-          tenantId: s.tenantId,
-          usuarioId: s.usuarioId,
-          lojaId: lojaCaixa,
-          tela: "contas_receber",
-          acao: "receber",
-          entidade: "cliente",
-          entidadeId: e.cliente_id,
-          depois: { valor: e.valor, forma: e.forma, parcelas: feitas.length },
-        });
-        const saldoAgora = (
-          await titulosComSaldo(tx, s.tenantId, { clienteId: e.cliente_id })
-        ).reduce((x, t) => x + t.saldo, 0);
-        return {
-          recebido: e.valor - resta,
-          baixas: feitas,
-          saldo_restante: saldoAgora,
-          no_caixa: !!sessao,
-        };
+  rota("POST", "/v1/receber/recebimentos", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(
+      c,
+      z.object({
+        cliente_id: z.uuid(),
+        valor: centavos,
+        forma: formaRecebimento,
+        cobrar_encargos: z.boolean().default(true),
+        titulos: z.array(z.uuid()).optional(),
+      }),
+    );
+    const h = hoje();
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const todos = await titulosComSaldo(tx, s.tenantId, {
+        clienteId: e.cliente_id,
+        ...(e.titulos ? { ids: e.titulos } : {}),
       });
-      return c.json(r, 201);
-    },
-  );
+      const abertos = todos.filter((t) => t.saldo > 0);
+      if (!abertos.length) throw new ErroApi(409, "nada_a_receber", "Este cliente não tem parcelas em aberto.");
+      exigirTela(s.acesso, "contas_receber", abertos[0]!.loja_id);
+      const devido = abertos.reduce((x, t) => x + t.saldo + (e.cobrar_encargos ? encargos(t.saldo, t.vencimento, h).multa + encargos(t.saldo, t.vencimento, h).juros : 0), 0);
+      if (e.valor > devido) throw new ErroApi(422, "valor_maior", `O cliente deve ${(devido / 100).toFixed(2).replace(".", ",")} com os encargos. Para dar troco, receba esse valor.`);
+
+      const lojaCaixa = abertos[0]!.loja_id;
+      const sessao = await sessaoAberta(tx, s.tenantId, s.usuarioId, lojaCaixa, terminalLocal());
+      const { feitas, resta } = await baixarTitulos(a, tx, {
+        tenantId: s.tenantId,
+        usuarioId: s.usuarioId,
+        clienteId: e.cliente_id,
+        abertos,
+        valor: e.valor,
+        forma: e.forma,
+        cobrarEncargos: e.cobrar_encargos,
+        sessaoId: sessao?.id ?? null,
+        hoje: h,
+      });
+      if (!feitas.length) throw new ErroApi(422, "valor_pequeno", "O valor não cobre nem os encargos da parcela mais antiga.");
+      await auditar(a, tx, {
+        tenantId: s.tenantId,
+        usuarioId: s.usuarioId,
+        lojaId: lojaCaixa,
+        tela: "contas_receber",
+        acao: "receber",
+        entidade: "cliente",
+        entidadeId: e.cliente_id,
+        depois: { valor: e.valor, forma: e.forma, parcelas: feitas.length },
+      });
+      const saldoAgora = (await titulosComSaldo(tx, s.tenantId, { clienteId: e.cliente_id })).reduce((x, t) => x + t.saldo, 0);
+      return {
+        recebido: e.valor - resta,
+        baixas: feitas,
+        saldo_restante: saldoAgora,
+        no_caixa: !!sessao,
+      };
+    });
+    return c.json(r, 201);
+  });
 
   /** Resumo das vendas no período: o que o dono quer ver primeiro. */
   rota("GET", "/v1/vendas/resumo", { tela: "vendas" }, async (c) => {
     const s = c.get("sessao");
-    const loja =
-      c.req.query("loja") ??
-      (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
+    const loja = c.req.query("loja") ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
     if (!loja) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
     exigirTela(s.acesso, "vendas", loja);
     const de = Number(c.req.query("de") ?? 0) || 0;
@@ -460,9 +363,7 @@ export function registrarReceber({ a, rota, corpo, terminalLocal }: Contexto) {
       const porForma: Record<string, number> = {};
       for (const v of ok) {
         for (const [f, val] of valorEfetivo(
-          pags
-            .filter((p) => p.venda_id === v.id)
-            .map((p) => ({ forma: p.forma as Forma, valor: p.valor })),
+          pags.filter((p) => p.venda_id === v.id).map((p) => ({ forma: p.forma as Forma, valor: p.valor })),
           v.troco,
         ))
           porForma[f] = (porForma[f] ?? 0) + val;

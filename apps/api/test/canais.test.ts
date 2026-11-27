@@ -1,0 +1,212 @@
+import { uuidv7 } from "@caixai/core";
+import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { criarApp, type AppCaixai } from "../src/index.js";
+import { assinar, clienteGateway } from "../src/servicos/canais.js";
+import type { ChamadaFerramenta, MensagemModelo, ModeloIa } from "../src/servicos/ia.js";
+
+const AGORA = Date.UTC(2026, 10, 27, 15, 0);
+
+/** Gateway de canais de mentira (contrato do rt-canais). */
+function gatewayFalso() {
+  const estado = { state: "pending_auth", label: null as string | null, entrega: null as null | { webhook_url: string; webhook_secret: string }, enviados: [] as { conversation_ref: string; text: string; idempotency_key: string }[] };
+  const f = (async (url: string, init?: RequestInit) => {
+    const u = new URL(url);
+    const h = new Headers(init?.headers);
+    const corpo = init?.body ? JSON.parse(String(init.body)) : null;
+    const resp = (s: number, j: unknown) => new Response(JSON.stringify(j), { status: s });
+    if (h.get("authorization") !== "Bearer tk-gw") return resp(401, { error: "unauthorized" });
+    const cx = () => ({ id: "cx-1", account_id: 8000001, provider: "whatsapp", state: estado.state, external_label: estado.label, last_error_code: null });
+    const qr = { step_id: "s1", kind: "qr", qr: { data: "2@QRDOWHATSAPP", expires_at: "2026-11-27T15:01:00Z", refresh_after_s: 20 } };
+    if (u.pathname === "/internal/channels/connections" && init?.method === "POST") {
+      expect(corpo).toMatchObject({ provider: "whatsapp", consent: { accepted: true }, login_flow: "qr" });
+      return resp(201, { connection: cx(), step: qr });
+    }
+    if (u.pathname === "/internal/channels/connections/cx-1" && (init?.method ?? "GET") === "GET") return resp(200, { connection: cx(), step: estado.state === "connected" ? null : qr });
+    if (u.pathname === "/internal/channels/connections/cx-1/delivery") return (estado.entrega = corpo), resp(200, {});
+    if (u.pathname === "/internal/channels/connections/cx-1/send") return estado.enviados.push(corpo), resp(200, { outbox_id: "o1", status: "sent", external_id: `out-${estado.enviados.length}` });
+    if (u.pathname === "/internal/channels/connections/cx-1/disconnect") return (estado.state = "disconnected"), resp(200, {});
+    return resp(404, { error: "not_found" });
+  }) as typeof fetch;
+  return { estado, gateway: clienteGateway({ url: "http://gw.interno", token: "tk-gw", fetch: f }) };
+}
+
+/** Modelo de mentira que usa as ferramentas do atendente como um modelo de verdade faria. */
+function modeloAtendente() {
+  const vistos: { sistema: string; ferramentas: string[] }[] = [];
+  const ia: ModeloIa = {
+    async *responder(msgs: MensagemModelo[], _s, ferramentas) {
+      vistos.push({ sistema: msgs[0]!.content, ferramentas: (ferramentas ?? []).map((x) => x.function.name) });
+      const ult = msgs.at(-1)!;
+      const cliente = [...msgs].reverse().find((m) => m.role === "user")!.content.toLowerCase();
+      const pedir = (nome: string, args: unknown): ChamadaFerramenta => ({ id: `c${msgs.length}`, nome, argumentos: JSON.stringify(args) });
+      if (ult.role === "user") {
+        if (cliente.includes("reclama")) return void (yield pedir("chamar_atendente", { motivo: "reclamação" }));
+        if (cliente.includes("devo")) return void (yield pedir("meu_crediario", {}));
+        if (cliente.includes("banana")) return void (yield pedir("buscar_produtos", { termo: "banana" }));
+        yield "Olá! Como posso ajudar?";
+        return;
+      }
+      const dados = (ult as { content: string }).content;
+      const anterior = msgs.at(-2) as { tool_calls?: { function: { name: string } }[] };
+      const nome = anterior.tool_calls?.[0]?.function.name;
+      if (nome === "buscar_produtos" && cliente.includes("quero")) {
+        const p = (JSON.parse(dados) as { produto_id: string }[])[0]!;
+        yield pedir("anotar_pedido", { itens: [{ produto_id: p.produto_id, quantidade: 2 }], entrega: true, endereco: "Rua das Flores, 10", nome_cliente: "Maria" });
+        return;
+      }
+      if (nome === "buscar_produtos") {
+        const p = (JSON.parse(dados) as { nome: string; preco: string }[])[0]!;
+        yield `A ${p.nome} está ${p.preco}.`;
+        return;
+      }
+      if (nome === "anotar_pedido") {
+        const r = JSON.parse(dados) as { numero: number; total: string; link_pagamento: string | null };
+        yield `Pedido ${r.numero} anotado, total ${r.total}.${r.link_pagamento ? ` Pague aqui: ${r.link_pagamento}` : ""}`;
+        return;
+      }
+      if (nome === "meu_crediario") {
+        const r = dados.startsWith("{") ? (JSON.parse(dados) as { em_aberto: string }) : null;
+        yield r ? `Você tem ${r.em_aberto} em aberto.` : dados;
+        return;
+      }
+      yield "Vou chamar alguém da loja, só um instante.";
+    },
+  };
+  return { ia, vistos };
+}
+
+describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
+  let a: Armazem;
+  let app: AppCaixai;
+  let tk: string;
+  let canal: string;
+  let banana: string;
+  const gw = gatewayFalso();
+  const m = modeloAtendente();
+  const req = async (mt: string, c: string, corpo?: unknown, t: string | null = tk) => {
+    const r = await app.request(c, { method: mt, headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
+    const txt = await r.text();
+    return { status: r.status, json: txt ? JSON.parse(txt) : null };
+  };
+  let seq = 0;
+  const aviso = async (ev: Record<string, unknown>, o: { segredo?: string; ts?: number } = {}) => {
+    const corpo = JSON.stringify({ event_id: `ev-${++seq}`, connection_id: "cx-1", channel: "whatsapp", ...ev });
+    const ts = o.ts ?? Math.floor(AGORA / 1000);
+    const caminho = new URL(gw.estado.entrega!.webhook_url).pathname;
+    return app.request(caminho, { method: "POST", headers: { "content-type": "application/json", "x-luar-timestamp": String(ts), "x-luar-signature": assinar(o.segredo ?? gw.estado.entrega!.webhook_secret, ts, corpo) }, body: corpo });
+  };
+  const msg = (texto: string, de = "5562999990000@s.whatsapp.net", nome = "Maria") => ({ type: "message.created", conversation: { external_id: `conv-${de}`, contact: { external_id: de, name: nome } }, message: { external_id: `m-${++seq}`, direction: "incoming", text: texto } });
+
+  beforeAll(async () => {
+    a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => AGORA });
+    app = criarApp(a, { permiteCadastro: true, ia: m.ia, canais: { gateway: gw.gateway, chave: new Uint8Array(32).fill(3), urlPublica: "https://api.caixai.test", esperarAtendente: true } });
+    tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Hortifruti da Maria", nome: "Maria", email: "m@h.com", senha: "senha-forte-1" }) })).json()).token;
+    banana = (await req("POST", "/v1/produtos", { descricao: "Banana prata", preco: 699, por_peso: true, unidade: "KG", controla_estoque: false })).json.id;
+    const cli = (await req("POST", "/v1/clientes", { nome: "Maria Souza", telefone: "(62) 99999-0000", limite_credito: 50000 })).json.id;
+    const p = (await req("POST", "/v1/produtos", { descricao: "Cesta", preco: 5000, controla_estoque: false })).json.id;
+    await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
+    await req("POST", "/v1/vendas", { id: uuidv7(), cliente_id: cli, itens: [{ produto_id: p, quantidade: 1000 }], pagamentos: [{ forma: "crediario", valor: 5000 }], crediario: { parcelas: 1, primeiro_vencimento: "2026-12-20" } });
+  });
+  afterAll(async () => a.fechar());
+
+  it("perfil de atendimento nasce como rascunho dos dados da empresa e o dono revisa", async () => {
+    const p = await req("GET", "/v1/atendimento/perfil");
+    expect(p.json).toMatchObject({ rascunho: true, revisado: false });
+    expect(p.json.texto).toContain("Hortifruti da Maria");
+    expect((await req("PUT", "/v1/atendimento/perfil", { texto: "curto" })).status).toBe(422);
+    expect((await req("PUT", "/v1/atendimento/perfil", { texto: p.json.texto + "\nEntrega grátis acima de R$ 50." })).json.revisado).toBe(true);
+  });
+
+  it("testar atendimento: consulta o preço real e não grava pedido", async () => {
+    const r = await req("POST", "/v1/atendimento/testar", { mensagens: [{ de: "cliente", texto: "Quanto está a banana?" }] });
+    expect(r.json).toEqual({ texto: "A Banana prata está R$ 6,99 o kg.", acoes: ['buscou "banana" (1)'] });
+    expect(m.vistos.at(-1)!.sistema).toContain("Entrega grátis acima de R$ 50.");
+    const p = await req("POST", "/v1/atendimento/testar", { mensagens: [{ de: "cliente", texto: "quero 2 kg de banana" }] });
+    expect(p.json.acoes).toContain("pedido de teste (não gravado)");
+    expect((await req("GET", "/v1/pedidos")).json).toHaveLength(0);
+  });
+
+  it("conecta o WhatsApp: QR, depois conectado registra o aviso assinado", async () => {
+    expect((await req("POST", "/v1/canais", { provedor: "whatsapp" })).status).toBe(422);
+    const r = await req("POST", "/v1/canais", { provedor: "whatsapp", consentimento: true });
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    expect(r.json.passo).toMatchObject({ kind: "qr", qr: "2@QRDOWHATSAPP" });
+    canal = r.json.canal.id;
+    expect(gw.estado.entrega).toBeNull();
+    gw.estado.state = "connected";
+    gw.estado.label = "+55 62 98888-7777";
+    const v = await req("GET", `/v1/canais/${canal}`);
+    expect(v.json.canal).toMatchObject({ estado: "connected", rotulo: "+55 62 98888-7777", ia_ligada: false });
+    expect(gw.estado.entrega!.webhook_url).toMatch(/^https:\/\/api\.caixai\.test\/v1\/webhooks\/canais\/[A-Za-z0-9_-]{24}$/);
+    expect(gw.estado.entrega!.webhook_secret).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("aviso sem assinatura certa, velho ou repetido não entra", async () => {
+    expect((await aviso(msg("oi"), { segredo: "outro" })).status).toBe(401);
+    expect((await aviso(msg("oi"), { ts: Math.floor(AGORA / 1000) - 600 })).status).toBe(401);
+    expect((await req("GET", "/v1/conversas")).json).toHaveLength(0);
+  });
+
+  it("IA desligada: a mensagem cai na caixa para uma pessoa responder", async () => {
+    expect((await aviso(msg("Quanto está a banana?"))).status).toBe(200);
+    const l = (await req("GET", "/v1/conversas")).json;
+    expect(l).toHaveLength(1);
+    expect(l[0]).toMatchObject({ contato_nome: "Maria", nao_lidas: 1, ultimo_texto: "Quanto está a banana?" });
+    expect(gw.estado.enviados).toHaveLength(0);
+    const r = await req("POST", `/v1/conversas/${l[0].id}/responder`, { texto: "Está R$ 6,99 o kg!" });
+    expect(r.json.status).toBe("enviada");
+    expect(gw.estado.enviados[0]).toMatchObject({ conversation_ref: "conv-5562999990000@s.whatsapp.net", text: "Está R$ 6,99 o kg!" });
+    const c = (await req("GET", `/v1/conversas/${l[0].id}`)).json;
+    expect(c.mensagens.map((x: { direcao: string }) => x.direcao)).toEqual(["cliente", "atendente"]);
+    expect(c.ia_pausada).toBe(true);
+    expect((await req("GET", "/v1/conversas")).json[0].nao_lidas).toBe(0);
+  });
+
+  it("IA ligada: responde preço, anota pedido de verdade e consulta o crediário pelo telefone", async () => {
+    expect((await req("PATCH", `/v1/canais/${canal}`, { ia_ligada: true })).json.ia_ligada).toBe(true);
+    const conv = (await req("GET", "/v1/conversas")).json[0].id;
+    await req("POST", `/v1/conversas/${conv}/ia`, { ligada: true });
+    await aviso(msg("quero 2 kg de banana pra entregar"));
+    expect(gw.estado.enviados.at(-1)!.text).toBe("Pedido 1 anotado, total R$ 13,98.");
+    const peds = (await req("GET", "/v1/pedidos")).json;
+    expect(peds).toHaveLength(1);
+    expect(peds[0]).toMatchObject({ numero: 1, total: 1398, status: "aberto" });
+    await aviso(msg("quanto eu devo?"));
+    expect(gw.estado.enviados.at(-1)!.text).toBe("Você tem R$ 50,00 em aberto.");
+    // número de outra pessoa não vê o crediário da Maria
+    await aviso(msg("quanto eu devo?", "5511911112222@s.whatsapp.net", "João"));
+    expect(gw.estado.enviados.at(-1)!.text).toBe("Não achei crediário para este número.");
+  });
+
+  it("reclamação passa para uma pessoa e a IA para naquela conversa", async () => {
+    await aviso(msg("quero fazer uma reclamação"));
+    expect(gw.estado.enviados.at(-1)!.text).toBe("Vou chamar alguém da loja, só um instante.");
+    const n = gw.estado.enviados.length;
+    await aviso(msg("alô?"));
+    expect(gw.estado.enviados).toHaveLength(n);
+    const l = (await req("GET", "/v1/conversas")).json.find((x: { contato_nome: string }) => x.contato_nome === "Maria");
+    expect(l.ia_pausada).toBe(true);
+  });
+
+  it("gateway avisa que caiu: canal degradado e IA desligada; desconectar", async () => {
+    await aviso({ type: "connection.state", state: { state: "reauth_required", error_code: "checkpoint_required" } });
+    const c = (await req("GET", "/v1/canais")).json;
+    expect(c.canais[0]).toMatchObject({ estado: "reauth_required", ia_ligada: false });
+    expect(c.canais[0].erro).toContain("aprove o acesso");
+    expect((await req("POST", `/v1/canais/${canal}/desconectar`)).status).toBe(204);
+    expect((await req("GET", "/v1/canais")).json.canais).toHaveLength(0);
+  });
+
+  it("ligar IA exige perfil revisado (empresa nova)", async () => {
+    const tk2 = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Outra Loja", nome: "Otávio", email: "otavio@outra.com", senha: "senha-forte-1" }) })).json()).token;
+    gw.estado.state = "pending_auth";
+    gw.estado.entrega = null;
+    expect(tk2).toBeTruthy();
+    const c = await req("POST", "/v1/canais", { provedor: "whatsapp", consentimento: true }, tk2);
+    expect(c.status, JSON.stringify(c.json)).toBe(201);
+    const pt = await req("PATCH", `/v1/canais/${c.json.canal.id}`, { ia_ligada: true }, tk2);
+    expect(pt.json.erro).toBe("perfil_nao_revisado");
+    expect((await req("GET", `/v1/conversas`, undefined, tk2)).json).toHaveLength(0);
+  });
+});

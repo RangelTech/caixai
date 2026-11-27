@@ -4,6 +4,7 @@
  *   CAIXAI_PORTA   porta (padrão 8080)
  *   CAIXAI_WEB     pasta das telas compiladas (apps/web/dist)
  */
+import { clienteGateway } from "./servicos/canais.js";
 import { serve } from "@hono/node-server";
 import { criarArmazem, gerarDdl, kyselyPglite, kyselyPostgres, migrarPostgres, type Armazem } from "@caixai/db";
 import { readFileSync } from "node:fs";
@@ -55,7 +56,16 @@ const downloads = {
 };
 // Mercado Pago: o token de cada loja fica cifrado com a chave do cofre; o aviso chega no endereço público da API
 const pagamentos = chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre) && process.env.CAIXAI_URL_PUBLICA ? { chave: Buffer.from(chaveCofre, "hex"), urlPublica: process.env.CAIXAI_URL_PUBLICA } : undefined;
-const app = criarApp(armazem, { ...(pagamentos ? { pagamentos } : {}), downloads, permiteCadastro: true, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
+// canais: gateway da casa (rt-canais) na rede interna; o aviso volta pelo endereço público da API
+const canais =
+  chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre) && process.env.CAIXAI_URL_PUBLICA
+    ? {
+        gateway: process.env.CAIXAI_CANAIS_URL && process.env.CAIXAI_CANAIS_TOKEN ? clienteGateway({ url: process.env.CAIXAI_CANAIS_URL, token: process.env.CAIXAI_CANAIS_TOKEN }) : null,
+        chave: Buffer.from(chaveCofre, "hex"),
+        urlPublica: process.env.CAIXAI_URL_PUBLICA,
+      }
+    : undefined;
+const app = criarApp(armazem, { ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? "../web/dist"));
 app.get("*", async (c, next) => {
   // caminho de API nunca vira tela: senão o navegador recebe o index.html no lugar de um 404

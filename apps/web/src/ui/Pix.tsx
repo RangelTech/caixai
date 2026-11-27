@@ -26,13 +26,7 @@ export interface PedidoCobranca {
   cliente_id?: string;
 }
 
-function QrDoTexto({
-  texto,
-  base64,
-}: {
-  texto: string | null;
-  base64: string | null;
-}) {
+function QrDoTexto({ texto, base64 }: { texto: string | null; base64: string | null }) {
   const [svg, setSvg] = useState("");
   useEffect(() => {
     let vivo = true;
@@ -50,39 +44,15 @@ function QrDoTexto({
       vivo = false;
     };
   }, [texto, base64]);
-  if (base64)
-    return (
-      <img
-        src={`data:image/png;base64,${base64}`}
-        alt="QR Code do Pix"
-        width={220}
-        height={220}
-        className="rounded-xl"
-      />
-    );
-  return (
-    <div
-      role="img"
-      aria-label="QR Code do Pix"
-      style={{ width: 220, height: 220 }}
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
-  );
+  if (base64) return <img src={`data:image/png;base64,${base64}`} alt="QR Code do Pix" width={220} height={220} className="rounded-xl" />;
+  return <div role="img" aria-label="QR Code do Pix" style={{ width: 220, height: 220 }} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 /**
  * Cobra por Pix (QR na tela) ou link. Pergunta a situação a cada 3 s e avisa quando o dinheiro caiu.
  * No modo de teste (sem conta Mercado Pago ligada) aparece o botão para confirmar à mão.
  */
-export function CobrancaNaTela({
-  pedido,
-  aoPago,
-  aoVoltar,
-}: {
-  pedido: PedidoCobranca;
-  aoPago: (c: Cobranca) => void;
-  aoVoltar: () => void;
-}) {
+export function CobrancaNaTela({ pedido, aoPago, aoVoltar }: { pedido: PedidoCobranca; aoPago: (c: Cobranca) => void; aoVoltar: () => void }) {
   const [cob, setCob] = useState<Cobranca | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
@@ -94,21 +64,14 @@ export function CobrancaNaTela({
     criou.current = true;
     api<Cobranca>("POST", "/v1/cobrancas", pedido)
       .then(setCob)
-      .catch((e: unknown) =>
-        setErro(
-          e instanceof ErroApi
-            ? e.message
-            : "Não foi possível gerar a cobrança.",
-        ),
-      );
+      .catch((e: unknown) => setErro(e instanceof ErroApi ? e.message : "Não foi possível gerar a cobrança."));
   }, [pedido]);
 
   const situacao = useQuery({
     queryKey: ["cobranca", cob?.id],
     queryFn: () => api<Cobranca>("GET", `/v1/cobrancas/${cob!.id}`),
     enabled: !!cob && cob.status === "pendente",
-    refetchInterval: (q) =>
-      q.state.data?.status && q.state.data.status !== "pendente" ? false : 3000,
+    refetchInterval: (q) => (q.state.data?.status && q.state.data.status !== "pendente" ? false : 3000),
   });
   const status = situacao.data?.status ?? cob?.status;
 
@@ -124,17 +87,12 @@ export function CobrancaNaTela({
   }, [status, cob, aoPago]);
 
   async function cancelar() {
-    if (cob && status === "pendente")
-      await api("POST", `/v1/cobrancas/${cob.id}/cancelar`).catch(
-        () => undefined,
-      );
+    if (cob && status === "pendente") await api("POST", `/v1/cobrancas/${cob.id}/cancelar`).catch(() => undefined);
     aoVoltar();
   }
   async function simularPago() {
     if (!cob) return;
-    await api("POST", `/v1/cobrancas/${cob.id}/simular-pago`).catch(
-      (e: unknown) => setErro(e instanceof ErroApi ? e.message : "Falhou."),
-    );
+    await api("POST", `/v1/cobrancas/${cob.id}/simular-pago`).catch((e: unknown) => setErro(e instanceof ErroApi ? e.message : "Falhou."));
     await situacao.refetch();
   }
   async function copiar(t: string) {
@@ -158,39 +116,18 @@ export function CobrancaNaTela({
         </Botao>
       </div>
     );
-  if (!cob)
-    return (
-      <p className="py-16 text-center text-zinc-500">Gerando a cobrança…</p>
-    );
+  if (!cob) return <p className="py-16 text-center text-zinc-500">Gerando a cobrança…</p>;
 
   const pago = status === "pago";
   const textoCopia = cob.tipo === "pix" ? cob.qr_code : cob.link;
   return (
-    <div
-      className="flex flex-col items-center gap-5 text-center"
-      aria-live="polite"
-    >
+    <div className="flex flex-col items-center gap-5 text-center" aria-live="polite">
       <div className="flex items-center gap-2">
-        <span className="text-3xl font-semibold tabular-nums">
-          {reais(cob.valor)}
-        </span>
-        {cob.modo === "simulado" && (
-          <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">
-            Modo teste
-          </span>
-        )}
+        <span className="text-3xl font-semibold tabular-nums">{reais(cob.valor)}</span>
+        {cob.modo === "simulado" && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">Modo teste</span>}
       </div>
-      <div
-        className={cn(
-          "relative rounded-2xl border border-zinc-200 bg-white p-4 transition-opacity",
-          pago && "opacity-30",
-        )}
-      >
-        {cob.tipo === "pix" ? (
-          <QrDoTexto texto={cob.qr_code} base64={cob.qr_base64} />
-        ) : (
-          <Link2 className="m-16 h-20 w-20 text-zinc-300" aria-hidden />
-        )}
+      <div className={cn("relative rounded-2xl border border-zinc-200 bg-white p-4 transition-opacity", pago && "opacity-30")}>
+        {cob.tipo === "pix" ? <QrDoTexto texto={cob.qr_code} base64={cob.qr_base64} /> : <Link2 className="m-16 h-20 w-20 text-zinc-300" aria-hidden />}
       </div>
       {pago ? (
         <p className="flex items-center gap-2 text-lg font-semibold text-emerald-700">
@@ -207,21 +144,10 @@ export function CobrancaNaTela({
       )}
       {textoCopia && !pago && (
         <div className="flex w-full flex-col gap-2">
-          <code className="block max-h-16 w-full overflow-hidden break-all rounded-xl bg-zinc-50 px-4 py-2 text-left text-xs text-zinc-500">
-            {textoCopia}
-          </code>
+          <code className="block max-h-16 w-full overflow-hidden break-all rounded-xl bg-zinc-50 px-4 py-2 text-left text-xs text-zinc-500">{textoCopia}</code>
           <div className="flex gap-2">
-            <Botao
-              variante="secundario"
-              className="flex-1"
-              onClick={() => void copiar(textoCopia)}
-            >
-              <Copy className="h-4 w-4" aria-hidden />{" "}
-              {copiado
-                ? "Copiado"
-                : cob.tipo === "pix"
-                  ? "Copiar Pix copia e cola"
-                  : "Copiar link"}
+            <Botao variante="secundario" className="flex-1" onClick={() => void copiar(textoCopia)}>
+              <Copy className="h-4 w-4" aria-hidden /> {copiado ? "Copiado" : cob.tipo === "pix" ? "Copiar Pix copia e cola" : "Copiar link"}
             </Botao>
             {cob.tipo === "link" && (
               <a
@@ -247,12 +173,7 @@ export function CobrancaNaTela({
           <Botao variante="fantasma" onClick={() => void cancelar()}>
             Cancelar e escolher outra forma
           </Botao>
-          {cob.modo === "simulado" && (
-            <p className="text-xs text-zinc-400">
-              Para receber de verdade, o dono liga a conta Mercado Pago em
-              Configurações → Pagamentos online.
-            </p>
-          )}
+          {cob.modo === "simulado" && <p className="text-xs text-zinc-400">Para receber de verdade, o dono liga a conta Mercado Pago em Configurações → Pagamentos online.</p>}
         </div>
       )}
     </div>
