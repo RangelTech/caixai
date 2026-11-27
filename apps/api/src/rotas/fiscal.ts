@@ -951,7 +951,16 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       return c.body((await (n.modelo === 0 ? gerarDanfsePdf(n.xml) : gerarDanfePdf(n.xml))) as unknown as ArrayBuffer, 200, { "content-type": "application/pdf", "content-disposition": `inline; filename="${n.chave}.pdf"` });
     }
     if (c.req.query("xml") === "1") return c.body(n.xml ?? "", 200, { "content-type": "application/xml; charset=utf-8", "content-disposition": `attachment; filename="${n.chave}.xml"` });
-    return c.json({ ...n, xml: undefined, tem_xml: !!n.xml });
+    // itens da NF-e/NFC-e (para escolher o que devolver), quantidade em milésimos e valor em centavos
+    let itens: { n: number; codigo: string; descricao: string; unidade: string; quantidade: number; valor: number }[] = [];
+    if ((n.modelo === 55 || n.modelo === 65) && n.xml) {
+      try {
+        itens = lerNotaCompra(n.xml).itens.map((i) => ({ n: i.n, codigo: i.codigo, descricao: i.descricao, unidade: i.unidade, quantidade: i.quantidade, valor: i.vProd - i.vDesc }));
+      } catch {
+        itens = [];
+      }
+    }
+    return c.json({ ...n, xml: undefined, tem_xml: !!n.xml, itens });
   });
 
   rota("POST", "/v1/notas/:id/cancelar", { tela: "notas" }, async (c) => {

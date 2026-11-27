@@ -8,13 +8,19 @@ import { CampoDinheiro, reais } from "../ui/numeros";
 import { Abas, PainelLateral } from "../ui/painel";
 import { useContextoIa } from "../ia/contexto";
 import { PerguntaCampo } from "../ia/GavetaIa";
+import { ComprasRecebidas, FormDevolucao, type ItemDevolvivel } from "./Devolucao";
 
 const ABAS = [
   { caminho: "/notas", nome: "Notas emitidas" },
   { caminho: "/notas/config", nome: "Configuração" },
   { caminho: "/notas/modelos", nome: "Modelos tributários" },
+  { caminho: "/notas/compras", nome: "Compras recebidas" },
   { caminho: "/notas/arquivos", nome: "Arquivos do mês" },
 ];
+
+export function Compras() {
+  return <ComprasRecebidas abas={ABAS} />;
+}
 
 /** AAAA-MM do mês atual e dos anteriores (horário do computador). */
 export function mesesRecentes(n = 3, hoje = new Date()): string[] {
@@ -141,6 +147,7 @@ interface NotaLista {
 }
 interface NotaDetalhe extends NotaLista {
   tem_xml: boolean;
+  itens?: ItemDevolvivel[];
   finalidade: number;
   ref_chave: string | null;
   eventos: { id: string; tipo: string; cstat: string | null; motivo: string | null; protocolo: string | null; texto: string | null; momento: number }[];
@@ -203,16 +210,6 @@ export function Notas() {
       void qc.invalidateQueries({ queryKey: ["nota", aberta] });
     },
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível cancelar." }),
-  });
-  const devolver = useMutation({
-    mutationFn: () => api<{ status: string; motivo?: string; id: string }>("POST", "/v1/notas/devolucao", { tipo: "venda", origem_id: aberta, motivo }),
-    onSuccess: (r) => {
-      setDevolvendo(false);
-      setMotivo("");
-      setMsg(r.status === "autorizada" ? { tipo: "ok", texto: "Nota de devolução autorizada. O estoque voltou." } : { tipo: "erro", texto: r.motivo ?? "A devolução ficou pendente." });
-      void qc.invalidateQueries({ queryKey: ["notas"] });
-    },
-    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível devolver." }),
   });
   const n = det.data;
   useContextoIa(
@@ -394,18 +391,17 @@ export function Notas() {
             )}
             {n.finalidade === 4 && <Aviso tipo="info">Nota de devolução da chave {chaveEmBlocos(n.ref_chave)}.</Aviso>}
             {devolvendo && (
-              <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
-                <p className="text-sm text-zinc-600">Emite a NF-e de devolução de todos os itens desta nota (o cliente precisa de CPF/CNPJ e endereço). O estoque volta quando a SEFAZ autorizar.</p>
-                <Campo rotulo="Motivo da devolução" value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus />
-                <div className="flex gap-2">
-                  <Botao carregando={devolver.isPending} disabled={motivo.trim().length < 5} onClick={() => devolver.mutate()}>
-                    Emitir devolução
-                  </Botao>
-                  <Botao variante="fantasma" onClick={() => setDevolvendo(false)}>
-                    Voltar
-                  </Botao>
-                </div>
-              </div>
+              <FormDevolucao
+                tipo="venda"
+                origemId={n.id}
+                itens={n.itens ?? []}
+                texto="Emite a NF-e de devolução (o cliente precisa de CPF/CNPJ e endereço). Deixe a quantidade de cada item que volta; 0 para o que fica. O estoque volta quando a SEFAZ autorizar."
+                aoVoltar={() => setDevolvendo(false)}
+                aoConcluir={(r) => {
+                  setDevolvendo(false);
+                  setMsg(r.status === "autorizada" ? { tipo: "ok", texto: "Nota de devolução autorizada. O estoque voltou." } : { tipo: "erro", texto: r.motivo ?? "A devolução ficou pendente." });
+                }}
+              />
             )}
             {cancelando && (
               <div className="flex flex-col gap-4 rounded-2xl border border-red-200 bg-red-50/50 p-4">

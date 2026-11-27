@@ -281,6 +281,11 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
 
     it("devolução de venda: NF-e de entrada referenciando a nota, parcial, estoque volta", async () => {
       const antes = await saldo(refri);
+      // o detalhe da nota traz os itens para escolher o que volta
+      const it = (await req("GET", `/v1/notas/${nfeId}`)).json.itens;
+      expect(it).toHaveLength(1);
+      expect(it[0]).toMatchObject({ n: 1, unidade: "UN" });
+      expect(it[0].quantidade).toBeGreaterThanOrEqual(2000);
       expect((await req("POST", "/v1/notas/devolucao", { tipo: "venda", origem_id: nfeId, itens: [{ n: 1, quantidade: 9000 }], motivo: "Cliente devolveu" })).json.erro).toBe("quantidade_maior");
       const r = await req("POST", "/v1/notas/devolucao", { tipo: "venda", origem_id: nfeId, itens: [{ n: 1, quantidade: 2000 }], motivo: "Produto avariado na entrega" });
       expect(r.status, JSON.stringify(r.json)).toBe(201);
