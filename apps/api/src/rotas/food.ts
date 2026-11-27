@@ -2,7 +2,7 @@
  * Food (spec 67 §21.3, §21.4 e §21.6): mesas com QR, comandas, lançamento pelo garçom ou pelo próprio cliente (QR da mesa),
  * produção por setor (cozinha, bar) e fechamento da conta, que vira venda pelas mesmas regras do caixa.
  */
-import { FORMAS, exigirTela, uuidv7, type ItemEntrada } from "@caixai/core";
+import { FORMAS, exigirTela, uuidv7, type Forma, type ItemEntrada } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -265,13 +265,32 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
    */
   rota("POST", "/v1/totem/pedido", { tela: "mesas_comandas" }, async (c) => {
     const s = c.get("sessao");
-    const e = await corpo(c, z.object({ loja: z.uuid().optional(), itens: ItensPedido, nome: z.string().trim().min(1, "Digite o seu nome.").max(40), viagem: z.boolean().default(false) }));
+    const e = await corpo(
+      c,
+      z.object({
+        loja: z.uuid().optional(),
+        itens: ItensPedido,
+        nome: z.string().trim().min(1, "Digite o seu nome.").max(40),
+        viagem: z.boolean().default(false),
+        // pago no próprio totem (Pix ou maquininha): a cobrança é conferida aqui, não na tela
+        pagamento: z.object({ cobranca_id: z.uuid(), forma: z.enum(["pix", "cartao_debito", "cartao_credito"]) }).optional(),
+      }),
+    );
     const loja = lojaDe(s, e.loja);
     const r = await a.emTenant(s.tenantId, async (tx) => {
+      const cob = e.pagamento ? await tx.selectFrom("cobranca").select(["status", "valor", "origem_id", "loja_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.pagamento.cobranca_id).executeTakeFirst() : null;
+      if (e.pagamento && (!cob || cob.status !== "pago" || cob.loja_id !== loja)) throw new ErroApi(409, "nao_pago", "O pagamento ainda não foi confirmado.");
+      if (cob?.origem_id) throw new ErroApi(409, "pagamento_usado", "Este pagamento já foi usado em outro pedido.");
       const l = await lancar(tx, a, { tenantId: s.tenantId, loja, mesaId: null, origem: "totem", usuarioId: s.usuarioId, itens: e.itens, clienteNome: e.viagem ? `${e.nome} (viagem)` : e.nome });
-      return detalheComanda(tx, s.tenantId, l.comandaId);
+      const d = await detalheComanda(tx, s.tenantId, l.comandaId);
+      if (e.pagamento && cob && d) {
+        if (cob.valor < d.subtotal) throw new ErroApi(409, "valor_diferente", "O valor pago é menor que o pedido.");
+        await fecharComanda(tx, s, l.comandaId, { pagamentos: [{ forma: e.pagamento.forma, valor: d.subtotal }], taxa_servico: false });
+        await tx.updateTable("cobranca").set({ origem_tipo: "comanda", origem_id: l.comandaId, atualizado_em: a.agora() }).where("id", "=", e.pagamento.cobranca_id).execute();
+      }
+      return d;
     });
-    return c.json({ senha: r!.numero, comanda_id: r!.id, total: r!.subtotal, nome: e.nome }, 201);
+    return c.json({ senha: r!.numero, comanda_id: r!.id, total: r!.subtotal, nome: e.nome, pago: !!e.pagamento }, 201);
   });
 
   rota("POST", "/v1/comandas/:id/itens/:item/cancelar", { tela: "mesas_comandas" }, async (c) => {
@@ -335,6 +354,46 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
   });
 
   /** Fechar a conta: vira venda (mesmas regras do caixa) com taxa de serviço opcional. */
+  /** Fecha a comanda: vira venda (com a taxa de serviço quando pedida). Usado pelo garçom, pelo caixa e pelo totem já pago. */
+  async function fecharComanda(tx: Tx, s: Sessao, id: string, e: { pagamentos: { forma: Forma; valor: number; detalhe?: string | undefined }[]; taxa_servico: boolean; cpf_nota?: string | undefined; cliente_id?: string | undefined }) {
+    const d = await detalheComanda(tx, s.tenantId, id);
+    if (!d) throw naoEncontrado("Comanda");
+    const cm = await tx.selectFrom("comanda").select("loja_id").where("id", "=", id).executeTakeFirstOrThrow();
+    exigirTela(s.acesso, "mesas_comandas", cm.loja_id);
+    if (d.status !== "aberta" && d.status !== "conta") throw new ErroApi(409, "comanda_fechada", "Esta comanda já foi fechada.");
+    const validos = d.itens.filter((i) => i.status !== "cancelado");
+    if (!validos.length) throw new ErroApi(422, "comanda_vazia", "A comanda não tem itens.");
+    const prods = await tx.selectFrom("produto").select(["id", "codigo", "controla_estoque"]).where("tenant_id", "=", s.tenantId).where("id", "in", [...new Set(validos.map((i) => i.produto_id))]).execute();
+    const entrada: (ItemEntrada & { produto: { id: string; codigo: string; descricao: string; unidade: string; controla_estoque: number } })[] = validos.map((i) => {
+      const p = prods.find((x) => x.id === i.produto_id);
+      return { produto: { id: i.produto_id, codigo: p?.codigo ?? "", descricao: i.descricao, unidade: i.unidade, controla_estoque: p?.controla_estoque ?? 0 }, precoUnitario: i.preco_unitario, quantidade: i.quantidade, desconto: 0 };
+    });
+    if (e.taxa_servico && d.taxa_servico > 0) {
+      // taxa de serviço como item de serviço (sem estoque, fora do ICMS); o produto é criado na primeira vez
+      let taxa = await tx.selectFrom("produto").select(["id", "codigo"]).where("tenant_id", "=", s.tenantId).where("codigo", "=", CODIGO_TAXA).where("apagado_em", "is", null).executeTakeFirst();
+      if (!taxa) {
+        taxa = { id: uuidv7(), codigo: CODIGO_TAXA };
+        await tx
+          .insertInto("produto")
+          .values({ id: taxa.id, tenant_id: s.tenantId, codigo: CODIGO_TAXA, descricao: "Taxa de serviço", tipo: "servico", unidade: "UN", por_peso: 0, preco: 0, custo: null, controla_estoque: 0, estoque_minimo: null, categoria_id: null, ncm: null, cest: null, modelo_tributario_id: null, ativo: 1, busca: "taxa de servico", setor: null, ...a.controle() })
+          .execute();
+      }
+      entrada.push({ produto: { id: taxa.id, codigo: CODIGO_TAXA, descricao: "Taxa de serviço (10%)", unidade: "UN", controla_estoque: 0 }, precoUnitario: d.taxa_servico, quantidade: 1000, desconto: 0 });
+    }
+    const terminal = terminalLocal();
+    const sessao = await sessaoAberta(tx, s.tenantId, s.usuarioId, cm.loja_id, terminal);
+    if (!sessao && e.pagamentos.some((x) => x.forma === "dinheiro")) throw new ErroApi(409, "caixa_fechado", "Para receber em dinheiro, abra o caixa.");
+    const vendaId = uuidv7();
+    const venda = await gravarVenda(a, tx, {
+      tenantId: s.tenantId, usuarioId: s.usuarioId, loja: cm.loja_id, terminal, sessaoId: sessao?.id ?? null, id: vendaId, itens: entrada, desconto: 0,
+      pagamentos: e.pagamentos, clienteId: e.cliente_id ?? null, cpfNota: e.cpf_nota?.replace(/\D/g, "") || null,
+    });
+    const ctl = a.controle();
+    await tx.updateTable("comanda").set({ status: "fechada", fechada_em: a.agora(), venda_id: vendaId, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+    if (d.mesa_id) await tx.updateTable("mesa_chamado").set({ atendido_em: a.agora(), atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("mesa_id", "=", d.mesa_id).where("atendido_em", "is", null).execute();
+    return { venda, comanda_id: id };
+  }
+
   rota("POST", "/v1/comandas/:id/fechar", { tela: "mesas_comandas" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
@@ -347,44 +406,7 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
         cliente_id: z.uuid().optional(),
       }),
     );
-    const r = await a.emTenant(s.tenantId, async (tx) => {
-      const d = await detalheComanda(tx, s.tenantId, id);
-      if (!d) throw naoEncontrado("Comanda");
-      const cm = await tx.selectFrom("comanda").select("loja_id").where("id", "=", id).executeTakeFirstOrThrow();
-      exigirTela(s.acesso, "mesas_comandas", cm.loja_id);
-      if (d.status !== "aberta" && d.status !== "conta") throw new ErroApi(409, "comanda_fechada", "Esta comanda já foi fechada.");
-      const validos = d.itens.filter((i) => i.status !== "cancelado");
-      if (!validos.length) throw new ErroApi(422, "comanda_vazia", "A comanda não tem itens.");
-      const prods = await tx.selectFrom("produto").select(["id", "codigo", "controla_estoque"]).where("tenant_id", "=", s.tenantId).where("id", "in", [...new Set(validos.map((i) => i.produto_id))]).execute();
-      const entrada: (ItemEntrada & { produto: { id: string; codigo: string; descricao: string; unidade: string; controla_estoque: number } })[] = validos.map((i) => {
-        const p = prods.find((x) => x.id === i.produto_id);
-        return { produto: { id: i.produto_id, codigo: p?.codigo ?? "", descricao: i.descricao, unidade: i.unidade, controla_estoque: p?.controla_estoque ?? 0 }, precoUnitario: i.preco_unitario, quantidade: i.quantidade, desconto: 0 };
-      });
-      if (e.taxa_servico && d.taxa_servico > 0) {
-        // taxa de serviço como item de serviço (sem estoque, fora do ICMS); o produto é criado na primeira vez
-        let taxa = await tx.selectFrom("produto").select(["id", "codigo"]).where("tenant_id", "=", s.tenantId).where("codigo", "=", CODIGO_TAXA).where("apagado_em", "is", null).executeTakeFirst();
-        if (!taxa) {
-          taxa = { id: uuidv7(), codigo: CODIGO_TAXA };
-          await tx
-            .insertInto("produto")
-            .values({ id: taxa.id, tenant_id: s.tenantId, codigo: CODIGO_TAXA, descricao: "Taxa de serviço", tipo: "servico", unidade: "UN", por_peso: 0, preco: 0, custo: null, controla_estoque: 0, estoque_minimo: null, categoria_id: null, ncm: null, cest: null, modelo_tributario_id: null, ativo: 1, busca: "taxa de servico", setor: null, ...a.controle() })
-            .execute();
-        }
-        entrada.push({ produto: { id: taxa.id, codigo: CODIGO_TAXA, descricao: "Taxa de serviço (10%)", unidade: "UN", controla_estoque: 0 }, precoUnitario: d.taxa_servico, quantidade: 1000, desconto: 0 });
-      }
-      const terminal = terminalLocal();
-      const sessao = await sessaoAberta(tx, s.tenantId, s.usuarioId, cm.loja_id, terminal);
-      if (!sessao && e.pagamentos.some((x) => x.forma === "dinheiro")) throw new ErroApi(409, "caixa_fechado", "Para receber em dinheiro, abra o caixa.");
-      const vendaId = uuidv7();
-      const venda = await gravarVenda(a, tx, {
-        tenantId: s.tenantId, usuarioId: s.usuarioId, loja: cm.loja_id, terminal, sessaoId: sessao?.id ?? null, id: vendaId, itens: entrada, desconto: 0,
-        pagamentos: e.pagamentos, clienteId: e.cliente_id ?? null, cpfNota: e.cpf_nota?.replace(/\D/g, "") || null,
-      });
-      const ctl = a.controle();
-      await tx.updateTable("comanda").set({ status: "fechada", fechada_em: a.agora(), venda_id: vendaId, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
-      if (d.mesa_id) await tx.updateTable("mesa_chamado").set({ atendido_em: a.agora(), atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("mesa_id", "=", d.mesa_id).where("atendido_em", "is", null).execute();
-      return { venda, comanda_id: id };
-    });
+    const r = await a.emTenant(s.tenantId, (tx) => fecharComanda(tx, s, id, e));
     return c.json(r, 201);
   });
 

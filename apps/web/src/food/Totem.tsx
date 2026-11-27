@@ -1,9 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronLeft, Delete, ShoppingBag, Store, Utensils } from "lucide-react";
+import { ChevronLeft, CreditCard, Delete, QrCode, ShoppingBag, Store, Utensils, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
 import { reais } from "../ui/numeros";
+import { CobrancaNaTela, type Cobranca } from "../ui/Pix";
 import { ListaCardapio, RevisaoSacola } from "./Cardapio";
 import { contarItens, itensParaApi, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
 
@@ -41,24 +42,28 @@ function TecladoTela({ valor, aoMudar }: { valor: string; aoMudar: (v: string) =
   );
 }
 
-/** Totem de autoatendimento (spec 67 §21.4): toque para pedir, digite o nome, receba a senha e pague no caixa. */
+/** Totem de autoatendimento (spec 67 §21.4): toque para pedir, digite o nome, pague no Pix ou na maquininha (ou no caixa) e receba a senha. */
 export function Totem({ loja }: { loja: string }) {
   const cardapio = useQuery({ queryKey: ["cardapio"], queryFn: () => api<GrupoCardapio[]>("GET", "/v1/cardapio"), refetchInterval: 60_000 });
-  const [etapa, setEtapa] = useState<"inicio" | "cardapio" | "revisar" | "nome" | "senha">("inicio");
+  const [etapa, setEtapa] = useState<"inicio" | "cardapio" | "revisar" | "nome" | "pagar" | "cobrando" | "senha">("inicio");
+  const [meio, setMeio] = useState<"pix" | "cartao_debito" | "cartao_credito">("pix");
+  const pagamentos = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
   const [sacola, setSacola] = useState<Sacola>([]);
   const [nome, setNome] = useState("");
   const [viagem, setViagem] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [senha, setSenha] = useState<{ senha: number; total: number } | null>(null);
+  const [senha, setSenha] = useState<{ senha: number; total: number; pago?: boolean } | null>(null);
   const recomecar = () => (setSacola([]), setNome(""), setViagem(false), setErro(null), setSenha(null), setEtapa("inicio"));
   const enviar = useMutation({
-    mutationFn: () => api<{ senha: number; total: number }>("POST", "/v1/totem/pedido", { itens: itensParaApi(sacola), nome: nome.trim(), viagem }),
+    mutationFn: (pago: { cobranca_id: string; forma: string } | null) =>
+      api<{ senha: number; total: number; pago: boolean }>("POST", "/v1/totem/pedido", { itens: itensParaApi(sacola), nome: nome.trim(), viagem, ...(pago ? { pagamento: pago } : {}) }),
     onSuccess: (r) => (setSenha(r), setEtapa("senha")),
     onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não deu certo. Tente de novo ou chame um atendente."),
   });
   // a tela da senha volta sozinha ao início; abandono no meio do pedido também (2 min parado)
   useEffect(() => {
-    if (etapa === "inicio") return;
+    // pagando: nunca recomeça sozinho (o dinheiro pode estar caindo)
+    if (etapa === "inicio" || etapa === "cobrando") return;
     const t = setTimeout(recomecar, etapa === "senha" ? 15_000 : 120_000);
     return () => clearTimeout(t);
   }, [etapa, sacola, nome]);
@@ -80,7 +85,7 @@ export function Totem({ loja }: { loja: string }) {
         <div className="text-3xl font-medium">Pedido feito, {nome.trim()}!</div>
         <div className="text-2xl text-emerald-100">A sua senha é</div>
         <div className="text-[160px] font-black leading-none tabular-nums">{senha.senha}</div>
-        <div className="text-2xl">Pague {reais(senha.total)} no caixa e aguarde chamar a sua senha.</div>
+        <div className="text-2xl">{senha.pago ? "Pagamento recebido. Aguarde chamar a sua senha." : `Pague ${reais(senha.total)} no caixa e aguarde chamar a sua senha.`}</div>
         <button type="button" onClick={recomecar} className="mt-8 h-16 rounded-3xl bg-white px-10 text-2xl font-semibold text-emerald-800 active:scale-[.98]">
           Novo pedido
         </button>
@@ -90,10 +95,10 @@ export function Totem({ loja }: { loja: string }) {
   return (
     <div className="flex min-h-dvh flex-col bg-zinc-50">
       <header className="flex items-center justify-between gap-4 bg-white px-8 py-5 shadow-xs">
-        <button type="button" onClick={etapa === "cardapio" ? recomecar : () => setEtapa(etapa === "nome" ? "revisar" : "cardapio")} className="flex h-14 items-center gap-2 rounded-2xl px-4 text-xl font-medium active:bg-zinc-100">
+        <button type="button" disabled={etapa === "cobrando"} onClick={etapa === "cardapio" ? recomecar : () => setEtapa(etapa === "pagar" ? "nome" : etapa === "nome" ? "revisar" : "cardapio")} className="flex h-14 items-center gap-2 rounded-2xl px-4 text-xl font-medium disabled:opacity-0 active:bg-zinc-100">
           <ChevronLeft className="size-7" aria-hidden /> {etapa === "cardapio" ? "Cancelar" : "Voltar"}
         </button>
-        <div className="text-2xl font-bold tracking-tight">{etapa === "cardapio" ? "Escolha o que vai querer" : etapa === "revisar" ? "Confira o seu pedido" : "Para quem é o pedido?"}</div>
+        <div className="text-2xl font-bold tracking-tight">{etapa === "cardapio" ? "Escolha o que vai querer" : etapa === "revisar" ? "Confira o seu pedido" : etapa === "nome" ? "Para quem é o pedido?" : "Como vai pagar?"}</div>
         <div className="w-32" />
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-8 py-6 pb-40">
@@ -118,6 +123,37 @@ export function Totem({ loja }: { loja: string }) {
             </div>
           </div>
         )}
+        {etapa === "pagar" && (
+          <div className="mx-auto grid max-w-3xl gap-4 sm:grid-cols-2">
+            {(
+              [
+                ["pix", "Pix", "Leia o QR no app do banco", QrCode, true],
+                ["cartao_debito", "Débito", "Na maquininha ao lado", CreditCard, !!pagamentos.data?.point],
+                ["cartao_credito", "Crédito", "Na maquininha ao lado", CreditCard, !!pagamentos.data?.point],
+              ] as const
+            )
+              .filter((x) => x[4])
+              .map(([v, n, d, Icone]) => (
+                <button key={v} type="button" onClick={() => (setErro(null), setMeio(v), setEtapa("cobrando"))} className="flex h-36 flex-col items-center justify-center gap-2 rounded-3xl border-2 border-zinc-200 bg-white text-3xl font-bold shadow-sm active:scale-[.98]">
+                  <Icone className="size-10" aria-hidden /> {n}
+                  <span className="text-lg font-normal text-zinc-500">{d}</span>
+                </button>
+              ))}
+            <button type="button" disabled={enviar.isPending} onClick={() => (setErro(null), enviar.mutate(null))} className="flex h-36 flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-zinc-300 bg-white text-3xl font-bold active:scale-[.98]">
+              <Wallet className="size-10" aria-hidden /> Pagar no caixa
+              <span className="text-lg font-normal text-zinc-500">Dinheiro ou outra forma</span>
+            </button>
+          </div>
+        )}
+        {etapa === "cobrando" && (
+          <div className="mx-auto max-w-md rounded-3xl bg-white p-8 shadow-sm">
+            <CobrancaNaTela
+              pedido={{ tipo: meio === "pix" ? "pix" : "point", valor: totalSacola(sacola), descricao: `Totem · ${nome.trim()}`.slice(0, 200), origem_tipo: "comanda" }}
+              aoVoltar={() => setEtapa("pagar")}
+              aoPago={(c: Cobranca) => enviar.mutate({ cobranca_id: c.id, forma: meio })}
+            />
+          </div>
+        )}
       </main>
       <footer className="fixed inset-x-0 bottom-0 border-t border-zinc-200 bg-white px-8 py-5">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-6">
@@ -135,8 +171,8 @@ export function Totem({ loja }: { loja: string }) {
             </button>
           )}
           {etapa === "nome" && (
-            <button type="button" disabled={!nome.trim() || enviar.isPending} onClick={() => (setErro(null), enviar.mutate())} className="h-20 rounded-3xl bg-emerald-600 px-12 text-2xl font-bold text-white disabled:opacity-30 active:scale-[.98]">
-              {enviar.isPending ? "Enviando…" : "Fazer pedido"}
+            <button type="button" disabled={!nome.trim()} onClick={() => (setErro(null), setEtapa("pagar"))} className="h-20 rounded-3xl bg-emerald-600 px-12 text-2xl font-bold text-white disabled:opacity-30 active:scale-[.98]">
+              Ir para o pagamento
             </button>
           )}
         </div>

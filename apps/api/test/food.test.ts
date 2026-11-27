@@ -158,6 +158,20 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("GET", "/v1/comandas")).json).toEqual([]);
     });
 
+    it("totem pago no Pix: só vai para a produção depois de pago e já sai como venda", async () => {
+      const cob = (await req("POST", "/v1/cobrancas", { tipo: "pix", valor: 1200, descricao: "Totem" })).json;
+      const itens = [{ produto_id: chopp }];
+      expect((await req("POST", "/v1/totem/pedido", { itens, nome: "Rui", pagamento: { cobranca_id: cob.id, forma: "pix" } })).json.erro).toBe("nao_pago");
+      await req("POST", `/v1/cobrancas/${cob.id}/simular-pago`);
+      const t = await req("POST", "/v1/totem/pedido", { itens, nome: "Rui", pagamento: { cobranca_id: cob.id, forma: "pix" } });
+      expect(t.status, JSON.stringify(t.json)).toBe(201);
+      expect(t.json).toMatchObject({ pago: true, total: 1200 });
+      const cm = (await req("GET", `/v1/comandas/${t.json.comanda_id}`)).json;
+      expect(cm.status).toBe("fechada");
+      expect((await req("GET", "/v1/producao")).json.some((i: { comanda_id: string }) => i.comanda_id === t.json.comanda_id)).toBe(true);
+      expect((await req("POST", "/v1/totem/pedido", { itens, nome: "Rui", pagamento: { cobranca_id: cob.id, forma: "pix" } })).json.erro).toBe("pagamento_usado");
+    });
+
     it("segurança do QR: token inválido, QR trocado, mesa desativada e outra empresa", async () => {
       expect((await req("GET", "/v1/publico/mesas/nao-existe-esse-token-aqui", undefined, null)).status).toBe(404);
       const antigo = mesas[1]!.token_qr;

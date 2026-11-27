@@ -141,7 +141,7 @@ try:
     clicar("1× X-Burguer", True); time.sleep(1.5)
     clicar("Fechar conta", True); time.sleep(1.5)
     foto("9_fechar_conta")
-    clicar("Pix"); time.sleep(3)
+    js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Pix')?.click()"); time.sleep(3)
     foto("10_mesas_depois")
     checar(bool(js("document.body.innerText.includes('Toque na mesa')")) and http("GET", "/v1/mesas", None, tk)[2]["situacao"] == "livre", "conta fechada em Pix e mesa 3 livre")
     vendas = http("GET", "/v1/vendas?de=0&ate=9999999999999", None, tk)
@@ -168,9 +168,29 @@ try:
     clicar("Para viagem", True); time.sleep(0.4)
     foto("14_totem_nome")
     checar(bool(js("document.body.innerText.includes('Bia')")), "teclado da tela escreve o nome")
-    clicar("Fazer pedido"); time.sleep(2.5)
+    clicar("Ir para o pagamento"); time.sleep(1.5)
+    foto("14b_totem_pagar")
+    checar(bool(js("document.body.innerText.includes('Como vai pagar?') && document.body.innerText.includes('Pagar no caixa')")), "totem pergunta como pagar")
+    clicar("Pagar no caixa", True); time.sleep(2.5)
     foto("15_totem_senha")
-    checar(bool(js("document.body.innerText.includes('A sua senha é')")), "totem mostra a senha")
+    checar(bool(js("document.body.innerText.includes('A sua senha é') && document.body.innerText.includes('no caixa')")), "totem mostra a senha (paga no caixa)")
+
+    # totem pago no Pix (modo teste): só vai para a produção depois de pago
+    clicar("Novo pedido", True); time.sleep(1)
+    clicar("Toque para começar", True); time.sleep(1.5)
+    rotulo("Adicionar Batata frita"); time.sleep(0.3)
+    clicar("Continuar"); time.sleep(1)
+    clicar("Está certo"); time.sleep(1)
+    for t in "LEO":
+        js(f"[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==={json.dumps(t)})?.click()")
+        time.sleep(0.15)
+    clicar("Ir para o pagamento"); time.sleep(1.5)
+    js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('PixLeia'))?.click()"); time.sleep(2.5)
+    foto("15b_totem_pix")
+    checar(bool(js("!!document.querySelector('[aria-label=\"QR Code do Pix\"]')")), "totem mostra o QR do Pix")
+    clicar("Confirmar pagamento (teste)"); time.sleep(4)
+    foto("15c_totem_pago")
+    checar(bool(js("document.body.innerText.includes('Pagamento recebido. Aguarde')")), "totem pago no Pix: senha sem ir ao caixa")
 
     # ---------- balcão no garçom: fecha a senha do totem ----------
     tela(1024, 1366, True)
@@ -180,7 +200,7 @@ try:
     js("document.querySelector('[aria-label^=\"Senha \"]')?.click()"); time.sleep(2.5)
     clicar("Fechar conta", True); time.sleep(1.5)
     clicar("Serviço 10%", True); time.sleep(0.5)
-    clicar("Pix"); time.sleep(3)
+    js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Pix')?.click()"); time.sleep(3)
     checar(http("GET", "/v1/comandas", None, tk) == [], "senha do totem fechada no caixa (Pix, sem serviço)")
 
     # ---------- aparelhos e downloads ----------
