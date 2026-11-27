@@ -43,6 +43,9 @@ export function gerarSintegra(e: EntradaSintegra): string {
   add(`11${alfa(emp.endereco, 34)}${num(so(emp.numero) || "0", 5)}${alfa(emp.complemento, 22)}${alfa(emp.bairro, 15)}${num(emp.cep, 8)}${alfa(emp.contato ?? emp.nome, 28)}${num(so(emp.fone) || "0", 12)}`);
 
   const produtos = new Map<string, { ncm: string; descricao: string; unidade: string; aliq: number }>();
+  // o validador exige os registros agrupados por tipo (todos os 50, depois os 54, ...): junta e grava no fim
+  const regs50: string[] = [];
+  const regs54: string[] = [];
   let r50 = 0;
   let r54 = 0;
   for (const d of e.documentos) {
@@ -79,7 +82,7 @@ export function gerarSintegra(e: EntradaSintegra): string {
       grupos.set(k, g);
     }
     for (const g of grupos.values()) {
-      add(
+      regs50.push(
         `50${num(doc, 14)}${alfa(ie, 14)}${data(dataDoc)}${alfa(uf, 2)}55${alfa(serie, 3)}${num(numero, 6)}${num(g.cfop, 4)}${entrada ? "T" : "P"}` +
           `${num(d.cancelada ? 0 : g.total, 13)}${num(d.cancelada ? 0 : g.bc, 13)}${num(d.cancelada ? 0 : g.icms, 13)}${num(d.cancelada ? 0 : g.isenta, 13)}${num(d.cancelada ? 0 : g.outras, 13)}${num(Math.round(g.aliq * 100), 4)}${sit}`,
       );
@@ -94,7 +97,7 @@ export function gerarSintegra(e: EntradaSintegra): string {
       const cfop = entrada ? cfopEntrada(it.cfop) : it.cfop;
       // CST de 3 dígitos (origem + CST); CSOSN do Simples vira origem + 90
       const cst = it.cst.length === 4 ? `${it.cst[0]}90` : it.cst.padStart(3, "0");
-      add(
+      regs54.push(
         `54${num(doc, 14)}55${alfa(serie, 3)}${num(numero, 6)}${num(cfop, 4)}${cst}${num(it.n, 3)}${alfa(cod, 14)}${num(Math.round(it.qtd * 1000), 11)}` +
           `${num(it.vProd, 12)}${num(it.vDesc, 12)}${num(it.vBC, 12)}${num(it.vBCST, 12)}${num(it.vIPI, 12)}${num(Math.round(it.pICMS * 100), 4)}`,
       );
@@ -107,10 +110,15 @@ export function gerarSintegra(e: EntradaSintegra): string {
   for (const f of e.inutilizadas ?? []) {
     if (f.modelo !== 55) continue;
     for (let nn = f.inicio; nn <= f.fim; nn++) {
-      add(`50${num(emp.cnpj, 14)}${alfa(so(emp.ie) || "ISENTO", 14)}${data(f.data)}${alfa(emp.uf, 2)}55${alfa(String(f.serie), 3)}${num(nn, 6)}${num(0, 4)}P${num(0, 13)}${num(0, 13)}${num(0, 13)}${num(0, 13)}${num(0, 13)}${num(0, 4)}4`);
+      regs50.push(`50${num(emp.cnpj, 14)}${alfa(so(emp.ie) || "ISENTO", 14)}${data(f.data)}${alfa(emp.uf, 2)}55${alfa(String(f.serie), 3)}${num(nn, 6)}${num(0, 4)}P${num(0, 13)}${num(0, 13)}${num(0, 13)}${num(0, 13)}${num(0, 13)}${num(0, 4)}4`);
       r50++;
     }
   }
+
+  // 50 em ordem de data e número; 54 na ordem dos documentos
+  regs50.sort((x, y) => x.slice(30, 38).localeCompare(y.slice(30, 38)) || x.slice(45, 51).localeCompare(y.slice(45, 51)));
+  for (const l of regs50) add(l);
+  for (const l of regs54) add(l);
 
   // 75: produtos citados nos 54
   for (const [cod, p] of [...produtos.entries()].sort()) {

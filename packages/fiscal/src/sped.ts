@@ -224,7 +224,8 @@ export function gerarEfd(e: EntradaEfd): string {
   const iniC = linhas.length;
   const validos = docs.filter((x) => x.chave);
   const inut = e.inutilizadas ?? [];
-  reg("C001", validos.length || inut.length ? "0" : "1");
+  void inut;
+  reg("C001", validos.length ? "0" : "1");
   let debitos = 0;
   let creditos = 0;
   for (const x of validos) {
@@ -239,7 +240,9 @@ export function gerarEfd(e: EntradaEfd): string {
     reg(
       "C100", entrada ? "0" : "1", entrada ? "1" : "0", x.codPart, x.modelo, "00", x.serie, x.numero, x.chave, dt(x.emissao), dt(entrada ? (x.d.dataEntrada ?? x.emissao) : x.emissao),
       v(cent(valorTag(t, "vNF"))), "0", v(cent(valorTag(t, "vDesc"))), "0,00", v(cent(valorTag(t, "vProd"))), vFrete ? "0" : "9", v(vFrete), v(cent(valorTag(t, "vSeg"))), v(cent(valorTag(t, "vOutro"))),
-      v(cent(valorTag(t, "vBC"))), v(cent(valorTag(t, "vICMS"))), v(cent(valorTag(t, "vBCST"))), v(cent(valorTag(t, "vST"))), v(cent(valorTag(t, "vIPI"))), v(cent(valorTag(t, "vPIS"))), v(cent(valorTag(t, "vCOFINS"))), "", "",
+      v(cent(valorTag(t, "vBC"))), v(cent(valorTag(t, "vICMS"))),
+      // NFC-e (modelo 65): o Guia manda deixar em branco ST, IPI, PIS e COFINS (o PVA recusa valor, mesmo zero)
+      ...(x.modelo === "65" ? ["", "", "", "", "", "", ""] : [v(cent(valorTag(t, "vBCST"))), v(cent(valorTag(t, "vST"))), v(cent(valorTag(t, "vIPI"))), v(cent(valorTag(t, "vPIS"))), v(cent(valorTag(t, "vCOFINS"))), "", ""]),
     );
     // C170: itens das entradas (das saídas próprias com NF-e não se informa)
     if (entrada) {
@@ -272,8 +275,8 @@ export function gerarEfd(e: EntradaEfd): string {
       else debitos += g.icms;
     }
   }
-  // numeração inutilizada (COD_SIT 05): um C100 por número, só identificação e sem chave
-  for (const f of inut) for (let nn = f.inicio; nn <= f.fim; nn++) reg("C100", "1", "0", "", String(f.modelo), "05", f.serie, nn, "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "");
+  // numeração inutilizada NÃO entra no C100: o PVA 6.2.0 (leiaute 020) recusa COD_SIT 05 ("valor diferente dos válidos");
+  // a inutilização já está na SEFAZ. Medido no PVA oficial em 27/11/2026.
   reg("C990", linhas.length - iniC + 1);
 
   // ---- bloco D (sem transporte/comunicação) ----

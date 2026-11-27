@@ -86,3 +86,18 @@ describe("Sintegra: numeração inutilizada", () => {
     for (const l of r50) expect(l).toHaveLength(126);
   });
 });
+
+describe("Sintegra: ordem exigida pelo validador oficial 5.4.0", () => {
+  it("registros agrupados por tipo: 10, 11, todos os 50, todos os 54, 75, 90", async () => {
+    const { gerarSintegra } = await import("../src/index.js");
+    const txt = gerarSintegra({
+      empresa: { nome: "Mercadinho Ltda", cnpj: "65505647000110", uf: "GO", ie: "101234567", cMun: "5208707", municipio: "Goiania", cep: "74520070", endereco: "Av Rio Grande do Sul", numero: "343", bairro: "Setor Campinas" },
+      de: "2026-11-01",
+      ate: "2026-11-30",
+      documentos: [{ xml: nfe.xml, tipo: "saida" }, { xml: notaDeCompra().xml, tipo: "entrada", dataEntrada: "2026-11-21" }],
+    });
+    const tipos = txt.trimEnd().split(/\r?\n/).map((l) => l.slice(0, 2));
+    const ordem = tipos.filter((t, i) => t !== tipos[i - 1]);
+    expect(ordem).toEqual(["10", "11", "50", "54", "75", "90"]);
+  });
+});
