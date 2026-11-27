@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
 import { reais } from "../ui/numeros";
-import { contarItens, filtrarCardapio, itensParaApi, obsDe, qtdTela, quantidadeDe, somar, totalSacola, type GrupoCardapio, type ProdutoCardapio, type Sacola } from "./sacola";
+import { comAdicionais, contarItens, filtrarCardapio, itensParaApi, obsDe, qtdTela, quantidadeDe, somar, tirarUm, totalSacola, type GrupoCardapio, type ProdutoCardapio, type Sacola } from "./sacola";
 
 interface MesaPublica {
   loja: string;
@@ -37,7 +37,46 @@ export function Quantidade({ valor, aoMenos, aoMais, rotulo }: { valor: number; 
 }
 
 /** Lista do cardápio com categorias em faixa rolável e busca; serve ao cliente (QR), ao garçom e ao totem. */
-export function ListaCardapio({ grupos, sacola, aoMudar, grande = false }: { grupos: GrupoCardapio[]; sacola: Sacola; aoMudar: (s: Sacola) => void; grande?: boolean }) {
+/** Escolha dos adicionais (toque liga e desliga; nada de lista suspensa). */
+function EscolherAdicionais({ produto, aoConfirmar, aoFechar }: { produto: ProdutoCardapio; aoConfirmar: (extras: string[]) => void; aoFechar: () => void }) {
+  const [sel, setSel] = useState<string[]>([]);
+  const final = comAdicionais(produto, sel);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-900/40 sm:items-center" onClick={aoFechar}>
+      <div role="dialog" aria-label={`Adicionais de ${produto.descricao}`} className="w-full max-w-lg rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="text-xl font-semibold">{produto.descricao}</div>
+        <div className="mb-4 text-sm text-zinc-500">Quer acrescentar alguma coisa?</div>
+        <div className="flex flex-col gap-2">
+          {(produto.adicionais ?? []).map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              aria-pressed={sel.includes(a.id)}
+              onClick={() => setSel(sel.includes(a.id) ? sel.filter((x) => x !== a.id) : [...sel, a.id])}
+              className={cn("flex h-14 items-center justify-between rounded-2xl border-2 px-4 text-[16px] font-medium", sel.includes(a.id) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white")}
+            >
+              <span>{a.nome}</span>
+              <span className="tabular-nums">+ {reais(a.preco)}</span>
+            </button>
+          ))}
+        </div>
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button type="button" onClick={aoFechar} className="h-14 rounded-2xl border border-zinc-200 text-[16px] font-medium">
+            Cancelar
+          </button>
+          <button type="button" onClick={() => aoConfirmar(sel)} className="h-14 rounded-2xl bg-zinc-900 text-[16px] font-semibold text-white">
+            Adicionar · {reais(final.preco)}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ListaCardapio({ grupos, sacola, aoMudar, grande = false, adicionais = true }: { grupos: GrupoCardapio[]; sacola: Sacola; aoMudar: (s: Sacola) => void; grande?: boolean; adicionais?: boolean }) {
+  const [escolhendo, setEscolhendo] = useState<ProdutoCardapio | null>(null);
+  const temExtras = (p: ProdutoCardapio) => adicionais && !!p.adicionais?.length;
+  const mais = (p: ProdutoCardapio) => (temExtras(p) ? setEscolhendo(p) : aoMudar(somar(sacola, p)));
   const [busca, setBusca] = useState("");
   const refs = useRef<Record<string, HTMLDivElement | null>>({});
   const vis = useMemo(() => filtrarCardapio(grupos, busca), [grupos, busca]);
@@ -64,17 +103,19 @@ export function ListaCardapio({ grupos, sacola, aoMudar, grande = false }: { gru
           <div className={cn("grid gap-2", grande && "sm:grid-cols-2 lg:grid-cols-3")}>
             {g.produtos.map((p: ProdutoCardapio) => (
               <div key={p.id} className="flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-3 pl-4 shadow-xs">
-                <button type="button" onClick={() => aoMudar(somar(sacola, p))} className="min-w-0 flex-1 text-left">
+                <button type="button" onClick={() => mais(p)} className="min-w-0 flex-1 text-left">
                   <div className={cn("font-medium leading-snug", grande ? "text-lg" : "text-[16px]")}>{p.descricao}</div>
                   <div className="mt-0.5 text-[15px] font-semibold tabular-nums text-zinc-700">{reais(p.preco)}</div>
+                  {temExtras(p) && <div className="text-xs text-zinc-500">com adicionais</div>}
                 </button>
-                <Quantidade valor={quantidadeDe(sacola, p.id)} rotulo={p.descricao} aoMais={() => aoMudar(somar(sacola, p))} aoMenos={() => aoMudar(somar(sacola, p, -1))} />
+                <Quantidade valor={quantidadeDe(sacola, p.id)} rotulo={p.descricao} aoMais={() => mais(p)} aoMenos={() => aoMudar(tirarUm(sacola, p.id))} />
               </div>
             ))}
           </div>
         </div>
       ))}
       {vis.length === 0 && <p className="py-10 text-center text-zinc-500">Nada com esse nome no cardápio.</p>}
+      {escolhendo && <EscolherAdicionais produto={escolhendo} aoFechar={() => setEscolhendo(null)} aoConfirmar={(ex) => (aoMudar(somar(sacola, comAdicionais(escolhendo, ex), 1, "", ex)), setEscolhendo(null))} />}
     </div>
   );
 }
@@ -90,7 +131,7 @@ export function RevisaoSacola({ sacola, aoMudar }: { sacola: Sacola; aoMudar: (s
               <div className="text-[16px] font-medium">{x.produto.descricao}</div>
               <div className="text-sm tabular-nums text-zinc-500">{reais(x.produto.preco * x.qtd)}</div>
             </div>
-            <Quantidade valor={x.qtd} rotulo={x.produto.descricao} aoMais={() => aoMudar(somar(sacola, x.produto, 1, x.obs))} aoMenos={() => aoMudar(somar(sacola, x.produto, -1, x.obs))} />
+            <Quantidade valor={x.qtd} rotulo={x.produto.descricao} aoMais={() => aoMudar(somar(sacola, x.produto, 1, x.obs, x.extras ?? []))} aoMenos={() => aoMudar(somar(sacola, x.produto, -1, x.obs, x.extras ?? []))} />
           </div>
           <input value={x.obs} onChange={(e) => aoMudar(obsDe(sacola, i, e.target.value))} placeholder="Observação (ex.: sem cebola)" aria-label={`Observação de ${x.produto.descricao}`} className="mt-3 h-11 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-[15px] outline-none focus:border-zinc-400 focus:bg-white" />
         </div>

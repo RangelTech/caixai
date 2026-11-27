@@ -158,6 +158,22 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("GET", "/v1/comandas")).json).toEqual([]);
     });
 
+    it("adicionais: aparecem no cardápio, somam no preço e vão no nome do item para a cozinha", async () => {
+      expect((await req("PUT", `/v1/produtos/${burger}/adicionais`, { adicionais: [{ nome: "Bacon", preco: 400 }, { nome: "Queijo extra", preco: 300 }] })).status).toBe(200);
+      const card = (await req("GET", "/v1/cardapio")).json.flatMap((g: { produtos: unknown[] }) => g.produtos) as { id: string; descricao: string; adicionais: { id: string; nome: string; preco: number }[] }[];
+      const xb = card.find((p) => p.id === burger)!;
+      expect(xb.adicionais.map((x) => x.nome)).toEqual(["Bacon", "Queijo extra"]);
+      expect(card.some((p) => p.descricao.startsWith("Taxa"))).toBe(false);
+      const ms = (await req("GET", "/v1/mesas")).json;
+      const cm = (await req("POST", `/v1/mesas/${ms[5].id}/itens`, { itens: [{ produto_id: burger, quantidade: 2000, adicionais: [xb.adicionais[0]!.id] }] })).json;
+      const it = cm.itens.at(-1);
+      expect(it).toMatchObject({ descricao: "X-Burguer + Bacon", total: 2 * (3200 + 400) });
+      expect((await req("POST", `/v1/mesas/${ms[5].id}/itens`, { itens: [{ produto_id: chopp, adicionais: [xb.adicionais[0]!.id] }] })).json.erro).toBe("adicional_indisponivel");
+      // tirar da lista desliga
+      await req("PUT", `/v1/produtos/${burger}/adicionais`, { adicionais: [{ id: xb.adicionais[1]!.id, nome: "Queijo extra", preco: 350 }] });
+      expect((await req("GET", `/v1/produtos/${burger}/adicionais`)).json).toEqual([{ id: xb.adicionais[1]!.id, nome: "Queijo extra", preco: 350 }]);
+    });
+
     it("passa só alguns itens para outra mesa; a mesa que esvazia fica livre", async () => {
       const ms = (await req("GET", "/v1/mesas")).json;
       const m7 = ms.find((m: { numero: number }) => m.numero === 7);

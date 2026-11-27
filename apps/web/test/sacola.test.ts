@@ -36,3 +36,20 @@ describe("sacola", () => {
     expect(haQuanto(agora - 75 * 60_000, agora)).toBe("há 1h15");
   });
 });
+
+describe("adicionais na sacola", () => {
+  it("mesma combinação junta; combinação diferente vira outra linha; preço e nome somados; API leva os ids", async () => {
+    const { somar, comAdicionais, itensParaApi, totalSacola, tirarUm, quantidadeDe } = await import("../src/food/sacola");
+    const xb = { id: "p1", descricao: "X-Burguer", preco: 3200, unidade: "UN", por_peso: false, adicionais: [{ id: "a1", nome: "Bacon", preco: 400 }, { id: "a2", nome: "Ovo", preco: 300 }] };
+    let s = somar([], comAdicionais(xb, ["a1"]), 1, "", ["a1"]);
+    s = somar(s, comAdicionais(xb, ["a1"]), 1, "", ["a1"]);
+    s = somar(s, comAdicionais(xb, ["a2", "a1"]), 1, "", ["a2", "a1"]);
+    s = somar(s, xb);
+    expect(s.map((x) => [x.produto.descricao, x.qtd])).toEqual([["X-Burguer + Bacon", 2], ["X-Burguer + Bacon, Ovo", 1], ["X-Burguer", 1]]);
+    expect(totalSacola(s)).toBe(2 * 3600 + 3900 + 3200);
+    expect(itensParaApi(s)[1]).toEqual({ produto_id: "p1", quantidade: 1000, adicionais: ["a2", "a1"] });
+    expect(itensParaApi(s)[2]).toEqual({ produto_id: "p1", quantidade: 1000 });
+    expect(quantidadeDe(s, "p1")).toBe(4);
+    expect(quantidadeDe(tirarUm(s, "p1"), "p1")).toBe(3);
+  });
+});

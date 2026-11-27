@@ -41,7 +41,9 @@ try:
     prods = [("Chopp 300ml", 1200, "Bebidas", "bar"), ("Caipirinha", 1800, "Bebidas", "bar"), ("Água 500ml", 500, "Bebidas", None), ("Refrigerante lata", 700, "Bebidas", None),
              ("X-Burguer", 3200, "Lanches", "cozinha"), ("X-Salada", 3400, "Lanches", "cozinha"), ("Batata frita", 2900, "Porções", "cozinha"), ("Calabresa acebolada", 3900, "Porções", "cozinha")]
     for d, p, c, s in prods:
-        http("POST", "/v1/produtos", {"descricao": d, "preco": p, "categoria_id": cats[c], "setor": s, "controla_estoque": False}, tk)
+        pid = http("POST", "/v1/produtos", {"descricao": d, "preco": p, "categoria_id": cats[c], "setor": s, "controla_estoque": False}, tk)["id"]
+        if d == "Calabresa acebolada":
+            http("PUT", f"/v1/produtos/{pid}/adicionais", {"adicionais": [{"nome": "Queijo derretido", "preco": 600}, {"nome": "Pão de alho", "preco": 800}]}, tk)
     checar(http("POST", "/v1/mesas", {"de": 1, "ate": 12, "area": "Salão"}, tk).get("criadas") == 12, "12 mesas criadas")
     mesas = http("GET", "/v1/mesas", None, tk)
     qr3 = mesas[2]["token_qr"]
@@ -95,12 +97,19 @@ try:
     checar(rotulo("Adicionar Chopp 300ml") and rotulo("Mais um Chopp 300ml") and rotulo("Adicionar X-Burguer"), "adiciona 2 chopps e 1 X-Burguer com toque")
     time.sleep(0.5)
     checar(bool(js("document.body.innerText.includes('Ver pedido · 3 itens')")), "barra mostra 3 itens")
+    rotulo("Adicionar Calabresa acebolada"); time.sleep(1)
+    foto("2a_adicionais")
+    checar(bool(js("!!document.querySelector('[role=dialog][aria-label=\"Adicionais de Calabresa acebolada\"]')")), "produto com adicionais abre a escolha")
+    js("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.includes('Queijo derretido'))?.click()"); time.sleep(0.4)
+    checar(bool(js("document.body.innerText.includes('Adicionar · R$ 45,00')")), "preço com o adicional (39 + 6)")
+    js("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.startsWith('Adicionar ·'))?.click()"); time.sleep(0.6)
     clicar("Ver pedido", True); time.sleep(1)
     js("""(()=>{const i=document.querySelector('input[aria-label="Observação de X-Burguer"]');const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;s.call(i,'sem cebola');i.dispatchEvent(new Event('input',{bubbles:true}))})()""")
     time.sleep(0.4); foto("2_sacola_celular")
     clicar("Enviar pedido"); time.sleep(2.5)
     foto("3_conta_celular")
     checar(bool(js("document.body.innerText.includes('Pedido enviado')")), "pedido enviado e aparece na conta")
+    checar(bool(js("document.body.innerText.includes('Calabresa acebolada + Queijo derretido')")), "item com adicional na conta do cliente")
     clicar("Chamar garçom", True); time.sleep(1.5)
     checar(bool(js("document.body.innerText.includes('Chamamos o garçom')")), "chamar garçom")
 

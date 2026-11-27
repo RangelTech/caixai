@@ -138,7 +138,7 @@ function NovoDelivery({ aoFechar, aoCriar }: { aoFechar: () => void; aoCriar: (r
         </div>
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-zinc-700">Itens · {contarItens(sacola)}</span>
-          <ListaCardapio grupos={cardapio.data ?? []} sacola={sacola} aoMudar={setSacola} />
+          <ListaCardapio grupos={cardapio.data ?? []} sacola={sacola} aoMudar={setSacola} adicionais={false} />
         </div>
         {erro && <Aviso>{erro}</Aviso>}
       </div>

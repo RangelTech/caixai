@@ -6,6 +6,8 @@ export interface ProdutoCardapio {
   preco: number;
   unidade: string;
   por_peso: boolean;
+  /** Extras pagos (bacon, queijo...). */
+  adicionais?: { id: string; nome: string; preco: number }[];
 }
 
 export interface GrupoCardapio {
@@ -19,14 +21,17 @@ export interface ItemSacola {
   /** Unidades inteiras (o cardápio não vende por peso pelo celular). */
   qtd: number;
   obs: string;
+  /** Adicionais escolhidos (o produto da linha já vem com nome e preço somados). */
+  extras?: string[];
 }
 
 export type Sacola = ItemSacola[];
 
 /** Soma 1 (ou o passo dado) ao produto; a mesma combinação produto+observação vira uma linha só. */
-export function somar(s: Sacola, produto: ProdutoCardapio, passo = 1, obs = ""): Sacola {
-  const i = s.findIndex((x) => x.produto.id === produto.id && x.obs === obs);
-  if (i < 0) return passo > 0 ? [...s, { produto, qtd: passo, obs }] : s;
+export function somar(s: Sacola, produto: ProdutoCardapio, passo = 1, obs = "", extras: string[] = []): Sacola {
+  const chave = [...extras].sort().join(",");
+  const i = s.findIndex((x) => x.produto.id === produto.id && x.obs === obs && [...(x.extras ?? [])].sort().join(",") === chave);
+  if (i < 0) return passo > 0 ? [...s, { produto, qtd: passo, obs, ...(extras.length ? { extras } : {}) }] : s;
   const qtd = s[i]!.qtd + passo;
   return qtd <= 0 ? s.filter((_, k) => k !== i) : s.map((x, k) => (k === i ? { ...x, qtd } : x));
 }
@@ -49,8 +54,24 @@ export function contarItens(s: Sacola): number {
 }
 
 /** Formato da API: quantidade em milésimos. */
-export function itensParaApi(s: Sacola): { produto_id: string; quantidade: number; obs?: string }[] {
-  return s.map((x) => ({ produto_id: x.produto.id, quantidade: x.qtd * 1000, ...(x.obs.trim() ? { obs: x.obs.trim() } : {}) }));
+export function itensParaApi(s: Sacola): { produto_id: string; quantidade: number; obs?: string; adicionais?: string[] }[] {
+  return s.map((x) => ({ produto_id: x.produto.id, quantidade: x.qtd * 1000, ...(x.obs.trim() ? { obs: x.obs.trim() } : {}), ...(x.extras?.length ? { adicionais: x.extras } : {}) }));
+}
+
+/** O produto com os adicionais escolhidos: nome "X-Burguer + Bacon" e preço somado (o servidor confere). */
+export function comAdicionais(p: ProdutoCardapio, escolhidos: string[]): ProdutoCardapio {
+  const ex = (p.adicionais ?? []).filter((a) => escolhidos.includes(a.id));
+  if (!ex.length) return p;
+  return { ...p, descricao: `${p.descricao} + ${ex.map((a) => a.nome).join(", ")}`, preco: p.preco + ex.reduce((t, a) => t + a.preco, 0) };
+}
+
+/** Tira uma unidade da última linha daquele produto (qualquer combinação de adicionais). */
+export function tirarUm(s: Sacola, produtoId: string): Sacola {
+  for (let i = s.length - 1; i >= 0; i--) {
+    const x = s[i]!;
+    if (x.produto.id === produtoId) return x.qtd <= 1 ? s.filter((_, k) => k !== i) : s.map((y, k) => (k === i ? { ...y, qtd: y.qtd - 1 } : y));
+  }
+  return s;
 }
 
 /** Procura no cardápio (sem acento, sem diferença de maiúscula). */
