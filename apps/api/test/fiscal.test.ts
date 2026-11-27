@@ -378,6 +378,30 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("GET", `/v1/notas/${r.json.id}`)).json).toMatchObject({ status: "cancelada", eventos: [{ tipo: "cancelamento", cstat: "101101" }] });
     });
 
+    it("venda com serviço: NFS-e leva os serviços, NFC-e só a mercadoria", async () => {
+      const srv = await req("POST", "/v1/produtos", { descricao: "Instalacao de antena", preco: 8000, tipo: "servico" });
+      expect(srv.status, JSON.stringify(srv.json)).toBe(201);
+      const mista = await vender([{ produto_id: refri }, { produto_id: srv.json.id }], 8550);
+      const nfce = await req("POST", `/v1/vendas/${mista}/nfce`);
+      expect(nfce.json.status, JSON.stringify(nfce.json)).toBe("autorizada");
+      const x = sefaz.f.recebidos.at(-1)!;
+      expect(x.match(/<det nItem=/g)).toHaveLength(1);
+      expect(x).toContain("<NCM>22021000</NCM>");
+      expect(x).not.toContain("antena");
+      expect(x).toContain("<vNF>5.50</vNF>");
+      const r = await req("POST", "/v1/nfse", { venda_id: mista });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      expect(dpsEnviadas.at(-1)!).toContain("<xDescServ>Instalacao de antena</xDescServ>");
+      expect(dpsEnviadas.at(-1)!).toContain("<vServ>80.00</vServ>");
+      expect((await req("GET", `/v1/notas/${r.json.id}`)).json).toMatchObject({ modelo: 0, total: 8000, venda_id: mista });
+      expect((await req("POST", "/v1/nfse", { venda_id: mista })).json.erro).toBe("venda_ja_tem_nfse");
+      expect((await req("GET", `/v1/vendas/${mista}`)).json).toMatchObject({ tem_servico: true, tem_mercadoria: true, nota: { modelo: 65, status: "autorizada" }, nfse: { modelo: 0, status: "autorizada" } });
+      const soServico = await vender([{ produto_id: srv.json.id }], 8000);
+      expect((await req("POST", `/v1/vendas/${soServico}/nfce`)).json.erro).toBe("venda_so_servico");
+      const soProduto = await vender([{ produto_id: refri }], 550);
+      expect((await req("POST", "/v1/nfse", { venda_id: soProduto })).json.erro).toBe("venda_sem_servico");
+    });
+
     it("cancela a nota autorizada", async () => {
       expect((await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "curto" })).status).toBe(422);
       const r = await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "Cliente desistiu da compra no caixa" });

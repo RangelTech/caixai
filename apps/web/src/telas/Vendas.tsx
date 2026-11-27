@@ -30,6 +30,10 @@ interface VendaDetalhe extends VendaLista {
   pagamentos: { forma: string; valor: number }[];
   titulos: { parcela: number; parcelas: number; vencimento: string; valor: number; status: string }[];
   nota: { id: string; modelo: number; numero: number; chave: string | null; status: string; motivo: string | null } | null;
+  /** NFS-e dos itens de serviço (venda mista tem as duas notas). */
+  nfse: { id: string; modelo: number; numero: number; chave: string | null; status: string; motivo: string | null } | null;
+  tem_servico: boolean;
+  tem_mercadoria: boolean;
 }
 interface Resumo {
   quantidade: number;
@@ -89,10 +93,11 @@ export function Vendas() {
   });
 
   const emitir = useMutation({
-    mutationFn: (modelo: "nfce" | "nfe") => api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${aberta}/${modelo}`),
+    mutationFn: (modelo: "nfce" | "nfe" | "nfse") =>
+      modelo === "nfse" ? api<{ status: string; motivo?: string }>("POST", "/v1/nfse", { venda_id: aberta }) : api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${aberta}/${modelo}`),
     onSuccess: async (r, modelo) => {
       if (r.status === "autorizada") {
-        setMsg({ tipo: "ok", texto: `${modelo === "nfe" ? "NF-e" : "NFC-e"} autorizada.` });
+        setMsg({ tipo: "ok", texto: `${modelo === "nfe" ? "NF-e" : modelo === "nfse" ? "NFS-e" : "NFC-e"} autorizada.` });
         if (instalado && modelo === "nfce") await api("POST", `/v1/impressao/venda/${aberta}`, { abrir_gaveta: false }).catch(() => undefined);
       } else setMsg({ tipo: "erro", texto: r.motivo ?? "A nota ficou pendente." });
       void qc.invalidateQueries({ queryKey: ["venda", aberta] });
@@ -109,12 +114,13 @@ export function Vendas() {
       ? {
           tela: "vendas",
           titulo: `Vendas · venda nº ${v.numero}`,
-          dados: { venda: { numero: v.numero, status: v.status, total: v.total, desconto: v.desconto, itens: v.itens.map((i) => ({ descricao: i.descricao, quantidade: i.quantidade, total: i.total })), pagamentos: v.pagamentos, nota: v.nota } },
+          dados: { venda: { numero: v.numero, status: v.status, total: v.total, desconto: v.desconto, itens: v.itens.map((i) => ({ descricao: i.descricao, quantidade: i.quantidade, total: i.total })), pagamentos: v.pagamentos, nota: v.nota, nfse: v.nfse, tem_servico: v.tem_servico } },
           sugestoes: v.nota?.status === "rejeitada" ? ["Por que a nota desta venda foi recusada?", "Como emito a nota de novo?"] : ["Emito NFC-e ou NF-e para esta venda?", "Como cancelo esta venda?", "Quanto de imposto tem nesta venda?"],
         }
       : { tela: "vendas", titulo: "Vendas", dados: { periodo, resumo: resumo.data ?? null }, sugestoes: ["Como foram as vendas no período?", "Qual forma de pagamento mais usada?", "Como aumento o ticket médio?"] },
   );
-  const semNota = !!v && v.status !== "cancelada" && (!v.nota || ["rejeitada", "pendente"].includes(v.nota.status));
+  const semNota = !!v && v.status !== "cancelada" && v.tem_mercadoria && (!v.nota || ["rejeitada", "pendente"].includes(v.nota.status));
+  const semNfse = !!v && v.status !== "cancelada" && v.tem_servico && (!v.nfse || v.nfse.status === "rejeitada");
   const podeEmitir = semNota && eu.telas.includes("pdv");
   const formas = Object.entries(resumo.data?.por_forma ?? {}).filter(([, val]) => val > 0);
 
@@ -192,6 +198,11 @@ export function Vendas() {
                   {v.nota?.modelo === 55 ? "Tentar a NF-e de novo" : "Emitir NF-e"}
                 </Botao>
               )}
+              {semNfse && eu.telas.includes("notas") && (
+                <Botao variante="secundario" carregando={emitir.isPending && emitir.variables === "nfse"} onClick={() => (setMsg(null), emitir.mutate("nfse"))}>
+                  {v.nfse ? "Tentar a NFS-e de novo" : "Emitir NFS-e"}
+                </Botao>
+              )}
               {instalado && eu.telas.includes("pdv") && (
                 <Botao variante="secundario" carregando={reimprimir.isPending} onClick={() => (setMsg(null), reimprimir.mutate())}>
                   Reimprimir
@@ -207,14 +218,19 @@ export function Vendas() {
         {v && (
           <div className="flex flex-col gap-6">
             {v.status === "cancelada" && <Aviso>Cancelada: {v.motivo_cancelamento}</Aviso>}
-            {v.nota && (
-              <div className="flex items-center gap-3 text-sm">
-                <Selo tom={SITUACAO[v.nota.status]?.tom ?? "neutro"}>{v.nota.modelo === 55 ? "NF-e" : "NFC-e"} {SITUACAO[v.nota.status]?.nome.toLowerCase() ?? v.nota.status}</Selo>
-                <span className="text-zinc-500">
-                  nº {v.nota.numero}
-                  {v.nota.status === "rejeitada" && v.nota.motivo ? ` · ${v.nota.motivo}` : ""}
-                </span>
-              </div>
+            {[v.nota, v.nfse].map(
+              (n) =>
+                n && (
+                  <div key={n.id} className="flex items-center gap-3 text-sm">
+                    <Selo tom={SITUACAO[n.status]?.tom ?? "neutro"}>
+                      {n.modelo === 55 ? "NF-e" : n.modelo === 0 ? "NFS-e" : "NFC-e"} {SITUACAO[n.status]?.nome.toLowerCase() ?? n.status}
+                    </Selo>
+                    <span className="text-zinc-500">
+                      nº {n.numero}
+                      {n.status === "rejeitada" && n.motivo ? ` · ${n.motivo}` : ""}
+                    </span>
+                  </div>
+                ),
             )}
             <div className="text-sm text-zinc-500">
               {new Date(v.momento).toLocaleString("pt-BR")} · {v.operador}

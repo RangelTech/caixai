@@ -362,11 +362,16 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         destino = end.uf === endereco.uf ? "interna" : "interestadual";
       }
 
-      const itens = await tx.selectFrom("venda_item").selectAll().where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).orderBy("ordem").execute();
-      const prods = await tx.selectFrom("produto").select(["id", "ncm", "cest", "modelo_tributario_id"]).where("tenant_id", "=", s.tenantId).where("id", "in", itens.map((i) => i.produto_id)).execute();
+      const todosItens = await tx.selectFrom("venda_item").selectAll().where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).orderBy("ordem").execute();
+      const prods = await tx.selectFrom("produto").select(["id", "ncm", "cest", "modelo_tributario_id", "tipo"]).where("tenant_id", "=", s.tenantId).where("id", "in", todosItens.map((i) => i.produto_id)).execute();
+      // serviço não vai na NFC-e/NF-e (vai na NFS-e); venda mista leva só a mercadoria
+      const servico = new Set(prods.filter((p) => p.tipo === "servico").map((p) => p.id));
+      const itens = todosItens.filter((i) => !servico.has(i.produto_id));
+      if (!itens.length) throw new ErroApi(422, "venda_so_servico", "Esta venda só tem serviço: emita a NFS-e.");
+      const parteMercadoria = todosItens.length === itens.length ? 1 : itens.reduce((t, i) => t + i.total, 0) / Math.max(todosItens.reduce((t, i) => t + i.total, 0), 1);
       const modelos = await tx.selectFrom("modelo_tributario").select(["id", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
       const padrao = modelos.find((m) => m.padrao === 1);
-      const pags = await tx.selectFrom("pagamento").select(["forma", "valor"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).execute();
+      const pags = (await tx.selectFrom("pagamento").select(["forma", "valor"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).execute()).map((p) => ({ ...p, valor: parteMercadoria === 1 ? p.valor : Math.ceil(p.valor * parteMercadoria) }));
 
       const pendencias: string[] = [];
       const itensNota = itens.map((it) => {
@@ -431,7 +436,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         if (err instanceof ErroFiscal || err instanceof ErroNota) throw new ErroApi(422, "nota_invalida", err.message);
         throw err;
       }
-      if (nota.calculo.totais.vNF !== v.total) throw new ErroApi(422, "total_diferente", "O total da nota não bate com o da venda.");
+      if (nota.calculo.totais.vNF !== (parteMercadoria === 1 ? v.total : itens.reduce((t, i) => t + i.total, 0))) throw new ErroApi(422, "total_diferente", "O total da nota não bate com o da venda.");
 
       const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
       const assinada = assinarXml(nota.xml, "infNFe", cert);
@@ -684,10 +689,12 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       z.object({
         loja: z.uuid().optional(),
         cliente_id: z.uuid().optional(),
+        /** NFS-e da venda: os itens do tipo serviço viram a descrição e o valor; o cliente da venda é o tomador. */
+        venda_id: z.uuid().optional(),
         /** Tomador sem cadastro (CPF/CNPJ e nome). */
         tomador: z.object({ documento: z.string().regex(/^[\d./-]{11,18}$/), nome: z.string().trim().min(2).max(150) }).optional(),
-        descricao: z.string().trim().min(5, "Descreva o serviço.").max(2000),
-        valor: z.number().int().min(1),
+        descricao: z.string().trim().min(5, "Descreva o serviço.").max(2000).optional(),
+        valor: z.number().int().min(1).optional(),
         ctribnac: z.string().regex(/^\d{6}$/).optional(),
         cnbs: z.string().regex(/^\d{9}$/).optional(),
         /** Serviço prestado em outro município (padrão: o da loja). */
@@ -723,9 +730,39 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       if (!ctribnac) throw new ErroApi(422, "sem_codigo_servico", "Informe o código de tributação nacional do serviço (ou cadastre um padrão na configuração fiscal).");
       const end = JSON.parse(l.endereco_json) as Endereco;
 
+      // NFS-e da venda: itens do tipo serviço (com o desconto geral da venda rateado) e o cliente da venda
+      let descricao = e.descricao ?? null;
+      let valor = e.valor ?? null;
+      let clienteId = e.cliente_id ?? null;
+      let cpfVenda: string | null = null;
+      if (e.venda_id) {
+        const v = await tx.selectFrom("venda").select(["loja_id", "status", "cliente_id", "cpf_nota", "subtotal", "desconto"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.venda_id).executeTakeFirst();
+        if (!v || v.loja_id !== loja) throw naoEncontrado("Venda");
+        if (v.status === "cancelada") throw new ErroApi(409, "venda_cancelada", "Venda cancelada não gera nota.");
+        const ja = await tx.selectFrom("nota_fiscal").select("id").where("tenant_id", "=", s.tenantId).where("venda_id", "=", e.venda_id).where("modelo", "=", 0).where("status", "in", ["autorizada", "pendente"]).executeTakeFirst();
+        if (ja) throw new ErroApi(409, "venda_ja_tem_nfse", "Esta venda já tem NFS-e.");
+        const servicos = await tx
+          .selectFrom("venda_item")
+          .innerJoin("produto", "produto.id", "venda_item.produto_id")
+          .select(["venda_item.descricao", "venda_item.quantidade", "venda_item.total"])
+          .where("venda_item.tenant_id", "=", s.tenantId)
+          .where("venda_item.venda_id", "=", e.venda_id)
+          .where("produto.tipo", "=", "servico")
+          .orderBy("venda_item.ordem")
+          .execute();
+        if (!servicos.length) throw new ErroApi(422, "venda_sem_servico", "Esta venda não tem serviço. Produto vai na NFC-e ou NF-e.");
+        const bruto = servicos.reduce((t, x) => t + x.total, 0);
+        valor ??= bruto - (v.desconto && v.subtotal ? Math.round((v.desconto * bruto) / v.subtotal) : 0);
+        descricao ??= servicos.map((x) => (x.quantidade === 1000 ? x.descricao : `${x.descricao} (${x.quantidade / 1000})`)).join("; ");
+        clienteId ??= v.cliente_id;
+        cpfVenda = v.cpf_nota;
+      }
+      if (!descricao || descricao.length < 5) throw new ErroApi(422, "sem_descricao", "Descreva o serviço.");
+      if (!valor || valor < 1) throw new ErroApi(422, "sem_valor", "Informe o valor do serviço.");
+
       let tomador: { cpf?: string; cnpj?: string; nome: string; endereco?: Endereco | null; email?: string | null } | null = null;
-      if (e.cliente_id) {
-        const cli = await tx.selectFrom("cliente").select(["nome", "documento", "email", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.cliente_id).executeTakeFirst();
+      if (clienteId) {
+        const cli = await tx.selectFrom("cliente").select(["nome", "documento", "email", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", clienteId).executeTakeFirst();
         if (!cli) throw naoEncontrado("Cliente");
         const doc = soDigitos(cli.documento);
         if (doc.length !== 11 && doc.length !== 14) throw new ErroApi(422, "cliente_sem_documento", `Cadastre o CPF ou CNPJ de ${cli.nome}.`);
@@ -733,6 +770,10 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       } else if (e.tomador) {
         const doc = soDigitos(e.tomador.documento);
         tomador = { ...(doc.length === 14 ? { cnpj: doc } : { cpf: doc }), nome: e.tomador.nome };
+      } else if (cpfVenda && (soDigitos(cpfVenda).length === 11 || soDigitos(cpfVenda).length === 14)) {
+        // CPF na nota sem cadastro: tomador identificado só pelo documento
+        const doc = soDigitos(cpfVenda);
+        tomador = { ...(doc.length === 14 ? { cnpj: doc } : { cpf: doc }), nome: "Consumidor" };
       }
 
       const numero = cf.proximo_dps;
@@ -751,8 +792,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
           cMunEmissor: end.cMun,
           prestador: { cnpj: l.cnpj, im: cf.im, fone: l.telefone, opSimpNac: reg.opSimpNac, regApTribSN: reg.regApTribSN, regEspTrib: 0 },
           tomador,
-          servico: { cMunPrestacao: e.cmun_prestacao ?? end.cMun, cTribNac: ctribnac, cNBS: e.cnbs ?? cf.cnbs_padrao, descricao: e.descricao },
-          valor: e.valor,
+          servico: { cMunPrestacao: e.cmun_prestacao ?? end.cMun, cTribNac: ctribnac, cNBS: e.cnbs ?? cf.cnbs_padrao, descricao },
+          valor,
           aliqIssBp: reg.opSimpNac === 1 ? (cf.aliq_iss_bp ?? aliqAuto) : null,
           pTotTribSNBp: cf.ptottribsn_bp,
           tpRetISSQN: e.iss_retido ? 2 : 1,
@@ -762,7 +803,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
                 federal: (() => {
                   const [pp, pcof] = l.regime === "real" ? [165, 760] : [65, 300];
                   return {
-                    pisCofins: { cst: "01", base: e.valor, aliqPisBp: pp, aliqCofinsBp: pcof, vPis: Math.round((e.valor * pp) / 10000), vCofins: Math.round((e.valor * pcof) / 10000) },
+                    pisCofins: { cst: "01", base: valor, aliqPisBp: pp, aliqCofinsBp: pcof, vPis: Math.round((valor * pp) / 10000), vCofins: Math.round((valor * pcof) / 10000) },
                     vRetIRRF: e.retencoes?.irrf ?? null,
                     vRetCSLL: e.retencoes?.csll ?? null,
                     vRetCP: e.retencoes?.cp ?? null,
@@ -781,8 +822,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       await tx
         .insertInto("nota_fiscal")
         .values({
-          id: notaId, tenant_id: s.tenantId, loja_id: loja, venda_id: null, pedido_id: null, modelo: 0, serie: cf.serie_dps, numero, chave: null, ambiente: cf.ambiente === 1 ? 1 : 2, tp_emis: 1, status: "pendente",
-          cstat: null, motivo: null, protocolo: null, total: e.valor, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
+          id: notaId, tenant_id: s.tenantId, loja_id: loja, venda_id: e.venda_id ?? null, pedido_id: null, modelo: 0, serie: cf.serie_dps, numero, chave: null, ambiente: cf.ambiente === 1 ? 1 : 2, tp_emis: 1, status: "pendente",
+          cstat: null, motivo: null, protocolo: null, total: valor, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
         })
         .execute();
       return { notaId, xml, ambiente: (cf.ambiente === 1 ? 1 : 2) as 1 | 2, cert, idDps: dps.id };
