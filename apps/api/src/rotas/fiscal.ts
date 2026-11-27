@@ -6,6 +6,7 @@ import {
   diasParaVencer,
   digestDaNota,
   enviarEvento,
+  inutilizar,
   ErroFiscal,
   ErroNota,
   gerarDanfePdf,
@@ -1040,6 +1041,147 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       }
     }
     return c.json({ ...n, xml: undefined, tem_xml: !!n.xml, itens });
+  });
+
+  /** Carta de correção (CC-e) da NF-e autorizada: até 20, cada uma substitui a anterior. Não corrige valor, imposto, quantidade nem destinatário. */
+  rota("POST", "/v1/notas/:id/correcao", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = exigirFiscal();
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ texto: z.string().trim().min(15, "Descreva a correção com pelo menos 15 letras.").max(1000) }));
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      const n = await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      if (!n) throw naoEncontrado("Nota");
+      exigirTela(s.acesso, "notas", n.loja_id);
+      if (n.modelo !== 55) throw new ErroApi(409, "sem_cce", "Carta de correção é só da NF-e (modelo 55). NFC-e errada se cancela.");
+      if (n.status !== "autorizada" || !n.chave) throw new ErroApi(409, "nao_autorizada", "Só nota autorizada recebe carta de correção.");
+      const feitas = await tx.selectFrom("nota_evento").select("seq").where("nota_id", "=", id).where("tipo", "=", "carta_correcao").where("protocolo", "is not", null).execute();
+      const seq = feitas.reduce((m, x) => Math.max(m, x.seq), 0) + 1;
+      if (seq > 20) throw new ErroApi(409, "limite_cce", "Esta nota já tem 20 cartas de correção (o limite da SEFAZ).");
+      const l = await tx.selectFrom("loja").select(["cnpj", "endereco_json"]).where("id", "=", n.loja_id).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, n.loja_id);
+      if (!cf?.certificado_cifrado || !cf.senha_cifrada || !l?.cnpj) throw new ErroApi(422, "sem_certificado", "Envie o certificado digital da loja.");
+      const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
+      return { n, cert, seq, cnpj: l.cnpj, uf: (JSON.parse(l.endereco_json ?? "{}") as Endereco).uf ?? "GO" };
+    });
+    const amb = prep.n.ambiente === 1 ? 1 : 2;
+    const r = await enviarEvento(
+      { uf: prep.uf, ambiente: amb, cert: prep.cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) },
+      { tipo: "carta_correcao", ambiente: amb, cnpj: prep.cnpj, chave: prep.n.chave!, dhEvento: dhBrasilia(a.agora()), seq: prep.seq, texto: e.texto },
+      prep.n.numero,
+    );
+    await a.emTenant(s.tenantId, async (tx) => {
+      await tx
+        .insertInto("nota_evento")
+        .values({ id: uuidv7(), tenant_id: s.tenantId, nota_id: id, tipo: "carta_correcao", seq: prep.seq, cstat: r.cStat, motivo: r.xMotivo, protocolo: r.aceito ? r.protocolo : null, texto: e.texto, xml: r.procEvento, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() })
+        .execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "notas", acao: "carta_correcao", entidade: "nota_fiscal", entidadeId: id, depois: { seq: prep.seq, cstat: r.cStat } });
+    });
+    if (!r.aceito) throw new ErroApi(422, "cce_recusada", `A SEFAZ recusou a carta de correção: ${r.xMotivo ?? r.cStat}`);
+    return c.json({ ok: true, seq: prep.seq, protocolo: r.protocolo });
+  });
+
+  /** Inutiliza uma faixa de números que nunca vai virar nota (pulo de numeração, nota rejeitada que não será reenviada). */
+  rota("POST", "/v1/fiscal/inutilizacoes", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = exigirFiscal();
+    const e = await corpo(
+      c,
+      z
+        .object({
+          loja: z.uuid().optional(),
+          modelo: z.union([z.literal(55), z.literal(65)]),
+          serie: z.number().int().min(0).max(999),
+          inicio: z.number().int().min(1).max(999_999_999),
+          fim: z.number().int().min(1).max(999_999_999),
+          justificativa: z.string().trim().min(15, "Explique o motivo com pelo menos 15 letras.").max(255),
+        })
+        .refine((x) => x.fim >= x.inicio, { message: "O número final não pode ser menor que o inicial.", path: ["fim"] })
+        .refine((x) => x.fim - x.inicio < 10_000, { message: "Faixa grande demais: confira os números.", path: ["fim"] }),
+    );
+    const loja = lojaDe(s, e.loja, "notas");
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      // número que já virou nota válida não se inutiliza
+      const usada = await tx
+        .selectFrom("nota_fiscal")
+        .select(["numero", "status"])
+        .where("tenant_id", "=", s.tenantId)
+        .where("loja_id", "=", loja)
+        .where("modelo", "=", e.modelo)
+        .where("serie", "=", e.serie)
+        .where("numero", ">=", e.inicio)
+        .where("numero", "<=", e.fim)
+        .where("status", "in", ["autorizada", "cancelada", "denegada", "contingencia"])
+        .executeTakeFirst();
+      if (usada) throw new ErroApi(409, "numero_usado", `O número ${usada.numero} já é uma nota ${usada.status}: não pode ser inutilizado.`);
+      const l = await tx.selectFrom("loja").select(["cnpj", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, loja);
+      if (!cf?.certificado_cifrado || !cf.senha_cifrada || !l?.cnpj) throw new ErroApi(422, "sem_certificado", "Envie o certificado digital da loja.");
+      const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
+      return { cert, cnpj: l.cnpj, uf: (JSON.parse(l.endereco_json ?? "{}") as Endereco).uf ?? "GO", ambiente: (cf.ambiente === 1 ? 1 : 2) as 1 | 2, cf };
+    });
+    const ano = Number(dhBrasilia(a.agora()).slice(0, 4));
+    let r;
+    try {
+      r = await inutilizar(
+        { uf: prep.uf, ambiente: prep.ambiente, cert: prep.cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) },
+        { ambiente: prep.ambiente, uf: prep.uf, cnpj: prep.cnpj, ano, modelo: e.modelo, serie: e.serie, inicio: e.inicio, fim: e.fim, justificativa: e.justificativa },
+      );
+    } catch (err) {
+      throw new ErroApi(503, "sefaz_indisponivel", `A SEFAZ não respondeu (${err instanceof Error ? err.message : "erro"}). Tente de novo.`);
+    }
+    const id = uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ctl = a.controle();
+      await tx
+        .insertInto("inutilizacao")
+        .values({ id, tenant_id: s.tenantId, loja_id: loja, modelo: e.modelo, serie: e.serie, inicio: e.inicio, fim: e.fim, ano, justificativa: e.justificativa, status: r.aceito ? "homologada" : "rejeitada", cstat: r.cStat, motivo: r.xMotivo, protocolo: r.protocolo, xml: r.procInut, usuario_id: s.usuarioId, momento: a.agora(), ...ctl })
+        .execute();
+      if (r.aceito) {
+        // tentativas rejeitadas/pendentes nessa faixa deixam de ser reenviadas
+        await tx
+          .updateTable("nota_fiscal")
+          .set({ status: "inutilizada", atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc })
+          .where("tenant_id", "=", s.tenantId)
+          .where("loja_id", "=", loja)
+          .where("modelo", "=", e.modelo)
+          .where("serie", "=", e.serie)
+          .where("numero", ">=", e.inicio)
+          .where("numero", "<=", e.fim)
+          .where("status", "in", ["rejeitada", "pendente"])
+          .execute();
+        // faixa que alcança o próximo número: a numeração pula para depois dela
+        const nfce = e.modelo === 65;
+        const proximo = nfce ? prep.cf.proximo_nfce : prep.cf.proximo_nfe;
+        const serieAtual = nfce ? prep.cf.serie_nfce : prep.cf.serie_nfe;
+        if (serieAtual === e.serie && proximo >= e.inicio && proximo <= e.fim)
+          await tx
+            .updateTable("config_fiscal")
+            .set({ ...(nfce ? { proximo_nfce: e.fim + 1 } : { proximo_nfe: e.fim + 1 }), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc })
+            .where("id", "=", prep.cf.id)
+            .execute();
+      }
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "notas", acao: "inutilizar", entidade: "inutilizacao", entidadeId: id, depois: { modelo: e.modelo, serie: e.serie, inicio: e.inicio, fim: e.fim, cstat: r.cStat } });
+    });
+    if (!r.aceito) throw new ErroApi(422, "inutilizacao_recusada", `A SEFAZ recusou: ${r.xMotivo ?? r.cStat}`);
+    return c.json({ id, status: "homologada", protocolo: r.protocolo }, 201);
+  });
+
+  rota("GET", "/v1/fiscal/inutilizacoes", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"), "notas");
+    return c.json(
+      await a.emTenant(s.tenantId, (tx) =>
+        tx
+          .selectFrom("inutilizacao")
+          .select(["id", "modelo", "serie", "inicio", "fim", "ano", "justificativa", "status", "cstat", "motivo", "protocolo", "momento"])
+          .where("tenant_id", "=", s.tenantId)
+          .where("loja_id", "=", loja)
+          .orderBy("momento", "desc")
+          .limit(100)
+          .execute(),
+      ),
+    );
   });
 
   rota("POST", "/v1/notas/:id/cancelar", { tela: "notas" }, async (c) => {

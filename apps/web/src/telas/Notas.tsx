@@ -8,6 +8,7 @@ import { CampoDinheiro, reais } from "../ui/numeros";
 import { Abas, PainelLateral } from "../ui/painel";
 import { useContextoIa } from "../ia/contexto";
 import { PerguntaCampo } from "../ia/GavetaIa";
+import { PainelInutilizacao } from "./Inutilizacao";
 import { ComprasRecebidas, FormDevolucao, type ItemDevolvivel } from "./Devolucao";
 
 const ABAS = [
@@ -94,6 +95,7 @@ export const SITUACAO: Record<string, { nome: string; tom: "neutro" | "marca" | 
   rejeitada: { nome: "Rejeitada", tom: "alerta" },
   denegada: { nome: "Denegada", tom: "alerta" },
   cancelada: { nome: "Cancelada", tom: "alerta" },
+  inutilizada: { nome: "Inutilizada", tom: "neutro" },
 };
 
 /** Nome do documento pelo modelo (0 = NFS-e Nacional). */
@@ -150,7 +152,7 @@ interface NotaDetalhe extends NotaLista {
   itens?: ItemDevolvivel[];
   finalidade: number;
   ref_chave: string | null;
-  eventos: { id: string; tipo: string; cstat: string | null; motivo: string | null; protocolo: string | null; texto: string | null; momento: number }[];
+  eventos: { id: string; tipo: string; seq: number; cstat: string | null; motivo: string | null; protocolo: string | null; texto: string | null; momento: number }[];
 }
 
 const FILTROS = [
@@ -169,6 +171,9 @@ export function Notas() {
   const det = useQuery({ queryKey: ["nota", aberta], queryFn: () => api<NotaDetalhe>("GET", `/v1/notas/${aberta}`), enabled: !!aberta });
   const [cancelando, setCancelando] = useState(false);
   const [devolvendo, setDevolvendo] = useState(false);
+  const [corrigindo, setCorrigindo] = useState(false);
+  const [inutilizando, setInutilizando] = useState(false);
+  const cfgNum = useQuery({ queryKey: ["fiscal-config"], queryFn: () => api<{ serie_nfce: number; serie_nfe: number }>("GET", "/v1/fiscal/config"), enabled: inutilizando });
   const [servico, setServico] = useState<{ documento: string; nome: string; descricao: string; valor: number | null; ctribnac: string; issRetido?: boolean; irrf?: number | null; csll?: number | null } | null>(null);
   const [paramIss, setParamIss] = useState<string | null>(null);
   const consultarIss = async () => {
@@ -200,6 +205,16 @@ export function Notas() {
   });
   const [motivo, setMotivo] = useState("");
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const corrigir = useMutation({
+    mutationFn: () => api<{ seq: number }>("POST", `/v1/notas/${aberta}/correcao`, { texto: motivo }),
+    onSuccess: (r) => {
+      setCorrigindo(false);
+      setMotivo("");
+      setMsg({ tipo: "ok", texto: `Carta de correção nº ${r.seq} registrada na SEFAZ.` });
+      void qc.invalidateQueries({ queryKey: ["nota", aberta] });
+    },
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível registrar a correção." }),
+  });
   const cancelar = useMutation({
     mutationFn: () => api("POST", `/v1/notas/${aberta}/cancelar`, { motivo }),
     onSuccess: () => {
@@ -230,7 +245,16 @@ export function Notas() {
 
   return (
     <>
-      <Titulo titulo="Notas fiscais" descricao="NFC-e, NF-e e NFS-e: situação, XML, devolução e cancelamento." acao={<Botao onClick={() => (setMsg(null), setServico({ documento: "", nome: "", descricao: "", valor: null, ctribnac: "" }))}>Emitir NFS-e</Botao>} />
+      <Titulo titulo="Notas fiscais" descricao="NFC-e, NF-e e NFS-e: situação, XML, devolução e cancelamento." acao={
+          <div className="flex flex-wrap gap-2">
+            <Botao variante="secundario" onClick={() => setInutilizando(true)}>
+              Inutilizar numeração
+            </Botao>
+            <Botao onClick={() => (setMsg(null), setServico({ documento: "", nome: "", descricao: "", valor: null, ctribnac: "" }))}>Emitir NFS-e</Botao>
+          </div>
+        }
+      />
+      <PainelInutilizacao aberto={inutilizando} aoFechar={() => setInutilizando(false)} serieNfce={cfgNum.data?.serie_nfce ?? 1} serieNfe={cfgNum.data?.serie_nfe ?? 1} />
       <Abas abas={ABAS} atual="/notas" />
       <div className="mb-6 flex flex-wrap gap-2">
         {FILTROS.map(([v, nome]) => (
@@ -328,11 +352,16 @@ export function Notas() {
         titulo={n ? `${nomeModelo(n.modelo)} nº ${n.numero}` : "Nota"}
         aoFechar={() => setAberta(null)}
         rodape={
-          n && !cancelando && !devolvendo ? (
+          n && !cancelando && !devolvendo && !corrigindo ? (
             <>
               {n.status === "autorizada" && n.finalidade !== 4 && (
                 <Botao variante="secundario" onClick={() => (setMsg(null), setMotivo(""), setDevolvendo(true))}>
                   Devolução
+                </Botao>
+              )}
+              {n.status === "autorizada" && n.modelo === 55 && (
+                <Botao variante="secundario" onClick={() => (setMsg(null), setMotivo(""), setCorrigindo(true))}>
+                  Carta de correção
                 </Botao>
               )}
               {n.tem_xml && (n.modelo === 55 || (n.modelo === 0 && n.status !== "rejeitada" && n.status !== "pendente")) && (
@@ -383,7 +412,9 @@ export function Notas() {
                 <div className="text-sm font-medium">Eventos</div>
                 {n.eventos.map((e) => (
                   <div key={e.id} className="rounded-xl border border-zinc-200 px-4 py-3 text-sm">
-                    <div className="font-medium">{e.tipo === "cancelamento" ? "Cancelamento" : "Carta de correção"} · {e.cstat}</div>
+                    <div className="font-medium">
+                      {e.tipo === "cancelamento" ? `Cancelamento · ${e.cstat}` : `Carta de correção nº ${e.seq} · ${e.protocolo ? `protocolo ${e.protocolo}` : `recusada (${e.cstat})`}`}
+                    </div>
                     <div className="text-zinc-500">{e.texto}</div>
                   </div>
                 ))}
@@ -402,6 +433,28 @@ export function Notas() {
                   setMsg(r.status === "autorizada" ? { tipo: "ok", texto: "Nota de devolução autorizada. O estoque voltou." } : { tipo: "erro", texto: r.motivo ?? "A devolução ficou pendente." });
                 }}
               />
+            )}
+            {corrigindo && (
+              <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
+                <p className="text-sm text-zinc-600">A carta corrige texto da nota (endereço, transporte, observação, CFOP de natureza). Não corrige valor, imposto, quantidade, quem comprou nem a data: para isso, cancele e emita de novo. A última carta vale no lugar das anteriores.</p>
+                <div className="flex flex-col gap-2">
+                  <label htmlFor="texto-cce" className="text-sm font-medium text-zinc-800">
+                    O que está errado e como fica
+                  </label>
+                  <textarea id="texto-cce" rows={4} value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+                  <div className="flex items-center gap-2 text-sm text-zinc-500">
+                    Na dúvida se dá para corrigir? <PerguntaCampo pergunta="O que posso e o que não posso corrigir com carta de correção na NF-e?" />
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Botao carregando={corrigir.isPending} disabled={motivo.trim().length < 15} onClick={() => corrigir.mutate()}>
+                    Enviar carta de correção
+                  </Botao>
+                  <Botao variante="fantasma" onClick={() => setCorrigindo(false)}>
+                    Voltar
+                  </Botao>
+                </div>
+              </div>
             )}
             {cancelando && (
               <div className="flex flex-col gap-4 rounded-2xl border border-red-200 bg-red-50/50 p-4">

@@ -25,6 +25,7 @@ function sefazFalsa() {
   const t: Transporte = async (_url, soap) => {
     if (f.fora) throw new Error("timeout");
     f.recebidos.push(soap);
+    if (soap.includes("<inutNFe")) return `<Envelope><retInutNFe versao="4.00"><infInut><cStat>${f.cStat === "100" ? "102" : f.cStat}</cStat><xMotivo>Inutilizacao de numero homologado</xMotivo><nProt>152260000000999</nProt></infInut></retInutNFe></Envelope>`;
     if (soap.includes("<envEvento")) return `<Envelope><retEnvEvento><cStat>128</cStat><retEvento versao="1.00"><infEvento><cStat>135</cStat><xMotivo>Evento registrado</xMotivo><nProt>152260000000777</nProt></infEvento></retEvento></retEnvEvento></Envelope>`;
     const chave = /Id="NFe(\d{44})"/.exec(soap)![1];
     if (f.cStat !== "100") return `<Envelope><retEnviNFe><cStat>104</cStat><protNFe versao="4.00"><infProt><chNFe>${chave}</chNFe><cStat>${f.cStat}</cStat><xMotivo>Rejeicao: teste</xMotivo></infProt></protNFe></retEnviNFe></Envelope>`;
@@ -433,6 +434,33 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(l[0]).toMatchObject({ numero: "77", prestador_nome: "Contabilidade Silva", valor: 35000, papel: "tomada", cancelada: true });
       expect((await req("POST", "/v1/nfse/recebidas/sincronizar", {})).json).toEqual({ novos: 0, ultimo_nsu: 2 });
       expect(dfeUrls.at(-1)).toContain("/DFe/2?");
+    });
+
+    it("carta de correção só na NF-e autorizada, com sequência", async () => {
+      const notas = (await req("GET", "/v1/notas")).json as { id: string; modelo: number; status: string }[];
+      const nfe = notas.find((x) => x.modelo === 55 && x.status === "autorizada")!;
+      const nfce = notas.find((x) => x.modelo === 65 && x.status === "autorizada")!;
+      expect((await req("POST", `/v1/notas/${nfce.id}/correcao`, { texto: "Corrigir o endereco de entrega do cliente" })).json.erro).toBe("sem_cce");
+      expect((await req("POST", `/v1/notas/${nfe.id}/correcao`, { texto: "curto" })).status).toBe(422);
+      const r1 = await req("POST", `/v1/notas/${nfe.id}/correcao`, { texto: "Corrigir o endereco de entrega do cliente" });
+      expect(r1.json, JSON.stringify(r1.json)).toMatchObject({ ok: true, seq: 1 });
+      expect(sefaz.f.recebidos.at(-1)!).toContain("<tpEvento>110110</tpEvento><nSeqEvento>1</nSeqEvento>");
+      expect(sefaz.f.recebidos.at(-1)!).toContain("<xCorrecao>Corrigir o endereco de entrega do cliente</xCorrecao>");
+      expect((await req("POST", `/v1/notas/${nfe.id}/correcao`, { texto: "Corrigir tambem a placa do veiculo" })).json.seq).toBe(2);
+      expect((await req("GET", `/v1/notas/${nfe.id}`)).json.eventos.filter((x: { tipo: string }) => x.tipo === "carta_correcao")).toHaveLength(2);
+    });
+
+    it("inutiliza faixa de numeração: recusa número já usado, marca rejeitada e pula a numeração", async () => {
+      const cfg = (await req("GET", "/v1/fiscal/config")).json;
+      expect((await req("POST", "/v1/fiscal/inutilizacoes", { modelo: 65, serie: cfg.serie_nfce, inicio: 1, fim: 1, justificativa: "Numero pulado por falha do sistema" })).json.erro).toBe("numero_usado");
+      const p = cfg.proximo_nfce;
+      const r = await req("POST", "/v1/fiscal/inutilizacoes", { modelo: 65, serie: cfg.serie_nfce, inicio: p, fim: p + 2, justificativa: "Numeracao pulada por falha do sistema" });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      expect(sefaz.f.recebidos.at(-1)!).toContain(`<xServ>INUTILIZAR</xServ><cUF>52</cUF>`);
+      expect(sefaz.f.recebidos.at(-1)!).toContain(`<nNFIni>${p}</nNFIni><nNFFin>${p + 2}</nNFFin>`);
+      expect((await req("GET", "/v1/fiscal/config")).json.proximo_nfce).toBe(p + 3);
+      expect((await req("GET", "/v1/fiscal/inutilizacoes")).json[0]).toMatchObject({ modelo: 65, inicio: p, fim: p + 2, status: "homologada", protocolo: "152260000000999" });
+      expect((await req("POST", "/v1/fiscal/inutilizacoes", { modelo: 65, serie: 1, inicio: 9, fim: 3, justificativa: "Numeracao pulada por falha do sistema" })).status).toBe(422);
     });
 
     it("cancela a nota autorizada", async () => {

@@ -343,6 +343,17 @@ export const ESQUEMA = {
     },
     indices: [["nota_id"]],
   },
+  inutilizacao: {
+    // faixa de numeração de NF-e/NFC-e inutilizada na SEFAZ (nota que nunca vai existir)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, modelo: c.inteiro, serie: c.inteiro, inicio: c.inteiro, fim: c.inteiro, ano: c.inteiro,
+      justificativa: c.texto, status: c.texto, cstat: c.textoNulo, motivo: c.textoNulo, protocolo: c.textoNulo, xml: c.textoNulo,
+      usuario_id: c.uuid, momento: c.momento,
+    },
+    indices: [["tenant_id", "loja_id", "momento"]],
+  },
   nfse_recebida: {
     // documentos da distribuição do ADN em que a empresa aparece (NFS-e tomada, eventos); só na nuvem
     porTenant: true,

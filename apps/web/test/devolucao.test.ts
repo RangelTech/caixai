@@ -28,3 +28,11 @@ describe("devolução: escolha de itens", () => {
     expect(itensParaDevolver(itens, { 1: "0", 2: "0" }).erro).toMatch(/pelo menos um/);
   });
 });
+
+describe("inutilização", () => {
+  it("texto da faixa", async () => {
+    const { faixaTexto } = await import("../src/telas/Inutilizacao");
+    expect(faixaTexto(12, 12)).toBe("nº 12");
+    expect(faixaTexto(12, 15)).toBe("nº 12 a 15");
+  });
+});

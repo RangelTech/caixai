@@ -107,6 +107,12 @@ try:
     js("[...document.querySelectorAll('main button')].find(b=>b.textContent.includes('Venda nº'))?.click()"); time.sleep(2.5); foto("venda_mista")
     checar(bool(js("[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Emitir NFS-e'))")), "venda mista mostra Emitir NFS-e")
     checar(bool(js("[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Emitir NFC-e'))")), "venda mista mostra Emitir NFC-e")
+    cdp("Page.navigate", url=B + "/?qa=4#/notas"); time.sleep(3.5)
+    checar(clicar("Inutilizar numeração"), "botão Inutilizar numeração")
+    time.sleep(1.5)
+    js("""(()=>{const set=(el,v)=>{const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;s.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}))};
+      const c=[...document.querySelectorAll('aside input, [role=dialog] input')];set(c[1],'15');set(c[2],'17');set(c[3],'Numeracao pulada por queda de energia');})()""")
+    time.sleep(1); foto("inutilizar")
     ws.close()
 finally:
     if edge:
