@@ -172,6 +172,10 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     const peds = (await req("GET", "/v1/pedidos")).json;
     expect(peds).toHaveLength(1);
     expect(peds[0]).toMatchObject({ numero: 1, total: 1398, status: "aberto" });
+    // com entrega: entra no quadro do delivery e o cliente recebe o link de acompanhamento
+    const quadro = (await req("GET", "/v1/delivery")).json;
+    expect(quadro).toHaveLength(1);
+    expect(quadro[0]).toMatchObject({ numero: 1, coluna: "novo", nome: "Maria" });
     await aviso(msg("quanto eu devo?"));
     expect(gw.estado.enviados.at(-1)!.text).toBe("Você tem R$ 50,00 em aberto.");
     // número de outra pessoa não vê o crediário da Maria

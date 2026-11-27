@@ -497,6 +497,38 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, os_id: c.uuid, criado_em: c.momento },
     unicos: [["token"]],
   },
+  entregador: {
+    // comissão: fixa (centavos por entrega) ou percentual (pontos-base sobre a taxa de entrega)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, telefone: c.textoNulo, comissao_tipo: c.texto, comissao_valor: c.inteiro, ativo: c.sim },
+    indices: [["tenant_id", "loja_id"]],
+  },
+  bairro_taxa: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, bairro: c.texto, chave: c.texto, taxa: c.inteiro, ativo: c.sim },
+    unicos: [["tenant_id", "loja_id", "chave"]],
+  },
+  entrega: {
+    // o lado logístico do pedido com entrega: aguardando -> em_rota -> entregue | cancelada
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, pedido_id: c.uuid, nome: c.textoNulo, telefone: c.textoNulo, bairro: c.textoNulo,
+      forma_prevista: c.textoNulo, troco_para: c.inteiroNulo, entregador_id: c.uuidNulo, status: c.texto, token: c.texto,
+      saiu_em: c.momentoNulo, entregue_em: c.momentoNulo, momento: c.momento,
+    },
+    unicos: [["pedido_id"], ["token"]],
+    indices: [["tenant_id", "loja_id", "status"]],
+  },
+  entrega_indice: {
+    // sem RLS: a página pública de acompanhamento acha a empresa pelo token
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, entrega_id: c.uuid, criado_em: c.momento },
+    unicos: [["token"]],
+  },
   canal: {
     // WhatsApp/Instagram pelo gateway de canais da casa (rt-canais); IA desligada até o dono ligar
     porTenant: true,

@@ -19,6 +19,7 @@ import { registrarRelatorios } from "./rotas/relatorios.js";
 import { registrarPagamentos, type OpcoesPagamentos } from "./rotas/pagamentos.js";
 import { registrarBalanca } from "./rotas/balanca.js";
 import { registrarCanais, type OpcoesCanais } from "./rotas/canais.js";
+import { registrarDelivery } from "./rotas/delivery.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
@@ -598,6 +599,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id
   registrarReceber(ctx);
   const comercial = registrarComercial(ctx);
+  registrarDelivery(ctx, comercial);
   registrarFood(ctx);
   registrarOs(ctx);
   registrarRelatorios(ctx);

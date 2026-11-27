@@ -259,44 +259,58 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     return c.json({ id, status: e.para });
   });
 
-  /** Faturar = gerar a venda com os preços do pedido (mesmas regras do caixa); dinheiro exige caixa aberto. */
+  const EntradaFaturar = z.object({
+    pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.min(1), detalhe: z.string().max(100).optional() })).min(1).max(10),
+    crediario: z.object({ parcelas: z.number().int().min(1).max(24), primeiro_vencimento: z.string(), intervalo: z.union([z.literal("mensal"), z.number().int().min(1).max(90)]).default("mensal") }).optional(),
+    cpf_nota: z.string().optional(),
+  });
+
+  /** Produto de serviço da taxa de entrega (criado na primeira entrega cobrada). */
+  async function produtoTaxaEntrega(tx: Tx, tenantId: string) {
+    const ja = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "controla_estoque"]).where("tenant_id", "=", tenantId).where("codigo", "=", "TAXA-ENTREGA").where("apagado_em", "is", null).executeTakeFirst();
+    if (ja) return ja;
+    const id = uuidv7();
+    await tx
+      .insertInto("produto")
+      .values({ id, tenant_id: tenantId, codigo: "TAXA-ENTREGA", descricao: "Taxa de entrega", tipo: "servico", unidade: "UN", por_peso: 0, preco: 0, custo: null, controla_estoque: 0, estoque_minimo: null, categoria_id: null, ncm: null, cest: null, modelo_tributario_id: null, ativo: 1, busca: "taxa de entrega", setor: null, ...a.controle() })
+      .execute();
+    return { id, codigo: "TAXA-ENTREGA", descricao: "Taxa de entrega", unidade: "UN", controla_estoque: 0 };
+  }
+
+  /** Faturar = gerar a venda com os preços do pedido (mesmas regras do caixa) e a taxa de entrega; dinheiro exige caixa aberto. */
+  async function faturarPedido(tx: Tx, s: Sessao, id: string, e: z.infer<typeof EntradaFaturar>) {
+    const p = await tx.selectFrom("pedido").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+    if (!p) throw naoEncontrado("Pedido");
+    exigirTela(s.acesso, "pedidos", p.loja_id);
+    if (!transicaoValida(p.status, "faturado")) throw new ErroApi(409, "transicao_invalida", "Este pedido não pode ser faturado.");
+    const itens = await tx.selectFrom("pedido_item as i").innerJoin("produto as pr", "pr.id", "i.produto_id").select(["i.produto_id", "i.codigo", "i.descricao", "i.unidade", "i.quantidade", "i.preco_unitario", "i.desconto", "i.total", "pr.controla_estoque"]).where("i.tenant_id", "=", s.tenantId).where("i.pedido_id", "=", id).orderBy("i.ordem").execute();
+    const terminal = terminalLocal();
+    const sessao = await sessaoAberta(tx, s.tenantId, s.usuarioId, p.loja_id, terminal);
+    if (!sessao && e.pagamentos.some((x) => x.forma === "dinheiro")) throw new ErroApi(409, "caixa_fechado", "Para receber em dinheiro, abra o caixa.");
+    // preço e desconto do pedido (congelados); o desconto já foi autorizado quando o pedido foi feito
+    const entrada: (ItemEntrada & { produto: { id: string; codigo: string; descricao: string; unidade: string; controla_estoque: number } })[] = itens.map((i) => ({
+      produto: { id: i.produto_id, codigo: i.codigo, descricao: i.descricao, unidade: i.unidade, controla_estoque: i.controla_estoque },
+      precoUnitario: i.preco_unitario,
+      quantidade: i.quantidade,
+      desconto: i.desconto,
+    }));
+    if (p.entrega === 1 && p.taxa_entrega > 0) entrada.push({ produto: await produtoTaxaEntrega(tx, s.tenantId), precoUnitario: p.taxa_entrega, quantidade: 1000, desconto: 0 });
+    const vendaId = uuidv7();
+    const venda = await gravarVenda(a, tx, {
+      tenantId: s.tenantId, usuarioId: s.usuarioId, loja: p.loja_id, terminal, sessaoId: sessao?.id ?? null, id: vendaId, itens: entrada, desconto: 0,
+      pagamentos: e.pagamentos, clienteId: p.cliente_id, cpfNota: e.cpf_nota?.replace(/\D/g, "") || null, crediario: e.crediario, origem: { tipo: "pedido", id },
+    });
+    const ctl = a.controle();
+    await tx.updateTable("pedido").set({ status: "faturado", venda_id: vendaId, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+    await historico(tx, s.tenantId, id, p.status, "faturado", s.usuarioId);
+    return venda;
+  }
+
   rota("POST", "/v1/pedidos/:id/faturar", { tela: "pedidos" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(
-      c,
-      z.object({
-        pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.min(1), detalhe: z.string().max(100).optional() })).min(1).max(10),
-        crediario: z.object({ parcelas: z.number().int().min(1).max(24), primeiro_vencimento: z.string(), intervalo: z.union([z.literal("mensal"), z.number().int().min(1).max(90)]).default("mensal") }).optional(),
-        cpf_nota: z.string().optional(),
-      }),
-    );
-    const r = await a.emTenant(s.tenantId, async (tx) => {
-      const p = await tx.selectFrom("pedido").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
-      if (!p) throw naoEncontrado("Pedido");
-      exigirTela(s.acesso, "pedidos", p.loja_id);
-      if (!transicaoValida(p.status, "faturado")) throw new ErroApi(409, "transicao_invalida", "Este pedido não pode ser faturado.");
-      const itens = await tx.selectFrom("pedido_item as i").innerJoin("produto as pr", "pr.id", "i.produto_id").select(["i.produto_id", "i.codigo", "i.descricao", "i.unidade", "i.quantidade", "i.preco_unitario", "i.desconto", "i.total", "pr.controla_estoque"]).where("i.tenant_id", "=", s.tenantId).where("i.pedido_id", "=", id).orderBy("i.ordem").execute();
-      const terminal = terminalLocal();
-      const sessao = await sessaoAberta(tx, s.tenantId, s.usuarioId, p.loja_id, terminal);
-      if (!sessao && e.pagamentos.some((x) => x.forma === "dinheiro")) throw new ErroApi(409, "caixa_fechado", "Para receber em dinheiro, abra o caixa.");
-      // preço e desconto do pedido (congelados); o desconto já foi autorizado quando o pedido foi feito
-      const entrada: (ItemEntrada & { produto: { id: string; codigo: string; descricao: string; unidade: string; controla_estoque: number } })[] = itens.map((i) => ({
-        produto: { id: i.produto_id, codigo: i.codigo, descricao: i.descricao, unidade: i.unidade, controla_estoque: i.controla_estoque },
-        precoUnitario: i.preco_unitario,
-        quantidade: i.quantidade,
-        desconto: i.desconto,
-      }));
-      const vendaId = uuidv7();
-      const venda = await gravarVenda(a, tx, {
-        tenantId: s.tenantId, usuarioId: s.usuarioId, loja: p.loja_id, terminal, sessaoId: sessao?.id ?? null, id: vendaId, itens: entrada, desconto: 0,
-        pagamentos: e.pagamentos, clienteId: p.cliente_id, cpfNota: e.cpf_nota?.replace(/\D/g, "") || null, crediario: e.crediario, origem: { tipo: "pedido", id },
-      });
-      const ctl = a.controle();
-      await tx.updateTable("pedido").set({ status: "faturado", venda_id: vendaId, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
-      await historico(tx, s.tenantId, id, p.status, "faturado", s.usuarioId);
-      return venda;
-    });
+    const e = await corpo(c, EntradaFaturar);
+    const r = await a.emTenant(s.tenantId, (tx) => faturarPedido(tx, s, id, e));
     return c.json(r, 201);
   });
 
@@ -310,14 +324,16 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
   });
 
   return {
+    faturarPedido,
+    historico,
     /** Pedido anotado fora da tela (atendente do WhatsApp/Instagram): entra como "aberto" para a loja confirmar. */
-    async criarPedidoCanal(tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null }) {
+    async criarPedidoCanal(tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number }) {
       const { entrada, totais } = await precificar(tx, o.tenantId, o.itens, 0);
       const id = uuidv7();
       const numero = await proximoNumero(tx, "pedido", o.tenantId, o.loja);
       await tx
         .insertInto("pedido")
-        .values({ id, tenant_id: o.tenantId, loja_id: o.loja, numero, orcamento_id: null, cliente_id: o.clienteId, vendedor_id: o.usuarioId, status: "aberto", entrega: o.entrega ? 1 : 0, endereco: o.endereco, taxa_entrega: 0, subtotal: totais.subtotal, desconto: totais.descontoTotal, total: totais.total, observacao: o.observacao.slice(0, 500), previsto_para: null, venda_id: null, momento: a.agora(), ...a.controle() })
+        .values({ id, tenant_id: o.tenantId, loja_id: o.loja, numero, orcamento_id: null, cliente_id: o.clienteId, vendedor_id: o.usuarioId, status: "aberto", entrega: o.entrega ? 1 : 0, endereco: o.endereco, taxa_entrega: o.entrega ? (o.taxaEntrega ?? 0) : 0, subtotal: totais.subtotal, desconto: totais.descontoTotal, total: totais.total, observacao: o.observacao.slice(0, 500), previsto_para: null, venda_id: null, momento: a.agora(), ...a.controle() })
         .execute();
       await gravarItens(tx, "pedido_item", "pedido_id", id, o.tenantId, entrada, totais);
       await historico(tx, o.tenantId, id, null, "aberto", o.usuarioId);

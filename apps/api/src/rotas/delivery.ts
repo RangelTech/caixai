@@ -1,0 +1,336 @@
+/**
+ * Delivery (spec 67 §21.3): pedido com entrega do balcão, telefone, WhatsApp ou cardápio; taxa por bairro; quadro por etapa;
+ * entregador do dia; rota agrupada por bairro com o mapa; acerto do dia com a comissão; página pública de acompanhamento.
+ * O pedido continua sendo o pedido (mesmos itens, estoque e faturamento); a entrega guarda só a parte da logística.
+ */
+import { exigirTela, hojeEm, textoBusca, uuidv7, type Forma } from "@caixai/core";
+import type { Tx } from "@caixai/db";
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import type { Contexto, Sessao } from "../contexto.js";
+import { ErroApi, naoEncontrado } from "../erros.js";
+import { auditar } from "../servicos/empresa.js";
+import { cardapio } from "./food.js";
+
+const FORMAS_ENTREGA = ["dinheiro", "pix", "cartao_debito", "cartao_credito", "pago"] as const;
+
+/** Comissão do entregador por uma entrega: fixa (centavos) ou percentual (pontos-base) da taxa. */
+export function comissaoEntrega(taxa: number, tipo: string, valor: number): number {
+  return tipo === "percentual" ? Math.round((taxa * valor) / 10000) : valor;
+}
+
+/** Rota sugerida: agrupa por bairro (o bairro com mais entregas sai primeiro) e monta o link de mapa (sem chave paga). */
+export function sugerirRota<T extends { bairro: string | null; endereco: string | null }>(entregas: T[], origem: string | null): { grupos: { bairro: string; entregas: T[] }[]; mapa: string | null } {
+  const por = new Map<string, T[]>();
+  for (const e of entregas) {
+    const b = (e.bairro ?? "").trim() || "Sem bairro";
+    por.set(b, [...(por.get(b) ?? []), e]);
+  }
+  const grupos = [...por.entries()].map(([bairro, es]) => ({ bairro, entregas: es })).sort((x, y) => y.entregas.length - x.entregas.length || x.bairro.localeCompare(y.bairro, "pt-BR"));
+  const paradas = grupos.flatMap((g) => g.entregas.map((e) => [e.endereco, g.bairro !== "Sem bairro" ? g.bairro : null].filter(Boolean).join(", "))).filter(Boolean);
+  if (!paradas.length) return { grupos, mapa: null };
+  const destino = paradas.at(-1)!;
+  const meio = paradas.slice(0, -1).slice(0, 9);
+  const q = new URLSearchParams({ api: "1", travelmode: "driving", destination: destino, ...(origem ? { origin: origem } : {}), ...(meio.length ? { waypoints: meio.join("|") } : {}) });
+  return { grupos, mapa: `https://www.google.com/maps/dir/?${q.toString()}` };
+}
+
+export interface DependenciasDelivery {
+  criarPedidoCanal: (
+    tx: Tx,
+    o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number },
+  ) => Promise<{ id: string; numero: number; total: number }>;
+  faturarPedido: (tx: Tx, s: Sessao, id: string, e: { pagamentos: { forma: Forma; valor: number }[] }) => Promise<unknown>;
+  historico: (tx: Tx, tenantId: string, pedidoId: string, de: string | null, para: string, usuarioId: string) => Promise<void>;
+}
+
+export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: DependenciasDelivery) {
+  const lojaDe = (s: Sessao, pedida: string | undefined) => {
+    const l = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
+    if (!l) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
+    exigirTela(s.acesso, "delivery", l);
+    return l;
+  };
+  const hoje = () => hojeEm("America/Sao_Paulo", a.agora());
+  const inicioDoDia = (dia: string) => Date.parse(`${dia}T03:00:00Z`); // meia-noite de Brasília
+
+  // ---------------- entregadores e bairros ----------------
+  rota("GET", "/v1/entregadores", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const l = lojaDe(s, c.req.query("loja"));
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("entregador").select(["id", "nome", "telefone", "comissao_tipo", "comissao_valor", "ativo"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).where("apagado_em", "is", null).orderBy("nome").execute());
+    return c.json(r.map((e) => ({ ...e, ativo: e.ativo === 1 })));
+  });
+
+  const EntradaEntregador = z.object({
+    loja_id: z.uuid().optional(),
+    nome: z.string().trim().min(2).max(60),
+    telefone: z.string().trim().max(30).nullable().default(null),
+    comissao_tipo: z.enum(["fixa", "percentual"]).default("fixa"),
+    comissao_valor: z.number().int().min(0).max(1_000_000),
+    ativo: z.boolean().default(true),
+  });
+  async function gravarEntregador(s: Sessao, e: z.infer<typeof EntradaEntregador>, id: string | null) {
+    const l = lojaDe(s, e.loja_id);
+    if (e.comissao_tipo === "percentual" && e.comissao_valor > 10000) throw new ErroApi(422, "comissao", "Percentual acima de 100%.");
+    const novo = id ?? uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      const v = { loja_id: l, nome: e.nome, telefone: e.telefone, comissao_tipo: e.comissao_tipo, comissao_valor: e.comissao_valor, ativo: e.ativo ? 1 : 0 };
+      if (id) {
+        const r = await tx.updateTable("entregador").set({ ...v, atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+        if (!Number(r.numUpdatedRows)) throw naoEncontrado("Entregador");
+      } else await tx.insertInto("entregador").values({ id: novo, tenant_id: s.tenantId, ...v, ...a.controle() }).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: l, tela: "delivery", acao: id ? "alterar" : "criar", entidade: "entregador", entidadeId: novo, depois: e });
+    });
+    return novo;
+  }
+  rota("POST", "/v1/entregadores", { tela: "delivery" }, async (c) => c.json({ id: await gravarEntregador(c.get("sessao"), await corpo(c, EntradaEntregador), null) }, 201));
+  rota("PUT", "/v1/entregadores/:id", { tela: "delivery" }, async (c) => c.json({ id: await gravarEntregador(c.get("sessao"), await corpo(c, EntradaEntregador), idDaRota(c)) }));
+
+  rota("GET", "/v1/delivery/bairros", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const l = lojaDe(s, c.req.query("loja"));
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("bairro_taxa").select(["bairro", "taxa"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("bairro").execute());
+    return c.json(r);
+  });
+
+  /** Tabela inteira de bairros e taxas (a tela manda a lista; o que saiu da lista é desligado). */
+  rota("PUT", "/v1/delivery/bairros", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), bairros: z.array(z.object({ bairro: z.string().trim().min(2).max(80), taxa: z.number().int().min(0).max(100_000) })).max(300) }));
+    const l = lojaDe(s, e.loja_id);
+    const chaves = new Set<string>();
+    for (const b of e.bairros) {
+      const k = textoBusca(b.bairro);
+      if (chaves.has(k)) throw new ErroApi(422, "bairro_repetido", `O bairro ${b.bairro} aparece duas vezes.`);
+      chaves.add(k);
+    }
+    await a.emTenant(s.tenantId, async (tx) => {
+      const atuais = await tx.selectFrom("bairro_taxa").select(["id", "chave"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).execute();
+      for (const b of e.bairros) {
+        const k = textoBusca(b.bairro);
+        const ja = atuais.find((x) => x.chave === k);
+        if (ja) await tx.updateTable("bairro_taxa").set({ bairro: b.bairro, taxa: b.taxa, ativo: 1, apagado_em: null, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+        else await tx.insertInto("bairro_taxa").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: l, bairro: b.bairro, chave: k, taxa: b.taxa, ativo: 1, ...a.controle() }).execute();
+      }
+      const fora = atuais.filter((x) => !chaves.has(x.chave)).map((x) => x.id);
+      if (fora.length) await tx.updateTable("bairro_taxa").set({ ativo: 0, atualizado_em: a.agora() }).where("id", "in", fora).execute();
+    });
+    return c.json({ bairros: e.bairros.length });
+  });
+
+  /** Cardápio para montar o pedido de delivery (o mesmo do garçom e do QR). */
+  rota("GET", "/v1/delivery/cardapio", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    lojaDe(s, c.req.query("loja"));
+    return c.json(await a.emTenant(s.tenantId, (tx) => cardapio(tx, s.tenantId)));
+  });
+
+  // ---------------- pedido de delivery ----------------
+  rota("POST", "/v1/delivery", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(
+      c,
+      z.object({
+        loja_id: z.uuid().optional(),
+        cliente_id: z.uuid().optional(),
+        nome: z.string().trim().min(2).max(80),
+        telefone: z.string().trim().max(30).optional(),
+        endereco: z.string().trim().min(5, "Informe o endereço da entrega.").max(300),
+        bairro: z.string().trim().min(2).max(80),
+        itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1) })).min(1).max(100),
+        forma_prevista: z.enum(FORMAS_ENTREGA).default("dinheiro"),
+        troco_para: z.number().int().min(0).max(1_000_000).optional(),
+        observacao: z.string().max(300).optional(),
+      }),
+    );
+    const l = lojaDe(s, e.loja_id);
+    const token = randomBytes(15).toString("base64url");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const taxa = await tx.selectFrom("bairro_taxa").select(["taxa"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).where("chave", "=", textoBusca(e.bairro)).where("ativo", "=", 1).where("apagado_em", "is", null).executeTakeFirst();
+      const obs = [e.observacao, e.forma_prevista === "dinheiro" && e.troco_para ? `Troco para R$ ${(e.troco_para / 100).toFixed(2).replace(".", ",")}` : null].filter(Boolean).join(" · ");
+      const p = await d.criarPedidoCanal(tx, { tenantId: s.tenantId, loja: l, usuarioId: s.usuarioId, itens: e.itens, entrega: true, endereco: e.endereco, observacao: obs, clienteId: e.cliente_id ?? null, taxaEntrega: taxa?.taxa ?? 0 });
+      const id = uuidv7();
+      await tx
+        .insertInto("entrega")
+        .values({ id, tenant_id: s.tenantId, loja_id: l, pedido_id: p.id, nome: e.nome, telefone: e.telefone ?? null, bairro: e.bairro, forma_prevista: e.forma_prevista, troco_para: e.troco_para ?? null, entregador_id: null, status: "aguardando", token, saiu_em: null, entregue_em: null, momento: a.agora(), ...a.controle() })
+        .execute();
+      return { ...p, entrega_id: id, taxa: taxa?.taxa ?? 0, taxa_conhecida: !!taxa };
+    });
+    await a.semTenant((tx) => tx.insertInto("entrega_indice").values({ id: uuidv7(), token, tenant_id: s.tenantId, entrega_id: r.entrega_id, criado_em: a.agora() }).execute());
+    return c.json({ pedido_id: r.id, numero: r.numero, total: r.total + r.taxa, taxa: r.taxa, taxa_conhecida: r.taxa_conhecida, token }, 201);
+  });
+
+  /** O quadro: o que está em cada etapa (entregues e cancelados só os de hoje). */
+  rota("GET", "/v1/delivery", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const l = lojaDe(s, c.req.query("loja"));
+    const desde = inicioDoDia(hoje());
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const linhas = await tx
+        .selectFrom("entrega as e")
+        .innerJoin("pedido as p", "p.id", "e.pedido_id")
+        .leftJoin("entregador as g", "g.id", "e.entregador_id")
+        .select(["e.id", "e.pedido_id", "e.nome", "e.telefone", "e.bairro", "e.forma_prevista", "e.troco_para", "e.status as etapa", "e.token", "e.saiu_em", "e.entregue_em", "e.momento", "p.numero", "p.status", "p.total", "p.taxa_entrega", "p.endereco", "p.observacao", "g.nome as entregador"])
+        .where("e.tenant_id", "=", s.tenantId)
+        .where("e.loja_id", "=", l)
+        .where((w) => w.or([w("e.status", "in", ["aguardando", "em_rota"]), w("e.momento", ">=", desde), w("e.entregue_em", ">=", desde)]))
+        .orderBy("e.momento")
+        .limit(300)
+        .execute();
+      const ids = linhas.map((x) => x.pedido_id);
+      const itens = ids.length ? await tx.selectFrom("pedido_item").select(["pedido_id", "descricao", "quantidade", "unidade"]).where("tenant_id", "=", s.tenantId).where("pedido_id", "in", ids).orderBy("ordem").execute() : [];
+      return linhas.map((x) => ({
+        ...x,
+        total: x.total + x.taxa_entrega,
+        coluna: x.etapa === "entregue" ? "entregue" : x.etapa === "cancelada" || x.status === "cancelado" ? "cancelado" : x.etapa === "em_rota" ? "em_rota" : x.status === "aberto" ? "novo" : x.status === "em_separacao" ? "preparando" : "pronto",
+        itens: itens.filter((i) => i.pedido_id === x.pedido_id).map((i) => ({ descricao: i.descricao, quantidade: i.quantidade, unidade: i.unidade })),
+      }));
+    });
+    return c.json(r);
+  });
+
+  const entregaDoPedido = async (tx: Tx, tenantId: string, pedidoId: string) => {
+    const e = await tx.selectFrom("entrega").selectAll().where("tenant_id", "=", tenantId).where("pedido_id", "=", pedidoId).executeTakeFirst();
+    if (!e) throw naoEncontrado("Entrega");
+    return e;
+  };
+
+  /** Andar uma etapa na cozinha: novo -> preparando -> pronto. */
+  rota("POST", "/v1/delivery/:id/avancar", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      await entregaDoPedido(tx, s.tenantId, id);
+      const p = await tx.selectFrom("pedido").select(["status", "loja_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirstOrThrow();
+      lojaDe(s, p.loja_id);
+      const para = p.status === "aberto" ? "em_separacao" : p.status === "em_separacao" ? "pronto" : null;
+      if (!para) throw new ErroApi(409, "transicao_invalida", "Este pedido já está pronto.");
+      await tx.updateTable("pedido").set({ status: para, atualizado_em: a.agora() }).where("id", "=", id).execute();
+      await d.historico(tx, s.tenantId, id, p.status, para, s.usuarioId);
+      return para;
+    });
+    return c.json({ status: r });
+  });
+
+  rota("POST", "/v1/delivery/:id/saiu", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ entregador_id: z.uuid() }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const en = await entregaDoPedido(tx, s.tenantId, id);
+      lojaDe(s, en.loja_id);
+      const p = await tx.selectFrom("pedido").select("status").where("id", "=", id).executeTakeFirstOrThrow();
+      if (p.status !== "pronto" || en.status !== "aguardando") throw new ErroApi(409, "nao_pronto", "Só sai para entrega o pedido pronto.");
+      const g = await tx.selectFrom("entregador").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.entregador_id).where("ativo", "=", 1).where("apagado_em", "is", null).executeTakeFirst();
+      if (!g) throw naoEncontrado("Entregador");
+      await tx.updateTable("entrega").set({ status: "em_rota", entregador_id: g.id, saiu_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", en.id).execute();
+    });
+    return c.json({ etapa: "em_rota" });
+  });
+
+  /** Voltou entregue: fatura com a forma combinada (ou já pago por link) e fecha o pedido. */
+  rota("POST", "/v1/delivery/:id/entregue", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ forma: z.enum(["dinheiro", "pix", "cartao_debito", "cartao_credito", "outro"]) }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const en = await entregaDoPedido(tx, s.tenantId, id);
+      lojaDe(s, en.loja_id);
+      if (en.status !== "em_rota") throw new ErroApi(409, "nao_saiu", "Marque a saída do entregador antes.");
+      const p = await tx.selectFrom("pedido").select(["total", "taxa_entrega", "status"]).where("id", "=", id).executeTakeFirstOrThrow();
+      await d.faturarPedido(tx, s, id, { pagamentos: [{ forma: e.forma, valor: p.total + p.taxa_entrega }] });
+      await tx.updateTable("pedido").set({ status: "entregue", atualizado_em: a.agora() }).where("id", "=", id).execute();
+      await d.historico(tx, s.tenantId, id, "faturado", "entregue", s.usuarioId);
+      await tx.updateTable("entrega").set({ status: "entregue", entregue_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", en.id).execute();
+      return { total: p.total + p.taxa_entrega };
+    });
+    return c.json({ etapa: "entregue", ...r });
+  });
+
+  rota("POST", "/v1/delivery/:id/cancelar", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ motivo: z.string().trim().min(3, "Diga o motivo.").max(200) }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const en = await entregaDoPedido(tx, s.tenantId, id);
+      lojaDe(s, en.loja_id);
+      const p = await tx.selectFrom("pedido").select("status").where("id", "=", id).executeTakeFirstOrThrow();
+      if (en.status === "entregue" || !["aberto", "em_separacao", "pronto"].includes(p.status)) throw new ErroApi(409, "nao_cancela", "Pedido já faturado ou entregue: use a devolução.");
+      await tx.updateTable("pedido").set({ status: "cancelado", observacao: e.motivo, atualizado_em: a.agora() }).where("id", "=", id).execute();
+      await d.historico(tx, s.tenantId, id, p.status, "cancelado", s.usuarioId);
+      await tx.updateTable("entrega").set({ status: "cancelada", atualizado_em: a.agora() }).where("id", "=", en.id).execute();
+    });
+    return c.body(null, 204);
+  });
+
+  /** Rota dos prontos (ou de um entregador em rota): agrupada por bairro com o link do mapa. */
+  rota("GET", "/v1/delivery/rota", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const l = lojaDe(s, c.req.query("loja"));
+    const entregador = c.req.query("entregador_id");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      let q = tx
+        .selectFrom("entrega as e")
+        .innerJoin("pedido as p", "p.id", "e.pedido_id")
+        .select(["e.pedido_id", "p.numero", "e.nome", "e.bairro", "p.endereco"])
+        .where("e.tenant_id", "=", s.tenantId)
+        .where("e.loja_id", "=", l);
+      q = entregador ? q.where("e.entregador_id", "=", entregador).where("e.status", "=", "em_rota") : q.where("e.status", "=", "aguardando").where("p.status", "=", "pronto");
+      const es = await q.orderBy("e.momento").execute();
+      const loja = await tx.selectFrom("loja").select(["endereco_json"]).where("id", "=", l).executeTakeFirst();
+      const ej = (typeof loja?.endereco_json === "string" ? JSON.parse(loja.endereco_json) : loja?.endereco_json) as Record<string, string> | null;
+      const origem = ej ? [ej.logradouro, ej.numero, ej.bairro, ej.municipio ?? ej.cidade, ej.uf].filter(Boolean).join(", ") : null;
+      return sugerirRota(es, origem || null);
+    });
+    return c.json(r);
+  });
+
+  /** Acerto do dia: entregas por entregador, taxas e comissão a pagar. */
+  rota("GET", "/v1/delivery/acerto", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const l = lojaDe(s, c.req.query("loja"));
+    const dia = /^\d{4}-\d{2}-\d{2}$/.test(c.req.query("dia") ?? "") ? c.req.query("dia")! : hoje();
+    const ini = inicioDoDia(dia);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const es = await tx
+        .selectFrom("entrega as e")
+        .innerJoin("pedido as p", "p.id", "e.pedido_id")
+        .innerJoin("entregador as g", "g.id", "e.entregador_id")
+        .select(["g.id", "g.nome", "g.comissao_tipo", "g.comissao_valor", "p.taxa_entrega", "p.total", "e.forma_prevista"])
+        .where("e.tenant_id", "=", s.tenantId)
+        .where("e.loja_id", "=", l)
+        .where("e.status", "=", "entregue")
+        .where("e.entregue_em", ">=", ini)
+        .where("e.entregue_em", "<", ini + 86_400_000)
+        .execute();
+      const por = new Map<string, { entregador_id: string; nome: string; entregas: number; taxas: number; comissao: number; recebido_dinheiro: number }>();
+      for (const e of es) {
+        const x = por.get(e.id) ?? { entregador_id: e.id, nome: e.nome, entregas: 0, taxas: 0, comissao: 0, recebido_dinheiro: 0 };
+        x.entregas++;
+        x.taxas += e.taxa_entrega;
+        x.comissao += comissaoEntrega(e.taxa_entrega, e.comissao_tipo, e.comissao_valor);
+        if (e.forma_prevista === "dinheiro") x.recebido_dinheiro += e.total + e.taxa_entrega;
+        por.set(e.id, x);
+      }
+      return [...por.values()].sort((x, y) => y.entregas - x.entregas);
+    });
+    return c.json({ dia, entregadores: r });
+  });
+
+  // ---------------- acompanhamento público ----------------
+  rota("GET", "/v1/publico/entregas/:token", { publica: true }, async (c) => {
+    const token = c.req.param("token") ?? "";
+    if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) throw naoEncontrado("Entrega");
+    const ix = await a.semTenant((tx) => tx.selectFrom("entrega_indice").select(["tenant_id", "entrega_id"]).where("token", "=", token).executeTakeFirst());
+    if (!ix) throw naoEncontrado("Entrega");
+    const r = await a.emTenant(ix.tenant_id, async (tx) => {
+      const e = await tx.selectFrom("entrega as e").innerJoin("pedido as p", "p.id", "e.pedido_id").leftJoin("entregador as g", "g.id", "e.entregador_id").select(["e.status as etapa", "e.nome", "e.saiu_em", "e.entregue_em", "p.numero", "p.status", "p.total", "p.taxa_entrega", "p.momento", "p.id as pedido_id", "p.loja_id", "g.nome as entregador"]).where("e.id", "=", ix.entrega_id).executeTakeFirstOrThrow();
+      const loja = await tx.selectFrom("loja").select(["nome", "telefone"]).where("id", "=", e.loja_id).executeTakeFirst();
+      const itens = await tx.selectFrom("pedido_item").select(["descricao", "quantidade", "unidade"]).where("pedido_id", "=", e.pedido_id).orderBy("ordem").execute();
+      const etapa = e.etapa === "cancelada" || e.status === "cancelado" ? "cancelado" : e.etapa === "entregue" ? "entregue" : e.etapa === "em_rota" ? "a_caminho" : e.status === "pronto" ? "pronto" : e.status === "em_separacao" ? "preparando" : "recebido";
+      return { loja: loja?.nome ?? "", telefone_loja: loja?.telefone ?? null, numero: e.numero, cliente: (e.nome ?? "").split(" ")[0], etapa, entregador: etapa === "a_caminho" ? (e.entregador ?? "").split(" ")[0] : null, total: e.total + e.taxa_entrega, pedido_em: e.momento, saiu_em: e.saiu_em, entregue_em: e.entregue_em, itens };
+    });
+    return c.json(r);
+  });
+}

@@ -1,3 +1,4 @@
+import { AcompanharEntrega, Delivery } from "./food/Delivery";
 import { Canais, Conversas } from "./telas/Canais";
 import { Pagamentos } from "./telas/Pagamentos";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -108,6 +109,8 @@ function Raiz() {
   if (caminho.startsWith("/m/")) return <CardapioMesa token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   // orçamento da OS: o cliente aprova pelo celular, sem login
   if (caminho.startsWith("/o/")) return <OrcamentoOs token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
+  // acompanhamento do delivery: o cliente vê o andamento sem login
+  if (caminho.startsWith("/e/")) return <AcompanharEntrega token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   if (local.isLoading) return null;
   if (instalado && !local.data?.ativado) return <AtivarComputador aoAtivar={() => void local.refetch()} />;
   if (!tem || eu.isError) {
@@ -167,6 +170,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/canais/conversas")) return <Conversas />;
   if (caminho.startsWith("/canais")) return <Canais />;
   if (caminho.startsWith("/cozinha")) return <Cozinha />;
+  if (caminho.startsWith("/delivery")) return <Delivery />;
   if (caminho.startsWith("/receber")) return <Receber />;
   if (caminho.startsWith("/pagar")) return <Pagar />;
   if (caminho.startsWith("/fluxo")) return <Fluxo />;

@@ -28,7 +28,7 @@ export interface DependenciasCanais {
   modeloDa: (tenantId: string) => Promise<ModeloIa | null>;
   criarPedidoCanal: (
     tx: Tx,
-    o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null },
+    o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number },
   ) => Promise<{ id: string; numero: number; total: number; itens: { descricao: string; quantidade: number; total: number }[] }>;
   linkPagamento: (tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null) => Promise<string | null>;
 }
@@ -56,6 +56,7 @@ const FERRAMENTAS_ATENDENTE: FerramentaModelo[] = [
           itens: { type: "array", items: { type: "object", properties: { produto_id: { type: "string" }, quantidade: { type: "number", description: "unidades, ou kg para produto por peso" } }, required: ["produto_id", "quantidade"] } },
           entrega: { type: "boolean", description: "true se é para entregar" },
           endereco: { type: "string", description: "endereço da entrega" },
+          bairro: { type: "string", description: "bairro da entrega (define a taxa)" },
           nome_cliente: { type: "string" },
           observacao: { type: "string" },
         },
@@ -375,13 +376,28 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
           const dono = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", cv.tenantId).where("dono", "=", 1).where("apagado_em", "is", null).executeTakeFirstOrThrow();
           const fone = soDigitos(cv.contatoRef).slice(-9);
           const cliente = fone.length >= 8 ? (await tx.selectFrom("cliente").select(["id", "telefone"]).where("tenant_id", "=", cv.tenantId).where("apagado_em", "is", null).execute()).find((x) => soDigitos(x.telefone).endsWith(fone)) : undefined;
-          const p = await d.criarPedidoCanal(tx, { tenantId: cv.tenantId, loja: cv.loja, usuarioId: dono.id, itens, entrega, endereco, observacao: obs, clienteId: cliente?.id ?? null });
-          return { ...p, dono: dono.id, clienteId: cliente?.id ?? null };
+          const bairroTxt = typeof args.bairro === "string" ? args.bairro.trim().slice(0, 80) : "";
+          const taxa = entrega && bairroTxt ? await tx.selectFrom("bairro_taxa").select("taxa").where("tenant_id", "=", cv.tenantId).where("loja_id", "=", cv.loja).where("chave", "=", textoBusca(bairroTxt)).where("ativo", "=", 1).executeTakeFirst() : undefined;
+          const p = await d.criarPedidoCanal(tx, { tenantId: cv.tenantId, loja: cv.loja, usuarioId: dono.id, itens, entrega, endereco, observacao: obs, clienteId: cliente?.id ?? null, taxaEntrega: taxa?.taxa ?? 0 });
+          // com entrega, o pedido entra no quadro do delivery e ganha o link de acompanhamento
+          let token: string | null = null;
+          if (entrega) {
+            token = randomBytes(15).toString("base64url");
+            await tx
+              .insertInto("entrega")
+              .values({ id: uuidv7(), tenant_id: cv.tenantId, loja_id: cv.loja, pedido_id: p.id, nome: nome || null, telefone: soDigitos(cv.contatoRef).slice(-13) || null, bairro: bairroTxt || null, forma_prevista: null, troco_para: null, entregador_id: null, status: "aguardando", token, saiu_em: null, entregue_em: null, momento: a.agora(), ...a.controle() })
+              .execute();
+          }
+          return { ...p, total: p.total + (taxa?.taxa ?? 0), dono: dono.id, clienteId: cliente?.id ?? null, token };
         });
+        if (r.token) {
+          const ent = await a.emTenant(cv.tenantId, (tx) => tx.selectFrom("entrega").select("id").where("token", "=", r.token!).executeTakeFirstOrThrow());
+          await a.semTenant((tx) => tx.insertInto("entrega_indice").values({ id: uuidv7(), token: r.token!, tenant_id: cv.tenantId, entrega_id: ent.id, criado_em: a.agora() }).execute());
+        }
         const link = await d.linkPagamento(cv.tenantId, cv.loja, r.dono, r.total, `Pedido ${r.numero}`, { tipo: "pedido", id: r.id }, r.clienteId).catch(() => null);
         return {
           resumo: `anotou o pedido ${r.numero} (${reais(r.total)})`,
-          conteudo: JSON.stringify({ numero: r.numero, total: reais(r.total), itens: r.itens.map((i) => `${i.quantidade / 1000} x ${i.descricao}`), link_pagamento: link, entrega }),
+          conteudo: JSON.stringify({ numero: r.numero, total: reais(r.total), itens: r.itens.map((i) => `${i.quantidade / 1000} x ${i.descricao}`), link_pagamento: link, entrega, acompanhar: r.token && o.urlPublica ? `${o.urlPublica.replace(/\/$/, "")}/#/e/${r.token}` : null }),
         };
       } catch (e) {
         return { resumo: "pedido recusado", conteudo: e instanceof Error ? e.message : "Não deu para anotar o pedido." };

@@ -36,7 +36,7 @@ function lojaDe(s: Sessao, pedida: string | undefined, tela: "mesas_comandas" | 
 type Ctl = { criado_em: number; atualizado_em: number; versao: string; apagado_em: null; origem: string; sinc: string | null };
 
 /** Cardápio da loja: produtos ativos com preço, agrupados por categoria (na ordem da categoria). */
-async function cardapio(tx: Tx, tenantId: string) {
+export async function cardapio(tx: Tx, tenantId: string) {
   const cats = await tx.selectFrom("categoria").select(["id", "nome", "ordem"]).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).orderBy("ordem").orderBy("nome").execute();
   const prods = await tx
     .selectFrom("produto")
