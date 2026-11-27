@@ -421,7 +421,7 @@ export const ESQUEMA = {
     controle: true,
     colunas: {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, terminal_id: c.uuidNulo, nome: c.texto, tipo: c.texto, endereco: c.texto,
-      largura: { tipo: "inteiro", padrao: 48 }, abre_gaveta: c.nao, padrao: c.nao, ativa: c.sim, rodape: c.textoNulo,
+      largura: { tipo: "inteiro", padrao: 48 }, abre_gaveta: c.nao, padrao: c.nao, ativa: c.sim, rodape: c.textoNulo, setor: c.textoNulo,
     },
     indices: [["tenant_id", "loja_id"]],
   },
@@ -449,7 +449,7 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, comanda_id: c.uuid, produto_id: c.uuid, descricao: c.texto, unidade: c.texto, quantidade: c.inteiro,
       preco_unitario: c.inteiro, total: c.inteiro, obs: c.textoNulo, setor: c.textoNulo, status: c.texto, canal: c.texto, usuario_id: c.uuidNulo,
-      momento: c.momento, pronto_em: c.momentoNulo, motivo_cancelamento: c.textoNulo,
+      momento: c.momento, pronto_em: c.momentoNulo, motivo_cancelamento: c.textoNulo, impresso_em: c.momentoNulo,
     },
     indices: [["comanda_id"], ["tenant_id", "status"]],
   },

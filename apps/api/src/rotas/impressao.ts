@@ -1,7 +1,7 @@
 import { exigirTela, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { dadosDanfce } from "@caixai/fiscal";
-import { montarCupom, montarDanfce, paginaTeste } from "@caixai/impressao";
+import { montarComandaProducao, montarCupom, montarDanfce, paginaTeste } from "@caixai/impressao";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
@@ -19,6 +19,8 @@ const EntradaImpressora = z.object({
   /** Só neste computador (instalado); vazio = qualquer caixa da loja. */
   so_este_computador: z.boolean().default(true),
   rodape: z.string().max(200).nullable().default(null),
+  /** Impressora da produção: recebe as comandas deste setor (cozinha, bar...). Vazio = cupom do caixa. */
+  setor: z.string().trim().toLowerCase().max(30).nullable().default(null),
 });
 
 const RE_REDE = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/;
@@ -34,7 +36,8 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
   /** Impressora que vale para este caixa: a deste computador, senão a padrão da loja. */
   async function impressoraDoCaixa(tx: Tx, tenantId: string, lojaId: string) {
     const terminal = terminalLocal();
-    const todas = await tx.selectFrom("impressora").selectAll().where("tenant_id", "=", tenantId).where("loja_id", "=", lojaId).where("ativa", "=", 1).where("apagado_em", "is", null).execute();
+    // impressora com setor é da produção (cozinha, bar): o cupom do caixa nunca sai nela
+    const todas = await tx.selectFrom("impressora").selectAll().where("tenant_id", "=", tenantId).where("loja_id", "=", lojaId).where("ativa", "=", 1).where("apagado_em", "is", null).where("setor", "is", null).execute();
     return (
       todas.find((i) => i.terminal_id && i.terminal_id === terminal && i.padrao === 1) ??
       todas.find((i) => !i.terminal_id && i.padrao === 1) ??
@@ -52,7 +55,7 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
     const s = c.get("sessao");
     const l = loja(s, c.req.query("loja"), "perifericos");
     const r = await a.emTenant(s.tenantId, (tx) =>
-      tx.selectFrom("impressora").select(["id", "nome", "tipo", "endereco", "largura", "abre_gaveta", "padrao", "terminal_id", "rodape", "ativa"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).where("apagado_em", "is", null).orderBy("nome").execute(),
+      tx.selectFrom("impressora").select(["id", "nome", "tipo", "endereco", "largura", "abre_gaveta", "padrao", "terminal_id", "rodape", "ativa", "setor"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).where("apagado_em", "is", null).orderBy("nome").execute(),
     );
     const terminal = terminalLocal();
     return c.json(r.map((i) => ({ ...i, abre_gaveta: i.abre_gaveta === 1, padrao: i.padrao === 1, ativa: i.ativa === 1, deste_computador: !!terminal && i.terminal_id === terminal })));
@@ -76,7 +79,7 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
         q = terminal ? q.where("terminal_id", "=", terminal) : q.where("terminal_id", "is", null);
         await q.execute();
       }
-      const valores = { loja_id: l, terminal_id: terminal, nome: e.nome, tipo: e.tipo, endereco: e.endereco, largura: e.largura, abre_gaveta: e.abre_gaveta ? 1 : 0, padrao: e.padrao ? 1 : 0, ativa: 1, rodape: e.rodape };
+      const valores = { loja_id: l, terminal_id: terminal, nome: e.nome, tipo: e.tipo, endereco: e.endereco, largura: e.largura, abre_gaveta: e.abre_gaveta ? 1 : 0, padrao: e.padrao ? 1 : 0, ativa: 1, rodape: e.rodape, setor: e.setor || null };
       if (id) {
         const ctl = a.controle();
         await tx.updateTable("impressora").set({ ...valores, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
@@ -143,5 +146,58 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
     const bytes = montarCupom({ empresa: r.empresa, venda: r.v, ...(r.imp.rodape ? { rodape: r.imp.rodape } : {}), segundaVia: e.segunda_via }, r.imp.largura === 32 ? 32 : 48, e.abrir_gaveta && !e.segunda_via && pagouEmDinheiro && r.imp.abre_gaveta === 1);
     await enviar(r.imp, bytes);
     return c.json({ ok: true, impressora: r.imp.nome });
+  });
+
+  /**
+   * Comandas da produção: cada item novo (ainda não impresso) sai na impressora do setor dele, agrupado por comanda.
+   * A tela da cozinha do caixa instalado chama isto a cada poucos segundos; sem impressora do setor, nada acontece.
+   */
+  rota("POST", "/v1/producao/imprimir", { tela: "cozinha" }, async (c) => {
+    const s = c.get("sessao");
+    const enviar = exigirImpressao();
+    const loja = s.acesso.lojas[0];
+    if (!loja) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
+    exigirTela(s.acesso, "cozinha", loja);
+    const terminal = terminalLocal();
+    const lotes = await a.emTenant(s.tenantId, async (tx) => {
+      const imps = (await tx.selectFrom("impressora").selectAll().where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("ativa", "=", 1).where("apagado_em", "is", null).where("setor", "is not", null).execute()).filter((i) => !i.terminal_id || i.terminal_id === terminal);
+      if (!imps.length) return [];
+      const setores = [...new Set(imps.map((i) => i.setor!))];
+      const itens = await tx
+        .selectFrom("comanda_item as i")
+        .innerJoin("comanda as c", "c.id", "i.comanda_id")
+        .leftJoin("mesa as m", "m.id", "c.mesa_id")
+        .select(["i.id", "i.comanda_id", "i.descricao", "i.quantidade", "i.unidade", "i.obs", "i.setor", "i.momento", "c.numero", "c.cliente_nome", "c.canal as canal_comanda", "m.numero as mesa"])
+        .where("i.tenant_id", "=", s.tenantId)
+        .where("c.loja_id", "=", loja)
+        .where("i.status", "=", "pendente")
+        .where("i.impresso_em", "is", null)
+        .where("i.setor", "in", setores)
+        .orderBy("i.momento")
+        .limit(200)
+        .execute();
+      // marca antes de mandar: dois caixas olhando não imprimem duas vezes
+      if (itens.length) await tx.updateTable("comanda_item").set({ impresso_em: a.agora(), atualizado_em: a.agora() }).where("id", "in", itens.map((i) => i.id)).execute();
+      const grupos = new Map<string, typeof itens>();
+      for (const i of itens) grupos.set(`${i.setor}|${i.comanda_id}`, [...(grupos.get(`${i.setor}|${i.comanda_id}`) ?? []), i]);
+      return [...grupos.values()].map((g) => ({ imp: imps.find((x) => x.setor === g[0]!.setor)!, itens: g }));
+    });
+    let impressos = 0;
+    const falhas: string[] = [];
+    for (const l of lotes) {
+      const p = l.itens[0]!;
+      const destino = p.mesa ? `Mesa ${p.mesa}` : p.canal_comanda === "totem" ? `Senha ${p.numero}` : `Comanda ${p.numero}`;
+      const hora = new Date(p.momento).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+      const qtd = (q: number, u: string) => (u === "KG" ? `${(q / 1000).toFixed(3).replace(".", ",")}kg` : `${q / 1000}x`);
+      try {
+        await enviar(l.imp, montarComandaProducao({ setor: l.imp.setor!, destino, cliente: p.cliente_nome, momento: hora, itens: l.itens.map((i) => ({ quantidade: qtd(i.quantidade, i.unidade), descricao: i.descricao, obs: i.obs })) }, l.imp.largura === 32 ? 32 : 48));
+        impressos += l.itens.length;
+      } catch (e) {
+        // não saiu: volta para a fila e tenta de novo na próxima
+        await a.emTenant(s.tenantId, (tx) => tx.updateTable("comanda_item").set({ impresso_em: null }).where("id", "in", l.itens.map((i) => i.id)).execute());
+        falhas.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    return c.json({ impressos, falhas });
   });
 }

@@ -17,6 +17,7 @@ interface ImpressoraApi {
   padrao: boolean;
   deste_computador: boolean;
   rodape: string | null;
+  setor: string | null;
 }
 interface BalancaApi {
   id: string;
@@ -43,6 +44,7 @@ type Rascunho = {
   padrao: boolean;
   so_este_computador: boolean;
   rodape: string;
+  setor: string;
 };
 type RascunhoBalanca = {
   id?: string;
@@ -119,6 +121,7 @@ export function Perifericos() {
         padrao: r.padrao,
         so_este_computador: r.so_este_computador,
         rodape: r.rodape.trim() || null,
+        setor: r.setor.trim() || null,
       };
       return r.id ? api("PUT", `/v1/impressoras/${r.id}`, corpo) : api("POST", "/v1/impressoras", corpo);
     },
@@ -195,6 +198,7 @@ export function Perifericos() {
                 padrao: true,
                 so_este_computador: true,
                 rodape: "",
+                setor: "",
               })
             )}
           >
@@ -229,6 +233,7 @@ export function Perifericos() {
                   padrao: i.padrao,
                   so_este_computador: i.deste_computador,
                   rodape: i.rodape ?? "",
+                  setor: i.setor ?? "",
                 })
               )}
             >
@@ -245,7 +250,8 @@ export function Perifericos() {
               </div>
             </button>
             <div className="flex shrink-0 items-center gap-3">
-              {i.padrao && <Selo tom="marca">Padrão</Selo>}
+              {i.setor && <Selo>Produção · {i.setor}</Selo>}
+              {i.padrao && !i.setor && <Selo tom="marca">Padrão</Selo>}
               {i.deste_computador && <Selo>Este computador</Selo>}
               <Botao variante="secundario" carregando={testar.isPending && testar.variables === i.id} onClick={() => (setMsg(null), testar.mutate(i.id))}>
                 Testar
@@ -415,6 +421,15 @@ export function Perifericos() {
               ]}
               aoMudar={(v) => setEdicao({ ...edicao, largura: v })}
             />
+            <Escolhas
+              rotulo="Para que serve"
+              opcoes={["Cupom do caixa", "cozinha", "bar", ...(edicao.setor && !["cozinha", "bar"].includes(edicao.setor) ? [edicao.setor] : [])]}
+              valor={edicao.setor || "Cupom do caixa"}
+              aoEscolher={(v) => setEdicao({ ...edicao, setor: v === "Cupom do caixa" ? "" : v, ...(v !== "Cupom do caixa" ? { padrao: false, abre_gaveta: false } : {}) })}
+              vazio=""
+            />
+            {edicao.setor && <p className="-mt-3 text-sm text-zinc-500">Os pedidos do setor {edicao.setor} saem aqui sozinhos enquanto a tela da Cozinha estiver aberta no Caixaí instalado.</p>}
+            <Campo rotulo="Outro setor (opcional)" placeholder="sobremesas" value={["cozinha", "bar"].includes(edicao.setor) ? "" : edicao.setor} onChange={(e) => setEdicao({ ...edicao, setor: e.target.value.toLowerCase(), padrao: false })} />
             <Interruptor
               rotulo="Abrir a gaveta"
               ajuda="A gaveta ligada à impressora abre nas vendas em dinheiro."

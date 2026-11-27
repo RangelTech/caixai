@@ -127,3 +127,26 @@ export function paginaTeste(nomeImpressora: string, largura: 32 | 48 = 48): Uint
     .cortar()
     .bytes();
 }
+
+export interface ComandaProducao {
+  setor: string;
+  /** "Mesa 4", "Senha 12", "Balcão"... */
+  destino: string;
+  cliente: string | null;
+  momento: string;
+  itens: { quantidade: string; descricao: string; obs: string | null }[];
+}
+
+/** Comanda da produção (cozinha, bar): letra grande, observação em destaque, sem preço. */
+export function montarComandaProducao(d: ComandaProducao, largura: 32 | 48 = 48): Uint8Array {
+  const e = new Escpos().alinhar("centro").negrito(true).linha(d.setor.toUpperCase()).grande(true).linha(d.destino).grande(false).negrito(false);
+  if (d.cliente) e.linha(d.cliente);
+  e.linha(d.momento).alinhar("esquerda").linha("-".repeat(largura));
+  for (const it of d.itens) {
+    e.grande(true).negrito(true);
+    for (const l of quebrar(`${it.quantidade} ${it.descricao}`, Math.floor(largura / 2))) e.linha(l);
+    e.grande(false).negrito(false);
+    if (it.obs) for (const l of quebrar(`  >> ${it.obs}`, largura)) e.negrito(true).linha(l).negrito(false);
+  }
+  return e.linha("-".repeat(largura)).avancar(3).cortar().bytes();
+}
