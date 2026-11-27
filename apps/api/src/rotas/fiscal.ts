@@ -1,4 +1,5 @@
-import { exigirTela, uuidv7, type Forma } from "@caixai/core";
+import { exigirTela, hojeEm, uuidv7, type Forma } from "@caixai/core";
+import { sql } from "kysely";
 import type { Tx } from "@caixai/db";
 import {
   assinarXml,
@@ -525,12 +526,14 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       let loja: string;
       let fornecedorId: string | null = null;
       let clienteId: string | null = null;
+      let vendaId: string | null = null;
       if (devVenda) {
         const n = await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", e.origem_id).where("apagado_em", "is", null).executeTakeFirst();
         if (!n) throw naoEncontrado("Nota");
         if (n.status !== "autorizada" || !n.xml || n.finalidade === 4) throw new ErroApi(409, "nao_devolvivel", "Só nota de venda autorizada pode ser devolvida.");
         xmlOrig = n.xml;
         loja = n.loja_id;
+        vendaId = n.venda_id;
         if (n.venda_id) clienteId = (await tx.selectFrom("venda").select("cliente_id").where("id", "=", n.venda_id).executeTakeFirst())?.cliente_id ?? null;
       } else {
         const en = await tx.selectFrom("entrada_nota").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", e.origem_id).where("apagado_em", "is", null).executeTakeFirst();
@@ -651,7 +654,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
           cstat: null, motivo: null, protocolo: null, total: nota.calculo.totais.vNF, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 4, ref_chave: orig.chave, ...a.controle(),
         })
         .execute();
-      return { notaId, xml, chave: nota.chave, uf: endLoja.uf, ambiente: dados.ambiente as 1 | 2, cert, qr: null, idLote: numero, loja, estoque };
+      return { notaId, xml, chave: nota.chave, uf: endLoja.uf, ambiente: dados.ambiente as 1 | 2, cert, qr: null, idLote: numero, loja, estoque, total: nota.calculo.totais.vNF, vendaId, numero, nomeDest: destinatario.nome };
     });
     return transmitir(c, fs, prep, {
       tela: "notas",
@@ -663,9 +666,55 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
             .insertInto("estoque_mov")
             .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: prep.loja, produto_id: m.produtoId, tipo: devVenda ? "devolucao" : "ajuste", quantidade: devVenda ? m.quantidade : -m.quantidade, custo_unitario: null, origem_tipo: "nota_devolucao", origem_id: prep.notaId, motivo: e.motivo, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() })
             .execute();
+        // o dinheiro da devolução: abate o que ainda está em aberto; o que sobrar vira conta a pagar (devolver ao cliente)
+        await estornarDevolucao(tx, { tenantId: s.tenantId, loja: prep.loja, devVenda, valor: prep.total, vendaId: prep.vendaId, entradaId: devVenda ? null : e.origem_id, notaId: prep.notaId, numero: prep.numero, nome: prep.nomeDest ?? "" });
       },
     });
   });
+
+  /**
+   * Financeiro da devolução. Venda: abate parcelas do crediário ainda em aberto (da mais nova para a mais velha) e o resto vira
+   * conta a pagar "Devolução ao cliente". Compra: abate as contas a pagar daquela compra ainda em aberto.
+   */
+  async function estornarDevolucao(tx: Tx, o: { tenantId: string; loja: string; devVenda: boolean; valor: number; vendaId: string | null; entradaId: string | null; notaId: string; numero: number; nome: string }) {
+    let resta = o.valor;
+    const ctl = () => a.controle();
+    if (o.devVenda && o.vendaId) {
+      const tits = await tx.selectFrom("titulo_receber").select(["id", "valor", "status", "vencimento"]).where("tenant_id", "=", o.tenantId).where("origem_id", "=", o.vendaId).where("status", "!=", "cancelado").where("apagado_em", "is", null).orderBy("vencimento", "desc").execute();
+      for (const t of tits) {
+        if (resta <= 0) break;
+        const pago = Number((await tx.selectFrom("baixa").select(sql<string>`coalesce(sum(valor), 0)`.as("v")).where("tenant_id", "=", o.tenantId).where("titulo_id", "=", t.id).executeTakeFirst())?.v ?? 0);
+        const saldo = Math.max(t.valor - pago, 0);
+        if (!saldo) continue;
+        const abate = Math.min(saldo, resta);
+        resta -= abate;
+        const c = ctl();
+        await tx.updateTable("titulo_receber").set({ valor: t.valor - abate, status: t.valor - abate <= pago ? (pago > 0 ? "pago" : "cancelado") : t.status, atualizado_em: c.atualizado_em, versao: c.versao, origem: c.origem, sinc: c.sinc }).where("id", "=", t.id).execute();
+      }
+    }
+    if (!o.devVenda && o.entradaId) {
+      const tits = await tx.selectFrom("titulo_pagar").select(["id", "valor", "status"]).where("tenant_id", "=", o.tenantId).where("origem_id", "=", o.entradaId).where("status", "!=", "cancelado").where("apagado_em", "is", null).orderBy("vencimento", "desc").execute();
+      for (const t of tits) {
+        if (resta <= 0) break;
+        const pago = Number((await tx.selectFrom("pagamento_conta").select(sql<string>`coalesce(sum(valor), 0)`.as("v")).where("tenant_id", "=", o.tenantId).where("titulo_id", "=", t.id).executeTakeFirst())?.v ?? 0);
+        const saldo = Math.max(t.valor - pago, 0);
+        if (!saldo) continue;
+        const abate = Math.min(saldo, resta);
+        resta -= abate;
+        const c = ctl();
+        await tx.updateTable("titulo_pagar").set({ valor: t.valor - abate, status: t.valor - abate <= pago ? (pago > 0 ? "pago" : "cancelado") : t.status, atualizado_em: c.atualizado_em, versao: c.versao, origem: c.origem, sinc: c.sinc }).where("id", "=", t.id).execute();
+      }
+    }
+    if (o.devVenda && resta > 0) {
+      await tx
+        .insertInto("titulo_pagar")
+        .values({
+          id: uuidv7(), tenant_id: o.tenantId, loja_id: o.loja, fornecedor_id: null, categoria_id: null, descricao: `Devolução ao cliente ${o.nome}`.slice(0, 200), documento: `NF-e ${o.numero}`,
+          vencimento: hojeEm("America/Sao_Paulo", a.agora()), valor: resta, status: "aberto", grupo_id: null, parcela: 1, parcelas: 1, origem_tipo: "nota_devolucao", origem_id: o.notaId, momento: a.agora(), ...a.controle(),
+        })
+        .execute();
+    }
+  }
 
   // ================= NFS-e Nacional (serviços) =================
   /** opSimpNac / regApTribSN da DPS a partir do regime da empresa. */

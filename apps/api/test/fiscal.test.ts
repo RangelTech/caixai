@@ -318,6 +318,12 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(await saldo(refri)).toBe(antes + 2000);
       const n = (await req("GET", `/v1/notas/${r.json.id}`)).json;
       expect(n).toMatchObject({ finalidade: 4, ref_chave: nfeChave, total: 1100 });
+      // venda paga à vista: o valor devolvido vira conta a pagar ao cliente
+      const t = (await a.semTenant((tx) => tx.selectFrom("tenant").select("id").executeTakeFirstOrThrow())).id;
+      const dev = await a.emTenant(t, (tx) => tx.selectFrom("titulo_pagar").select(["descricao", "valor", "status", "origem_tipo"]).where("origem_id", "=", r.json.id).execute());
+      expect(dev).toHaveLength(1);
+      expect(dev[0]).toMatchObject({ valor: 1100, status: "aberto", origem_tipo: "nota_devolucao" });
+      expect(dev[0].descricao).toContain("Devolução ao cliente");
       // devolução não se devolve
       expect((await req("POST", "/v1/notas/devolucao", { tipo: "venda", origem_id: r.json.id, motivo: "teste de novo" })).json.erro).toBe("nao_devolvivel");
     });
