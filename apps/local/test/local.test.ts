@@ -199,6 +199,26 @@ describe("servidor local do instalado", () => {
     expect(off.json.status).toBe("pendente");
   });
 
+  it("comanda do garçom (nuvem) desce para o caixa, fecha lá e a venda sobe", async () => {
+    const lanche = (await naNuvem("POST", "/v1/produtos", { descricao: "Misto quente", preco: 1200, controla_estoque: false }, dono.token)).json.id;
+    expect((await naNuvem("POST", "/v1/mesas", { de: 1, ate: 2 }, dono.token)).json.criadas).toBe(2);
+    const mesa = (await naNuvem("GET", "/v1/mesas", undefined, dono.token)).json[0];
+    const cm = (await naNuvem("POST", `/v1/mesas/${mesa.id}/itens`, { itens: [{ produto_id: lanche, quantidade: 2000 }] }, dono.token)).json;
+    await sincronizar();
+    const tk = (await noLocal("POST", "/v1/sessoes", { email: "joana@pao.com", senha: "senha-nova-22" })).json.token;
+    const noCaixa = (await noLocal("GET", "/v1/mesas", undefined, tk)).json;
+    expect(noCaixa.find((m: { id: string }) => m.id === mesa.id).comanda_id).toBe(cm.id);
+    // fecha no caixa, mesmo sem internet
+    online = false;
+    const f = await noLocal("POST", `/v1/comandas/${cm.id}/fechar`, { pagamentos: [{ forma: "dinheiro", valor: 2640 }] }, tk);
+    expect(f.status, JSON.stringify(f.json)).toBe(201);
+    online = true;
+    await sincronizar();
+    const naWeb = (await naNuvem("GET", `/v1/comandas/${cm.id}`, undefined, dono.token)).json;
+    expect(naWeb.status).toBe("fechada");
+    expect((await naNuvem("GET", "/v1/mesas", undefined, dono.token)).json.find((m: { id: string }) => m.id === mesa.id).comanda_id).toBeNull();
+  });
+
   it("o instalado não cadastra empresa nova", async () => {
     expect((await noLocal("POST", "/v1/empresas", { empresa: "X", nome: "X", email: "x@x.com", senha: "senha-forte-1" })).status).toBe(403);
   });

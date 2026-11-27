@@ -56,6 +56,15 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   categoria_financeira: { tela: "contas_pagar", sobe: true },
   titulo_pagar: { tela: "contas_pagar", sobe: true },
   pagamento_conta: { tela: "contas_pagar", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 ? null : "Pagamento inválido.") },
+  // food e delivery: o caixa instalado vê e fecha as comandas e entregas mesmo sem internet
+  mesa: { tela: "mesas_comandas", sobe: true },
+  comanda: { tela: "mesas_comandas", sobe: true },
+  comanda_item: { tela: "mesas_comandas", sobe: true },
+  mesa_chamado: { tela: "mesas_comandas", sobe: true },
+  entregador: { tela: "delivery", sobe: true },
+  bairro_taxa: { tela: "delivery", sobe: true },
+  entrega: { tela: "delivery", sobe: true },
+  balanca: { tela: "perifericos", sobe: true },
   baixa: { tela: "contas_receber", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 && Number(d.total_recebido) >= Number(d.valor) ? null : "Recebimento inválido.") },
 };
 
@@ -66,6 +75,7 @@ export const ORDEM_TABELAS: NomeTabela[] = [
   "caixa_sessao", "caixa_mov", "venda", "venda_item", "pagamento", "titulo_receber", "impressora",
   "orcamento", "orcamento_item", "pedido", "pedido_item", "pedido_status_hist", "baixa",
   "categoria_financeira", "titulo_pagar", "pagamento_conta", "nota_fiscal", "nota_evento", "entrada_nota", "produto_fornecedor",
+  "mesa", "comanda", "comanda_item", "mesa_chamado", "entregador", "bairro_taxa", "entrega", "balanca",
 ];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {
