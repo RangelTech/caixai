@@ -158,6 +158,25 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("GET", "/v1/comandas")).json).toEqual([]);
     });
 
+    it("passa só alguns itens para outra mesa; a mesa que esvazia fica livre", async () => {
+      const ms = (await req("GET", "/v1/mesas")).json;
+      const m7 = ms.find((m: { numero: number }) => m.numero === 7);
+      const m8 = ms.find((m: { numero: number }) => m.numero === 8);
+      const cm = (await req("POST", `/v1/mesas/${m7.id}/itens`, { itens: [{ produto_id: chopp }, { produto_id: agua }] })).json;
+      const [i1, i2] = cm.itens.map((i: { id: string }) => i.id);
+      expect((await req("POST", `/v1/comandas/${cm.id}/itens/transferir`, { itens: [i1], mesa_id: m7.id })).json.erro).toBe("mesma_mesa");
+      const r = await req("POST", `/v1/comandas/${cm.id}/itens/transferir`, { itens: [i1], mesa_id: m8.id });
+      expect(r.status, JSON.stringify(r.json)).toBe(200);
+      expect(r.json.origem.itens.filter((i: { status: string }) => i.status !== "cancelado")).toHaveLength(1);
+      expect(r.json.destino.itens.map((i: { id: string }) => i.id)).toEqual([i1]);
+      const r2 = await req("POST", `/v1/comandas/${cm.id}/itens/transferir`, { itens: [i2], mesa_id: m8.id });
+      expect(r2.json.origem).toBeNull();
+      expect(r2.json.destino.itens).toHaveLength(2);
+      const depois = (await req("GET", "/v1/mesas")).json;
+      expect(depois.find((m: { numero: number }) => m.numero === 7).comanda_id).toBeNull();
+      expect((await req("POST", `/v1/comandas/${cm.id}/itens/transferir`, { itens: [i2], mesa_id: m7.id })).status).toBe(404);
+    });
+
     it("totem pago no Pix: só vai para a produção depois de pago e já sai como venda", async () => {
       const cob = (await req("POST", "/v1/cobrancas", { tipo: "pix", valor: 1200, descricao: "Totem" })).json;
       const itens = [{ produto_id: chopp }];

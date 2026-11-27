@@ -168,6 +168,21 @@ try:
     checar(det.get("total") == 8250 and formas == ["dinheiro", "pix"], f"venda dividida: R$ 82,50 em dinheiro + Pix ({formas})")
     checar(http("GET", "/v1/mesas", None, tk)[4]["situacao"] == "livre", "mesa 5 livre depois da divisão")
 
+    # ---------- passar só um item da mesa 6 para a mesa 7 ----------
+    m6 = http("GET", "/v1/mesas", None, tk)[5]
+    http("POST", f"/v1/mesas/{m6['id']}/itens", {"itens": [{"produto_id": prods_["Água 500ml"]}, {"produto_id": prods_["Caipirinha"]}]}, tk)
+    cdp("Page.navigate", url=f"{B}/?c=5c#/mesas"); time.sleep(3)
+    rotulo("Mesa 6"); time.sleep(2.5)
+    clicar("Trocar mesa", True); time.sleep(1.2)
+    js("[...document.querySelectorAll('[aria-label=\"Itens para levar\"] button')].find(b=>b.textContent.includes('Caipirinha'))?.click()"); time.sleep(0.6)
+    foto("10c_mover_item")
+    checar(bool(js("document.body.innerText.includes('Toque na mesa que vai receber o item')")), "escolhe o item para levar")
+    js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('7') && b.textContent.includes('levar'))?.click()"); time.sleep(2.5)
+    ms_ = http("GET", "/v1/mesas", None, tk)
+    c6 = http("GET", f"/v1/comandas/{ms_[5]['comanda_id']}", None, tk) if ms_[5].get("comanda_id") else {}
+    c7 = http("GET", f"/v1/comandas/{ms_[6]['comanda_id']}", None, tk) if ms_[6].get("comanda_id") else {}
+    checar([i["descricao"] for i in c6.get("itens", [])] == ["Água 500ml"] and [i["descricao"] for i in c7.get("itens", [])] == ["Caipirinha"], "Caipirinha foi para a mesa 7 e a Água ficou na 6")
+
     # ---------- QR para imprimir ----------
     tela(1366, 900, False)
     cdp("Page.navigate", url=f"{B}/?c=6#/mesas"); time.sleep(3)

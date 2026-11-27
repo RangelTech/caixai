@@ -353,6 +353,39 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
     return c.json(r);
   });
 
+  /** Passa só alguns itens para outra mesa (a mesa de destino ganha comanda se estiver livre). */
+  rota("POST", "/v1/comandas/:id/itens/transferir", { tela: "mesas_comandas" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ itens: z.array(z.uuid()).min(1).max(100), mesa_id: z.uuid() }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const cm = await tx.selectFrom("comanda").select(["loja_id", "status", "mesa_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      if (!cm || (cm.status !== "aberta" && cm.status !== "conta")) throw naoEncontrado("Comanda");
+      exigirTela(s.acesso, "mesas_comandas", cm.loja_id);
+      if (cm.mesa_id === e.mesa_id) throw new ErroApi(422, "mesma_mesa", "Escolha outra mesa.");
+      const destino = await tx.selectFrom("mesa").select(["loja_id", "ativa"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.mesa_id).executeTakeFirst();
+      if (!destino || destino.loja_id !== cm.loja_id || destino.ativa !== 1) throw naoEncontrado("Mesa");
+      const itens = await tx.selectFrom("comanda_item").select(["id", "status"]).where("tenant_id", "=", s.tenantId).where("comanda_id", "=", id).where("id", "in", e.itens).execute();
+      if (itens.length !== new Set(e.itens).size || itens.some((i) => i.status === "cancelado")) throw new ErroApi(422, "itens_invalidos", "Algum item não é desta conta ou foi cancelado.");
+      let alvo = (await tx.selectFrom("comanda").select("id").where("tenant_id", "=", s.tenantId).where("mesa_id", "=", e.mesa_id).where("status", "in", ["aberta", "conta"]).executeTakeFirst())?.id;
+      if (!alvo) {
+        const ultimo = await tx.selectFrom("comanda").select((eb) => eb.fn.max("numero").as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", cm.loja_id).executeTakeFirst();
+        alvo = uuidv7();
+        await tx
+          .insertInto("comanda")
+          .values({ id: alvo, tenant_id: s.tenantId, loja_id: cm.loja_id, mesa_id: e.mesa_id, numero: Number(ultimo?.n ?? 0) + 1, status: "aberta", canal: "garcom", pessoas: null, garcom_id: s.usuarioId, cliente_nome: null, aberta_em: a.agora(), fechada_em: null, venda_id: null, ...a.controle() })
+          .execute();
+      }
+      await tx.updateTable("comanda_item").set({ comanda_id: alvo, atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("id", "in", e.itens).execute();
+      // a conta de origem que ficou sem nada é encerrada (a mesa volta a ficar livre)
+      const sobra = await tx.selectFrom("comanda_item").select("id").where("tenant_id", "=", s.tenantId).where("comanda_id", "=", id).where("status", "!=", "cancelado").executeTakeFirst();
+      if (!sobra) await tx.updateTable("comanda").set({ status: "cancelada", fechada_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: cm.loja_id, tela: "mesas_comandas", acao: "transferir_itens", entidade: "comanda", entidadeId: id, depois: { itens: e.itens.length, para: alvo } });
+      return { origem: sobra ? await detalheComanda(tx, s.tenantId, id) : null, destino: await detalheComanda(tx, s.tenantId, alvo) };
+    });
+    return c.json(r);
+  });
+
   /** Fechar a conta: vira venda (mesmas regras do caixa) com taxa de serviço opcional. */
   /** Fecha a comanda: vira venda (com a taxa de serviço quando pedida). Usado pelo garçom, pelo caixa e pelo totem já pago. */
   async function fecharComanda(tx: Tx, s: Sessao, id: string, e: { pagamentos: { forma: Forma; valor: number; detalhe?: string | undefined }[]; taxa_servico: boolean; cpf_nota?: string | undefined; cliente_id?: string | undefined }) {

@@ -298,6 +298,13 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
     onSuccess: () => (setMsg(null), aoVoltar()),
     onError: (e) => erro(e, "Não foi possível trocar de mesa."),
   });
+  // só alguns itens vão para a outra mesa (vazio = a conta inteira)
+  const [mover, setMover] = useState<string[]>([]);
+  const moverItens = useMutation({
+    mutationFn: (destino: string) => api<{ origem: Comanda | null }>("POST", `/v1/comandas/${comandaId}/itens/transferir`, { itens: mover, mesa_id: destino }),
+    onSuccess: (r) => (setMover([]), r.origem ? (setMsg(null), setModo("conta"), void qc.invalidateQueries({ queryKey: ["comanda", comandaId] }), void qc.invalidateQueries({ queryKey: ["mesas"] })) : aoVoltar()),
+    onError: (e) => erro(e, "Não foi possível passar os itens."),
+  });
   const total = comanda.data ? (taxa ? comanda.data.total_com_taxa : comanda.data.subtotal) : 0;
   const [pixQr, setPixQr] = useState(false);
   const [pessoas, setPessoas] = useState(1);
@@ -530,7 +537,26 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
 
       {modo === "trocar" && (
         <div className="flex flex-col gap-3">
-          <div className="text-[15px] text-zinc-600">Toque na mesa de destino. Se ela estiver ocupada, as contas se juntam.</div>
+          <div className="text-[15px] text-zinc-600">
+            {mover.length ? `Toque na mesa que vai receber ${mover.length === 1 ? "o item" : `os ${mover.length} itens`}.` : "Toque na mesa de destino. Se ela estiver ocupada, as contas se juntam. Para levar só alguns itens, escolha abaixo."}
+          </div>
+          {c && (
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Itens para levar">
+              {c.itens
+                .filter((i) => i.status !== "cancelado")
+                .map((i) => (
+                  <button
+                    key={i.id}
+                    type="button"
+                    aria-pressed={mover.includes(i.id)}
+                    onClick={() => setMover(mover.includes(i.id) ? mover.filter((x) => x !== i.id) : [...mover, i.id])}
+                    className={cn("h-12 rounded-xl border-2 px-4 text-[15px] font-medium", mover.includes(i.id) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white")}
+                  >
+                    {i.quantidade / 1000}× {i.descricao}
+                  </button>
+                ))}
+            </div>
+          )}
           <div className="grid grid-cols-4 gap-3 sm:grid-cols-6">
             {todas
               .filter((m) => m.id !== mesa.id)
@@ -538,12 +564,12 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
                 <button
                   key={m.id}
                   type="button"
-                  disabled={trocar.isPending}
-                  onClick={() => trocar.mutate(m.id)}
+                  disabled={trocar.isPending || moverItens.isPending}
+                  onClick={() => (mover.length ? moverItens.mutate(m.id) : trocar.mutate(m.id))}
                   className={cn("flex aspect-square flex-col items-center justify-center rounded-2xl border-2 text-2xl font-bold active:scale-95", COR[m.situacao])}
                 >
                   {m.numero}
-                  <span className="text-[11px] font-medium opacity-70">{m.situacao === "livre" ? "livre" : "juntar"}</span>
+                  <span className="text-[11px] font-medium opacity-70">{mover.length ? "levar" : m.situacao === "livre" ? "livre" : "juntar"}</span>
                 </button>
               ))}
           </div>
