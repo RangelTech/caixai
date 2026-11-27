@@ -19,6 +19,7 @@ import { sql } from "kysely";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
+import { aplicarAdicionais } from "../servicos/adicionais.js";
 import { TETO_DESCONTO_PB, autorizar } from "../servicos/autorizacao.js";
 import { sessaoAberta } from "../servicos/caixa.js";
 import { auditar } from "../servicos/empresa.js";
@@ -43,15 +44,12 @@ async function precificar(tx: Tx, tenantId: string, itens: (z.infer<typeof Itens
   const ids = [...new Set(itens.map((i) => i.produto_id))];
   const ps = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque"]).where("tenant_id", "=", tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
   const porId = new Map(ps.map((p) => [p.id, p as Produto]));
-  const idsAdic = [...new Set(itens.flatMap((i) => i.adicionais ?? []))];
-  const adics = idsAdic.length ? await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco"]).where("tenant_id", "=", tenantId).where("id", "in", idsAdic).where("ativo", "=", 1).where("apagado_em", "is", null).execute() : [];
+  const adics = await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo"]).where("tenant_id", "=", tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
   const entrada = itens.map((i, n) => {
     const p0 = porId.get(i.produto_id);
     if (!p0) throw new ErroApi(422, "produto_inexistente", `Produto do item ${n + 1} não encontrado ou inativo.`);
-    // adicionais (bacon, queijo...) somam no preço e entram no nome do item
-    const ex = (i.adicionais ?? []).map((id) => adics.find((x) => x.id === id && x.produto_id === p0.id));
-    if (ex.some((x) => !x)) throw new ErroApi(422, "adicional_indisponivel", `Um adicional de ${p0.descricao} não está mais disponível.`);
-    const p = ex.length ? { ...p0, descricao: `${p0.descricao} + ${ex.map((x) => x!.nome).join(", ")}`.slice(0, 120), preco: p0.preco + ex.reduce((t, x) => t + x!.preco, 0) } : p0;
+    // adicionais (bacon, queijo...) somam no preço e entram no nome do item; grupo do combo é obrigatório
+    const p = { ...p0, ...aplicarAdicionais(p0, i.adicionais ?? [], adics) };
     if (p.por_peso !== 1 && i.quantidade % 1000 !== 0) throw new ErroApi(422, "quantidade_fracionada", `"${p.descricao}" é vendido por unidade.`);
     return { produto: p, precoUnitario: p.preco, quantidade: i.quantidade, ...(i.desconto ? { desconto: i.desconto } : {}) };
   });

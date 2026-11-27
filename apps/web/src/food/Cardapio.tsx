@@ -41,13 +41,42 @@ export function Quantidade({ valor, aoMenos, aoMais, rotulo }: { valor: number; 
 function EscolherAdicionais({ produto, aoConfirmar, aoFechar }: { produto: ProdutoCardapio; aoConfirmar: (extras: string[]) => void; aoFechar: () => void }) {
   const [sel, setSel] = useState<string[]>([]);
   const final = comAdicionais(produto, sel);
+  const todos = produto.adicionais ?? [];
+  const grupos = [...new Set(todos.filter((a) => a.grupo).map((a) => a.grupo!))];
+  const extras = todos.filter((a) => !a.grupo);
+  const faltam = grupos.filter((g) => !todos.some((a) => a.grupo === g && sel.includes(a.id)));
+  // no grupo (ex.: Bebida do combo) a escolha é uma só: tocar troca a opção
+  const escolherNoGrupo = (g: string, id: string) => setSel([...sel.filter((x) => todos.find((a) => a.id === x)?.grupo !== g), id]);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-900/40 sm:items-center" onClick={aoFechar}>
       <div role="dialog" aria-label={`Adicionais de ${produto.descricao}`} className="w-full max-w-lg rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="text-xl font-semibold">{produto.descricao}</div>
-        <div className="mb-4 text-sm text-zinc-500">Quer acrescentar alguma coisa?</div>
-        <div className="flex flex-col gap-2">
-          {(produto.adicionais ?? []).map((a) => (
+        <div className="mb-4 text-sm text-zinc-500">{grupos.length ? "Escolha as opções do seu pedido." : "Quer acrescentar alguma coisa?"}</div>
+        <div className="flex max-h-[55dvh] flex-col gap-2 overflow-y-auto">
+          {grupos.map((g) => (
+            <div key={g} className="flex flex-col gap-2" role="radiogroup" aria-label={g}>
+              <div className="mt-1 text-sm font-semibold text-zinc-700">
+                {g} <span className="font-normal text-zinc-500">· escolha 1</span>
+              </div>
+              {todos
+                .filter((a) => a.grupo === g)
+                .map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={sel.includes(a.id)}
+                    onClick={() => escolherNoGrupo(g, a.id)}
+                    className={cn("flex h-14 items-center justify-between rounded-2xl border-2 px-4 text-[16px] font-medium", sel.includes(a.id) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white")}
+                  >
+                    <span>{a.nome}</span>
+                    <span className="tabular-nums">{a.preco ? `+ ${reais(a.preco)}` : "incluso"}</span>
+                  </button>
+                ))}
+            </div>
+          ))}
+          {grupos.length > 0 && extras.length > 0 && <div className="mt-1 text-sm font-semibold text-zinc-700">Extras</div>}
+          {extras.map((a) => (
             <button
               key={a.id}
               type="button"
@@ -64,8 +93,8 @@ function EscolherAdicionais({ produto, aoConfirmar, aoFechar }: { produto: Produ
           <button type="button" onClick={aoFechar} className="h-14 rounded-2xl border border-zinc-200 text-[16px] font-medium">
             Cancelar
           </button>
-          <button type="button" onClick={() => aoConfirmar(sel)} className="h-14 rounded-2xl bg-zinc-900 text-[16px] font-semibold text-white">
-            Adicionar · {reais(final.preco)}
+          <button type="button" disabled={faltam.length > 0} onClick={() => aoConfirmar(sel)} className="h-14 rounded-2xl bg-zinc-900 text-[16px] font-semibold text-white disabled:opacity-40">
+            {faltam.length ? `Escolha ${faltam[0]}` : `Adicionar · ${reais(final.preco)}`}
           </button>
         </div>
       </div>

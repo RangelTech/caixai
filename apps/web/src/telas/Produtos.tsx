@@ -278,12 +278,12 @@ export function Produtos() {
 /** Adicionais do produto no cardápio (bacon, queijo...): nome e preço extra; a lista inteira é salva de uma vez. */
 function AdicionaisProduto({ produtoId }: { produtoId: string }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["adicionais", produtoId], queryFn: () => api<{ id: string; nome: string; preco: number }[]>("GET", `/v1/produtos/${produtoId}/adicionais`) });
-  const [lista, setLista] = useState<{ id?: string; nome: string; preco: number | null }[] | null>(null);
-  const atual = lista ?? (q.data ?? []).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco as number | null }));
+  const q = useQuery({ queryKey: ["adicionais", produtoId], queryFn: () => api<{ id: string; nome: string; preco: number; grupo: string | null }[]>("GET", `/v1/produtos/${produtoId}/adicionais`) });
+  const [lista, setLista] = useState<{ id?: string; nome: string; preco: number | null; grupo: string }[] | null>(null);
+  const atual = lista ?? (q.data ?? []).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco as number | null, grupo: x.grupo ?? "" }));
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const salvar = useMutation({
-    mutationFn: () => api("PUT", `/v1/produtos/${produtoId}/adicionais`, { adicionais: atual.filter((x) => x.nome.trim()).map((x) => ({ ...(x.id ? { id: x.id } : {}), nome: x.nome.trim(), preco: x.preco ?? 0 })) }),
+    mutationFn: () => api("PUT", `/v1/produtos/${produtoId}/adicionais`, { adicionais: atual.filter((x) => x.nome.trim()).map((x) => ({ ...(x.id ? { id: x.id } : {}), nome: x.nome.trim(), preco: x.preco ?? 0, grupo: x.grupo.trim() || null })) }),
     onSuccess: () => (setLista(null), setMsg({ tipo: "ok", texto: "Adicionais salvos. Já aparecem no cardápio, no garçom e no totem." }), void qc.invalidateQueries({ queryKey: ["adicionais", produtoId] })),
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível salvar." }),
   });
@@ -291,19 +291,20 @@ function AdicionaisProduto({ produtoId }: { produtoId: string }) {
     <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-4">
       <div>
         <div className="font-medium">Adicionais no cardápio</div>
-        <div className="text-sm text-zinc-500">Extras que o cliente escolhe ao pedir (ex.: bacon + R$ 4,00).</div>
+        <div className="text-sm text-zinc-500">Extras que o cliente escolhe ao pedir (ex.: bacon + R$ 4,00). Para combo, dê o mesmo Grupo às opções (ex.: "Bebida"): o cliente escolhe uma.</div>
       </div>
       {atual.map((x, i) => (
-        <div key={i} className="grid grid-cols-[1fr_130px_auto] items-end gap-2">
+        <div key={i} className="grid grid-cols-[1fr_110px_120px_auto] items-end gap-2">
           <Campo rotulo={i === 0 ? "Adicional" : ""} aria-label={`Adicional ${i + 1}`} value={x.nome} onChange={(e) => setLista(atual.map((y, n) => (n === i ? { ...y, nome: e.target.value } : y)))} />
           <CampoDinheiro rotulo={i === 0 ? "Preço" : ""} valor={x.preco} aoMudar={(v) => setLista(atual.map((y, n) => (n === i ? { ...y, preco: v } : y)))} />
+          <Campo rotulo={i === 0 ? "Grupo (combo)" : ""} aria-label={`Grupo ${i + 1}`} placeholder="—" value={x.grupo} onChange={(e) => setLista(atual.map((y, n) => (n === i ? { ...y, grupo: e.target.value } : y)))} />
           <button type="button" aria-label={`Tirar ${x.nome}`} className="mb-3 text-zinc-400 hover:text-red-600" onClick={() => setLista(atual.filter((_, n) => n !== i))}>
             <X className="size-5" aria-hidden />
           </button>
         </div>
       ))}
       <div className="flex gap-2">
-        <Botao variante="secundario" onClick={() => setLista([...atual, { nome: "", preco: null }])}>
+        <Botao variante="secundario" onClick={() => setLista([...atual, { nome: "", preco: null, grupo: "" }])}>
           <Plus className="size-4" aria-hidden /> Adicional
         </Botao>
         {lista && (

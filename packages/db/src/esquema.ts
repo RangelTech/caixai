@@ -125,7 +125,8 @@ export const ESQUEMA = {
     // extra do produto no cardápio (bacon, queijo...): soma no preço do item
     porTenant: true,
     controle: true,
-    colunas: { id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, nome: c.texto, preco: c.inteiro, ordem: { tipo: "inteiro", padrao: 0 }, ativo: c.sim },
+    // grupo com escolha obrigatória (ex.: "Bebida" do combo): o cliente escolhe exatamente uma opção do grupo
+    colunas: { id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, nome: c.texto, preco: c.inteiro, ordem: { tipo: "inteiro", padrao: 0 }, ativo: c.sim, grupo: c.textoNulo },
     indices: [["tenant_id", "produto_id"]],
   },
   produto_codigo: {

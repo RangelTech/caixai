@@ -41,6 +41,8 @@ try:
     beb = http("POST", "/v1/categorias", {"nome": "Bebidas"}, tk)["id"]
     for d, p, c in (("X-Burguer", 2500, cat), ("X-Salada", 2800, cat), ("Batata frita", 1900, cat), ("Refrigerante lata", 700, beb)):
         http("POST", "/v1/produtos", {"descricao": d, "preco": p, "categoria_id": c, "controla_estoque": False}, tk)
+    combo = http("POST", "/v1/produtos", {"descricao": "Combo Burguer", "preco": 3900, "categoria_id": cat, "controla_estoque": False}, tk)["id"]
+    http("PUT", f"/v1/produtos/{combo}/adicionais", {"adicionais": [{"nome": "Coca lata", "preco": 0, "grupo": "Bebida"}, {"nome": "Suco de laranja", "preco": 300, "grupo": "Bebida"}, {"nome": "Bacon", "preco": 400}]}, tk)
     http("PUT", "/v1/delivery/bairros", {"bairros": [{"bairro": "Setor Bueno", "taxa": 800}, {"bairro": "Centro", "taxa": 500}]}, tk)
     http("POST", "/v1/caixa/abrir", {"valor_abertura": 0}, tk)
 
@@ -167,6 +169,12 @@ try:
     foto("9_cardapio_delivery")
     checar(texto("Burguer do Zé") and texto("X-Salada"), "cardápio de delivery abre sem login")
     rotulo("Adicionar X-Salada"); rotulo("Adicionar Batata frita"); time.sleep(0.5)
+    rotulo("Adicionar Combo Burguer"); time.sleep(0.8)
+    checar(texto("Bebida") and texto("Escolha Bebida"), "combo pede a bebida (botão travado até escolher)")
+    js("[...document.querySelectorAll('[role=radio]')].find(b=>b.textContent.includes('Suco de laranja'))?.click()"); time.sleep(0.4)
+    foto("9b_combo")
+    checar(texto("Adicionar · R$ 42,00"), "combo com suco: R$ 42,00")
+    js("[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.startsWith('Adicionar ·'))?.click()"); time.sleep(0.6)
     clicar("Ver pedido"); time.sleep(1)
     clicar("Continuar para a entrega"); time.sleep(1)
     preencher("Seu nome", "Marcos Lima")
@@ -174,12 +182,13 @@ try:
     preencher("Endereço", "Rua 20, 45")
     clicar("Centro · R$ 5,00"); time.sleep(0.4)
     foto("10_delivery_dados")
-    checar(texto("R$ 52,00"), "total com a entrega do Centro (28 + 19 + 5)")
+    checar(texto("R$ 94,00"), "total com a entrega do Centro (28 + 19 + 42 + 5)")
     clicar("Fazer pedido"); time.sleep(3)
     foto("11_delivery_acompanhar")
     checar(texto("Olá, Marcos!") and texto("Pedido recebido"), "depois de pedir, o cliente cai no acompanhamento")
     novos = [x for x in http("GET", "/v1/delivery", None, tk) if x.get("coluna") == "novo"]
     checar(any(x["nome"] == "Marcos Lima" and "Pedido pelo site" in (x.get("observacao") or "") for x in novos), "pedido do site aparece em Novos no quadro")
+    checar(any(any(i["descricao"] == "Combo Burguer + Suco de laranja" for i in x["itens"]) for x in novos), "combo chega com a bebida escolhida no nome")
     checar(not erros, "sem erro de JavaScript: " + "; ".join(erros[:3]))
 finally:
     for p in (edge, nuvem):
