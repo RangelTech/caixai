@@ -50,7 +50,8 @@ function cliente(o: OpcoesRoteador) {
  */
 export async function provisionarTenant(o: OpcoesRoteador, tenantId: string, nome: string): Promise<{ chave: string; combo: string }> {
   const api = cliente(o);
-  await api("POST", "/api/tenants", { id: tenantId, name: nome.slice(0, 80) || tenantId });
+  // o gateway exige x-tenant-id igual ao id até na criação (medido no 9Router real; o BFF-API.md diz "sem x-tenant-id")
+  await api("POST", "/api/tenants", { id: tenantId, name: nome.slice(0, 80) || tenantId }, tenantId);
 
   const nos = (await api<{ nodes?: { id: string; prefix: string }[] }>("GET", "/api/provider-nodes", undefined, tenantId)).json.nodes ?? [];
   let no = nos.find((n) => n.prefix === PREFIXO_CASA);

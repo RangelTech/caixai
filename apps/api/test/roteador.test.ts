@@ -34,7 +34,7 @@ function roteadorFalso() {
     if (h.get("x-admin-token") !== TOKEN) return json(401, { error: "token" });
     const t = h.get("x-tenant-id");
     if (u.pathname === "/api/tenants" && metodo === "POST") {
-      if (t) return json(400, { error: "provisionamento sem x-tenant-id" });
+      if (t !== corpo.id) return json(400, { error: "x-tenant-id header is required" });
       const existed = st.tenants.has(corpo.id);
       st.tenants.set(corpo.id, corpo.name);
       return json(existed ? 200 : 201, { tenant: { id: corpo.id }, ...(existed ? { existed: true } : {}) });
