@@ -68,3 +68,41 @@ describe("assinatura pela Cakto", () => {
     expect((await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) })).status).toBe(201);
   });
 });
+
+describe("teste grátis de 7 dias: IA e nota param depois, o resto continua", () => {
+  let agora = Date.UTC(2026, 10, 28, 12, 0);
+  const DIA = 86_400_000;
+  it("bloqueia IA e emissão com o teste vencido e libera com a assinatura", async () => {
+    const a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => agora });
+    const ia = { async *responder() { yield "oi"; } };
+    const app = criarApp(a, { permiteCadastro: true, caktoSegredo: "seg", ia, fiscal: { chave: Buffer.alloc(32, 1) } });
+    await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Loja Nova", nome: "Rita", email: "rita@n.com", senha: "senha-forte-1" }) });
+    const h: Record<string, string> = { "content-type": "application/json" };
+    const logar = async () => (h.authorization = `Bearer ${(await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "rita@n.com", senha: "senha-forte-1" }) })).json()).token}`);
+    await logar();
+    const perguntar = () => app.request("/v1/ia/perguntar", { method: "POST", headers: h, body: JSON.stringify({ mensagem: "oi" }) });
+    const eu = async () => (await (await app.request("/v1/eu", { headers: h })).json()).assinatura;
+    expect(await eu()).toMatchObject({ situacao: "teste", dias_restantes: 7 });
+    expect((await perguntar()).status).toBe(200);
+    agora += 8 * DIA;
+    await logar();
+    expect(await eu()).toMatchObject({ situacao: "vencida", plano: "teste" });
+    const r = await perguntar();
+    expect(r.status).toBe(403);
+    expect((await r.json()).mensagem).toContain("teste grátis acabou");
+    // emissão de nota também (antes mesmo de olhar a venda)
+    const n = await app.request(`/v1/vendas/${"0".repeat(8)}-0000-7000-8000-000000000000/nfce`, { method: "POST", headers: h });
+    expect((await n.json()).erro).toBe("assinatura_necessaria");
+    // o resto segue: cadastro de produto funciona
+    expect((await app.request("/v1/produtos", { method: "POST", headers: h, body: JSON.stringify({ descricao: "Bala", preco: 50 }) })).status).toBe(201);
+    // assinou na Cakto: volta tudo
+    await app.request("/v1/webhooks/cakto", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret: "seg", event: "purchase_approved", data: { id: "x", product: { id: "80a4af66-d213-41e9-89c8-abe58fa59fb1" }, offer: { name: "Essencial - Mensal" }, customer: { email: "rita@n.com" } } }) });
+    expect(await eu()).toMatchObject({ situacao: "ativa", plano: "essencial" });
+    expect((await perguntar()).status).toBe(200);
+    // sem renovação, 31 dias + 5 de folga depois para de novo
+    agora += 37 * DIA;
+    await logar();
+    expect((await perguntar()).status).toBe(403);
+    await a.fechar();
+  });
+});

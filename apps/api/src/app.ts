@@ -3,6 +3,7 @@ import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { carregarAcesso } from "./acesso.js";
+import { situacaoAssinatura } from "./servicos/assinatura.js";
 import { ErroApi, naoEncontrado, tratarErro } from "./erros.js";
 import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/empresa.js";
 import { aplicarLinhas, mudancasDesde, type LinhaSync } from "@caixai/sync";
@@ -283,7 +284,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       const t = (await tx.selectFrom("tenant").select(["id", "nome", "plano"]).where("id", "=", s.tenantId).executeTakeFirst()) ?? { id: s.tenantId, nome: "", plano: null };
       return { u, t };
     });
-    return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), lojas: s.acesso.lojas });
+    // situação da assinatura: só a nuvem sabe (no caixa instalado a tela pergunta à nuvem pelo mesmo /v1/eu quando online)
+    const assinatura = o.terminalLocal ? null : await situacaoAssinatura(a, s.tenantId);
+    return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), lojas: s.acesso.lojas, assinatura });
   });
 
   rota("GET", "/v1/telas", { autenticado: true }, async (c) =>

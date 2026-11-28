@@ -74,6 +74,8 @@ export interface Eu {
   empresa: { id: string; nome: string; plano: string | null };
   telas: string[];
   lojas: string[];
+  /** Só a nuvem informa (no caixa instalado vem null). */
+  assinatura?: { situacao: "ativa" | "teste" | "vencida"; plano: string; ate: number; dias_restantes: number } | null;
 }
 export interface PerfilApi {
   id: string;
