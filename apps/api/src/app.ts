@@ -67,7 +67,7 @@ export interface OpcoesApp {
   /** WhatsApp/Instagram pelo gateway de canais da casa (sem isto: só o teste do atendimento). */
   canais?: OpcoesCanais;
   /** Links dos instaladores do app desktop (publicados pelo CI). */
-  downloads?: { versao?: string; windows?: string; mac?: string; linux?: string };
+  downloads?: { versao?: string | undefined; windows?: string | undefined; mac?: string | undefined; linux?: string | undefined };
   /** IA por empresa no 9Router multi-tenant (spec 67 §22.5); tem preferência sobre `ia`. A chave cifra a chave de consumo. */
   roteador?: OpcoesRoteador & { chaveCofre: Uint8Array };
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */

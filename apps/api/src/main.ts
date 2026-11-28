@@ -7,8 +7,9 @@
 import { clienteGateway } from "./servicos/canais.js";
 import { serve } from "@hono/node-server";
 import { criarArmazem, gerarDdl, kyselyPglite, kyselyPostgres, migrarPostgres, type Armazem } from "@caixai/db";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { Readable } from "node:stream";
+import { join, resolve } from "node:path";
 import { criarApp } from "./app.js";
 import { modeloOpenAi } from "./servicos/ia.js";
 import { servirEstaticos } from "./estaticos.js";
@@ -48,11 +49,27 @@ const roteador =
         chaveCofre: Buffer.from(chaveCofre, "hex"),
       }
     : undefined;
+// Instaladores do app: links fixos por variável ou, sem elas, o arquivo mais novo na pasta CAIXAI_DOWNLOADS (servida em /baixar/)
+const pastaDownloads = process.env.CAIXAI_DOWNLOADS ?? null;
+const arquivoMaisNovo = (re: RegExp): string | null => {
+  if (!pastaDownloads || !existsSync(pastaDownloads)) return null;
+  const fs = readdirSync(pastaDownloads).filter((f) => re.test(f)).map((f) => ({ f, t: statSync(join(pastaDownloads, f)).mtimeMs }));
+  return fs.sort((x, y) => y.t - x.t)[0]?.f ?? null;
+};
+const urlDe = (f: string | null) => (f ? `${(process.env.CAIXAI_URL_PUBLICA ?? "").replace(/\/$/, "")}/baixar/${encodeURIComponent(f)}` : undefined);
 const downloads = {
-  ...(process.env.CAIXAI_DOWNLOAD_VERSAO ? { versao: process.env.CAIXAI_DOWNLOAD_VERSAO } : {}),
-  ...(process.env.CAIXAI_DOWNLOAD_WINDOWS ? { windows: process.env.CAIXAI_DOWNLOAD_WINDOWS } : {}),
-  ...(process.env.CAIXAI_DOWNLOAD_MAC ? { mac: process.env.CAIXAI_DOWNLOAD_MAC } : {}),
-  ...(process.env.CAIXAI_DOWNLOAD_LINUX ? { linux: process.env.CAIXAI_DOWNLOAD_LINUX } : {}),
+  get versao() {
+    return process.env.CAIXAI_DOWNLOAD_VERSAO ?? /_(\d+\.\d+\.\d+)_/.exec(arquivoMaisNovo(/\.exe$/i) ?? "")?.[1];
+  },
+  get windows() {
+    return process.env.CAIXAI_DOWNLOAD_WINDOWS ?? urlDe(arquivoMaisNovo(/setup\.exe$|\.exe$/i));
+  },
+  get mac() {
+    return process.env.CAIXAI_DOWNLOAD_MAC ?? urlDe(arquivoMaisNovo(/aarch64\.dmg$/i) ?? arquivoMaisNovo(/\.dmg$/i));
+  },
+  get linux() {
+    return process.env.CAIXAI_DOWNLOAD_LINUX ?? urlDe(arquivoMaisNovo(/\.AppImage$/i) ?? arquivoMaisNovo(/\.deb$/i));
+  },
 };
 // Mercado Pago: o token de cada loja fica cifrado com a chave do cofre; o aviso chega no endereço público da API
 const pagamentos = chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre) && process.env.CAIXAI_URL_PUBLICA ? { chave: Buffer.from(chaveCofre, "hex"), urlPublica: process.env.CAIXAI_URL_PUBLICA } : undefined;
@@ -67,6 +84,17 @@ const canais =
     : undefined;
 const app = criarApp(armazem, { ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? "../web/dist"));
+// download dos instaladores (nome conferido: só arquivo da pasta, sem subir de diretório)
+app.get("/baixar/:arquivo", (c) => {
+  const nome = c.req.param("arquivo");
+  if (!pastaDownloads || !/^[\p{L}\p{N}_.\- ]+$/u.test(nome) || nome.includes("..")) return c.notFound();
+  const caminho = join(pastaDownloads, nome);
+  if (!existsSync(caminho)) return c.notFound();
+  const tam = statSync(caminho).size;
+  return new Response(Readable.toWeb(createReadStream(caminho)) as unknown as ReadableStream, {
+    headers: { "content-type": "application/octet-stream", "content-length": String(tam), "content-disposition": `attachment; filename="${nome.normalize("NFD").replace(/[^ -~]/g, "")}"; filename*=UTF-8''${encodeURIComponent(nome)}`, "cache-control": "public, max-age=3600" },
+  });
+});
 app.get("*", async (c, next) => {
   // caminho de API nunca vira tela: senão o navegador recebe o index.html no lugar de um 404
   if (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/")) return next();
