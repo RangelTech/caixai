@@ -102,7 +102,13 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
         setNota({ estado: "emitindo", texto: "Emitindo a NFC-e…" });
         try {
           const r = await api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${vendaId}/nfce`);
-          setNota(r.status === "autorizada" ? { estado: "ok", texto: "NFC-e autorizada." } : { estado: "erro", texto: `NFC-e pendente: ${r.motivo ?? "tente de novo em Vendas."}` });
+          setNota(
+            r.status === "autorizada"
+              ? { estado: "ok", texto: "NFC-e autorizada." }
+              : r.status === "contingencia"
+                ? { estado: "ok", texto: "Sem internet: NFC-e emitida em contingência. Ela é transmitida sozinha quando a rede voltar." }
+                : { estado: "erro", texto: `NFC-e pendente: ${r.motivo ?? "tente de novo em Vendas."}` },
+          );
         } catch (e) {
           setNota({ estado: "erro", texto: `NFC-e não emitida: ${e instanceof Error ? e.message : "erro"} Dá para tentar de novo em Vendas.` });
         }
