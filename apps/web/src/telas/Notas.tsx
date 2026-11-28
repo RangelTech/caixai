@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { BASE, api, ErroApi, token } from "../api";
 import { useSessao } from "../app";
+import { Explica } from "../ui/Explica";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Linha, Seletor, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
 import { CampoDinheiro, reais } from "../ui/numeros";
@@ -807,10 +808,36 @@ const PIS = [
   { valor: "isento", nome: "Isento" },
 ] as const;
 const ORIGEM = [
-  { valor: 0, nome: "Nacional" },
-  { valor: 1, nome: "Importado direto" },
-  { valor: 2, nome: "Importado no Brasil" },
+  { valor: 0, nome: "0 · Nacional" },
+  { valor: 1, nome: "1 · Importado direto" },
+  { valor: 2, nome: "2 · Importado comprado no Brasil" },
+  { valor: 3, nome: "3 · Nacional, 40% a 70% importado" },
+  { valor: 4, nome: "4 · Nacional, processo básico (PPB)" },
+  { valor: 5, nome: "5 · Nacional, até 40% importado" },
+  { valor: 6, nome: "6 · Importado direto, sem similar" },
+  { valor: 7, nome: "7 · Importado no Brasil, sem similar" },
+  { valor: 8, nome: "8 · Nacional, mais de 70% importado" },
 ] as const;
+
+/** CST do IBS e da CBS mais usados no comércio (o "outro" deixa digitar qualquer um). */
+const CST_IBSCBS = [
+  { valor: "000", nome: "000 · Tributação integral" },
+  { valor: "200", nome: "200 · Alíquota reduzida" },
+  { valor: "410", nome: "410 · Imunidade / não incidência" },
+  { valor: "620", nome: "620 · Monofásica" },
+] as const;
+
+/** Explicações curtas dos campos do modelo (o "?" ao lado do nome). */
+const EXPLICA: Record<string, string> = {
+  aliq_icms_bp: "A alíquota do ICMS do seu estado para este tipo de produto (ex.: 19% em Goiás para a maioria das mercadorias). Para Simples Nacional, quase sempre fica em branco.",
+  reducao_bc_bp: "Quando a lei manda calcular o ICMS sobre só uma parte do preço (ex.: 33,33% de redução na base de alguns alimentos).",
+  mva_bp: "Margem de Valor Agregado: o percentual que a lei soma ao preço para calcular o ICMS-ST que você retém. Vem do convênio ou protocolo do produto.",
+  aliq_icms_st_bp: "Alíquota interna do ICMS usada no cálculo da substituição tributária.",
+  credito_sn_bp: "Simples Nacional: o percentual de crédito de ICMS que o seu cliente pode aproveitar. Seu contador informa (está no PGDAS).",
+  aprox_federal_bp: "Lei da Transparência: o quanto de imposto federal vai no preço, só para mostrar no cupom (tabela do IBPT).",
+  aprox_estadual_bp: "Lei da Transparência: o quanto de imposto estadual vai no preço, só para mostrar no cupom (tabela do IBPT).",
+  reducao_ibscbs_bp: "Redução da alíquota do IBS e da CBS prevista na reforma: 30% (alguns serviços profissionais), 60% (saúde, educação, alimentos) ou 100% (cesta básica nacional).",
+};
 
 const PCT: [keyof Perfil, string, string[]][] = [
   ["aliq_icms_bp", "Alíquota ICMS (%)", ["tributado", "reducao", "substituto"]],
@@ -863,7 +890,7 @@ export function ModelosTributarios() {
   const salvar = useMutation({
     mutationFn: () => {
       const perfil: Record<string, unknown> = { icms, pis_cofins: pis, origem };
-      if (reforma.cst.trim()) perfil.cst_ibscbs = reforma.cst.trim();
+      if (reforma.cst.trim() && reforma.cst !== "0") perfil.cst_ibscbs = reforma.cst.trim();
       if (reforma.cclass.trim()) perfil.cclass_trib = reforma.cclass.trim();
       for (const [k, rot, quando] of PCT) {
         if (quando.length && !quando.includes(icms)) continue;
@@ -923,14 +950,14 @@ export function ModelosTributarios() {
           <Seletor rotulo="ICMS" valor={icms} opcoes={ICMS} aoMudar={setIcms} />
           <div className="grid gap-4 sm:grid-cols-2">
             {PCT.filter(([, , q]) => q.length && q.includes(icms)).map(([k, rot]) => (
-              <Campo key={k} rotulo={rot} inputMode="decimal" value={pcts[k] ?? ""} onChange={(e) => setPcts({ ...pcts, [k]: e.target.value })} />
+              <Campo key={k} rotulo={rot} inputMode="decimal" explica={EXPLICA[k] ? { texto: EXPLICA[k]!, pergunta: `Qual ${rot.replace(" (%)", "")} usar para "${nome || "este modelo"}" na minha empresa?` } : undefined} value={pcts[k] ?? ""} onChange={(e) => setPcts({ ...pcts, [k]: e.target.value })} />
             ))}
           </div>
           <Seletor rotulo="PIS e COFINS" valor={pis} opcoes={PIS} aoMudar={setPis} />
           <Seletor rotulo="Origem da mercadoria" valor={origem} opcoes={ORIGEM} aoMudar={setOrigem} />
           <div className="grid gap-4 sm:grid-cols-2">
-            {PCT.filter(([, , q]) => !q.length).map(([k, rot]) => (
-              <Campo key={k} rotulo={rot} inputMode="decimal" value={pcts[k] ?? ""} onChange={(e) => setPcts({ ...pcts, [k]: e.target.value })} />
+            {PCT.filter(([k, , q]) => !q.length && k !== "reducao_ibscbs_bp").map(([k, rot]) => (
+              <Campo key={k} rotulo={rot} inputMode="decimal" explica={EXPLICA[k] ? { texto: EXPLICA[k]! } : undefined} value={pcts[k] ?? ""} onChange={(e) => setPcts({ ...pcts, [k]: e.target.value })} />
             ))}
           </div>
           <div className="flex flex-col gap-4 rounded-2xl border border-violet-200 bg-violet-50/40 p-4">
@@ -938,10 +965,49 @@ export function ModelosTributarios() {
               Reforma tributária (IBS e CBS) <PerguntaCampo pergunta="Qual CST e cClassTrib de IBS/CBS eu uso para este tipo de produto? Tem redução de alíquota?" />
             </div>
             <p className="text-sm text-zinc-500">Vale para empresa no regime normal (em 2026, só destaque na nota). Em branco: tributação integral (CST 000, cClassTrib 000001).</p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Campo rotulo="CST IBS/CBS" inputMode="numeric" maxLength={3} placeholder="000" value={reforma.cst} onChange={(e) => setReforma({ ...reforma, cst: e.target.value })} />
-              <Campo rotulo="cClassTrib" inputMode="numeric" maxLength={6} placeholder="000001" value={reforma.cclass} onChange={(e) => setReforma({ ...reforma, cclass: e.target.value })} />
+            <div className="flex flex-col gap-2">
+              <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-800">
+                CST do IBS e da CBS
+                <Explica texto="Diz como o produto é tratado na reforma. A maioria é 000 (tributação integral). 200 quando a lei dá redução de alíquota (ex.: alimentos, saúde). 410 para imunidade ou não incidência. 620 para monofásicos (ex.: combustíveis)." pergunta={`Qual CST de IBS/CBS usar para "${nome || "este modelo"}"?`} />
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {[...CST_IBSCBS, { valor: "outro", nome: "Outro" }].map((o) => {
+                  const ativo = o.valor === "outro" ? !!reforma.cst && !CST_IBSCBS.some((x) => x.valor === reforma.cst) : reforma.cst === o.valor || (o.valor === "000" && !reforma.cst);
+                  return (
+                    <button key={o.valor} type="button" aria-pressed={ativo} onClick={() => setReforma({ ...reforma, cst: o.valor === "outro" ? (CST_IBSCBS.some((x) => x.valor === reforma.cst) ? "" : reforma.cst) || "0" : o.valor })} className={cn("h-11 rounded-xl border px-4 text-sm font-medium transition-colors", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}>
+                      {o.nome}
+                    </button>
+                  );
+                })}
+              </div>
+              {!!reforma.cst && !CST_IBSCBS.some((x) => x.valor === reforma.cst) && (
+                <Campo rotulo="CST (3 números)" inputMode="numeric" maxLength={3} placeholder="ex.: 510" value={reforma.cst === "0" ? "" : reforma.cst} onChange={(e) => setReforma({ ...reforma, cst: e.target.value.replace(/\D/g, "").slice(0, 3) || "0" })} />
+              )}
             </div>
+            {reforma.cst === "200" && (
+              <div className="flex flex-col gap-2">
+                <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-800">
+                  Redução da alíquota
+                  <Explica texto={EXPLICA.reducao_ibscbs_bp!} pergunta={`"${nome || "este modelo"}" tem redução de IBS/CBS? De quanto?`} />
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {["30", "60", "100"].map((r) => (
+                    <button key={r} type="button" aria-pressed={pcts.reducao_ibscbs_bp === r} onClick={() => setPcts({ ...pcts, reducao_ibscbs_bp: r })} className={cn("h-11 rounded-xl border px-4 text-sm font-medium transition-colors", pcts.reducao_ibscbs_bp === r ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}>
+                      {r}%{r === "100" ? " · cesta básica" : r === "60" ? " · alimentos, saúde" : " · serviços profissionais"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <Campo
+              rotulo="cClassTrib"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="000001"
+              explica={{ texto: "Classificação tributária da reforma (6 números) que detalha o motivo do tratamento: 000001 = tributação integral. Para redução ou isenção, o código vem da tabela oficial; pergunte à IA ou ao seu contador.", pergunta: `Qual cClassTrib usar para "${nome || "este modelo"}"?` }}
+              value={reforma.cclass}
+              onChange={(e) => setReforma({ ...reforma, cclass: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+            />
           </div>
           <Seletor
             rotulo="Usar para produto sem modelo"
@@ -957,3 +1023,4 @@ export function ModelosTributarios() {
     </>
   );
 }
+
