@@ -8,7 +8,7 @@ import { gruposDe, textoLimite, type Limite } from "../food/combo";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { Interruptor } from "../ui/busca";
 import { Explica } from "../ui/Explica";
-import { CampoDinheiro, lerQuantidade, qtd, reais } from "../ui/numeros";
+import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
 
 export interface Categoria {
   id: string;
@@ -386,15 +386,8 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
               }
             >
               {e.tipo === "produto" && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Campo
-                    rotulo="NCM"
-                    inputMode="numeric"
-                    placeholder="8 números"
-                    explica={{ texto: "Código do produto na tabela da Receita (8 números). Sem ele a nota não sai. Está na nota de compra do fornecedor, no item do produto.", pergunta: `Qual é o NCM de "${e.descricao || "este produto"}"?` }}
-                    value={e.ncm}
-                    onChange={(x) => mudar({ ncm: x.target.value.replace(/\D/g, "").slice(0, 8) })}
-                  />
+                <div className="grid gap-3">
+                  <CampoNcm valor={e.ncm} nomeProduto={e.descricao} aoMudar={(ncm) => mudar({ ncm })} />
                   <Campo
                     rotulo="CEST"
                     inputMode="numeric"
@@ -620,6 +613,97 @@ function AdicionaisProduto({ produtoId }: { produtoId: string }) {
         </Botao>
       )}
       {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+    </div>
+  );
+}
+
+type ItemNcm = { codigo: string; nome: string; descricao: string };
+const fmtNcm = (c: string) => (c.length === 8 ? `${c.slice(0, 4)}.${c.slice(4, 6)}.${c.slice(6)}` : c);
+
+/**
+ * NCM pela tabela oficial da Receita: digite o nome do produto (ou o começo do código) e toque na sugestão.
+ * Com o código completo, mostra a descrição oficial (ou avisa que não existe).
+ */
+function CampoNcm({ valor, nomeProduto, aoMudar }: { valor: string; nomeProduto: string; aoMudar: (ncm: string) => void }) {
+  const [texto, setTexto] = useState("");
+  const [aberto, setAberto] = useState(false);
+  const termo = useAtrasado(texto, 250);
+  const sugestoes = useQuery({
+    queryKey: ["ncm", termo],
+    queryFn: () => api<{ vigencia: string; itens: ItemNcm[] }>("GET", `/v1/fiscal/ncm?q=${encodeURIComponent(termo)}`),
+    enabled: aberto && termo.trim().length >= 2,
+    staleTime: 3_600_000,
+  });
+  const atual = useQuery({
+    queryKey: ["ncm-codigo", valor],
+    queryFn: () => api<ItemNcm>("GET", `/v1/fiscal/ncm/${valor}`).catch((x) => (x instanceof ErroApi && x.status === 404 ? null : Promise.reject(x))),
+    enabled: valor.length === 8,
+    staleTime: 3_600_000,
+  });
+  const procurar = (t: string) => (setTexto(t), setAberto(true));
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-800">
+        NCM
+        <Explica texto="Código do produto na tabela da Receita (8 números). Sem ele a nota não sai. Digite o nome do produto que o sistema procura na tabela oficial, ou copie da nota de compra do fornecedor." pergunta={`Qual é o NCM de "${nomeProduto || "este produto"}"?`} />
+      </span>
+      {valor.length === 8 && !aberto ? (
+        <div className={cn("flex items-start justify-between gap-3 rounded-xl border px-4 py-3", atual.data === null ? "border-red-200 bg-red-50" : "border-zinc-200 bg-zinc-50")}>
+          <div className="min-w-0">
+            <div className="font-semibold tabular-nums">{fmtNcm(valor)}</div>
+            <div className={cn("text-sm", atual.data === null ? "text-red-700" : "text-zinc-600")}>
+              {atual.data === null ? "Esse NCM não existe na tabela vigente da Receita. A nota será recusada." : (atual.data?.nome ?? "Conferindo na tabela…")}
+            </div>
+            {atual.data && atual.data.descricao !== atual.data.nome && <div className="mt-0.5 line-clamp-2 text-xs text-zinc-500">{atual.data.descricao}</div>}
+          </div>
+          <Botao variante="secundario" onClick={() => procurar(nomeProduto)}>
+            Trocar
+          </Botao>
+        </div>
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <input
+              aria-label="Procurar NCM"
+              value={aberto ? texto : valor}
+              autoFocus={aberto}
+              onFocus={() => !aberto && procurar(valor || nomeProduto)}
+              onChange={(x) => procurar(x.target.value)}
+              onKeyDown={(x) => {
+                const d = texto.replace(/\D/g, "");
+                if (x.key === "Enter" && d.length === 8) (x.preventDefault(), aoMudar(d), setAberto(false));
+              }}
+              placeholder="Nome do produto ou código (ex.: biscoito, 1905)"
+              className="h-11 min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+            />
+            {aberto && (
+              <Botao variante="secundario" onClick={() => setAberto(false)}>
+                Fechar
+              </Botao>
+            )}
+          </div>
+          {aberto && termo.trim().length >= 2 && (
+            <div className="flex max-h-80 flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-xl border border-zinc-200 bg-white p-1.5">
+              {(sugestoes.data?.itens ?? []).map((n) => (
+                <button
+                  key={n.codigo}
+                  type="button"
+                  onClick={() => (aoMudar(n.codigo), setAberto(false))}
+                  className={cn("flex flex-col items-start rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-zinc-100", n.codigo === valor && "bg-zinc-100")}
+                >
+                  <span className="text-[15px]">
+                    <span className="font-semibold tabular-nums">{fmtNcm(n.codigo)}</span> · {n.nome}
+                  </span>
+                  {n.descricao !== n.nome && <span className="line-clamp-1 text-xs text-zinc-500">{n.descricao}</span>}
+                </button>
+              ))}
+              {sugestoes.isSuccess && sugestoes.data.itens.length === 0 && <p className="px-3 py-2.5 text-sm text-zinc-500">Nada na tabela com esse nome. Tente uma palavra mais geral (ex.: "biscoito" em vez da marca).</p>}
+              {sugestoes.isFetching && !sugestoes.data && <p className="px-3 py-2.5 text-sm text-zinc-500">Procurando na tabela da Receita…</p>}
+              {sugestoes.data && <p className="px-3 pb-1 pt-2 text-xs text-zinc-400">Tabela oficial: {sugestoes.data.vigencia}</p>}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

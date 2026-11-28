@@ -54,6 +54,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 import { filtroBusca, palavrasDe } from "../servicos/busca.js";
+import { buscarNcm, ncmPorCodigo, vigenciaNcm } from "../servicos/ncm.js";
 
 
 /** Falha de conexão com o Ambiente Nacional em linguagem de quem usa (o texto técnico do OpenSSL não ajuda ninguém). */
@@ -317,6 +318,18 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contex
   });
 
   // ================= modelos tributários =================
+  /** Tabela oficial de NCM (Siscomex): busca por nome do produto ou pelo começo do código. */
+  rota("GET", "/v1/fiscal/ncm", { tela: "produtos" }, async (c) => {
+    const q = c.req.query("q") ?? "";
+    return c.json({ vigencia: vigenciaNcm(), itens: buscarNcm(q, 20) });
+  });
+
+  rota("GET", "/v1/fiscal/ncm/:codigo", { tela: "produtos" }, async (c) => {
+    const n = ncmPorCodigo(c.req.param("codigo") ?? "");
+    if (!n) throw new ErroApi(404, "ncm_inexistente", "Esse NCM não existe na tabela vigente da Receita.");
+    return c.json(n);
+  });
+
   rota("GET", "/v1/fiscal/modelos", { tela: "produtos" }, async (c) => {
     const s = c.get("sessao");
     const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("modelo_tributario").select(["id", "nome", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
