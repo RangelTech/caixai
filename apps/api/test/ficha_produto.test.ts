@@ -64,4 +64,37 @@ describe("ficha do produto: foto, cardápio, estoque na lista", () => {
     expect((await req("GET", `/v1/produtos/${refri}`)).json.saldo).toBe(5000);
     expect((await req("GET", "/v1/produtos?q=salada")).json[0].saldo).toBeNull();
   });
+
+  it("nichos: marca e referência na busca; atacado no caixa e no pedido; regras do atacado", async () => {
+    expect((await req("POST", "/v1/produtos", { descricao: "X", preco: 1000, preco_atacado: 800 })).json.erro).toBeTruthy();
+    expect((await req("POST", "/v1/produtos", { descricao: "Pastilha", preco: 1000, preco_atacado: 1200, atacado_min: 6000 })).json.erro).toBe("atacado_caro");
+    const pastilha = (await req("POST", "/v1/produtos", { descricao: "Pastilha de freio dianteira", preco: 12000, controla_estoque: false, marca: "Bosch", referencia: "0986BB0578", localizacao: "Corredor 3", embalagem_qtd: 4 })).json.id;
+    expect((await req("GET", "/v1/produtos?q=0986bb0578")).json[0]).toMatchObject({ id: pastilha, marca: "Bosch", localizacao: "Corredor 3" });
+    expect((await req("GET", "/v1/produtos?q=bosch")).json[0].id).toBe(pastilha);
+    const agua = (await req("POST", "/v1/produtos", { descricao: "Água 500 ml", preco: 300, controla_estoque: false, preco_atacado: 200, atacado_min: 12000 })).json.id;
+    await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
+    const v1 = await req("POST", "/v1/vendas", { id: crypto.randomUUID(), itens: [{ produto_id: agua, quantidade: 11000 }], pagamentos: [{ forma: "dinheiro", valor: 3300 }] });
+    expect(v1.status, JSON.stringify(v1.json)).toBe(201);
+    expect(v1.json.total).toBe(3300);
+    const v2 = await req("POST", "/v1/vendas", { id: crypto.randomUUID(), itens: [{ produto_id: agua, quantidade: 12000 }], pagamentos: [{ forma: "dinheiro", valor: 2400 }] });
+    expect(v2.json.total).toBe(2400);
+    const ped = await req("POST", "/v1/pedidos", { id: crypto.randomUUID(), itens: [{ produto_id: agua, quantidade: 24000 }] });
+    expect(ped.status, JSON.stringify(ped.json)).toBe(201);
+    expect(ped.json.total).toBe(4800);
+  });
+
+  it("categorias: ordem do cardápio, renomear, apagar deixa o produto sem categoria e libera o nome", async () => {
+    const lanches = (await req("POST", "/v1/categorias", { nome: "Lanches" })).json.id;
+    const bebidas = (await req("POST", "/v1/categorias", { nome: "Bebidas" })).json.id;
+    const p = (await req("POST", "/v1/produtos", { descricao: "Suco", preco: 800, controla_estoque: false, categoria_id: bebidas })).json.id;
+    expect((await req("PUT", "/v1/categorias-ordem", { ids: [bebidas, lanches] })).status).toBe(204);
+    const cats = (await req("GET", "/v1/categorias")).json.map((c: { nome: string }) => c.nome);
+    expect(cats.indexOf("Bebidas")).toBeLessThan(cats.indexOf("Lanches"));
+    const nomesCard = (await req("GET", "/v1/cardapio")).json.map((g: { nome: string }) => g.nome);
+    expect(nomesCard.indexOf("Bebidas")).toBeLessThan(nomesCard.indexOf("Lanches") === -1 ? 99 : nomesCard.indexOf("Lanches"));
+    expect((await req("DELETE", `/v1/categorias/${bebidas}`)).status).toBe(204);
+    expect((await req("GET", `/v1/produtos/${p}`)).json.categoria_id).toBeNull();
+    expect((await req("GET", "/v1/categorias")).json.map((c: { nome: string }) => c.nome)).not.toContain("Bebidas");
+    expect((await req("POST", "/v1/categorias", { nome: "Bebidas" })).status).toBe(201);
+  });
 });

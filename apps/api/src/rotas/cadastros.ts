@@ -75,6 +75,33 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     return s.acesso.lojas[0] ?? null;
   }
 
+  /** Ordem das categorias (é a ordem do cardápio, do totem e dos filtros): a lista inteira na ordem nova. */
+  rota("PUT", "/v1/categorias-ordem", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ ids: z.array(z.uuid()).min(1).max(500) }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ctl = a.controle();
+      for (const [n, id] of e.ids.entries()) await tx.updateTable("categoria").set({ ordem: n + 1, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).execute();
+    });
+    return c.body(null, 204);
+  });
+
+  /** Apaga a categoria: os produtos dela ficam sem categoria (nada some do caixa). */
+  rota("DELETE", "/v1/categorias/:id", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const cat = await tx.selectFrom("categoria").select(["nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!cat) throw naoEncontrado("Categoria");
+      const ctl = a.controle();
+      await tx.updateTable("produto").set({ categoria_id: null, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("categoria_id", "=", id).execute();
+      // o nome fica livre para uma categoria nova (o nome é único na empresa)
+      await tx.updateTable("categoria").set({ nome: `${cat.nome} ·${id.slice(-6)}`.slice(0, 80), apagado_em: a.agora(), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "produtos", acao: "apagar", entidade: "categoria", entidadeId: id, antes: { nome: cat.nome } });
+    });
+    return c.body(null, 204);
+  });
+
   // ================= produtos =================
   const EntradaProduto = z.object({
     codigo: z.string().trim().max(30).optional(),
@@ -96,6 +123,12 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     setor: z.string().trim().max(30).nullable().default(null),
     /** Food: aparece no cardápio/totem/delivery. */
     no_cardapio: z.boolean().default(true),
+    marca: z.string().trim().max(60).nullable().default(null),
+    referencia: z.string().trim().max(60).nullable().default(null),
+    localizacao: z.string().trim().max(40).nullable().default(null),
+    embalagem_qtd: z.number().int().min(2).max(100000).nullable().default(null),
+    preco_atacado: centavos.nullable().default(null),
+    atacado_min: z.number().int().min(1).nullable().default(null),
   });
   type EntradaP = z.infer<typeof EntradaProduto>;
 
@@ -118,6 +151,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
   }
 
   function conferir(e: EntradaP) {
+    if ((e.preco_atacado == null) !== (e.atacado_min == null)) throw new ErroApi(422, "atacado_incompleto", "Para vender no atacado, informe o preço e a partir de quantas unidades.");
+    if (e.preco_atacado != null && e.preco_atacado >= e.preco) throw new ErroApi(422, "atacado_caro", "O preço de atacado precisa ser menor que o preço normal.");
     const problemas = validarProduto({ descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, porPeso: e.por_peso, preco: e.preco, custo: e.custo, codigos: e.codigos, ncm: e.ncm });
     if (problemas.length) throw new ErroApi(422, "produto_invalido", problemas.map((p) => p.mensagem).join(" "), problemas);
   }
@@ -138,7 +173,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     const r = await a.emTenant(s.tenantId, async (tx) => {
       let q = tx
         .selectFrom("produto as p")
-        .select(["p.id", "p.codigo", "p.descricao", "p.tipo", "p.unidade", "p.por_peso", "p.preco", "p.custo", "p.controla_estoque", "p.estoque_minimo", "p.categoria_id", "p.ativo", "p.setor"])
+        .select(["p.id", "p.codigo", "p.descricao", "p.tipo", "p.unidade", "p.por_peso", "p.preco", "p.custo", "p.controla_estoque", "p.estoque_minimo", "p.categoria_id", "p.ativo", "p.setor", "p.marca", "p.referencia", "p.localizacao", "p.preco_atacado", "p.atacado_min"])
         .where("p.tenant_id", "=", s.tenantId)
         .where("p.apagado_em", "is", null);
       if (!incluirInativos) q = q.where("p.ativo", "=", 1);
@@ -230,8 +265,9 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         .values({
           id, tenant_id: s.tenantId, codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0,
           preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
+          marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min,
           categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
-          busca: textoBusca(e.descricao, cod), ...a.controle(),
+          busca: textoBusca(e.descricao, cod, e.marca, e.referencia), ...a.controle(),
         })
         .execute();
       await gravarCodigos(tx, s.tenantId, id, e.codigos);
@@ -267,6 +303,12 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         cest: parcial.cest !== undefined ? parcial.cest : atual.cest,
         setor: parcial.setor !== undefined ? parcial.setor : atual.setor,
         no_cardapio: parcial.no_cardapio ?? atual.no_cardapio !== 0,
+        marca: parcial.marca !== undefined ? parcial.marca : atual.marca,
+        referencia: parcial.referencia !== undefined ? parcial.referencia : atual.referencia,
+        localizacao: parcial.localizacao !== undefined ? parcial.localizacao : atual.localizacao,
+        embalagem_qtd: parcial.embalagem_qtd !== undefined ? parcial.embalagem_qtd : atual.embalagem_qtd,
+        preco_atacado: parcial.preco_atacado !== undefined ? parcial.preco_atacado : atual.preco_atacado,
+        atacado_min: parcial.atacado_min !== undefined ? parcial.atacado_min : atual.atacado_min,
         modelo_tributario_id: parcial.modelo_tributario_id !== undefined ? parcial.modelo_tributario_id : atual.modelo_tributario_id,
         codigos: parcial.codigos ?? codigosAtuais,
         ativo: parcial.ativo ?? atual.ativo === 1,
@@ -284,7 +326,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         .set({
           codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0, preco: e.preco, custo: e.custo,
           controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, categoria_id: e.categoria_id, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
-          ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod),
+          marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min,
+          ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod, e.marca, e.referencia),
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })
         .where("tenant_id", "=", s.tenantId)

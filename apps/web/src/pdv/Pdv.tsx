@@ -8,7 +8,7 @@ import { IndicadorSync } from "../telas/Layout";
 import { Aviso, Botao, cn } from "../ui/base";
 import { CampoDinheiro, qtd, reais } from "../ui/numeros";
 import { ReceberDoCliente } from "../telas/Receber";
-import { carrinhoVazio, corpoVenda, lerEntrada, reduzir, totais, type Carrinho, type ProdutoCaixa } from "./carrinho";
+import { carrinhoVazio, corpoVenda, lerEntrada, precoDoItem, reduzir, totais, type Carrinho, type ProdutoCaixa } from "./carrinho";
 import { AdicionaisCaixa, BuscaProduto, Desconto, EscolherCliente, FecharCaixa, Modal, Pagamento, PinAutorizacao, Quantidade, type ResultadoPagamento } from "./modais";
 import { comAdicionais } from "../food/sacola";
 
@@ -317,7 +317,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
                       <span className="min-w-0">
                         <span className="block truncate text-[16px] font-medium">{i.produto.descricao}</span>
                         <span className={cn("block text-sm tabular-nums", selecionado === i.chave ? "text-zinc-300" : "text-zinc-500")}>
-                          {qtd(i.quantidade, i.produto.por_peso)} {i.produto.unidade} × {reais(i.produto.preco)}
+                          {qtd(i.quantidade, i.produto.por_peso)} {i.produto.unidade} × {reais(precoDoItem(i))}{precoDoItem(i) < i.produto.preco ? " (atacado)" : ""}
                           {i.etiqueta ? " · balança" : ""}
                         </span>
                       </span>

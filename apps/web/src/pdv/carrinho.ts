@@ -1,4 +1,4 @@
-import { calcularVenda, type Totais } from "@caixai/core";
+import { calcularVenda, precoNaQuantidade, type Totais } from "@caixai/core";
 
 /** Produto como o caixa conhece (vem de /v1/pdv/produto). */
 export interface ProdutoCaixa {
@@ -8,6 +8,9 @@ export interface ProdutoCaixa {
   unidade: string;
   por_peso: boolean;
   preco: number;
+  /** Atacado: a partir de atacado_min (milésimos) sai por preco_atacado. */
+  preco_atacado?: number | null;
+  atacado_min?: number | null;
   adicionais?: { id: string; nome: string; preco: number; grupo?: string | null; grupo_min?: number | null; grupo_max?: number | null }[];
 }
 
@@ -81,11 +84,11 @@ export function totais(c: Carrinho): Totais | null {
   if (!c.itens.length) return null;
   try {
     return calcularVenda(
-      c.itens.map((i) => ({ precoUnitario: i.produto.preco, quantidade: i.quantidade, ...(i.totalFixo !== undefined ? { totalFixo: i.totalFixo } : {}) })),
+      c.itens.map((i) => ({ precoUnitario: precoDoItem(i), quantidade: i.quantidade, ...(i.totalFixo !== undefined ? { totalFixo: i.totalFixo } : {}) })),
       c.desconto,
     );
   } catch {
-    return calcularVenda(c.itens.map((i) => ({ precoUnitario: i.produto.preco, quantidade: i.quantidade, ...(i.totalFixo !== undefined ? { totalFixo: i.totalFixo } : {}) })));
+    return calcularVenda(c.itens.map((i) => ({ precoUnitario: precoDoItem(i), quantidade: i.quantidade, ...(i.totalFixo !== undefined ? { totalFixo: i.totalFixo } : {}) })));
   }
 }
 
@@ -116,4 +119,9 @@ export function corpoVenda(
     ...(c.cpfNota.trim() ? { cpf_nota: c.cpfNota } : {}),
     ...extras,
   };
+}
+
+/** Preço unitário do item no carrinho: atacado pela quantidade (com adicionais, o preço já é o montado). */
+export function precoDoItem(i: ItemCarrinho): number {
+  return i.extras?.length || i.totalFixo !== undefined ? i.produto.preco : precoNaQuantidade(i.produto, i.quantidade);
 }

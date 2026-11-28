@@ -16,6 +16,15 @@ export const NOME_FORMA: Record<Forma, string> = {
   outro: "Outro",
 };
 
+/**
+ * Preço de atacado: a partir de `atacado_min` (milésimos) o item sai por `preco_atacado`. Vale no caixa, no pedido
+ * e no orçamento (mesma regra nos três). Sem atacado configurado, ou atacado mais caro que o varejo, fica o preço normal.
+ */
+export function precoNaQuantidade(p: { preco: number; preco_atacado?: number | null; atacado_min?: number | null }, quantidade: number): number {
+  if (p.preco_atacado == null || !p.atacado_min || p.atacado_min <= 0 || p.preco_atacado >= p.preco) return p.preco;
+  return quantidade >= p.atacado_min ? p.preco_atacado : p.preco;
+}
+
 export interface ItemEntrada {
   precoUnitario: Centavos;
   quantidade: Milesimos;

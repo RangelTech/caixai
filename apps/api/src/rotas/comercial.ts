@@ -14,6 +14,7 @@ import {
   uuidv7,
   type ItemEntrada,
   type StatusPedido,
+  precoNaQuantidade,
 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { sql } from "kysely";
@@ -43,7 +44,7 @@ function lojaDe(s: Sessao, pedida: string | undefined): string {
 /** Monta os itens com o preço do cadastro e confere quantidades. */
 async function precificar(tx: Tx, tenantId: string, itens: (z.infer<typeof Itens>[number] & { adicionais?: string[] | undefined })[], desconto: number) {
   const ids = [...new Set(itens.map((i) => i.produto_id))];
-  const ps = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque"]).where("tenant_id", "=", tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
+  const ps = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque", "preco_atacado", "atacado_min"]).where("tenant_id", "=", tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
   const porId = new Map(ps.map((p) => [p.id, p as Produto]));
   const adics = await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo", "grupo_min", "grupo_max"]).where("tenant_id", "=", tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
   const entrada = itens.map((i, n) => {
@@ -52,7 +53,7 @@ async function precificar(tx: Tx, tenantId: string, itens: (z.infer<typeof Itens
     // adicionais (bacon, queijo...) somam no preço e entram no nome do item; grupo do combo é obrigatório
     const p = { ...p0, ...aplicarAdicionais(p0, i.adicionais ?? [], adics) };
     if (p.por_peso !== 1 && i.quantidade % 1000 !== 0) throw new ErroApi(422, "quantidade_fracionada", `"${p.descricao}" é vendido por unidade.`);
-    return { produto: p, precoUnitario: p.preco, quantidade: i.quantidade, ...(i.desconto ? { desconto: i.desconto } : {}) };
+    return { produto: p, precoUnitario: i.adicionais?.length ? p.preco : precoNaQuantidade(p0, i.quantidade), quantidade: i.quantidade, ...(i.desconto ? { desconto: i.desconto } : {}) };
   });
   try {
     return { entrada, totais: calcularVenda(entrada, desconto) };
@@ -235,7 +236,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const loja = lojaDe(s, c.req.query("loja"));
     const palavras = textoBusca(c.req.query("q") ?? "").split(" ").filter(Boolean).slice(0, 6);
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      let q = tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null);
+      let q = tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque", "preco_atacado", "atacado_min"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null);
       // ids=...: o "pedir de novo" da força de vendas pega os produtos do último pedido
       const ids = (c.req.query("ids") ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 60);
       if (ids.length) q = q.where("id", "in", ids);

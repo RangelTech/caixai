@@ -118,6 +118,12 @@ export const ESQUEMA = {
       setor: c.textoNulo,
       /** Food: aparece no cardápio (QR da mesa, totem, garçom, delivery). Desligado = só no caixa (ex.: sacola, gelo). */
       no_cardapio: c.sim,
+      /** Distribuidora, autopeças, material: marca, referência do fabricante e onde fica na loja. */
+      marca: c.textoNulo, referencia: c.textoNulo, localizacao: c.textoNulo,
+      /** Quantas unidades vêm na caixa/fardo do fornecedor (ex.: 12). Informativo e para a entrada por caixa. */
+      embalagem_qtd: c.inteiroNulo,
+      /** Atacado: a partir de atacado_min (milésimos) o preço é preco_atacado. */
+      preco_atacado: c.inteiroNulo, atacado_min: c.inteiroNulo,
       busca: c.texto,
     },
     unicos: [["tenant_id", "codigo"]],

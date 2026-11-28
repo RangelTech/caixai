@@ -39,12 +39,19 @@ export type Rascunho = {
   saldo: number | null;
   foto: string | null;
   fotoMudou: boolean;
+  marca: string;
+  referencia: string;
+  localizacao: string;
+  embalagem_qtd: string;
+  preco_atacado: number | null;
+  atacado_min: string;
 };
 
 /** Produto em branco. `base` guarda as escolhas do anterior quando cadastra vários em sequência. */
 export const rascunhoNovo = (base: Partial<Rascunho> = {}): Rascunho => ({
   codigo: "", descricao: "", tipo: "produto", unidade: "UN", por_peso: false, preco: null, custo: null, controla_estoque: true, estoque_minimo: "",
   categoria_id: "", ncm: "", cest: "", modelo_tributario_id: "", codigos: [], ativo: true, setor: "", no_cardapio: true, saldo: null, foto: null, fotoMudou: false,
+  marca: "", referencia: "", localizacao: "", embalagem_qtd: "", preco_atacado: null, atacado_min: "",
   ...base,
 });
 
@@ -53,11 +60,14 @@ export async function carregarRascunho(id: string): Promise<Rascunho> {
     id: string; codigo: string; descricao: string; tipo: "produto" | "servico"; unidade: string; por_peso: boolean; preco: number; custo: number | null; controla_estoque: boolean;
     estoque_minimo: number | null; categoria_id: string | null; ncm: string | null; cest: string | null; modelo_tributario_id: string | null; codigos: string[]; ativo: boolean;
     setor: string | null; no_cardapio: boolean; saldo: number | null; foto: string | null;
+    marca: string | null; referencia: string | null; localizacao: string | null; embalagem_qtd: number | null; preco_atacado: number | null; atacado_min: number | null;
   }>("GET", `/v1/produtos/${id}`);
   return {
     id: p.id, codigo: p.codigo, descricao: p.descricao, tipo: p.tipo, unidade: p.unidade, por_peso: p.por_peso, preco: p.preco, custo: p.custo, controla_estoque: p.controla_estoque,
     estoque_minimo: p.estoque_minimo === null ? "" : qtd(p.estoque_minimo, p.por_peso), categoria_id: p.categoria_id ?? "", ncm: p.ncm ?? "", cest: p.cest ?? "",
     modelo_tributario_id: p.modelo_tributario_id ?? "", codigos: p.codigos, ativo: p.ativo, setor: p.setor ?? "", no_cardapio: p.no_cardapio, saldo: p.saldo, foto: p.foto, fotoMudou: false,
+    marca: p.marca ?? "", referencia: p.referencia ?? "", localizacao: p.localizacao ?? "", embalagem_qtd: p.embalagem_qtd ? String(p.embalagem_qtd) : "",
+    preco_atacado: p.preco_atacado, atacado_min: p.atacado_min ? qtd(p.atacado_min, p.por_peso) : "",
   };
 }
 
@@ -146,12 +156,17 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
       if (r.preco === null) throw new ErroApi(422, "preco", "Informe o preço de venda.");
       const minimo = r.estoque_minimo.trim() ? lerQuantidade(r.estoque_minimo) : null;
       if (r.estoque_minimo.trim() && minimo === null) throw new ErroApi(422, "minimo", "Estoque mínimo inválido.");
+      const atacadoMin = r.atacado_min.trim() ? lerQuantidade(r.atacado_min) : null;
+      if (r.atacado_min.trim() && !atacadoMin) throw new ErroApi(422, "atacado", "Quantidade do atacado inválida.");
+      const emb = r.embalagem_qtd.trim() ? Number(r.embalagem_qtd.replace(/\D/g, "")) : null;
       const corpo = {
         ...(r.codigo.trim() ? { codigo: r.codigo.trim() } : {}),
         descricao: r.descricao.trim(), tipo: r.tipo, unidade: r.unidade, por_peso: r.por_peso, preco: r.preco, custo: r.custo,
         controla_estoque: r.controla_estoque, estoque_minimo: minimo, categoria_id: r.categoria_id || null, ncm: r.ncm.trim() || null,
         cest: r.cest.trim() || null, modelo_tributario_id: r.modelo_tributario_id || null, codigos: r.codigos, ativo: r.ativo,
         setor: r.setor.trim() || null, no_cardapio: r.no_cardapio,
+        marca: r.marca.trim() || null, referencia: r.referencia.trim() || null, localizacao: r.localizacao.trim() || null,
+        embalagem_qtd: emb && emb >= 2 ? emb : null, preco_atacado: r.preco_atacado, atacado_min: atacadoMin,
       };
       const id = r.id ? (await api("PATCH", `/v1/produtos/${r.id}`, corpo), r.id) : (await api<{ id: string }>("POST", "/v1/produtos", corpo)).id;
       if (r.fotoMudou) await (r.foto ? api("PUT", `/v1/produtos/${id}/foto`, { imagem: r.foto }) : api("DELETE", `/v1/produtos/${id}/foto`));
@@ -162,7 +177,7 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
       void qc.invalidateQueries({ queryKey: ["cardapio"] });
       if (!continuar) return aoFechar();
       // próximo produto já com as escolhas do anterior (categoria, unidade, tributação, setor)
-      const prox = rascunhoNovo({ tipo: r.tipo, unidade: r.unidade, por_peso: r.por_peso, categoria_id: r.categoria_id, modelo_tributario_id: r.modelo_tributario_id, ncm: "", setor: r.setor, controla_estoque: r.controla_estoque, no_cardapio: r.no_cardapio });
+      const prox = rascunhoNovo({ tipo: r.tipo, unidade: r.unidade, por_peso: r.por_peso, categoria_id: r.categoria_id, modelo_tributario_id: r.modelo_tributario_id, ncm: "", setor: r.setor, controla_estoque: r.controla_estoque, no_cardapio: r.no_cardapio, marca: r.marca, localizacao: r.localizacao });
       setSalvos((s) => [r.descricao.trim(), ...s].slice(0, 5));
       setEdicao(prox);
       setOriginal(JSON.stringify(prox));
@@ -302,6 +317,18 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
                   </div>
                 </div>
               )}
+              {e.tipo === "produto" && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Campo rotulo="Marca" placeholder="Ex.: Bosch, Nestlé" value={e.marca} onChange={(x) => mudar({ marca: x.target.value })} />
+                  <Campo
+                    rotulo="Referência do fabricante"
+                    placeholder="Ex.: 0986BB0578"
+                    explica={{ texto: "O código da peça/produto no catálogo do fabricante ou do fornecedor. O caixa e a busca acham o produto por ela (útil em autopeças, material e distribuidora)." }}
+                    value={e.referencia}
+                    onChange={(x) => mudar({ referencia: x.target.value })}
+                  />
+                </div>
+              )}
               <div className="flex flex-col gap-2">
                 <span className="text-sm font-medium text-zinc-800">{e.tipo === "servico" ? "Cobrado por" : "Vendido por"}</span>
                 <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Unidade">
@@ -363,6 +390,17 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
                   }}
                 />
               </div>
+              {e.tipo === "produto" && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <CampoDinheiro
+                    rotulo="Preço de atacado"
+                    valor={e.preco_atacado}
+                    explica={{ texto: "Preço menor para quem leva mais. Vale no caixa, no pedido e no orçamento: a partir da quantidade ao lado, cada unidade sai por este preço." }}
+                    aoMudar={(v) => mudar({ preco_atacado: v })}
+                  />
+                  <Campo rotulo="A partir de (quantidade)" inputMode="decimal" placeholder={e.embalagem_qtd ? `Ex.: ${e.embalagem_qtd}` : "Ex.: 12"} value={e.atacado_min} onChange={(x) => mudar({ atacado_min: x.target.value.replace(/[^\d,.]/g, "") })} />
+                </div>
+              )}
               {e.preco !== null && e.custo !== null && e.custo > 0 && (
                 <p className={cn("text-sm", e.preco < e.custo ? "text-red-600" : "text-zinc-500")}>
                   {e.preco < e.custo
@@ -465,6 +503,10 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
                 {e.controla_estoque && (
                   <Campo rotulo="Estoque mínimo" inputMode="decimal" placeholder={e.por_peso ? "Ex.: 2,5" : "Ex.: 12"} ajuda="Abaixo disso o produto aparece no alerta de reposição." value={e.estoque_minimo} onChange={(x) => mudar({ estoque_minimo: x.target.value })} />
                 )}
+                <div className="grid grid-cols-2 gap-3">
+                  <Campo rotulo="Onde fica" placeholder="Ex.: Corredor 3, prat. B" value={e.localizacao} onChange={(x) => mudar({ localizacao: x.target.value })} />
+                  <Campo rotulo="Caixa / fardo com" inputMode="numeric" placeholder="Ex.: 12" ajuda="unidades" value={e.embalagem_qtd} onChange={(x) => mudar({ embalagem_qtd: x.target.value.replace(/\D/g, "") })} />
+                </div>
                 {novo && e.controla_estoque && <p className="text-sm text-zinc-500">A quantidade inicial entra em Estoque &gt; Entrada (ou pela nota do fornecedor).</p>}
               </Bloco>
             )}

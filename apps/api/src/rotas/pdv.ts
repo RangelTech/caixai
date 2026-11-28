@@ -19,6 +19,7 @@ import {
   valorEfetivo,
   type Forma,
   type ItemEntrada,
+  precoNaQuantidade,
 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { sql } from "kysely";
@@ -130,7 +131,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
     const palavras = palavrasDaBusca(c.req.query("q"));
     if (!palavras.length) return c.json([]);
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      let q = tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null);
+      let q = tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "preco_atacado", "atacado_min"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null);
       for (const p of palavras) q = q.where("busca", "like", `%${p}%`);
       return q.orderBy("descricao").limit(20).execute();
     });
@@ -279,7 +280,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
       if (!sessao) throw new ErroApi(409, "caixa_fechado", "Abra o caixa antes de vender.");
 
       const ids = [...new Set(e.itens.map((i) => i.produto_id))];
-      const produtos = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque", "tipo"]).where("tenant_id", "=", s.tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
+      const produtos = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque", "tipo", "preco_atacado", "atacado_min"]).where("tenant_id", "=", s.tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
       const porId = new Map(produtos.map((p) => [p.id, p]));
       const adics = e.itens.some((i) => i.adicionais?.length) ? await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo", "grupo_min", "grupo_max"]).where("tenant_id", "=", s.tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute() : [];
 
@@ -300,7 +301,8 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
         }
         const quantidade = i.quantidade ?? 1000;
         if (p.por_peso !== 1 && quantidade % 1000 !== 0) throw new ErroApi(422, "quantidade_fracionada", `"${p.descricao}" é vendido por unidade.`);
-        return { produto: p, precoUnitario: p.preco, quantidade, ...(i.desconto ? { desconto: i.desconto } : {}) };
+        // atacado só no preço de tabela (com adicionais o preço já é outro)
+        return { produto: p, precoUnitario: i.adicionais?.length ? p.preco : precoNaQuantidade(p0, quantidade), quantidade, ...(i.desconto ? { desconto: i.desconto } : {}) };
       });
 
       const venda = await gravarVenda(a, tx, {

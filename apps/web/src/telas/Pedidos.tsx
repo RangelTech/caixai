@@ -1,4 +1,4 @@
-import { NOME_FORMA, NOME_STATUS_PEDIDO, calcularVenda, proximoStatus, uuidv7, type StatusPedido } from "@caixai/core";
+import { NOME_FORMA, NOME_STATUS_PEDIDO, calcularVenda, precoNaQuantidade, proximoStatus, uuidv7, type StatusPedido } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudOff, Minus, Plus, Send, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +20,8 @@ export interface ProdutoCat {
   por_peso: boolean;
   preco: number;
   disponivel: number | null;
+  preco_atacado?: number | null;
+  atacado_min?: number | null;
 }
 export interface ClienteMini {
   id: string;
@@ -184,9 +186,9 @@ export function EditorPedido({ editor, setEditor, aoSalvar }: { editor: Editor; 
   const totais = useMemo(() => {
     if (!editor.linhas.length) return null;
     try {
-      return calcularVenda(editor.linhas.map((l) => ({ precoUnitario: l.produto.preco, quantidade: l.quantidade })), editor.desconto ?? 0);
+      return calcularVenda(editor.linhas.map((l) => ({ precoUnitario: precoNaQuantidade(l.produto, l.quantidade), quantidade: l.quantidade })), editor.desconto ?? 0);
     } catch {
-      return calcularVenda(editor.linhas.map((l) => ({ precoUnitario: l.produto.preco, quantidade: l.quantidade })));
+      return calcularVenda(editor.linhas.map((l) => ({ precoUnitario: precoNaQuantidade(l.produto, l.quantidade), quantidade: l.quantidade })));
     }
   }, [editor.linhas, editor.desconto]);
 
@@ -293,7 +295,7 @@ export function EditorPedido({ editor, setEditor, aoSalvar }: { editor: Editor; 
             <div key={l.produto.id} className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 px-4 py-3">
               <div className="min-w-0">
                 <div className="truncate font-medium">{l.produto.descricao}</div>
-                <div className="text-sm text-zinc-500 tabular-nums">{reais(l.produto.preco)} / {l.produto.unidade}</div>
+                <div className="text-sm text-zinc-500 tabular-nums">{reais(precoNaQuantidade(l.produto, l.quantidade))} / {l.produto.unidade}{precoNaQuantidade(l.produto, l.quantidade) < l.produto.preco ? " (atacado)" : ""}</div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <button aria-label="Menos" onClick={() => mudarQtd(i, -1)} className="flex size-9 items-center justify-center rounded-xl border border-zinc-200 hover:bg-zinc-50">
