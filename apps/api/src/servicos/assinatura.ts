@@ -1,45 +1,103 @@
 /**
- * O que custa dinheiro para a Rangel Tech (IA e nota fiscal transmitida à SEFAZ/Sefin) só funciona com a empresa
- * registrada na nuvem e com assinatura em dia, ou dentro do teste grátis. O resto do sistema (inclusive offline) segue
- * funcionando. A nota em contingência que já foi emitida continua podendo ser transmitida (obrigação legal).
+ * Cobrança do Caixaí (regra do Lucas, 28/11): NÃO existe teste grátis sem cartão.
+ *  - sem assinatura: o sistema fica travado (só entra para assinar);
+ *  - teste de 7 dias pela Cakto, com cartão cadastrado: tudo liberado MENOS IA e nota fiscal;
+ *  - depois da primeira cobrança aprovada: tudo;
+ *  - cancelada, reembolsada ou vencida sem pagamento: trava de novo.
+ * Na nuvem a regra vale em toda rota; o caixa instalado consulta a nuvem (/v1/licenca) e trava junto.
+ * A nota em contingência já emitida continua podendo ser transmitida (obrigação legal).
  */
 import type { Armazem } from "@caixai/db";
 import { ErroApi } from "../erros.js";
 
+/** Links de checkout da Cakto. Primeira vez: mensal com 7 dias grátis (cartão cadastrado, cobra no 7º dia). Depois: sem teste. */
+export const CHECKOUT = {
+  primeira: { essencial: "https://pay.cakto.com.br/8fr4qpc", negocio: "https://pay.cakto.com.br/ioy9xm6", empresa: "https://pay.cakto.com.br/xhsgudn" },
+  renovar: { essencial: "https://pay.cakto.com.br/copquj9", negocio: "https://pay.cakto.com.br/32xg2tb", empresa: "https://pay.cakto.com.br/3d95npf" },
+} as const;
+
 export const DIAS_TESTE = 7;
-const DIA = 86_400_000;
-/** Folga depois do vencimento (cartão recusado, renovação atrasada) antes de bloquear. */
-const FOLGA_DIAS = 5;
+export const DIA = 86_400_000;
+/** Folga depois do vencimento (cartão recusado, renovação atrasada) antes de travar. */
+export const FOLGA_DIAS = 5;
+
+export type Situacao = "ativa" | "teste" | "sem_assinatura" | "vencida";
 
 export interface SituacaoAssinatura {
-  situacao: "ativa" | "teste" | "vencida";
-  plano: string;
-  /** Até quando vale (teste ou assinatura), em ms. */
+  situacao: Situacao;
+  plano: string | null;
+  /** Até quando vale (teste ou período pago), em ms; 0 quando não há. */
   ate: number;
   dias_restantes: number;
+  /** Pode usar o sistema (cadastros, caixa, pedidos...). */
+  liberado: boolean;
+  /** IA e nota fiscal (o que custa): só com a assinatura paga. */
+  completo: boolean;
+  /** Último estado vindo da Cakto (teste, ativa, recusada, cancelada), para explicar o bloqueio. */
+  status?: string | null;
 }
 
-export async function situacaoAssinatura(a: Armazem, tenantId: string): Promise<SituacaoAssinatura> {
-  const agora = a.agora();
-  const t = await a.semTenant((tx) => tx.selectFrom("tenant").select(["plano", "criado_em"]).where("id", "=", tenantId).executeTakeFirst());
-  const ass = await a.semTenant((tx) =>
-    tx.selectFrom("assinatura").select(["periodo", "atualizado_em"]).where("tenant_id", "=", tenantId).where("status", "=", "ativa").orderBy("atualizado_em", "desc").executeTakeFirst(),
-  );
-  const plano = t?.plano ?? "teste";
-  if (ass && plano !== "teste") {
-    const ate = ass.atualizado_em + (ass.periodo === "anual" ? 366 : 31) * DIA + FOLGA_DIAS * DIA;
-    if (ate > agora) return { situacao: "ativa", plano, ate, dias_restantes: Math.ceil((ate - agora) / DIA) };
-    return { situacao: "vencida", plano, ate, dias_restantes: 0 };
+/** Motivo do bloqueio, em português de quem usa, e o checkout para voltar (com o plano que a empresa tinha em destaque). */
+export function bloqueio(s: SituacaoAssinatura) {
+  if (s.liberado) return null;
+  const primeira = s.situacao === "sem_assinatura";
+  const mensagem = primeira
+    ? "Sua empresa ainda não tem assinatura. Escolha um plano para começar: 7 dias grátis com o cartão cadastrado."
+    : s.status === "teste"
+      ? "Seu período de teste terminou e não conseguimos cobrar no cartão. Faça o pagamento de novo para voltar a usar."
+      : s.status === "cancelada"
+        ? "Sua assinatura foi cancelada. Assine de novo para voltar a usar o Caixaí."
+        : "Não conseguimos debitar o pagamento da assinatura. Faça o pagamento de novo com um cartão válido.";
+  return { mensagem, plano: s.plano, checkout: primeira ? CHECKOUT.primeira : CHECKOUT.renovar, primeira };
+}
+
+export interface ControleAssinatura {
+  /** false nos testes e no caixa instalado: nada é cobrado aqui. */
+  ligado: boolean;
+  situacao(tenantId: string): Promise<SituacaoAssinatura>;
+  exigir(tenantId: string, recurso: "ia" | "nota"): Promise<void>;
+  esquecer(tenantId?: string): void;
+}
+
+const LIVRE: SituacaoAssinatura = { situacao: "ativa", plano: null, ate: 0, dias_restantes: 0, liberado: true, completo: true };
+
+export function criarControleAssinatura(a: Armazem, ligado: boolean): ControleAssinatura {
+  const cache = new Map<string, { em: number; s: SituacaoAssinatura }>();
+
+  async function calcular(tenantId: string): Promise<SituacaoAssinatura> {
+    const agora = a.agora();
+    const t = await a.semTenant((tx) => tx.selectFrom("tenant").select(["plano"]).where("id", "=", tenantId).executeTakeFirst());
+    const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").select(["status", "plano", "valido_ate"]).where("tenant_id", "=", tenantId).orderBy("atualizado_em", "desc").orderBy("id", "desc").executeTakeFirst());
+    if (!ass) return { situacao: "sem_assinatura", plano: t?.plano ?? null, ate: 0, dias_restantes: 0, liberado: false, completo: false };
+    const ate = ass.valido_ate ?? 0;
+    const dias = Math.max(Math.ceil((ate - agora) / DIA), 0);
+    const status = ass.status;
+    if (ate <= agora || ass.status === "cancelada") return { situacao: "vencida", plano: ass.plano, ate, dias_restantes: 0, liberado: false, completo: false, status };
+    if (ass.status === "teste") return { situacao: "teste", plano: ass.plano, ate, dias_restantes: dias, liberado: true, completo: false, status };
+    return { situacao: "ativa", plano: ass.plano, ate, dias_restantes: dias, liberado: true, completo: true, status };
   }
-  const ate = (t?.criado_em ?? 0) + DIAS_TESTE * DIA;
-  if (ate > agora) return { situacao: "teste", plano: "teste", ate, dias_restantes: Math.ceil((ate - agora) / DIA) };
-  return { situacao: "vencida", plano, ate, dias_restantes: 0 };
-}
 
-/** Bloqueia IA e emissão quando o teste acabou ou a assinatura venceu. */
-export async function exigirAssinatura(a: Armazem, tenantId: string, recurso: "ia" | "nota"): Promise<void> {
-  const s = await situacaoAssinatura(a, tenantId);
-  if (s.situacao !== "vencida") return;
-  const o = recurso === "ia" ? "a inteligência artificial" : "a emissão de nota fiscal";
-  throw new ErroApi(403, "assinatura_necessaria", `Seu ${s.plano === "teste" ? "teste grátis acabou" : "plano venceu"}. Para usar ${o}, assine ou renove o Caixaí. O resto do sistema continua funcionando.`);
+  return {
+    ligado,
+    async situacao(tenantId) {
+      if (!ligado) return LIVRE;
+      const c = cache.get(tenantId);
+      if (c && a.agora() - c.em < 30_000 && c.em <= a.agora()) return c.s;
+      const s = await calcular(tenantId);
+      cache.set(tenantId, { em: a.agora(), s });
+      return s;
+    },
+    async exigir(tenantId, recurso) {
+      if (!ligado) return;
+      const s = await this.situacao(tenantId);
+      if (s.completo) return;
+      const o = recurso === "ia" ? "A inteligência artificial" : "A emissão de nota fiscal";
+      if (s.situacao === "teste") throw new ErroApi(403, "assinatura_em_teste", `${o} libera depois da primeira cobrança do plano (fim do teste de 7 dias). O resto do sistema já está liberado.`);
+      throw new ErroApi(403, "assinatura_necessaria", "Assinatura vencida ou não encontrada. Assine ou renove o Caixaí para continuar.");
+    },
+    esquecer(tenantId) {
+      if (tenantId) cache.delete(tenantId);
+      else cache.clear();
+    },
+  };
 }

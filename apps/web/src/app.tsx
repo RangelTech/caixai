@@ -5,7 +5,8 @@ import { Canais, Conversas } from "./telas/Canais";
 import { Pagamentos } from "./telas/Pagamentos";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, quandoSessaoExpirar, token, type Eu, type StatusLocal } from "./api";
+import { api, quandoBloquear, quandoSessaoExpirar, token, type Eu, type StatusLocal } from "./api";
+import { TelaAssinatura, type Bloqueio } from "./telas/Assinar";
 import { telaDoCaminho } from "./menu";
 import { AtivarComputador } from "./telas/AtivarComputador";
 import { CriarEmpresa } from "./telas/CriarEmpresa";
@@ -100,8 +101,11 @@ function Raiz() {
     ir("/");
   }, [qc]);
 
+  const [travado, setTravado] = useState<Bloqueio | null>(null);
+  const [reativar, setReativar] = useState(false);
   useEffect(() => {
     quandoSessaoExpirar(() => (token.gravar(null), setTem(false)));
+    quandoBloquear((d, m) => setTravado({ ...((d as Bloqueio | null) ?? {}), mensagem: m }));
   }, []);
 
   const eu = useQuery({ queryKey: ["eu"], queryFn: () => api<Eu>("GET", "/v1/eu"), enabled: tem, retry: false });
@@ -116,7 +120,16 @@ function Raiz() {
   // cardápio de delivery: o cliente pede de casa, sem login
   if (caminho.startsWith("/d/")) return <CardapioDelivery token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   if (local.isLoading) return null;
+  // caixa travado pela nuvem (assinatura) ou desativado (fraude): nem entra
+  // (trava por assinatura no caixa chega como 403 nas chamadas e no login, como na nuvem)
+  const travaLocal = local.data?.bloqueio;
+  if (instalado && travaLocal?.motivo === "fraude" && !reativar) return <TelaAssinatura bloqueio={{ mensagem: travaLocal.mensagem, fraude: true }} aoTentarDeNovo={() => setReativar(true)} />;
   if (instalado && !local.data?.ativado) return <AtivarComputador aoAtivar={() => void local.refetch()} />;
+  const travaEu = ctx?.eu.assinatura?.bloqueio ?? null;
+  if (tem && (travado || travaEu)) {
+    const b = travado ?? travaEu!;
+    return <TelaAssinatura bloqueio={b} aoTentarDeNovo={() => (setTravado(null), void qc.invalidateQueries({ queryKey: ["eu"] }), void local.refetch())} aoSair={() => void sair()} />;
+  }
   if (!tem || eu.isError) {
     if (caminho === "/criar-empresa" && !instalado) return <CriarEmpresa aoCriar={() => setTem(true)} />;
     // na nuvem, quem chega sem login no endereço principal vê a página de venda; "Entrar" leva ao login

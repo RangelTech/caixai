@@ -18,6 +18,7 @@ let localArm: Armazem;
 let config: GuardaConfig;
 let local: ReturnType<typeof criarServidorLocal>;
 let online = true;
+let copias = 0;
 const impressos: Uint8Array[] = [];
 /** SEFAZ falsa: autoriza tudo. */
 const sefaz: Transporte = async (_u, soap) => {
@@ -56,7 +57,7 @@ beforeAll(async () => {
 
   localArm = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "caixa1", agora: relogioTeste });
   config = configEmMemoria();
-  local = criarServidorLocal({ armazem: localArm, config, fetch: fetchNuvem, tempoLoginNuvemMs: 1000, imprimir: async (_i, d) => void impressos.push(d) });
+  local = criarServidorLocal({ armazem: localArm, config, fetch: fetchNuvem, tempoLoginNuvemMs: 1000, imprimir: async (_i, d) => void impressos.push(d), copiarBanco: async () => (copias++, "copia-teste.db") });
 });
 afterAll(async () => {
   local.sincronizador.parar();
@@ -252,6 +253,32 @@ describe("servidor local do instalado", () => {
 
   it("o instalado não cadastra empresa nova", async () => {
     expect((await noLocal("POST", "/v1/empresas", { empresa: "X", nome: "X", email: "x@x.com", senha: "senha-forte-1" })).status).toBe(403);
+  });
+
+  it("licença: computador conhecido segue; sem rede vale a última resposta", async () => {
+    expect(await local.verificarLicenca()).toBe("ok");
+    online = false;
+    expect(await local.verificarLicenca()).toBe("sem_rede");
+    online = true;
+    expect((await noLocal("GET", "/local/status")).json.bloqueio).toBeNull();
+  });
+
+  it("fraude: computador desativado na nuvem guarda cópia, limpa o banco, trava e volta para a ativação", async () => {
+    const terminal = config.ler()!.terminal_id;
+    const tk = (await noLocal("POST", "/v1/sessoes", { email: "joana@pao.com", senha: "senha-nova-22" })).json.token;
+    expect((await noLocal("GET", "/v1/produtos", undefined, tk)).json.length).toBeGreaterThan(0);
+    expect((await naNuvem("PATCH", `/v1/terminais/${terminal}`, { ativo: false }, dono.token)).status).toBe(200);
+    expect(await local.verificarLicenca()).toBe("fraude");
+    expect(copias).toBe(1);
+    expect(config.ler()).toBeNull();
+    const n = await localArm.semTenant((tx) => tx.selectFrom("produto").select("id").execute());
+    expect(n).toHaveLength(0);
+    const bloqueado = await noLocal("GET", "/v1/produtos", undefined, tk);
+    expect(bloqueado.status).toBe(403);
+    expect(bloqueado.json.detalhe.fraude).toBe(true);
+    expect((await noLocal("GET", "/local/status")).json).toMatchObject({ ativado: false, bloqueio: { motivo: "fraude" } });
+    // os dados continuam seguros na nuvem
+    expect((await naNuvem("GET", "/v1/produtos", undefined, dono.token)).json.length).toBeGreaterThan(0);
   });
 });
 

@@ -10,6 +10,8 @@ export const EntradaCadastro = z.object({
   nome: z.string().trim().min(2, "Informe seu nome.").max(120),
   email: z.email("E-mail inválido.").transform((e) => e.toLowerCase()),
   senha: z.string(),
+  /** CPF ou CNPJ do dono da conta (obrigatório com a cobrança ligada; um documento = uma empresa). */
+  documento: z.string().trim().max(20).optional(),
 });
 
 export async function auditar(
@@ -46,7 +48,7 @@ export async function gravarTelas(a: Armazem, tx: Tx, tenantId: string, perfilId
 }
 
 /** Cria a empresa com a primeira loja, os perfis prontos e o dono. */
-export async function criarEmpresa(a: Armazem, entrada: z.infer<typeof EntradaCadastro>) {
+export async function criarEmpresa(a: Armazem, entrada: z.infer<typeof EntradaCadastro> & { documentoConferido?: string | null }) {
   const problema = validarSenhaNova(entrada.senha);
   if (problema) throw new ErroApi(422, "senha_fraca", problema);
   const senhaHash = await hashSenha(entrada.senha);
@@ -55,7 +57,7 @@ export async function criarEmpresa(a: Armazem, entrada: z.infer<typeof EntradaCa
   const usuarioId = uuidv7();
 
   await a.semTenant(async (tx) => {
-    await tx.insertInto("tenant").values({ id: tenantId, nome: entrada.empresa, documento: null, plano: "teste", ativo: 1, ...a.controle() }).execute();
+    await tx.insertInto("tenant").values({ id: tenantId, nome: entrada.empresa, documento: entrada.documentoConferido ?? null, plano: null, ativo: 1, ...a.controle() }).execute();
     await tx.insertInto("login_indice").values({ id: uuidv7(), email: entrada.email, tenant_id: tenantId, usuario_id: usuarioId, criado_em: a.agora() }).execute();
   });
 

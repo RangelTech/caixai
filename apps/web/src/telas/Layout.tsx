@@ -5,7 +5,6 @@ import { useCaminho, useSessao } from "../app";
 import { montarMenu } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
-import { PLANOS } from "./Landing";
 
 const ICONES: Record<string, typeof Home> = { relatorios: BarChart3, ordens_servico: Wrench, mesas_comandas: LayoutGrid, cozinha: ChefHat, notas: FileCheck2, contas_pagar: Wallet, fluxo_caixa: TrendingUp, pedidos: ClipboardList, vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck, delivery: Bike, forca_vendas: Briefcase, canais: MessageCircle, config_pagamentos: CreditCard };
 
@@ -109,30 +108,15 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
   );
 }
 
-/** Teste grátis acabando ou plano vencido: IA e nota fiscal param; o resto segue. O dono vê onde assinar. */
+/** Teste de 7 dias (cartão já cadastrado na Cakto): tudo funciona menos nota fiscal e IA, que liberam na primeira cobrança. */
 function AvisoAssinatura() {
   const { eu } = useSessao();
   const a = eu.assinatura;
-  if (!a || a.situacao === "ativa") return null;
-  const vencida = a.situacao === "vencida";
+  if (!a || a.situacao !== "teste") return null;
+  const dia = new Date(a.ate).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
   return (
-    <div className={cn("mb-6 flex flex-col gap-3 rounded-2xl border px-5 py-4 sm:flex-row sm:items-center sm:justify-between", vencida ? "border-red-200 bg-red-50 text-red-900" : "border-amber-200 bg-amber-50 text-amber-900")}>
-      <div className="text-[15px]">
-        {vencida
-          ? a.plano === "teste"
-            ? "Seu teste grátis acabou. A inteligência artificial e a emissão de nota estão pausadas; o resto do sistema continua funcionando."
-            : "Seu plano venceu. A inteligência artificial e a emissão de nota estão pausadas até a renovação."
-          : `Teste grátis: ${a.dias_restantes === 1 ? "falta 1 dia" : `faltam ${a.dias_restantes} dias`}. Tudo liberado, inclusive nota fiscal e IA.`}
-      </div>
-      {eu.usuario.dono && (
-        <div className="flex flex-wrap gap-2">
-          {PLANOS.map((p) => (
-            <a key={p.id} href={p.checkout.mensal} target="_blank" rel="noreferrer" className={cn("inline-flex h-11 items-center rounded-xl px-4 text-sm font-semibold", vencida ? "bg-red-600 text-white" : "bg-zinc-900 text-white")}>
-              Assinar {p.nome}
-            </a>
-          ))}
-        </div>
-      )}
+    <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-[15px] text-amber-900">
+      Período de teste: {a.dias_restantes === 1 ? "falta 1 dia" : `faltam ${a.dias_restantes} dias`}. Nota fiscal e inteligência artificial liberam depois da primeira cobrança no cartão, em {dia}.
     </div>
   );
 }

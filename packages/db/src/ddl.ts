@@ -78,9 +78,8 @@ SELECT t.id::text AS id,
   (SELECT li.email FROM login_indice li WHERE li.tenant_id = t.id ORDER BY li.criado_em LIMIT 1) AS email,
   t.nome AS empresa,
   (t.criado_em / 1000)::bigint AS criado,
-  coalesce(t.plano, 'teste') AS plano,
-  coalesce((SELECT max(a.atualizado_em / 1000 + CASE WHEN a.periodo = 'anual' THEN 366 ELSE 32 END * 86400)
-            FROM assinatura a WHERE a.tenant_id = t.id AND a.status = 'ativa'), 0)::bigint AS ativo_ate
+  coalesce((SELECT a.plano || CASE WHEN a.status = 'teste' THEN ' (teste)' ELSE '' END FROM assinatura a WHERE a.tenant_id = t.id ORDER BY a.atualizado_em DESC LIMIT 1), 'sem assinatura') AS plano,
+  coalesce((SELECT max(a.valido_ate / 1000) FROM assinatura a WHERE a.tenant_id = t.id AND a.status <> 'cancelada'), 0)::bigint AS ativo_ate
 FROM tenant t WHERE t.apagado_em IS NULL`,
     `DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'painel_leitura') THEN
   EXECUTE format('GRANT CONNECT ON DATABASE %I TO painel_leitura', current_database());

@@ -650,8 +650,12 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, email: c.texto, nome: c.textoNulo, telefone: c.textoNulo, plano: c.texto, periodo: c.texto, status: c.texto, pedido: c.textoNulo,
       evento: c.textoNulo, tenant_id: c.uuidNulo, criado_em: c.momento, atualizado_em: c.momento,
+      /** Até quando vale (fim do teste ou do período pago + folga). status: teste | ativa | recusada | cancelada. */
+      valido_ate: c.momentoNulo,
+      /** CPF/CNPJ de quem pagou (Cakto customer.docNumber): o teste vale uma vez por documento. */
+      documento: c.textoNulo,
     },
-    indices: [["email"]],
+    indices: [["email"], ["tenant_id"], ["documento"]],
   },
   serie_contingencia: {
     // série da NFC-e em contingência de cada computador de caixa (só a nuvem grava; não sincroniza)

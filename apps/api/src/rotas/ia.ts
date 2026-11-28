@@ -6,18 +6,17 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { executarFerramenta, FERRAMENTAS_LEITURA } from "../servicos/ferramentas.js";
-import { exigirAssinatura } from "../servicos/assinatura.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
 import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
 const HISTORICO = 20;
 
-export function registrarIa({ a, rota, corpo, idDaRota }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null, interno: ((r: Request) => Promise<Response>) | null = null) {
+export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null, interno: ((r: Request) => Promise<Response>) | null = null) {
   /** O modelo da empresa: no 9Router, a chave de consumo dela (criada no primeiro uso); sem roteador, o modelo fixo. */
   const provisionando = new Map<string, Promise<ModeloIa>>();
   async function modeloDa(tenantId: string): Promise<ModeloIa | null> {
     // IA custa: só com teste em vigor ou assinatura em dia (o cliente pirata offline não chega aqui)
-    await exigirAssinatura(a, tenantId, "ia");
+    await assinatura.exigir(tenantId, "ia");
     if (!roteador) return modeloFixo;
     const r = roteador;
     const salvo = await a.emTenant(tenantId, (tx) => tx.selectFrom("ia_roteador").select(["chave_cifrada", "combo"]).where("tenant_id", "=", tenantId).executeTakeFirst());

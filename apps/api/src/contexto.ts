@@ -31,6 +31,8 @@ export interface Contexto {
   imprimir: ((impressora: { tipo: string; endereco: string }, dados: Uint8Array) => Promise<void>) | null;
   /** Periféricos do computador do caixa (só no instalado): balança e listas do Windows. */
   perifericos: PerifericosLocais | null;
+  /** Cobrança: o que exige assinatura em dia (desligada nos testes e no caixa instalado). */
+  assinatura: import("./servicos/assinatura.js").ControleAssinatura;
 }
 
 export interface PerifericosLocais {

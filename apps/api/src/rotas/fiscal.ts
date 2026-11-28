@@ -54,7 +54,6 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 import { filtroBusca, palavrasDe } from "../servicos/busca.js";
-import { exigirAssinatura } from "../servicos/assinatura.js";
 
 
 /** Falha de conexão com o Ambiente Nacional em linguagem de quem usa (o texto técnico do OpenSSL não ajuda ninguém). */
@@ -137,7 +136,7 @@ function lojaDe(s: Sessao, pedida: string | undefined, tela: "notas" | "pdv"): s
   return l;
 }
 
-export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: OpcoesFiscal | null, contingencia: OpcoesContingencia | null = null) {
+export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contexto, f: OpcoesFiscal | null, contingencia: OpcoesContingencia | null = null) {
   const exigirFiscal = () => {
     if (!f) throw new ErroApi(503, "fiscal_desligado", "Emissão de nota não está ligada neste servidor.");
     return f;
@@ -460,7 +459,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   async function emitirDaVenda(c: Context<Env>, modelo: 55 | 65) {
     const s = c.get("sessao");
     const fs = exigirFiscal();
-    await exigirAssinatura(a, c.get("sessao").tenantId, "nota");
+    await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const vendaId = idDaRota(c);
     const nfce = modelo === 65;
 
@@ -512,7 +511,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   rota("POST", "/v1/fiscal/contingencia/kit", { tela: "pdv" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
-    await exigirAssinatura(a, c.get("sessao").tenantId, "nota");
+    await assinatura.exigir(c.get("sessao").tenantId, "nota");
     if (!s.terminalId) throw new ErroApi(403, "so_terminal", "O kit de contingência só vai para um computador de caixa ativado.");
     const loja = lojaDe(s, c.req.query("loja"), "pdv");
     const r = await a.emTenant(s.tenantId, async (tx) => {
@@ -656,7 +655,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   rota("POST", "/v1/notas/devolucao", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
-    await exigirAssinatura(a, c.get("sessao").tenantId, "nota");
+    await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const e = await corpo(
       c,
       z.object({
@@ -873,7 +872,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   rota("POST", "/v1/nfse/recebidas/sincronizar", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
-    await exigirAssinatura(a, c.get("sessao").tenantId, "nota");
+    await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const e = await corpo(c, z.object({ loja: z.uuid().optional() }));
     const loja = lojaDe(s, e.loja, "notas");
     const ini = await a.emTenant(s.tenantId, async (tx) => ({ l: await tx.selectFrom("loja").select("cnpj").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst(), cf: await configDaLoja(tx, s.tenantId, loja) }));
@@ -943,7 +942,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   rota("GET", "/v1/nfse/parametros", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
-    await exigirAssinatura(a, c.get("sessao").tenantId, "nota");
+    await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const loja = lojaDe(s, c.req.query("loja"), "notas");
     const ctribnac = c.req.query("ctribnac") ?? "";
     if (!/^\d{6}$/.test(ctribnac)) throw new ErroApi(422, "codigo_invalido", "Informe o código de tributação nacional (6 números).");
@@ -963,7 +962,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   rota("POST", "/v1/nfse", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
-    await exigirAssinatura(a, c.get("sessao").tenantId, "nota");
+    await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const e = await corpo(
       c,
       z.object({
@@ -1251,7 +1250,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   rota("POST", "/v1/notas/:id/correcao", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
-    await exigirAssinatura(a, c.get("sessao").tenantId, "nota");
+    await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ texto: z.string().trim().min(15, "Descreva a correção com pelo menos 15 letras.").max(1000) }));
     const prep = await a.emTenant(s.tenantId, async (tx) => {
@@ -1290,7 +1289,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   rota("POST", "/v1/fiscal/inutilizacoes", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
-    await exigirAssinatura(a, c.get("sessao").tenantId, "nota");
+    await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const e = await corpo(
       c,
       z
@@ -1393,7 +1392,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   rota("POST", "/v1/notas/:id/cancelar", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
-    await exigirAssinatura(a, c.get("sessao").tenantId, "nota");
+    await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ motivo: z.string().trim().min(15, "Explique o motivo com pelo menos 15 letras.").max(255) }));
     const prep = await a.emTenant(s.tenantId, async (tx) => {

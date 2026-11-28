@@ -1,9 +1,11 @@
+import { createPublicKey, verify as verificarAssinatura } from "node:crypto";
 import { PERFIS_PADRAO, TELAS, TODAS_TELAS, exigirTela, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { carregarAcesso } from "./acesso.js";
-import { situacaoAssinatura } from "./servicos/assinatura.js";
+import { bloqueio, criarControleAssinatura } from "./servicos/assinatura.js";
+import { conferirDocumento, type ConsultaCnpj } from "./servicos/documento.js";
 import { ErroApi, naoEncontrado, tratarErro } from "./erros.js";
 import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/empresa.js";
 import { aplicarLinhas, mudancasDesde, type LinhaSync } from "@caixai/sync";
@@ -59,6 +61,10 @@ export interface OpcoesApp {
   aoGravar?: () => void;
   /** Emissão de notas (chave de cifra dos segredos fiscais). Sem ela, as rotas fiscais respondem 503. */
   fiscal?: OpcoesFiscal;
+  /** Liga a cobrança (produção): sem assinatura o sistema trava; no teste da Cakto, sem IA e sem nota. */
+  cobranca?: boolean;
+  /** Consulta o CNPJ na Receita no cadastro (produção: BrasilAPI). Sem ela, só os dígitos. */
+  consultarCnpj?: ConsultaCnpj | null;
   /** Só no caixa instalado: emite NFC-e em contingência (sem internet) com o kit guardado no computador. */
   contingencia?: OpcoesContingencia;
   /** Modelo de IA (Hermes dos produtos na nuvem). Sem ele, /v1/ia/perguntar responde 503. */
@@ -156,11 +162,23 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return sessao;
   }
 
+  const cobranca = criarControleAssinatura(a, o.cobranca === true);
+  /** Abertas mesmo com a assinatura travada: quem sou eu, sair, licença do caixa, downloads, sincronização e a nota de contingência já emitida. */
+  const SEM_TRAVA = new Set(["/v1/eu", "/v1/sessoes/atual", "/v1/licenca", "/v1/downloads", "/v1/sync/linhas", "/v1/sync/mudancas", "/v1/fiscal/contingencia/transmitir"]);
+
+  /** Sem assinatura (ou vencida): nem entra. Devolve o motivo e o checkout para a tela mostrar. */
+  async function exigirLiberado(tenantId: string) {
+    if (!cobranca.ligado) return;
+    const b = bloqueio(await cobranca.situacao(tenantId));
+    if (b) throw new ErroApi(403, "assinatura_necessaria", b.mensagem, b);
+  }
+
   function rota(metodo: RotaRegistrada["metodo"], caminho: string, guarda: Guarda, fn: (c: Context<Env>) => Promise<Response>) {
     rotas.push({ metodo, caminho, guarda });
     app.on(metodo, caminho, async (c) => {
       if (!("publica" in guarda)) {
         const s = await autenticar(c);
+        if (!SEM_TRAVA.has(caminho)) await exigirLiberado(s.tenantId);
         if ("tela" in guarda) exigirTela(s.acesso, guarda.tela);
         c.set("sessao", s);
       }
@@ -202,7 +220,15 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   rota("POST", "/v1/empresas", { publica: true }, async (c) => {
     if (!o.permiteCadastro) throw new ErroApi(403, "cadastro_fechado", "Cadastre a empresa pelo site e entre com a sua conta.");
     const e = await corpo(c, EntradaCadastro);
-    const r = await criarEmpresa(a, e);
+    // CPF/CNPJ: identidade da empresa (um documento, uma empresa; o teste é um só por documento)
+    let documentoConferido: string | null = null;
+    if (e.documento || cobranca.ligado) {
+      if (!e.documento) throw new ErroApi(422, "documento_obrigatorio", "Informe o CPF ou o CNPJ da empresa.");
+      documentoConferido = await conferirDocumento(e.documento, o.consultarCnpj === undefined ? null : o.consultarCnpj);
+      const ja = await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("documento", "=", documentoConferido).executeTakeFirst());
+      if (ja) throw new ErroApi(409, "documento_em_uso", "Já existe uma conta com este CPF/CNPJ. Entre com ela (ou recupere o acesso com o dono).");
+    }
+    const r = await criarEmpresa(a, { ...e, documentoConferido });
     // quem já assinou na Cakto com este e-mail entra com o plano ativo
     await assinaturas.aplicar(e.email.trim().toLowerCase());
     const token = await abrirSessao(r.tenantId, r.usuarioId, null);
@@ -234,6 +260,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       throw new ErroApi(401, "credenciais", "E-mail ou senha não conferem.");
     }
     tentativas.delete(`email:${e.email}`);
+    await exigirLiberado(alvo.tenant_id);
     const token = await abrirSessao(alvo.tenant_id, usuario.id, null);
     return c.json({ token, tenant_id: alvo.tenant_id, usuario_id: usuario.id }, 201);
   });
@@ -252,6 +279,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       throw new ErroApi(401, "pin", "PIN não confere.");
     }
     tentativas.delete(chave);
+    await exigirLiberado(e.tenant_id);
     const token = await abrirSessao(e.tenant_id, u.id, null, 12 * 60 * 60 * 1000);
     return c.json({ token, tenant_id: e.tenant_id, usuario_id: u.id }, 201);
   });
@@ -285,7 +313,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       return { u, t };
     });
     // situação da assinatura: só a nuvem sabe (no caixa instalado a tela pergunta à nuvem pelo mesmo /v1/eu quando online)
-    const assinatura = o.terminalLocal ? null : await situacaoAssinatura(a, s.tenantId);
+    const sit = o.terminalLocal || !cobranca.ligado ? null : await cobranca.situacao(s.tenantId);
+    const assinatura = sit ? { ...sit, bloqueio: bloqueio(sit) } : null;
     return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), lojas: s.acesso.lojas, assinatura });
   });
 
@@ -594,6 +623,28 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json({ id, token, tenant_id: s.tenantId }, 201);
   });
 
+  /**
+   * Licença do caixa instalado: o computador assina "caixai-licenca:<terminal>:<momento>" com a chave dele (não depende do
+   * token, que vence). Responde se a empresa pode usar e se o computador é conhecido. Desconhecido, desativado ou assinatura
+   * falsa = fraude: o caixa guarda uma cópia do banco, limpa e volta para a ativação.
+   */
+  rota("POST", "/v1/licenca/terminal", { publica: true }, async (c) => {
+    const e = await corpo(c, z.object({ tenant_id: z.uuid(), terminal_id: z.uuid(), momento: z.number().int(), assinatura: z.string().min(16).max(400) }));
+    if (Math.abs(a.agora() - e.momento) > 15 * 60_000) return c.json({ estado: "relogio", mensagem: "O relógio deste computador está errado. Acerte a data e a hora." });
+    const t = await a.emTenant(e.tenant_id, (tx) => tx.selectFrom("terminal").select(["chave_publica", "ativo", "apagado_em"]).where("tenant_id", "=", e.tenant_id).where("id", "=", e.terminal_id).executeTakeFirst()).catch(() => undefined);
+    let confere = false;
+    try {
+      confere = !!t && verificarAssinatura(null, Buffer.from(`caixai-licenca:${e.terminal_id}:${e.momento}`), createPublicKey(t.chave_publica), Buffer.from(e.assinatura, "base64"));
+    } catch {
+      confere = false;
+    }
+    if (!t || !confere || t.ativo !== 1 || t.apagado_em) return c.json({ estado: "desconhecido", mensagem: "Este computador não está ativado (ou foi desativado) na sua empresa. Os dados foram guardados e o caixa voltou para a ativação." });
+    await a.emTenant(e.tenant_id, (tx) => tx.updateTable("terminal").set({ visto_em: a.agora() }).where("id", "=", e.terminal_id).execute());
+    const sit = await cobranca.situacao(e.tenant_id);
+    const b = bloqueio(sit);
+    return c.json({ estado: b ? "bloqueado" : "ok", situacao: sit.situacao, completo: sit.completo, ate: sit.ate, ...(b ? { bloqueio: b } : {}) });
+  });
+
   rota("GET", "/v1/terminais", { tela: "terminais" }, async (c) => {
     const s = c.get("sessao");
     const r = await a.emTenant(s.tenantId, (tx) =>
@@ -658,8 +709,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   });
 
   // ---------------- módulos ----------------
-  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null };
-  const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null);
+  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca };
+  const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca);
   registrarCadastros(ctx);
   registrarEstoque(ctx);
   registrarEntradas(ctx);

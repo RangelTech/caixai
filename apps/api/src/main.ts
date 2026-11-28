@@ -1,3 +1,4 @@
+import { consultarCnpjBrasilApi } from "./servicos/documento.js";
 /**
  * Servidor da nuvem (API + telas web).
  *   PG_URL         Postgres de produção (banco caixai). Sem ela: PGlite em CAIXAI_PGLITE (só desenvolvimento).
@@ -82,7 +83,7 @@ const canais =
         urlPublica: process.env.CAIXAI_URL_PUBLICA,
       }
     : undefined;
-const app = criarApp(armazem, { ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
+const app = criarApp(armazem, { ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? "../web/dist"));
 // download dos instaladores (nome conferido: só arquivo da pasta, sem subir de diretório)
 app.get("/baixar/:arquivo", (c) => {

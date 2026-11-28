@@ -2,107 +2,185 @@ import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
 
+const ESSENCIAL = "80a4af66-d213-41e9-89c8-abe58fa59fb1";
 const NEGOCIO = "c536ddb0-bd44-4acf-8d56-75303dc1a2c2";
+const EMPRESA = "d834a0e7-6fe9-4956-97c6-1202739a07e7";
+const DIA = 86_400_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+/** CPF válido a partir de 9 dígitos. */
+function cpf(base: string) {
+  const n = base.split("").map(Number);
+  const dv = (arr: number[]) => {
+    const s = arr.reduce((t, x, i) => t + x * (arr.length + 1 - i), 0) % 11;
+    return s < 2 ? 0 : 11 - s;
+  };
+  const d1 = dv(n);
+  const d2 = dv([...n, d1]);
+  return [...n, d1, d2].join("");
+}
+let seq = 100000000;
+const novoCpf = () => cpf(String(seq++));
 
-describe("assinatura pela Cakto", () => {
+describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
   let a: Armazem;
   let app: AppCaixai;
-  const aviso = (event: string, email: string, produto = NEGOCIO, secret = "seg-cakto", oferta = "Caixaí Negócio - Mensal") =>
-    app.request("/v1/webhooks/cakto", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret, event, data: { id: "ped-1", product: { id: produto }, offer: { name: oferta }, customer: { email, name: "Ana" } } }) });
-  const plano = async (email: string, senha = "senha-forte-1") => {
-    const tk = (await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, senha }) })).json()).token;
-    return (await (await app.request("/v1/eu", { headers: { authorization: `Bearer ${tk}` } })).json()).empresa.plano as string;
+  let agora = Date.UTC(2026, 10, 28, 12, 0);
+  const ia = {
+    async *responder() {
+      yield "oi";
+    },
   };
+  /** Evento da Cakto. pagas = cobranças já feitas na assinatura; proxima = data da próxima cobrança. */
+  const aviso = (event: string, email: string, o: { produto?: string; oferta?: string; pagas?: number; proxima?: number; secret?: string; valor?: number; doc?: string } = {}) =>
+    app.request("/v1/webhooks/cakto", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        secret: o.secret ?? "seg",
+        event,
+        data: {
+          id: "ped",
+          amount: o.valor ?? 129,
+          product: { id: o.produto ?? ESSENCIAL },
+          offer: { name: o.oferta ?? "Caixaí Essencial - Mensal 7 dias grátis" },
+          customer: { email, name: "Cliente", ...(o.doc ? { docNumber: o.doc } : {}) },
+          ...(o.pagas !== undefined ? { subscription: { trial_days: 7, paid_payments_quantity: o.pagas, next_payment_date: iso(o.proxima ?? agora + 7 * DIA) } } : {}),
+        },
+      }),
+    });
+  const cadastrar = (empresa: string, email: string, documento: string = novoCpf()) => app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa, nome: "Dono", email, senha: "senha-forte-1", documento }) });
+  const entrar = async (email: string) => {
+    const r = await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, senha: "senha-forte-1" }) });
+    return { status: r.status, json: (await r.json()) as any };
+  };
+  const com = (tk: string) => ({ "content-type": "application/json", authorization: `Bearer ${tk}` });
+
   beforeAll(async () => {
-    a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem" });
-    app = criarApp(a, { permiteCadastro: true, caktoSegredo: "seg-cakto" });
+    a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => agora });
+    app = criarApp(a, {
+      permiteCadastro: true,
+      caktoSegredo: "seg",
+      cobranca: true,
+      ia,
+      fiscal: { chave: Buffer.alloc(32, 1) },
+      // Receita falsa: 11222333000181 ativa, 11444777000161 baixada, o resto não existe
+      consultarCnpj: async (c) => (c === "11222333000181" ? { situacao: "ATIVA", razao: "Ativa Ltda" } : c === "11444777000161" ? { situacao: "BAIXADA", razao: "Baixada" } : "nao_encontrado"),
+    });
   });
   afterAll(async () => a.fechar());
 
-  it("segredo errado é recusado", async () => {
-    expect((await aviso("purchase_approved", "x@y.com", NEGOCIO, "errado")).status).toBe(401);
+  it("segredo errado é recusado; produto de outro é ignorado", async () => {
+    expect((await aviso("purchase_approved", "x@y.com", { secret: "errado" })).status).toBe(401);
+    expect((await (await aviso("purchase_approved", "z@z.com", { produto: "outro" })).json()).aplicados).toBe(0);
   });
 
-  it("comprou antes de criar a empresa: o plano vale quando a empresa é criada com o mesmo e-mail", async () => {
-    expect((await (await aviso("purchase_approved", "Ana@Loja.com")).json()).aplicados).toBe(1);
-    await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Loja da Ana", nome: "Ana", email: "ana@loja.com", senha: "senha-forte-1" }) });
-    expect(await plano("ana@loja.com")).toBe("negocio");
+  it("sem assinatura não entra: a tela recebe o motivo e o checkout com 7 dias grátis no cartão", async () => {
+    const r = await cadastrar("Sem Plano", "sem@p.com");
+    expect(r.status).toBe(201);
+    const tk = (await r.json()).token;
+    // o próprio cadastro só vê quem é e o checkout
+    const eu = await (await app.request("/v1/eu", { headers: com(tk) })).json();
+    expect(eu.assinatura).toMatchObject({ situacao: "sem_assinatura", liberado: false });
+    const p = await app.request("/v1/produtos", { headers: com(tk) });
+    expect(p.status).toBe(403);
+    const e = await entrar("sem@p.com");
+    expect(e.status).toBe(403);
+    expect(e.json.erro).toBe("assinatura_necessaria");
+    expect(e.json.detalhe.checkout.essencial).toBe("https://pay.cakto.com.br/8fr4qpc");
   });
 
-  it("empresa já existe: compra ativa na hora; reembolso volta para teste", async () => {
-    await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Bar do Beto", nome: "Beto", email: "beto@bar.com", senha: "senha-forte-1" }) });
-    expect(await plano("beto@bar.com")).toBe("teste");
-    await aviso("purchase_approved", "beto@bar.com", "d834a0e7-6fe9-4956-97c6-1202739a07e7", "seg-cakto", "Caixaí Empresa - Anual");
-    expect(await plano("beto@bar.com")).toBe("empresa");
-    const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", "beto@bar.com").executeTakeFirstOrThrow());
-    expect(ass).toMatchObject({ plano: "empresa", periodo: "anual", status: "ativa" });
-    await aviso("refund", "beto@bar.com", "d834a0e7-6fe9-4956-97c6-1202739a07e7");
-    expect(await plano("beto@bar.com")).toBe("teste");
+  it("teste de 7 dias com cartão: tudo menos IA e nota; no 7º dia sem cobrança, nem entra", async () => {
+    await cadastrar("Loja Teste", "teste@l.com");
+    await aviso("subscription_created", "teste@l.com", { pagas: 0, proxima: agora + 7 * DIA, valor: 0 });
+    const e = await entrar("teste@l.com");
+    expect(e.status).toBe(201);
+    const h = com(e.json.token);
+    expect((await (await app.request("/v1/eu", { headers: h })).json()).assinatura).toMatchObject({ situacao: "teste", liberado: true, completo: false });
+    expect((await app.request("/v1/produtos", { method: "POST", headers: h, body: JSON.stringify({ descricao: "Bala", preco: 50 }) })).status).toBe(201);
+    const ia1 = await app.request("/v1/ia/perguntar", { method: "POST", headers: h, body: JSON.stringify({ mensagem: "oi" }) });
+    expect(ia1.status).toBe(403);
+    expect((await ia1.json()).erro).toBe("assinatura_em_teste");
+    const nota = await app.request("/v1/vendas/00000000-0000-7000-8000-000000000000/nfce", { method: "POST", headers: h });
+    expect((await nota.json()).erro).toBe("assinatura_em_teste");
+    // a Cakto não conseguiu cobrar: no 7º dia (+12 h) trava
+    agora += 7 * DIA + 13 * 3_600_000;
+    const bloqueado = await entrar("teste@l.com");
+    expect(bloqueado.status).toBe(403);
+    expect(bloqueado.json.mensagem).toContain("teste terminou e não conseguimos cobrar");
+    // volta sem teste (oferta de renovação)
+    expect(bloqueado.json.detalhe.checkout.essencial).toBe("https://pay.cakto.com.br/copquj9");
+    // um novo "começo de teste" no mesmo e-mail não dá outro teste
+    await aviso("subscription_created", "teste@l.com", { pagas: 0, proxima: agora + 7 * DIA, valor: 0 });
+    expect((await entrar("teste@l.com")).status).toBe(403);
+    // pagou: libera tudo, inclusive IA
+    await aviso("purchase_approved", "teste@l.com", { pagas: 1, proxima: agora + 30 * DIA, oferta: "Caixaí Essencial - Mensal" });
+    const ok = await entrar("teste@l.com");
+    expect(ok.status).toBe(201);
+    expect((await app.request("/v1/ia/perguntar", { method: "POST", headers: com(ok.json.token), body: JSON.stringify({ mensagem: "oi" }) })).status).toBe(200);
   });
 
-  it("produto que não é do Caixaí é ignorado", async () => {
-    expect((await (await aviso("purchase_approved", "z@z.com", "outro-produto")).json()).aplicados).toBe(0);
+  it("teste com cobrança no 7º dia vira assinatura; renovação recusada trava depois da folga", async () => {
+    await cadastrar("Loja Boa", "boa@l.com");
+    await aviso("subscription_created", "boa@l.com", { pagas: 0, proxima: agora + 7 * DIA, valor: 0 });
+    agora += 7 * DIA;
+    await aviso("subscription_renewed", "boa@l.com", { pagas: 1, proxima: agora + 30 * DIA });
+    const e = await entrar("boa@l.com");
+    expect(e.status).toBe(201);
+    expect((await (await app.request("/v1/eu", { headers: com(e.json.token) })).json()).assinatura).toMatchObject({ situacao: "ativa", completo: true });
+    // cartão recusado na renovação: vale até a data da cobrança + 5 dias, depois trava
+    agora += 30 * DIA;
+    await aviso("subscription_renewal_refused", "boa@l.com", { pagas: 1, proxima: agora });
+    expect((await entrar("boa@l.com")).status).toBe(201);
+    agora += 6 * DIA;
+    const t = await entrar("boa@l.com");
+    expect(t.status).toBe(403);
+    expect(t.json.mensagem).toContain("Não conseguimos debitar");
   });
 
-  it("limite do plano: Essencial vale 1 loja e 1 caixa; teste é livre", async () => {
-    const r = await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Mei da Cris", nome: "Cris", email: "cris@mei.com", senha: "senha-forte-1" }) })).json();
-    const h = { "content-type": "application/json", authorization: `Bearer ${r.token}` };
-    const eu = await (await app.request("/v1/eu", { headers: h })).json();
-    const loja = eu.lojas?.[0]?.id ?? r.lojaId;
+  it("comprou antes de criar a empresa; reembolso trava; plano anual e limite do Essencial", async () => {
+    await aviso("purchase_approved", "ana@loja.com", { produto: NEGOCIO, oferta: "Caixaí Negócio - Anual", pagas: 1, proxima: agora + 365 * DIA });
+    await cadastrar("Loja da Ana", "ana@loja.com");
+    const e = await entrar("ana@loja.com");
+    expect(e.status).toBe(201);
+    const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", "ana@loja.com").executeTakeFirstOrThrow());
+    expect(ass).toMatchObject({ plano: "negocio", periodo: "anual", status: "ativa" });
+    await aviso("refund", "ana@loja.com", { produto: NEGOCIO });
+    expect((await entrar("ana@loja.com")).json.mensagem).toContain("cancelada");
+
+    // Essencial: 1 loja e 1 caixa; Empresa: sem limite
+    await cadastrar("Mei da Cris", "cris@mei.com");
+    await aviso("purchase_approved", "cris@mei.com", { pagas: 1, proxima: agora + 30 * DIA });
+    const h = com((await entrar("cris@mei.com")).json.token);
+    const loja = (await (await app.request("/v1/eu", { headers: h })).json()).lojas[0];
     const terminal = (nome: string) => app.request("/v1/terminais", { method: "POST", headers: h, body: JSON.stringify({ nome, loja_id: loja, chave_publica: "x".repeat(44) }) });
-    // em teste: pode tudo
     expect((await terminal("Caixa 1")).status).toBe(201);
-    expect((await terminal("Caixa 2")).status).toBe(201);
-    await aviso("purchase_approved", "cris@mei.com", "80a4af66-d213-41e9-89c8-abe58fa59fb1", "seg-cakto", "Caixaí Essencial - Mensal");
-    const t3 = await terminal("Caixa 3");
-    expect(t3.status).toBe(403);
-    expect((await t3.json()).mensagem).toContain("Essencial vale para 1 caixa");
-    const l2 = await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) });
-    expect(l2.status).toBe(403);
-    // Negócio: 1 loja, caixas à vontade
-    await aviso("purchase_approved", "cris@mei.com", NEGOCIO, "seg-cakto", "Caixaí Negócio - Mensal");
-    for (const n of ["Caixa 3", "Caixa 4", "Caixa 5"]) expect((await terminal(n)).status).toBe(201);
+    expect((await terminal("Caixa 2")).status).toBe(403);
     expect((await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) })).status).toBe(403);
-    // Empresa: sem limite
-    await aviso("purchase_approved", "cris@mei.com", "d834a0e7-6fe9-4956-97c6-1202739a07e7", "seg-cakto", "Caixaí Empresa - Mensal");
+    await aviso("purchase_approved", "cris@mei.com", { produto: EMPRESA, oferta: "Caixaí Empresa - Mensal", pagas: 1, proxima: agora + 30 * DIA });
+    expect((await terminal("Caixa 2")).status).toBe(201);
     expect((await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) })).status).toBe(201);
   });
-});
 
-describe("teste grátis de 7 dias: IA e nota param depois, o resto continua", () => {
-  let agora = Date.UTC(2026, 10, 28, 12, 0);
-  const DIA = 86_400_000;
-  it("bloqueia IA e emissão com o teste vencido e libera com a assinatura", async () => {
-    const a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => agora });
-    const ia = { async *responder() { yield "oi"; } };
-    const app = criarApp(a, { permiteCadastro: true, caktoSegredo: "seg", ia, fiscal: { chave: Buffer.alloc(32, 1) } });
-    await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Loja Nova", nome: "Rita", email: "rita@n.com", senha: "senha-forte-1" }) });
-    const h: Record<string, string> = { "content-type": "application/json" };
-    const logar = async () => (h.authorization = `Bearer ${(await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "rita@n.com", senha: "senha-forte-1" }) })).json()).token}`);
-    await logar();
-    const perguntar = () => app.request("/v1/ia/perguntar", { method: "POST", headers: h, body: JSON.stringify({ mensagem: "oi" }) });
-    const eu = async () => (await (await app.request("/v1/eu", { headers: h })).json()).assinatura;
-    expect(await eu()).toMatchObject({ situacao: "teste", dias_restantes: 7 });
-    expect((await perguntar()).status).toBe(200);
-    agora += 8 * DIA;
-    await logar();
-    expect(await eu()).toMatchObject({ situacao: "vencida", plano: "teste" });
-    const r = await perguntar();
-    expect(r.status).toBe(403);
-    expect((await r.json()).mensagem).toContain("teste grátis acabou");
-    // emissão de nota também (antes mesmo de olhar a venda)
-    const n = await app.request(`/v1/vendas/${"0".repeat(8)}-0000-7000-8000-000000000000/nfce`, { method: "POST", headers: h });
-    expect((await n.json()).erro).toBe("assinatura_necessaria");
-    // o resto segue: cadastro de produto funciona
-    expect((await app.request("/v1/produtos", { method: "POST", headers: h, body: JSON.stringify({ descricao: "Bala", preco: 50 }) })).status).toBe(201);
-    // assinou na Cakto: volta tudo
-    await app.request("/v1/webhooks/cakto", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret: "seg", event: "purchase_approved", data: { id: "x", product: { id: "80a4af66-d213-41e9-89c8-abe58fa59fb1" }, offer: { name: "Essencial - Mensal" }, customer: { email: "rita@n.com" } } }) });
-    expect(await eu()).toMatchObject({ situacao: "ativa", plano: "essencial" });
-    expect((await perguntar()).status).toBe(200);
-    // sem renovação, 31 dias + 5 de folga depois para de novo
-    agora += 37 * DIA;
-    await logar();
-    expect((await perguntar()).status).toBe(403);
-    await a.fechar();
+  it("CPF/CNPJ é a identidade: obrigatório, válido, existente na Receita e um por empresa", async () => {
+    const sem = await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Xis", nome: "Xis", email: "x1@x.com", senha: "senha-forte-1" }) });
+    expect((await sem.json()).erro).toBe("documento_obrigatorio");
+    expect((await (await cadastrar("Ypsilon", "y@y.com", "123.456.789-00")).json()).erro).toBe("documento_invalido");
+    expect((await (await cadastrar("Zeta", "z@z.com", "11.444.777/0001-61")).json()).erro).toBe("cnpj_inativo");
+    expect((await (await cadastrar("Wagner", "w@w.com", "04.252.011/0001-10")).json()).erro).toBe("cnpj_inexistente");
+    expect((await cadastrar("Ativa", "ativa@a.com", "11.222.333/0001-81")).status).toBe(201);
+    const dup = await cadastrar("Ativa de novo", "outro@a.com", "11222333000181");
+    expect(dup.status).toBe(409);
+    expect((await dup.json()).erro).toBe("documento_em_uso");
+  });
+
+  it("teste de 7 dias uma vez por CPF/CNPJ de quem paga, mesmo com outro e-mail", async () => {
+    const doc = novoCpf();
+    await cadastrar("Primeira", "p1@x.com");
+    await aviso("subscription_created", "p1@x.com", { pagas: 0, valor: 0, doc });
+    expect((await entrar("p1@x.com")).status).toBe(201);
+    // mesmo pagador, outro e-mail e outra conta: sem teste
+    await cadastrar("Segunda", "p2@x.com");
+    await aviso("subscription_created", "p2@x.com", { pagas: 0, valor: 0, doc });
+    expect((await entrar("p2@x.com")).status).toBe(403);
   });
 });

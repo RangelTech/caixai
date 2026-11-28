@@ -1,12 +1,13 @@
+import { sql } from "kysely";
 import { ErroApi, conferirSenha, criarApp, hashSenha, type AppCaixai, type PerifericosLocais, type ProvedorLogin } from "@caixai/api";
 import { uuidv7 } from "@caixai/core";
 import type { Armazem } from "@caixai/db";
 import { enviarRede, enviarSerial, enviarWindows, lerBalancaRede, lerBalancaSerial, listarImpressorasWindows, listarPortasSerie, type ProtocoloBalanca } from "@caixai/impressao";
 import { Hono } from "hono";
-import { generateKeyPairSync } from "node:crypto";
+import { createPrivateKey, generateKeyPairSync, sign as assinar } from "node:crypto";
 import { hostname, platform } from "node:os";
 import { z } from "zod";
-import { kitEmMemoria, type GuardaConfig, type GuardaKit } from "./config.js";
+import { bloqueioEmMemoria, kitEmMemoria, type Bloqueio, type GuardaBloqueio, type GuardaConfig, type GuardaKit } from "./config.js";
 import { Sincronizador } from "./sincronizador.js";
 
 export interface OpcoesServidorLocal {
@@ -23,6 +24,10 @@ export interface OpcoesServidorLocal {
   tempoLoginNuvemMs?: number;
   /** Onde fica o kit de contingência da NFC-e (cifrado em arquivo no app; memória nos testes). */
   kit?: GuardaKit;
+  /** Trava por assinatura/fraude (arquivo no app; memória nos testes). */
+  bloqueio?: GuardaBloqueio;
+  /** Fraude: guarda uma cópia do banco antes de limpar. Devolve onde guardou. */
+  copiarBanco?: () => Promise<string | null>;
 }
 
 /** Renova o kit (certificado pode ter sido trocado na nuvem) a cada 12 h. */
@@ -75,6 +80,8 @@ export interface ServidorLocal {
   sincronizador: Sincronizador;
   /** Sobe as NFC-e emitidas sem internet (o app chama de tempos em tempos). */
   transmitirContingencias: () => Promise<number>;
+  /** Pergunta à nuvem se a empresa pode usar e se este computador é conhecido (o app chama de tempos em tempos). */
+  verificarLicenca: () => Promise<"ok" | "bloqueado" | "fraude" | "sem_rede" | "nao_ativado">;
 }
 
 export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
@@ -82,6 +89,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   const f = o.fetch ?? fetch;
   const sincronizador = new Sincronizador(a, o.config, o.fetch ? { fetch: o.fetch } : {});
   const guardaKit = o.kit ?? kitEmMemoria();
+  const guardaBloqueio = o.bloqueio ?? bloqueioEmMemoria();
 
   const nuvem = async (caminho: string, init: RequestInit & { token?: string; tempoMs?: number } = {}) => {
     const c = o.config.ler();
@@ -160,6 +168,11 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
           return false;
         }
         if (r.status === 429) throw new ErroApi(429, "muitas_tentativas", "Muitas tentativas. Espere 5 minutos.");
+        if (r.status === 403 && r.json.erro === "assinatura_necessaria") {
+          const d = (r.json.detalhe ?? {}) as Partial<Bloqueio>;
+          guardaBloqueio.gravar({ motivo: "assinatura", mensagem: String(r.json.mensagem), checkout: d.checkout ?? null, plano: d.plano ?? null, em: a.agora() });
+          throw new ErroApi(403, "assinatura_necessaria", String(r.json.mensagem), r.json.detalhe);
+        }
       } catch (e) {
         if (!(e instanceof SemRede)) throw e;
       }
@@ -183,6 +196,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   local.get("/status", async (c) => {
     const cfg = o.config.ler();
     return c.json({
+      bloqueio: guardaBloqueio.ler(),
       ...sincronizador.estado,
       ativado: !!cfg,
       empresa: cfg?.empresa ?? null,
@@ -257,6 +271,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
         }),
       });
       if (t.status !== 201) return c.json(t.json, t.status as 403);
+      guardaBloqueio.gravar(null);
       o.config.gravar({
         nuvem_url: e.nuvem_url,
         tenant_id: tenantId,
@@ -440,6 +455,52 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
     return c.json({ transmitidas: await transmitirContingencias(cfg) });
   });
+  // ---------- licença: a nuvem decide; aqui só obedece (offline vale a última resposta) ----------
+  async function limparPorFraude(mensagem: string) {
+    const copia = await (o.copiarBanco?.() ?? Promise.resolve(null)).catch(() => null);
+    const tabelas = a.dialeto === "sqlite" ? (await a.semTenant((tx) => sql<{ name: string }>`select name from sqlite_master where type = 'table' and name not like 'sqlite_%'`.execute(tx))).rows.map((r) => r.name) : [];
+    await a.semTenant(async (tx) => {
+      for (const t of tabelas) await sql`delete from ${sql.table(t)}`.execute(tx);
+    });
+    guardaKit.gravar(null);
+    o.config.apagar?.();
+    guardaBloqueio.gravar({ motivo: "fraude", mensagem: copia ? `${mensagem} Cópia guardada em ${copia}.` : mensagem, checkout: null, em: a.agora() });
+  }
+  async function verificarLicenca(): Promise<"ok" | "bloqueado" | "fraude" | "sem_rede" | "nao_ativado"> {
+    const cfg = o.config.ler();
+    if (!cfg) return "nao_ativado";
+    const momento = a.agora();
+    const assinatura = assinar(null, Buffer.from(`caixai-licenca:${cfg.terminal_id}:${momento}`), createPrivateKey(cfg.chave_privada)).toString("base64");
+    let r;
+    try {
+      r = await nuvem("/v1/licenca/terminal", { method: "POST", tempoMs: 10_000, body: JSON.stringify({ tenant_id: cfg.tenant_id, terminal_id: cfg.terminal_id, momento, assinatura }) });
+    } catch {
+      return "sem_rede";
+    }
+    if (r.status !== 200) return "sem_rede";
+    const j = r.json as { estado?: string; mensagem?: string; bloqueio?: { mensagem: string; checkout: Record<string, string>; plano: string | null } };
+    if (j.estado === "desconhecido") {
+      await limparPorFraude(j.mensagem ?? "Este computador não está ativado na empresa.");
+      return "fraude";
+    }
+    if (j.estado === "bloqueado" && j.bloqueio) {
+      guardaBloqueio.gravar({ motivo: "assinatura", mensagem: j.bloqueio.mensagem, checkout: j.bloqueio.checkout, plano: j.bloqueio.plano, em: a.agora() });
+      return "bloqueado";
+    }
+    if (j.estado === "ok") guardaBloqueio.gravar(null);
+    return "ok";
+  }
+  local.post("/licenca", async (c) => c.json({ resultado: await verificarLicenca(), bloqueio: guardaBloqueio.ler() }));
+
+  // travado: as telas mostram o motivo e o checkout; nada além de /local/* e do login funciona
+  raiz.use("/v1/*", async (c, next) => {
+    const b = guardaBloqueio.ler();
+    if (!b) return next();
+    // login de quem já pagou: a nuvem confere de novo e destrava
+    if (b.motivo === "assinatura" && c.req.path === "/v1/sessoes" && c.req.method === "POST") return next();
+    return c.json({ erro: "assinatura_necessaria", mensagem: b.mensagem, detalhe: { mensagem: b.mensagem, checkout: b.checkout ?? null, plano: b.plano ?? null, fraude: b.motivo === "fraude" } }, 403);
+  });
+
   raiz.onError((err, c) => {
     if (err instanceof ErroApi) return c.json({ erro: err.codigo, mensagem: err.message }, err.status);
     console.error(err);
@@ -447,5 +508,5 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   });
   raiz.route("/local", local);
   raiz.route("/", api);
-  return { app: raiz, api, sincronizador, transmitirContingencias: async () => { const cfg = o.config.ler(); return cfg ? transmitirContingencias(cfg) : 0; } };
+  return { app: raiz, api, sincronizador, verificarLicenca, transmitirContingencias: async () => { const cfg = o.config.ler(); return cfg ? transmitirContingencias(cfg) : 0; } };
 }

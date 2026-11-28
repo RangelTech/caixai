@@ -42,6 +42,11 @@ let aoExpirar: (() => void) | null = null;
 export function quandoSessaoExpirar(fn: () => void) {
   aoExpirar = fn;
 }
+/** Assinatura travou no meio do uso: a tela troca para o checkout. */
+let aoBloquear: ((detalhe: unknown, mensagem: string) => void) | null = null;
+export function quandoBloquear(fn: (detalhe: unknown, mensagem: string) => void) {
+  aoBloquear = fn;
+}
 
 export async function api<T = unknown>(metodo: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", caminho: string, corpo?: unknown): Promise<T> {
   const t = token.ler();
@@ -63,6 +68,7 @@ export async function api<T = unknown>(metodo: "GET" | "POST" | "PUT" | "PATCH" 
   const json = (await r.json().catch(() => ({}))) as { erro?: string; mensagem?: string; detalhe?: unknown; campos?: { campo: string; mensagem: string }[] };
   if (!r.ok) {
     if (r.status === 401 && t && caminho !== "/v1/sessoes") aoExpirar?.();
+    if (r.status === 403 && json.erro === "assinatura_necessaria" && caminho !== "/v1/sessoes") aoBloquear?.(json.detalhe, json.mensagem ?? "");
     throw new ErroApi(r.status, json.erro ?? "erro", json.mensagem ?? "Algo deu errado.", json.detalhe, json.campos);
   }
   return json as T;
@@ -75,7 +81,7 @@ export interface Eu {
   telas: string[];
   lojas: string[];
   /** Só a nuvem informa (no caixa instalado vem null). */
-  assinatura?: { situacao: "ativa" | "teste" | "vencida"; plano: string; ate: number; dias_restantes: number } | null;
+  assinatura?: { situacao: "ativa" | "teste" | "sem_assinatura" | "vencida"; plano: string | null; ate: number; dias_restantes: number; liberado: boolean; completo: boolean; bloqueio: import("./telas/Assinar").Bloqueio | null } | null;
 }
 export interface PerfilApi {
   id: string;
@@ -108,4 +114,6 @@ export interface StatusLocal {
   ultimoErro: string | null;
   diferencaRelogioMs: number | null;
   empresa: string | null;
+  /** Caixa travado (assinatura ou computador desconhecido). */
+  bloqueio?: { motivo: "assinatura" | "fraude"; mensagem: string; checkout?: Record<string, string> | null; plano?: string | null } | null;
 }

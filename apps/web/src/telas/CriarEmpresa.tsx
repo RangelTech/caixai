@@ -5,7 +5,7 @@ import { Aviso, Botao, Campo } from "../ui/base";
 import { Entrada } from "./Entrada";
 
 export function CriarEmpresa({ aoCriar }: { aoCriar: () => void }) {
-  const [f, setF] = useState({ empresa: "", nome: "", email: "", senha: "" });
+  const [f, setF] = useState({ empresa: "", documento: "", nome: "", email: "", senha: "" });
   const [erro, setErro] = useState<string | null>(null);
   const [campos, setCampos] = useState<Record<string, string>>({});
   const [carregando, setCarregando] = useState(false);
@@ -45,6 +45,7 @@ export function CriarEmpresa({ aoCriar }: { aoCriar: () => void }) {
     >
       <form onSubmit={enviar} className="flex flex-col gap-5">
         <Campo rotulo="Nome da empresa" required autoFocus value={f.empresa} onChange={mudar("empresa")} erro={campos.empresa} />
+        <Campo rotulo="CPF ou CNPJ" required inputMode="numeric" autoComplete="off" ajuda="Uma conta por CPF/CNPJ. CNPJ é conferido na Receita." value={f.documento} onChange={mudar("documento")} erro={campos.documento} />
         <Campo rotulo="Seu nome" required autoComplete="name" value={f.nome} onChange={mudar("nome")} erro={campos.nome} />
         <Campo rotulo="E-mail" type="email" required autoComplete="email" value={f.email} onChange={mudar("email")} erro={campos.email} />
         <Campo rotulo="Senha" type="password" required autoComplete="new-password" ajuda="Pelo menos 8 caracteres." value={f.senha} onChange={mudar("senha")} erro={campos.senha} />

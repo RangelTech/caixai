@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, ErroApi, token } from "../api";
 import { Aviso, Botao, Campo } from "../ui/base";
 import { Entrada } from "./Entrada";
+import { TelaAssinatura, type Bloqueio } from "./Assinar";
 
 export function Entrar({ aoEntrar, podeCriarEmpresa }: { aoEntrar: () => void; podeCriarEmpresa: boolean }) {
   const [email, setEmail] = useState("");
@@ -9,6 +10,7 @@ export function Entrar({ aoEntrar, podeCriarEmpresa }: { aoEntrar: () => void; p
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [empresas, setEmpresas] = useState<{ id: string; nome: string }[] | null>(null);
+  const [bloqueio, setBloqueio] = useState<Bloqueio | null>(null);
 
   async function entrar(tenantId?: string) {
     setErro(null);
@@ -19,6 +21,7 @@ export function Entrar({ aoEntrar, podeCriarEmpresa }: { aoEntrar: () => void; p
       aoEntrar();
     } catch (e) {
       if (e instanceof ErroApi && e.codigo === "escolher_empresa") setEmpresas(e.detalhe as { id: string; nome: string }[]);
+      else if (e instanceof ErroApi && e.codigo === "assinatura_necessaria") setBloqueio({ ...((e.detalhe as Bloqueio | null) ?? {}), mensagem: e.message });
       else setErro(e instanceof ErroApi ? e.message : "Não foi possível entrar.");
     } finally {
       setCarregando(false);
@@ -29,6 +32,8 @@ export function Entrar({ aoEntrar, podeCriarEmpresa }: { aoEntrar: () => void; p
     ev.preventDefault();
     void entrar();
   };
+
+  if (bloqueio) return <TelaAssinatura bloqueio={bloqueio} aoTentarDeNovo={() => (setBloqueio(null), void entrar())} aoSair={() => setBloqueio(null)} />;
 
   if (empresas) {
     return (

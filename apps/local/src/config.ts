@@ -19,11 +19,13 @@ export interface ConfigLocal {
 export interface GuardaConfig {
   ler(): ConfigLocal | null;
   gravar(c: ConfigLocal): void;
+  /** Desativa este computador (fraude): apaga a configuração. */
+  apagar?(): void;
 }
 
 export function configEmMemoria(inicial: ConfigLocal | null = null): GuardaConfig {
   let c = inicial;
-  return { ler: () => c, gravar: (n) => void (c = n) };
+  return { ler: () => c, gravar: (n) => void (c = n), apagar: () => void (c = null) };
 }
 
 /** Arquivo JSON na pasta de dados do app; gravação atômica (escreve ao lado e renomeia). */
@@ -41,6 +43,9 @@ export function configEmArquivo(caminho: string): GuardaConfig {
       const tmp = `${caminho}.tmp`;
       writeFileSync(tmp, JSON.stringify(c, null, 2), { encoding: "utf-8", mode: 0o600 });
       renameSync(tmp, caminho);
+    },
+    apagar() {
+      rmSync(caminho, { force: true });
     },
   };
 }
@@ -96,6 +101,39 @@ export function kitEmArquivo(caminho: string, segredo: () => string | null): Gua
       const tmp = `${caminho}.tmp`;
       writeFileSync(tmp, Buffer.concat([iv, c.getAuthTag(), corpo]), { mode: 0o600 });
       renameSync(tmp, caminho);
+    },
+  };
+}
+
+/** Trava do caixa (assinatura vencida ou computador desconhecido). Sem rede vale a última; ao conectar, a nuvem decide de novo. */
+export interface Bloqueio {
+  motivo: "assinatura" | "fraude";
+  mensagem: string;
+  checkout?: Record<string, string> | null;
+  plano?: string | null;
+  em: number;
+}
+export interface GuardaBloqueio {
+  ler(): Bloqueio | null;
+  gravar(b: Bloqueio | null): void;
+}
+export function bloqueioEmMemoria(): GuardaBloqueio {
+  let b: Bloqueio | null = null;
+  return { ler: () => b, gravar: (n) => void (b = n) };
+}
+export function bloqueioEmArquivo(caminho: string): GuardaBloqueio {
+  return {
+    ler() {
+      try {
+        return JSON.parse(readFileSync(caminho, "utf-8")) as Bloqueio;
+      } catch {
+        return null;
+      }
+    },
+    gravar(b) {
+      if (!b) return void rmSync(caminho, { force: true });
+      mkdirSync(dirname(caminho), { recursive: true });
+      writeFileSync(caminho, JSON.stringify(b), { mode: 0o600 });
     },
   };
 }
