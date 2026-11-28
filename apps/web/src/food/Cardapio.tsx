@@ -2,7 +2,7 @@ import { alternarEscolha, faltando, gruposDe, textoLimite } from "./combo";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BellRing, Check, ChevronLeft, Minus, Plus, Receipt, Search, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { api, ErroApi } from "../api";
+import { api, ErroApi, BASE } from "../api";
 import { cn } from "../ui/base";
 import { reais } from "../ui/numeros";
 import { comAdicionais, contarItens, filtrarCardapio, itensParaApi, obsDe, qtdTela, quantidadeDe, somar, tirarUm, totalSacola, type GrupoCardapio, type ProdutoCardapio, type Sacola } from "./sacola";
@@ -133,7 +133,12 @@ export function ListaCardapio({ grupos, sacola, aoMudar, grande = false, adicion
           <h2 className="mb-2 px-1 text-lg font-semibold tracking-tight">{g.nome}</h2>
           <div className={cn("grid gap-2", grande && "sm:grid-cols-2 lg:grid-cols-3")}>
             {g.produtos.map((p: ProdutoCardapio) => (
-              <div key={p.id} className="flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-3 pl-4 shadow-xs">
+              <div key={p.id} className={cn("flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xs", !p.foto && "pl-4")}>
+                {p.foto && (
+                  <button type="button" onClick={() => mais(p)} className={cn("shrink-0 overflow-hidden rounded-xl bg-zinc-100", grande ? "size-24" : "size-16")} aria-hidden tabIndex={-1}>
+                    <img src={`${BASE}${p.foto}`} alt="" loading="lazy" className="size-full object-cover" />
+                  </button>
+                )}
                 <button type="button" onClick={() => mais(p)} className="min-w-0 flex-1 text-left">
                   <div className={cn("font-medium leading-snug", grande ? "text-lg" : "text-[16px]")}>{p.descricao}</div>
                   <div className="mt-0.5 text-[15px] font-semibold tabular-nums text-zinc-700">{reais(p.preco)}</div>

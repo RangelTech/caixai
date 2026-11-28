@@ -169,7 +169,7 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
             .insertInto("produto")
             .values({
               id: produtoId, tenant_id: s.tenantId, codigo: cod, descricao: x.novo!.descricao, tipo: "produto", unidade: x.novo!.unidade.toUpperCase(), por_peso: 0, preco: x.novo!.preco, custo: null,
-              controla_estoque: 1, estoque_minimo: null, categoria_id: null, ncm: item.ncm, cest: item.cest, modelo_tributario_id: null, ativo: 1, busca: textoBusca(x.novo!.descricao, cod), ...a.controle(),
+              controla_estoque: 1, estoque_minimo: null, categoria_id: null, ncm: item.ncm, cest: item.cest, modelo_tributario_id: null, ativo: 1, no_cardapio: 1, busca: textoBusca(x.novo!.descricao, cod), ...a.controle(),
             })
             .execute();
         }

@@ -116,6 +116,8 @@ export const ESQUEMA = {
       categoria_id: c.uuidNulo, ncm: c.textoNulo, cest: c.textoNulo, modelo_tributario_id: c.uuidNulo, ativo: c.sim,
       /** Food: setor que prepara (cozinha, bar...); vazio = sai pronto, não vai para a produção. */
       setor: c.textoNulo,
+      /** Food: aparece no cardápio (QR da mesa, totem, garçom, delivery). Desligado = só no caixa (ex.: sacola, gelo). */
+      no_cardapio: c.sim,
       busca: c.texto,
     },
     unicos: [["tenant_id", "codigo"]],
@@ -493,6 +495,13 @@ export const ESQUEMA = {
       quantidade: c.inteiro, preco_unitario: c.inteiro, total: c.inteiro, momento: c.momento,
     },
     indices: [["os_id"]],
+  },
+  produto_foto: {
+    // foto do produto no cardápio/totem (JPEG reduzido no aparelho); só na nuvem (não desce para o caixa)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, imagem: c.texto, momento: c.momento },
+    unicos: [["tenant_id", "produto_id"]],
   },
   os_foto: {
     // fotos do equipamento na entrada (JPEG reduzido no aparelho, até ~600 KB)

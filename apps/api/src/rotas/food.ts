@@ -45,14 +45,18 @@ export async function cardapio(tx: Tx, tenantId: string) {
     .where("tenant_id", "=", tenantId)
     .where("apagado_em", "is", null)
     .where("ativo", "=", 1)
+    .where("no_cardapio", "<>", 0)
     .where("codigo", "not in", [CODIGO_TAXA, "TAXA-ENTREGA"])
     .orderBy("descricao")
     .execute();
+  const fotos = new Map(
+    prods.length ? (await tx.selectFrom("produto_foto").select(["id", "produto_id"]).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).execute()).map((f) => [f.produto_id, `/v1/publico/fotos/${tenantId}/${f.id}.jpg`]) : [],
+  );
   const adics = prods.length ? await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo", "grupo_min", "grupo_max"]).where("tenant_id", "=", tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").orderBy("nome").execute() : [];
   const grupos = cats.map((c) => ({ id: c.id, nome: c.nome, produtos: prods.filter((p) => p.categoria_id === c.id) })).filter((g) => g.produtos.length);
   const sem = prods.filter((p) => !p.categoria_id || !cats.some((c) => c.id === p.categoria_id));
   if (sem.length) grupos.push({ id: "outros", nome: "Outros", produtos: sem });
-  return grupos.map((g) => ({ ...g, produtos: g.produtos.map((p) => ({ id: p.id, descricao: p.descricao, preco: p.preco, unidade: p.unidade, por_peso: p.por_peso === 1, adicionais: adics.filter((x) => x.produto_id === p.id).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco, grupo: x.grupo, grupo_min: x.grupo_min, grupo_max: x.grupo_max })) })) }));
+  return grupos.map((g) => ({ ...g, produtos: g.produtos.map((p) => ({ id: p.id, descricao: p.descricao, preco: p.preco, unidade: p.unidade, por_peso: p.por_peso === 1, foto: fotos.get(p.id) ?? null, adicionais: adics.filter((x) => x.produto_id === p.id).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco, grupo: x.grupo, grupo_min: x.grupo_min, grupo_max: x.grupo_max })) })) }));
 }
 
 /** Comanda aberta (ou pedindo conta) da mesa, com os itens e o total. */
@@ -455,7 +459,7 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
         taxa = { id: uuidv7(), codigo: CODIGO_TAXA };
         await tx
           .insertInto("produto")
-          .values({ id: taxa.id, tenant_id: s.tenantId, codigo: CODIGO_TAXA, descricao: "Taxa de serviço", tipo: "servico", unidade: "UN", por_peso: 0, preco: 0, custo: null, controla_estoque: 0, estoque_minimo: null, categoria_id: null, ncm: null, cest: null, modelo_tributario_id: null, ativo: 1, busca: "taxa de servico", setor: null, ...a.controle() })
+          .values({ id: taxa.id, tenant_id: s.tenantId, codigo: CODIGO_TAXA, descricao: "Taxa de serviço", tipo: "servico", unidade: "UN", por_peso: 0, preco: 0, custo: null, controla_estoque: 0, estoque_minimo: null, categoria_id: null, ncm: null, cest: null, modelo_tributario_id: null, ativo: 1, busca: "taxa de servico", setor: null, no_cardapio: 0, ...a.controle() })
           .execute();
       }
       entrada.push({ produto: { id: taxa.id, codigo: CODIGO_TAXA, descricao: "Taxa de serviço (10%)", unidade: "UN", controla_estoque: 0 }, precoUnitario: d.taxa_servico, quantidade: 1000, desconto: 0 });

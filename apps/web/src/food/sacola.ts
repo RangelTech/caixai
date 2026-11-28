@@ -6,6 +6,8 @@ export interface ProdutoCardapio {
   preco: number;
   unidade: string;
   por_peso: boolean;
+  /** Endereço da foto (cardápio/totem); null = sem foto. */
+  foto?: string | null;
   /** Extras pagos (bacon, queijo...). */
   adicionais?: { id: string; nome: string; preco: number; grupo?: string | null; grupo_min?: number | null; grupo_max?: number | null }[];
 }

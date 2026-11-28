@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
+import { saldos } from "./estoque.js";
 
 const centavos = z.number().int().min(0).max(1_000_000_000_00);
 
@@ -68,6 +69,12 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     return c.json({ id });
   });
 
+  /** Loja para mostrar o saldo: a pedida ou a única que a pessoa acessa (sem loja definida, a lista vem sem saldo). */
+  function lojaDoEstoque(s: { acesso: { lojas: readonly string[] } }, pedida: string | undefined): string | null {
+    if (pedida && s.acesso.lojas.includes(pedida)) return pedida;
+    return s.acesso.lojas[0] ?? null;
+  }
+
   // ================= produtos =================
   const EntradaProduto = z.object({
     codigo: z.string().trim().max(30).optional(),
@@ -87,6 +94,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     ativo: z.boolean().default(true),
     /** Food: setor que prepara (cozinha, bar...); vazio = sai pronto. */
     setor: z.string().trim().max(30).nullable().default(null),
+    /** Food: aparece no cardápio/totem/delivery. */
+    no_cardapio: z.boolean().default(true),
   });
   type EntradaP = z.infer<typeof EntradaProduto>;
 
@@ -129,7 +138,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     const r = await a.emTenant(s.tenantId, async (tx) => {
       let q = tx
         .selectFrom("produto as p")
-        .select(["p.id", "p.codigo", "p.descricao", "p.tipo", "p.unidade", "p.por_peso", "p.preco", "p.custo", "p.controla_estoque", "p.estoque_minimo", "p.categoria_id", "p.ativo"])
+        .select(["p.id", "p.codigo", "p.descricao", "p.tipo", "p.unidade", "p.por_peso", "p.preco", "p.custo", "p.controla_estoque", "p.estoque_minimo", "p.categoria_id", "p.ativo", "p.setor"])
         .where("p.tenant_id", "=", s.tenantId)
         .where("p.apagado_em", "is", null);
       if (!incluirInativos) q = q.where("p.ativo", "=", 1);
@@ -145,7 +154,12 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
           ]),
         );
       }
-      return q.orderBy("p.descricao").limit(limite).offset(pagina * limite).execute();
+      const lista = await q.orderBy("p.descricao").limit(limite).offset(pagina * limite).execute();
+      const ids = lista.map((p) => p.id);
+      const loja = lojaDoEstoque(s, c.req.query("loja"));
+      const sal = loja && ids.length ? await saldos(tx, s.tenantId, loja, ids) : new Map<string, number>();
+      const fotos = new Set(ids.length ? (await tx.selectFrom("produto_foto").select("produto_id").where("tenant_id", "=", s.tenantId).where("produto_id", "in", ids).where("apagado_em", "is", null).execute()).map((x) => x.produto_id) : []);
+      return lista.map((p) => ({ ...p, saldo: loja && p.controla_estoque === 1 ? (sal.get(p.id) ?? 0) : null, tem_foto: fotos.has(p.id) }));
     });
     return c.json(r.map((p) => ({ ...p, por_peso: p.por_peso === 1, controla_estoque: p.controla_estoque === 1, ativo: p.ativo === 1 })));
   });
@@ -157,10 +171,48 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       const p = await tx.selectFrom("produto").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!p) throw naoEncontrado("Produto");
       const codigos = await tx.selectFrom("produto_codigo").select("codigo").where("tenant_id", "=", s.tenantId).where("produto_id", "=", id).where("apagado_em", "is", null).orderBy("codigo").execute();
-      return { ...p, codigos: codigos.map((x) => x.codigo) };
+      const loja = lojaDoEstoque(s, c.req.query("loja"));
+      const saldo = loja && p.controla_estoque === 1 ? ((await saldos(tx, s.tenantId, loja, [id])).get(id) ?? 0) : null;
+      const foto = await tx.selectFrom("produto_foto").select("imagem").where("tenant_id", "=", s.tenantId).where("produto_id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      return { ...p, codigos: codigos.map((x) => x.codigo), saldo, foto: foto?.imagem ?? null };
     });
     const { busca: _b, sinc: _s, versao: _v, origem: _o, apagado_em: _a, ...limpo } = r;
-    return c.json({ ...limpo, por_peso: r.por_peso === 1, controla_estoque: r.controla_estoque === 1, ativo: r.ativo === 1 });
+    return c.json({ ...limpo, por_peso: r.por_peso === 1, controla_estoque: r.controla_estoque === 1, ativo: r.ativo === 1, no_cardapio: r.no_cardapio !== 0 });
+  });
+
+  /** Foto do produto (cardápio, totem, delivery). Vem reduzida do aparelho; uma por produto. */
+  rota("PUT", "/v1/produtos/:id/foto", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.").max(700_000, "Foto grande demais.") }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const p = await tx.selectFrom("produto").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Produto");
+      // id novo a cada troca: o endereço público muda e o navegador não mostra a foto velha do cache
+      await tx.deleteFrom("produto_foto").where("tenant_id", "=", s.tenantId).where("produto_id", "=", id).execute();
+      await tx.insertInto("produto_foto").values({ id: uuidv7(), tenant_id: s.tenantId, produto_id: id, imagem: e.imagem, momento: a.agora(), ...a.controle() }).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "produtos", acao: "foto", entidade: "produto", entidadeId: id });
+    });
+    return c.body(null, 204);
+  });
+
+  rota("DELETE", "/v1/produtos/:id/foto", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    await a.emTenant(s.tenantId, (tx) => tx.deleteFrom("produto_foto").where("tenant_id", "=", s.tenantId).where("produto_id", "=", id).execute());
+    return c.body(null, 204);
+  });
+
+  /** A foto em si (pública: o cardápio do QR e o totem abrem sem login). O id muda a cada troca, então guarda em cache. */
+  rota("GET", "/v1/publico/fotos/:tenant/:foto", { publica: true }, async (c) => {
+    const tenant = c.req.param("tenant") ?? "";
+    const foto = (c.req.param("foto") ?? "").replace(/\.jpg$/, "");
+    if (!/^[0-9a-f-]{36}$/.test(tenant) || !/^[0-9a-f-]{36}$/.test(foto)) throw naoEncontrado("Foto");
+    const f = await a.emTenant(tenant, (tx) => tx.selectFrom("produto_foto").select("imagem").where("tenant_id", "=", tenant).where("id", "=", foto).where("apagado_em", "is", null).executeTakeFirst());
+    if (!f) throw naoEncontrado("Foto");
+    const m = /^data:(image\/[a-z]+);base64,(.*)$/.exec(f.imagem);
+    if (!m) throw naoEncontrado("Foto");
+    return new Response(Buffer.from(m[2]!, "base64"), { headers: { "content-type": m[1]!, "cache-control": "public, max-age=31536000, immutable" } });
   });
 
   rota("POST", "/v1/produtos", { tela: "produtos" }, async (c) => {
@@ -177,7 +229,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         .insertInto("produto")
         .values({
           id, tenant_id: s.tenantId, codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0,
-          preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, setor: e.setor || null,
+          preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
           categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
           busca: textoBusca(e.descricao, cod), ...a.controle(),
         })
@@ -214,6 +266,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         ncm: parcial.ncm !== undefined ? parcial.ncm : atual.ncm,
         cest: parcial.cest !== undefined ? parcial.cest : atual.cest,
         setor: parcial.setor !== undefined ? parcial.setor : atual.setor,
+        no_cardapio: parcial.no_cardapio ?? atual.no_cardapio !== 0,
         modelo_tributario_id: parcial.modelo_tributario_id !== undefined ? parcial.modelo_tributario_id : atual.modelo_tributario_id,
         codigos: parcial.codigos ?? codigosAtuais,
         ativo: parcial.ativo ?? atual.ativo === 1,
@@ -230,7 +283,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         .updateTable("produto")
         .set({
           codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0, preco: e.preco, custo: e.custo,
-          controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, categoria_id: e.categoria_id, setor: e.setor || null,
+          controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, categoria_id: e.categoria_id, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
           ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod),
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })

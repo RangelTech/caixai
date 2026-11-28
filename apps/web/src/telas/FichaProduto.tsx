@@ -1,0 +1,625 @@
+import { UNIDADES, margem, normalizarCodigo } from "@caixai/core";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Barcode, Camera, ImageOff, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { api, ErroApi } from "../api";
+import { gruposDe, textoLimite, type Limite } from "../food/combo";
+import { Aviso, Botao, Campo, cn } from "../ui/base";
+import { Interruptor } from "../ui/busca";
+import { Explica } from "../ui/Explica";
+import { CampoDinheiro, lerQuantidade, qtd, reais } from "../ui/numeros";
+
+export interface Categoria {
+  id: string;
+  nome: string;
+  ordem?: number;
+}
+
+export type Rascunho = {
+  id?: string;
+  codigo: string;
+  descricao: string;
+  tipo: "produto" | "servico";
+  unidade: string;
+  por_peso: boolean;
+  preco: number | null;
+  custo: number | null;
+  controla_estoque: boolean;
+  estoque_minimo: string;
+  categoria_id: string;
+  ncm: string;
+  cest: string;
+  modelo_tributario_id: string;
+  codigos: string[];
+  ativo: boolean;
+  setor: string;
+  no_cardapio: boolean;
+  /** Só leitura: quanto tem na loja agora (null = não controla ou produto novo). */
+  saldo: number | null;
+  foto: string | null;
+  fotoMudou: boolean;
+};
+
+/** Produto em branco. `base` guarda as escolhas do anterior quando cadastra vários em sequência. */
+export const rascunhoNovo = (base: Partial<Rascunho> = {}): Rascunho => ({
+  codigo: "", descricao: "", tipo: "produto", unidade: "UN", por_peso: false, preco: null, custo: null, controla_estoque: true, estoque_minimo: "",
+  categoria_id: "", ncm: "", cest: "", modelo_tributario_id: "", codigos: [], ativo: true, setor: "", no_cardapio: true, saldo: null, foto: null, fotoMudou: false,
+  ...base,
+});
+
+export async function carregarRascunho(id: string): Promise<Rascunho> {
+  const p = await api<{
+    id: string; codigo: string; descricao: string; tipo: "produto" | "servico"; unidade: string; por_peso: boolean; preco: number; custo: number | null; controla_estoque: boolean;
+    estoque_minimo: number | null; categoria_id: string | null; ncm: string | null; cest: string | null; modelo_tributario_id: string | null; codigos: string[]; ativo: boolean;
+    setor: string | null; no_cardapio: boolean; saldo: number | null; foto: string | null;
+  }>("GET", `/v1/produtos/${id}`);
+  return {
+    id: p.id, codigo: p.codigo, descricao: p.descricao, tipo: p.tipo, unidade: p.unidade, por_peso: p.por_peso, preco: p.preco, custo: p.custo, controla_estoque: p.controla_estoque,
+    estoque_minimo: p.estoque_minimo === null ? "" : qtd(p.estoque_minimo, p.por_peso), categoria_id: p.categoria_id ?? "", ncm: p.ncm ?? "", cest: p.cest ?? "",
+    modelo_tributario_id: p.modelo_tributario_id ?? "", codigos: p.codigos, ativo: p.ativo, setor: p.setor ?? "", no_cardapio: p.no_cardapio, saldo: p.saldo, foto: p.foto, fotoMudou: false,
+  };
+}
+
+/** Lucro desejado sobre o custo (markup): custo R$ 10 + 50% = preço R$ 15. */
+export const precoPelaMargem = (custo: number, pct: number) => Math.round(custo * (1 + pct / 100));
+export const margemDoPreco = (custo: number, preco: number) => (custo > 0 ? Math.round(((preco - custo) / custo) * 1000) / 10 : null);
+
+/** Margem em % com uma casa, para mostrar enquanto digita o preço. */
+export function textoMargem(preco: number | null, custo: number | null): string | null {
+  if (preco === null) return null;
+  const m = margem(preco, custo);
+  return m === null ? null : `${(m / 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+}
+
+/** Unidades que quase todo mundo usa ficam à mostra; o resto aparece no "Outras". */
+const UNIDADES_COMUNS = ["UN", "KG", "L", "CX", "PCT"] as const;
+const NOME_UNIDADE: Record<string, string> = { UN: "Unidade", KG: "Quilo", G: "Grama", L: "Litro", ML: "Mililitro", M: "Metro", M2: "Metro²", M3: "Metro³", CX: "Caixa", PCT: "Pacote", DZ: "Dúzia", PAR: "Par", H: "Hora" };
+
+/** Reduz a foto no aparelho (lado maior 800 px, JPEG) antes de enviar: cardápio leve, abre rápido no celular. */
+export async function reduzirFotoProduto(f: File): Promise<string> {
+  const img = await createImageBitmap(f);
+  const escala = Math.min(1, 800 / Math.max(img.width, img.height));
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(img.width * escala);
+  cv.height = Math.round(img.height * escala);
+  const ctx = cv.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  return cv.toDataURL("image/jpeg", 0.8);
+}
+
+function Bloco({ titulo, explica, children, className }: { titulo: string; explica?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cn("flex flex-col gap-4 rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]", className)}>
+      <h3 className="flex items-center gap-1.5 text-[15px] font-semibold text-zinc-900">
+        {titulo}
+        {explica}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function Chip({ ativo, aoClicar, children, rotulo }: { ativo: boolean; aoClicar: () => void; children: ReactNode; rotulo?: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={ativo}
+      aria-label={rotulo}
+      onClick={aoClicar}
+      className={cn("h-11 rounded-xl border px-4 text-[15px] font-medium transition-colors", ativo ? "border-zinc-900 bg-zinc-900 text-white shadow-sm" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Ficha do produto em tela cheia. Pensada para cadastrar vários em sequência (bipa, digita nome e preço, Ctrl+Enter)
+ * e para editar rápido: o que importa à esquerda, foto/estoque/categoria/cardápio à direita.
+ */
+export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFechar: () => void }) {
+  const qc = useQueryClient();
+  const [edicao, setEdicao] = useState<Rascunho>(inicial);
+  const [original, setOriginal] = useState(JSON.stringify(inicial));
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvos, setSalvos] = useState<string[]>([]);
+  const [codigoDigitado, setCodigoDigitado] = useState("");
+  const [novaCategoria, setNovaCategoria] = useState("");
+  const [novoSetor, setNovoSetor] = useState<string | null>(null);
+  const [todasUnidades, setTodasUnidades] = useState(!UNIDADES_COMUNS.includes(inicial.unidade as never));
+  const [lucro, setLucro] = useState(inicial.custo && inicial.preco ? String(margemDoPreco(inicial.custo, inicial.preco) ?? "").replace(".", ",") : "");
+  const descricaoRef = useRef<HTMLInputElement>(null);
+  const fotoRef = useRef<HTMLInputElement>(null);
+  const categorias = useQuery({ queryKey: ["categorias"], queryFn: () => api<Categoria[]>("GET", "/v1/categorias") });
+  const modelos = useQuery({ queryKey: ["modelos-tributarios"], queryFn: () => api<{ id: string; nome: string; padrao: boolean }[]>("GET", "/v1/fiscal/modelos").catch(() => []) });
+  const sujo = JSON.stringify(edicao) !== original;
+  const novo = !edicao.id;
+  const e = edicao;
+  const mudar = (p: Partial<Rascunho>) => setEdicao((x) => ({ ...x, ...p }));
+
+  const salvar = useMutation({
+    mutationFn: async ({ r }: { r: Rascunho; continuar: boolean }) => {
+      if (!r.descricao.trim()) throw new ErroApi(422, "descricao", "Escreva o nome do produto.");
+      if (r.preco === null) throw new ErroApi(422, "preco", "Informe o preço de venda.");
+      const minimo = r.estoque_minimo.trim() ? lerQuantidade(r.estoque_minimo) : null;
+      if (r.estoque_minimo.trim() && minimo === null) throw new ErroApi(422, "minimo", "Estoque mínimo inválido.");
+      const corpo = {
+        ...(r.codigo.trim() ? { codigo: r.codigo.trim() } : {}),
+        descricao: r.descricao.trim(), tipo: r.tipo, unidade: r.unidade, por_peso: r.por_peso, preco: r.preco, custo: r.custo,
+        controla_estoque: r.controla_estoque, estoque_minimo: minimo, categoria_id: r.categoria_id || null, ncm: r.ncm.trim() || null,
+        cest: r.cest.trim() || null, modelo_tributario_id: r.modelo_tributario_id || null, codigos: r.codigos, ativo: r.ativo,
+        setor: r.setor.trim() || null, no_cardapio: r.no_cardapio,
+      };
+      const id = r.id ? (await api("PATCH", `/v1/produtos/${r.id}`, corpo), r.id) : (await api<{ id: string }>("POST", "/v1/produtos", corpo)).id;
+      if (r.fotoMudou) await (r.foto ? api("PUT", `/v1/produtos/${id}/foto`, { imagem: r.foto }) : api("DELETE", `/v1/produtos/${id}/foto`));
+      return id;
+    },
+    onSuccess: (_id, { r, continuar }) => {
+      void qc.invalidateQueries({ queryKey: ["produtos"] });
+      void qc.invalidateQueries({ queryKey: ["cardapio"] });
+      if (!continuar) return aoFechar();
+      // próximo produto já com as escolhas do anterior (categoria, unidade, tributação, setor)
+      const prox = rascunhoNovo({ tipo: r.tipo, unidade: r.unidade, por_peso: r.por_peso, categoria_id: r.categoria_id, modelo_tributario_id: r.modelo_tributario_id, ncm: "", setor: r.setor, controla_estoque: r.controla_estoque, no_cardapio: r.no_cardapio });
+      setSalvos((s) => [r.descricao.trim(), ...s].slice(0, 5));
+      setEdicao(prox);
+      setOriginal(JSON.stringify(prox));
+      setLucro(lucro);
+      setErro(null);
+      setTimeout(() => descricaoRef.current?.focus(), 30);
+    },
+    onError: (x) => setErro(x instanceof ErroApi ? x.message : "Não foi possível salvar."),
+  });
+  const enviar = (continuar: boolean) => (setErro(null), salvar.mutate({ r: edicao, continuar }));
+
+  const criarCategoria = useMutation({
+    mutationFn: (nome: string) => api<{ id: string }>("POST", "/v1/categorias", { nome }),
+    onSuccess: (r) => (void qc.invalidateQueries({ queryKey: ["categorias"] }), mudar({ categoria_id: r.id }), setNovaCategoria("")),
+    onError: (x) => setErro(x instanceof ErroApi ? x.message : "Não foi possível criar a categoria."),
+  });
+
+  const fechar = () => {
+    if (sujo && !window.confirm("Sair sem salvar o que mudou?")) return;
+    aoFechar();
+  };
+
+  // atalhos: Ctrl+Enter salva (e continua no novo), Ctrl+S salva, Esc fecha
+  useEffect(() => {
+    const f = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key === "Escape") return void fechar();
+      if ((ev.ctrlKey || ev.metaKey) && (ev.key === "Enter" || ev.key.toLowerCase() === "s")) {
+        ev.preventDefault();
+        if (!salvar.isPending) enviar(ev.key === "Enter" && novo);
+      }
+    };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  });
+
+  const adicionarCodigo = (ev: KeyboardEvent<HTMLInputElement>) => {
+    // o leitor de código de barras "digita" o código e manda Enter
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    const c = normalizarCodigo(codigoDigitado);
+    if (c && !e.codigos.includes(c)) mudar({ codigos: [...e.codigos, c] });
+    setCodigoDigitado("");
+    if (c && !e.descricao) descricaoRef.current?.focus();
+  };
+
+  const escolherFoto = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      mudar({ foto: await reduzirFotoProduto(f), fotoMudou: true });
+    } catch {
+      setErro("Não deu para ler essa imagem. Tente uma foto JPG ou PNG.");
+    }
+  };
+
+  const m = textoMargem(e.preco, e.custo);
+  const unidades = todasUnidades ? UNIDADES : UNIDADES_COMUNS;
+  const setores = ["", "cozinha", "bar"];
+  const setorFora = e.setor && !setores.includes(e.setor);
+  const abaixo = e.saldo !== null && e.estoque_minimo.trim() && lerQuantidade(e.estoque_minimo) !== null && e.saldo < lerQuantidade(e.estoque_minimo)!;
+
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={novo ? "Novo produto" : "Editar produto"} className="fixed inset-0 z-40 flex flex-col bg-zinc-50">
+      <header className="flex shrink-0 items-center gap-3 border-b border-zinc-200/80 bg-white px-4 py-3 sm:px-8">
+        <button type="button" onClick={fechar} aria-label="Voltar para a lista" className="rounded-xl p-2.5 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900">
+          <ArrowLeft className="size-5" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-lg font-semibold">{novo ? (e.descricao.trim() || "Novo produto") : e.descricao || "Editar produto"}</h2>
+          <p className="truncate text-sm text-zinc-500">
+            {novo ? "Ctrl+Enter salva e já abre o próximo" : `Cód. ${e.codigo}${sujo ? " · alterações não salvas" : ""}`}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Botao variante="secundario" className="hidden sm:inline-flex" onClick={fechar}>
+            Cancelar
+          </Botao>
+          {novo && (
+            <Botao variante="secundario" carregando={salvar.isPending && salvar.variables?.continuar} onClick={() => enviar(true)}>
+              Salvar e cadastrar outro
+            </Botao>
+          )}
+          <Botao carregando={salvar.isPending && !salvar.variables?.continuar} onClick={() => enviar(false)}>
+            Salvar
+          </Botao>
+        </div>
+      </header>
+
+      <div className="flex-1 overflow-y-auto overscroll-contain">
+        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="flex min-w-0 flex-col gap-6">
+            {salvos.length > 0 && (
+              <Aviso tipo="ok">
+                Salvo: {salvos[0]}
+                {salvos.length > 1 ? ` (e mais ${salvos.length - 1} nesta sequência)` : ""}. Pode cadastrar o próximo.
+              </Aviso>
+            )}
+            {erro && <Aviso>{erro}</Aviso>}
+
+            <Bloco titulo="O que você vende">
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Tipo">
+                <Chip ativo={e.tipo === "produto"} aoClicar={() => mudar({ tipo: "produto", controla_estoque: e.id ? e.controla_estoque : true })}>
+                  Produto
+                </Chip>
+                <Chip ativo={e.tipo === "servico"} aoClicar={() => mudar({ tipo: "servico", por_peso: false, controla_estoque: false, unidade: e.unidade === "KG" ? "UN" : e.unidade })}>
+                  Serviço
+                </Chip>
+              </div>
+              <Campo ref={descricaoRef} rotulo={e.tipo === "servico" ? "Nome do serviço" : "Nome do produto"} autoFocus={!novo || !!e.codigos.length} placeholder={e.tipo === "servico" ? "Ex.: Troca de tela" : "Ex.: Coca-Cola lata 350 ml"} value={e.descricao} onChange={(x) => mudar({ descricao: x.target.value })} />
+              {e.tipo === "produto" && (
+                <div className="flex flex-col gap-2">
+                  <label htmlFor="codigos" className="text-sm font-medium text-zinc-800">
+                    Código de barras
+                  </label>
+                  {e.codigos.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {e.codigos.map((c) => (
+                        <span key={c} className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 py-1 pl-3 pr-1.5 text-sm tabular-nums">
+                          {c}
+                          <button type="button" aria-label={`Tirar ${c}`} onClick={() => mudar({ codigos: e.codigos.filter((x) => x !== c) })} className="rounded-full p-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900">
+                            <X className="size-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="relative">
+                    <Barcode className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-400" aria-hidden />
+                    <input
+                      id="codigos"
+                      autoFocus={novo && !e.codigos.length}
+                      value={codigoDigitado}
+                      onChange={(x) => setCodigoDigitado(x.target.value)}
+                      onKeyDown={adicionarCodigo}
+                      placeholder="Passe o leitor ou digite e tecle Enter (pode ter mais de um)"
+                      className="h-11 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-3.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-zinc-800">{e.tipo === "servico" ? "Cobrado por" : "Vendido por"}</span>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Unidade">
+                  {unidades.map((u) => (
+                    <Chip key={u} ativo={e.unidade === u} aoClicar={() => mudar({ unidade: u, por_peso: e.tipo === "produto" && ["KG", "G", "L", "ML", "M", "M2", "M3"].includes(u) ? e.por_peso : false })}>
+                      {NOME_UNIDADE[u] ?? u}
+                    </Chip>
+                  ))}
+                  {!todasUnidades && (
+                    <button type="button" onClick={() => setTodasUnidades(true)} className="h-11 rounded-xl px-3 text-[15px] font-medium text-zinc-500 underline-offset-4 hover:text-zinc-900 hover:underline">
+                      Outras
+                    </button>
+                  )}
+                </div>
+              </div>
+              {e.tipo === "produto" && ["KG", "G", "L", "ML", "M", "M2", "M3"].includes(e.unidade) && (
+                <Interruptor rotulo="Vendido na balança (por peso/medida)" ajuda="O preço é por quilo (ou litro, metro). O caixa lê o peso da balança ou a etiqueta da balança." marcado={e.por_peso} aoMudar={(v) => mudar({ por_peso: v })} />
+              )}
+              <Campo
+                rotulo="Código interno"
+                placeholder="automático"
+                explica={{ texto: "Um código curto seu (ex.: 101). É o que a balança imprime na etiqueta e o que o caixa digita rápido. Se deixar em branco, o sistema cria." }}
+                value={e.codigo}
+                onChange={(x) => mudar({ codigo: x.target.value })}
+              />
+            </Bloco>
+
+            <Bloco titulo="Preço e lucro">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <CampoDinheiro
+                  rotulo="Custo"
+                  valor={e.custo}
+                  explica={{ texto: "Quanto você paga por uma unidade (ou por quilo, se vende por peso), com frete e impostos da compra." }}
+                  aoMudar={(v) => {
+                    const pct = Number(lucro.replace(",", "."));
+                    mudar({ custo: v, ...(v && lucro.trim() && !Number.isNaN(pct) ? { preco: precoPelaMargem(v, pct) } : {}) });
+                  }}
+                />
+                <Campo
+                  rotulo="Lucro (%)"
+                  inputMode="decimal"
+                  placeholder="Ex.: 50"
+                  value={lucro}
+                  explica={{ texto: "Quanto você quer ganhar em cima do custo. Custo R$ 10,00 com 50% de lucro = preço R$ 15,00. Digitou o preço direto? O lucro é calculado sozinho.", pergunta: "Qual porcentagem de lucro sobre o custo é comum para o meu tipo de produto?" }}
+                  onChange={(x) => {
+                    const t = x.target.value.replace(/[^\d,.]/g, "");
+                    setLucro(t);
+                    const pct = Number(t.replace(",", "."));
+                    if (e.custo && t.trim() && !Number.isNaN(pct)) mudar({ preco: precoPelaMargem(e.custo, pct) });
+                  }}
+                />
+                <CampoDinheiro
+                  rotulo="Preço de venda"
+                  valor={e.preco}
+                  ajuda={e.por_peso ? `por ${NOME_UNIDADE[e.unidade]?.toLowerCase() ?? e.unidade}` : undefined}
+                  aoMudar={(v) => {
+                    mudar({ preco: v });
+                    if (v && e.custo) setLucro(String(margemDoPreco(e.custo, v) ?? "").replace(".", ","));
+                  }}
+                />
+              </div>
+              {e.preco !== null && e.custo !== null && e.custo > 0 && (
+                <p className={cn("text-sm", e.preco < e.custo ? "text-red-600" : "text-zinc-500")}>
+                  {e.preco < e.custo
+                    ? `Atenção: vendendo abaixo do custo (prejuízo de ${reais(e.custo - e.preco)} por unidade).`
+                    : `Lucro de ${reais(e.preco - e.custo)} por unidade${m ? ` · margem de ${m} sobre a venda` : ""}.`}
+                </p>
+              )}
+            </Bloco>
+
+            <Bloco
+              titulo={e.tipo === "produto" ? "Nota fiscal (tributação)" : "Nota de serviço"}
+              explica={
+                <Explica
+                  texto={
+                    e.tipo === "produto"
+                      ? "Com NCM e o modelo tributário o produto já sai certo na NFC-e, na NF-e, no pedido e no orçamento. Com a reforma, o IBS e a CBS vêm do modelo (CST e classificação)."
+                      : "O serviço sai na NFS-e com o código de serviço e o ISS da configuração da nota de serviço (Notas fiscais > Configurar). O modelo tributário define IBS e CBS."
+                  }
+                  pergunta={`Como configurar a tributação de "${e.descricao || "este item"}" na minha empresa?`}
+                />
+              }
+            >
+              {e.tipo === "produto" && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Campo
+                    rotulo="NCM"
+                    inputMode="numeric"
+                    placeholder="8 números"
+                    explica={{ texto: "Código do produto na tabela da Receita (8 números). Sem ele a nota não sai. Está na nota de compra do fornecedor, no item do produto.", pergunta: `Qual é o NCM de "${e.descricao || "este produto"}"?` }}
+                    value={e.ncm}
+                    onChange={(x) => mudar({ ncm: x.target.value.replace(/\D/g, "").slice(0, 8) })}
+                  />
+                  <Campo
+                    rotulo="CEST"
+                    inputMode="numeric"
+                    placeholder="7 números (se tiver)"
+                    explica={{ texto: "Só para produtos com substituição tributária (bebidas, cigarro, peças, remédios...). Também vem na nota do fornecedor. Se não tiver, deixe em branco.", pergunta: `"${e.descricao || "este produto"}" tem CEST? Qual?` }}
+                    value={e.cest}
+                    onChange={(x) => mudar({ cest: x.target.value.replace(/\D/g, "").slice(0, 7) })}
+                  />
+                </div>
+              )}
+              <div className="flex flex-col gap-2">
+                <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-800">
+                  Modelo tributário
+                  <Explica texto="Diz como o imposto é calculado: ICMS, PIS/COFINS e, com a reforma, IBS e CBS. Crie os modelos em Notas fiscais > Modelos tributários; o padrão vale para quem não escolher." pergunta={`Qual modelo tributário usar para "${e.descricao || "este item"}"?`} />
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {[{ id: "", nome: "Padrão da empresa", padrao: false }, ...(modelos.data ?? [])].map((md) => (
+                    <Chip key={md.id || "padrao"} ativo={e.modelo_tributario_id === md.id} aoClicar={() => mudar({ modelo_tributario_id: md.id })}>
+                      {md.nome}
+                      {md.padrao ? " (padrão)" : ""}
+                    </Chip>
+                  ))}
+                </div>
+                {(modelos.data ?? []).length === 0 && <p className="text-sm text-zinc-500">Nenhum modelo criado ainda. Para emitir nota, crie o primeiro em Notas fiscais.</p>}
+              </div>
+            </Bloco>
+
+            {e.id ? (
+              <AdicionaisProduto produtoId={e.id} />
+            ) : (
+              <p className="rounded-2xl border border-dashed border-zinc-300 px-6 py-5 text-sm text-zinc-500">Adicionais e combo (ex.: escolha a bebida, molhos extras) ficam disponíveis depois de salvar o produto.</p>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-6">
+            <Bloco titulo="Foto" explica={<Explica texto="Aparece no cardápio do QR da mesa, no totem, no garçom e no delivery. Tire com o celular: o sistema reduz a foto sozinho." />}>
+              <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-zinc-100">
+                {e.foto ? (
+                  <img src={e.foto} alt={`Foto de ${e.descricao || "produto"}`} className="size-full object-cover" />
+                ) : (
+                  <button type="button" onClick={() => fotoRef.current?.click()} className="flex size-full flex-col items-center justify-center gap-2 text-zinc-400 transition-colors hover:text-zinc-600">
+                    <ImageOff className="size-8" aria-hidden />
+                    <span className="text-sm">Sem foto</span>
+                  </button>
+                )}
+              </div>
+              <input ref={fotoRef} type="file" accept="image/*" className="hidden" aria-label="Escolher foto" onChange={(x) => (void escolherFoto(x.target.files?.[0]), (x.target.value = ""))} />
+              <div className="flex gap-2">
+                <Botao variante="secundario" className="flex-1" onClick={() => fotoRef.current?.click()}>
+                  <Camera className="size-4" aria-hidden /> {e.foto ? "Trocar foto" : "Escolher foto"}
+                </Botao>
+                {e.foto && (
+                  <Botao variante="secundario" onClick={() => mudar({ foto: null, fotoMudou: true })}>
+                    Tirar
+                  </Botao>
+                )}
+              </div>
+            </Bloco>
+
+            {e.tipo === "produto" && (
+              <Bloco titulo="Estoque">
+                {e.id && e.controla_estoque && e.saldo !== null && (
+                  <div className={cn("rounded-xl px-4 py-3", abaixo ? "bg-amber-50" : "bg-zinc-50")}>
+                    <div className="text-sm text-zinc-500">Em estoque agora</div>
+                    <div className={cn("text-2xl font-semibold tabular-nums", e.saldo < 0 ? "text-red-600" : abaixo ? "text-amber-700" : "text-zinc-900")}>
+                      {qtd(e.saldo, e.por_peso)} <span className="text-base font-normal text-zinc-500">{NOME_UNIDADE[e.unidade]?.toLowerCase() ?? e.unidade}</span>
+                    </div>
+                    {abaixo && <div className="text-sm text-amber-700">Abaixo do mínimo: hora de repor.</div>}
+                    <a href="#/estoque" className="mt-1 inline-block text-sm font-medium text-zinc-700 underline-offset-4 hover:underline">
+                      Dar entrada, ajustar ou ver o histórico
+                    </a>
+                  </div>
+                )}
+                <Interruptor rotulo="Controlar estoque" ajuda="O sistema conta quanto tem: baixa na venda e soma na entrada. Desligue para o que não se conta (ex.: sacola, gelo)." marcado={e.controla_estoque} aoMudar={(v) => mudar({ controla_estoque: v })} />
+                {e.controla_estoque && (
+                  <Campo rotulo="Estoque mínimo" inputMode="decimal" placeholder={e.por_peso ? "Ex.: 2,5" : "Ex.: 12"} ajuda="Abaixo disso o produto aparece no alerta de reposição." value={e.estoque_minimo} onChange={(x) => mudar({ estoque_minimo: x.target.value })} />
+                )}
+                {novo && e.controla_estoque && <p className="text-sm text-zinc-500">A quantidade inicial entra em Estoque &gt; Entrada (ou pela nota do fornecedor).</p>}
+              </Bloco>
+            )}
+
+            <Bloco titulo="Categoria" explica={<Explica texto="Agrupa os produtos na lista, nos relatórios e no cardápio (ex.: Sanduíches, Bebidas, Sobremesas). A ordem do cardápio se muda em Produtos > Categorias." />}>
+              <div className="flex flex-wrap gap-2">
+                {[{ id: "", nome: "Sem categoria" }, ...(categorias.data ?? [])].map((c) => (
+                  <Chip key={c.id || "sem"} ativo={e.categoria_id === c.id} aoClicar={() => mudar({ categoria_id: c.id })}>
+                    {c.nome}
+                  </Chip>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={novaCategoria}
+                  onChange={(x) => setNovaCategoria(x.target.value)}
+                  onKeyDown={(x) => x.key === "Enter" && novaCategoria.trim() && (x.preventDefault(), criarCategoria.mutate(novaCategoria.trim()))}
+                  placeholder="Nova categoria"
+                  aria-label="Nova categoria"
+                  className="h-11 min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3.5 text-[15px] focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+                />
+                <Botao variante="secundario" disabled={!novaCategoria.trim()} carregando={criarCategoria.isPending} onClick={() => criarCategoria.mutate(novaCategoria.trim())}>
+                  <Plus className="size-4" aria-hidden /> Criar
+                </Botao>
+              </div>
+            </Bloco>
+
+            <Bloco titulo="Cardápio e preparo" explica={<Explica texto="Para restaurante, lanchonete, bar e delivery. Quem não usa cardápio pode deixar como está." />}>
+              <Interruptor rotulo="Aparece no cardápio" ajuda="QR da mesa, totem, garçom e delivery. Desligue o que só vende no balcão (ex.: sacola)." marcado={e.no_cardapio} aoMudar={(v) => mudar({ no_cardapio: v })} />
+              <div className="flex flex-col gap-2">
+                <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-800">
+                  Quem prepara
+                  <Explica texto='O pedido vai para a tela (e a impressora) desse setor. "Sai pronto" não passa pela produção (ex.: refrigerante em lata).' />
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {setores.map((st) => (
+                    <Chip key={st || "pronto"} ativo={novoSetor === null && e.setor === st} aoClicar={() => (setNovoSetor(null), mudar({ setor: st }))}>
+                      {st === "" ? "Sai pronto" : st === "cozinha" ? "Cozinha" : "Bar"}
+                    </Chip>
+                  ))}
+                  {setorFora && novoSetor === null && (
+                    <Chip ativo aoClicar={() => setNovoSetor(e.setor)}>
+                      <span className="capitalize">{e.setor}</span>
+                    </Chip>
+                  )}
+                  <Chip ativo={novoSetor !== null} aoClicar={() => setNovoSetor(setorFora ? e.setor : "")}>
+                    Outro
+                  </Chip>
+                </div>
+                {novoSetor !== null && (
+                  <Campo rotulo="Nome do setor" placeholder="Ex.: confeitaria" value={novoSetor} onChange={(x) => (setNovoSetor(x.target.value), mudar({ setor: x.target.value.trim().toLowerCase() }))} />
+                )}
+              </div>
+            </Bloco>
+
+            {e.id && (
+              <Bloco titulo="Situação">
+                <Interruptor rotulo="Ativo" ajuda="Produto inativo some do caixa e do cardápio, mas o histórico fica." marcado={e.ativo} aoMudar={(v) => mudar({ ativo: v })} />
+              </Bloco>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+
+/** Monte o produto no jeito do iFood: grupos de escolha (com mínimo e máximo) e extras livres; a lista inteira é salva de uma vez. */
+function AdicionaisProduto({ produtoId }: { produtoId: string }) {
+  const qc = useQueryClient();
+  type Item = { id: string; nome: string; preco: number; grupo: string | null; grupo_min: number | null; grupo_max: number | null };
+  const q = useQuery({ queryKey: ["adicionais", produtoId], queryFn: () => api<Item[]>("GET", `/v1/produtos/${produtoId}/adicionais`) });
+  const [lista, setLista] = useState<{ id?: string; nome: string; preco: number | null; grupo: string }[] | null>(null);
+  const [limites, setLimites] = useState<Record<string, Limite> | null>(null);
+  const atual = lista ?? (q.data ?? []).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco as number | null, grupo: x.grupo ?? "" }));
+  const doServidor = Object.fromEntries(gruposDe(q.data ?? []).map((g) => [g.nome, g.limite]));
+  const nomesGrupos = [...new Set(atual.map((x) => x.grupo.trim()).filter(Boolean))];
+  const limiteDe = (g: string): Limite => limites?.[g] ?? doServidor[g] ?? { minimo: 1, maximo: 1 };
+  const mudarLimite = (g: string, l: Limite) => setLimites({ ...(limites ?? doServidor), [g]: l });
+  const sujo = lista !== null || limites !== null;
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const salvar = useMutation({
+    mutationFn: () =>
+      api("PUT", `/v1/produtos/${produtoId}/adicionais`, {
+        adicionais: atual.filter((x) => x.nome.trim()).map((x) => ({ ...(x.id ? { id: x.id } : {}), nome: x.nome.trim(), preco: x.preco ?? 0, grupo: x.grupo.trim() || null })),
+        grupos: nomesGrupos.map((g) => ({ nome: g, ...limiteDe(g) })),
+      }),
+    onSuccess: () => (setLista(null), setLimites(null), setMsg({ tipo: "ok", texto: "Salvo. Já aparece no cardápio, no garçom, no totem, no delivery e no caixa." }), void qc.invalidateQueries({ queryKey: ["adicionais", produtoId] })),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível salvar." }),
+  });
+  const chip = (ativo: boolean, texto: string, aoClicar: () => void) => (
+    <button key={texto} type="button" aria-pressed={ativo} onClick={aoClicar} className={cn("h-10 min-w-10 rounded-xl border px-3 text-sm font-medium transition-colors", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}>
+      {texto}
+    </button>
+  );
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-4">
+      <div>
+        <div className="flex items-center gap-1.5 font-medium">
+          Montar o produto (adicionais e combo)
+          <Explica texto={'Como no iFood. Dê o mesmo "Grupo" às opções que o cliente escolhe juntas (ex.: Bebida: Coca, Suco; Molhos: Ketchup, Maionese). Em cada grupo você diz o mínimo e o máximo. Sem grupo = extra livre (ex.: Bacon + R$ 4,00).'} pergunta="Como montar um combo com bebida e acompanhamentos no Caixaí?" />
+        </div>
+        <div className="text-sm text-zinc-500">O preço de cada opção soma no preço do produto. Opção sem preço aparece como "incluso".</div>
+      </div>
+      {atual.map((x, i) => (
+        <div key={i} className="grid grid-cols-[1fr_110px_130px_auto] items-end gap-2">
+          <Campo rotulo={i === 0 ? "Opção" : ""} aria-label={`Opção ${i + 1}`} value={x.nome} onChange={(e) => setLista(atual.map((y, n) => (n === i ? { ...y, nome: e.target.value } : y)))} />
+          <CampoDinheiro rotulo={i === 0 ? "Preço extra" : ""} valor={x.preco} aoMudar={(v) => setLista(atual.map((y, n) => (n === i ? { ...y, preco: v } : y)))} />
+          <Campo rotulo={i === 0 ? "Grupo" : ""} aria-label={`Grupo ${i + 1}`} placeholder="extra livre" value={x.grupo} onChange={(e) => setLista(atual.map((y, n) => (n === i ? { ...y, grupo: e.target.value } : y)))} />
+          <button type="button" aria-label={`Tirar ${x.nome}`} className="mb-1 flex size-11 items-center justify-center rounded-xl text-zinc-400 hover:bg-zinc-100 hover:text-red-600" onClick={() => setLista(atual.filter((_, n) => n !== i))}>
+            <X className="size-5" aria-hidden />
+          </button>
+        </div>
+      ))}
+      <Botao variante="secundario" onClick={() => setLista([...atual, { nome: "", preco: null, grupo: nomesGrupos.at(-1) ?? "" }])}>
+        <Plus className="size-4" aria-hidden /> Opção
+      </Botao>
+      {nomesGrupos.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl bg-zinc-50 p-3">
+          <div className="text-sm font-semibold">Regras de cada grupo</div>
+          {nomesGrupos.map((g) => {
+            const l = limiteDe(g);
+            return (
+              <div key={g} className="flex flex-col gap-2">
+                <div className="text-sm">
+                  <span className="font-medium">{g}</span> <span className="text-zinc-500">· o cliente vê: {textoLimite(l)}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-16 text-xs text-zinc-500">Mínimo</span>
+                  {[0, 1, 2, 3].map((n) => chip(l.minimo === n, n === 0 ? "Opcional" : String(n), () => mudarLimite(g, { minimo: n, maximo: l.maximo !== 0 && l.maximo < n ? n : l.maximo })))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-16 text-xs text-zinc-500">Máximo</span>
+                  {[1, 2, 3, 4, 5, 0].map((n) => chip(l.maximo === n, n === 0 ? "Sem limite" : String(n), () => mudarLimite(g, { minimo: n !== 0 && l.minimo > n ? n : l.minimo, maximo: n })))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {sujo && (
+        <Botao carregando={salvar.isPending} onClick={() => (setMsg(null), salvar.mutate())}>
+          Salvar montagem
+        </Botao>
+      )}
+      {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+    </div>
+  );
+}

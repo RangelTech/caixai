@@ -285,7 +285,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const id = uuidv7();
     await tx
       .insertInto("produto")
-      .values({ id, tenant_id: tenantId, codigo: "TAXA-ENTREGA", descricao: "Taxa de entrega", tipo: "servico", unidade: "UN", por_peso: 0, preco: 0, custo: null, controla_estoque: 0, estoque_minimo: null, categoria_id: null, ncm: null, cest: null, modelo_tributario_id: null, ativo: 1, busca: "taxa de entrega", setor: null, ...a.controle() })
+      .values({ id, tenant_id: tenantId, codigo: "TAXA-ENTREGA", descricao: "Taxa de entrega", tipo: "servico", unidade: "UN", por_peso: 0, preco: 0, custo: null, controla_estoque: 0, estoque_minimo: null, categoria_id: null, ncm: null, cest: null, modelo_tributario_id: null, ativo: 1, busca: "taxa de entrega", setor: null, no_cardapio: 0, ...a.controle() })
       .execute();
     return { id, codigo: "TAXA-ENTREGA", descricao: "Taxa de entrega", unidade: "UN", controla_estoque: 0 };
   }
