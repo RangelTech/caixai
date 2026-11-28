@@ -63,3 +63,15 @@ jobs:
           releaseName: "Caixaí ${{ github.ref_name }}"
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+      - name: guarda os instaladores (para publicar no caixai.rangeltech.net/baixar)
+        uses: actions/upload-artifact@v4
+        with:
+          name: instaladores-${{ matrix.rust }}
+          path: |
+            apps/desktop/src-tauri/target/${{ matrix.rust }}/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/${{ matrix.rust }}/release/bundle/msi/*.msi
+            apps/desktop/src-tauri/target/${{ matrix.rust }}/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/${{ matrix.rust }}/release/bundle/appimage/*.AppImage
+            apps/desktop/src-tauri/target/${{ matrix.rust }}/release/bundle/deb/*.deb
+          if-no-files-found: warn
+          retention-days: 30
