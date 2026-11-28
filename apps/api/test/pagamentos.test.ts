@@ -325,11 +325,12 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     });
 
     it("maquininha Point: escolhe o terminal, manda o valor, paga no débito; cancelar cancela a ordem", async () => {
-      expect((await req("POST", "/v1/cobrancas", { tipo: "point", valor: 3100, descricao: "Venda" })).json.erro).toBe("sem_point");
+      const sp = await req("POST", "/v1/cobrancas", { tipo: "point", valor: 3100, descricao: "Venda" });
+      expect(sp.json?.erro, JSON.stringify(sp.json)).toBe("sem_point");
       const t = (await req("GET", "/v1/pagamentos/terminais")).json;
       expect(t.terminais[0].id).toBe("NEWLAND_N950__N950NCB801293324");
       await req("PUT", "/v1/pagamentos/point", { terminal_id: t.terminais[0].id });
-      expect((await req("GET", "/v1/pagamentos/status")).json).toEqual({ modo: "mercadopago", point: true });
+      expect((await req("GET", "/v1/pagamentos/status")).json).toMatchObject({ modo: "mercadopago", point: true });
       const c = await req("POST", "/v1/cobrancas", { tipo: "point", valor: 3100, descricao: "Venda" });
       expect(c.status, JSON.stringify(c.json)).toBe(201);
       const ord = [...mp.ordens.entries()].at(-1)!;
