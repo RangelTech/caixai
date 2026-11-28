@@ -9,13 +9,18 @@ const AGORA = Date.UTC(2026, 10, 27, 15, 0);
 
 /** Gateway de canais de mentira (contrato do rt-canais). */
 function gatewayFalso() {
-  const estado = { state: "pending_auth", label: null as string | null, entrega: null as null | { webhook_url: string; webhook_secret: string }, enviados: [] as { conversation_ref: string; text: string; idempotency_key: string }[] };
+  const estado = { state: "pending_auth", label: null as string | null, entrega: null as null | { webhook_url: string; webhook_secret: string }, enviados: [] as { conversation_ref: string; text: string; idempotency_key: string }[], iniciadas: [] as { account_id: number; phone: string }[] };
   const f = (async (url: string, init?: RequestInit) => {
     const u = new URL(url);
     const h = new Headers(init?.headers);
     const corpo = init?.body ? JSON.parse(String(init.body)) : null;
     const resp = (s: number, j: unknown) => new Response(JSON.stringify(j), { status: s });
     if (h.get("authorization") !== "Bearer tk-gw") return resp(401, { error: "unauthorized" });
+    // o rt-canais exige a conta em toda chamada depois de criar (GET por query, o resto no corpo)
+    if (u.pathname !== "/internal/channels/connections") {
+      const conta = (init?.method ?? "GET") === "GET" ? Number(u.searchParams.get("account_id")) : corpo?.account_id;
+      if (typeof conta !== "number" || !(conta >= 8000001)) return resp(422, { error: "account_id_obrigatorio" });
+    }
     const cx = () => ({ id: "cx-1", account_id: 8000001, provider: "whatsapp", state: estado.state, external_label: estado.label, last_error_code: null });
     const qr = { step_id: "s1", kind: "qr", qr: { data: "2@QRDOWHATSAPP", expires_at: "2026-11-27T15:01:00Z", refresh_after_s: 20 } };
     if (u.pathname === "/internal/channels/connections" && init?.method === "POST") {
@@ -25,6 +30,11 @@ function gatewayFalso() {
     if (u.pathname === "/internal/channels/connections/cx-1" && (init?.method ?? "GET") === "GET") return resp(200, { connection: cx(), step: estado.state === "connected" ? null : qr });
     if (u.pathname === "/internal/channels/connections/cx-1/delivery") return (estado.entrega = corpo), resp(200, {});
     if (u.pathname === "/internal/channels/connections/cx-1/send") return estado.enviados.push(corpo), resp(200, { outbox_id: "o1", status: "sent", external_id: `out-${estado.enviados.length}` });
+    if (u.pathname === "/internal/channels/connections/cx-1/conversations") {
+      if (estado.state !== "connected") return resp(409, { error: "not_connected" });
+      estado.iniciadas.push(corpo);
+      return resp(200, { conversation_ref: `${String(corpo.phone).replace(/\D/g, "")}` });
+    }
     if (u.pathname === "/internal/channels/connections/cx-1/disconnect") return (estado.state = "disconnected"), resp(200, {});
     return resp(404, { error: "not_found" });
   }) as typeof fetch;
@@ -214,6 +224,26 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     expect(gw.estado.enviados.at(-1)).toMatchObject({ conversation_ref: "conv-5562999990000@s.whatsapp.net" });
     expect(gw.estado.enviados.at(-1)!.text).toContain("Parcela 1/2");
     // a IA continua como estava (aviso não pausa a conversa)
+  });
+
+  it("aviso para cliente que nunca escreveu: abre conversa nova pelo telefone do cadastro e manda", async () => {
+    const joao = (await req("POST", "/v1/clientes", { nome: "João Lima", telefone: "(62) 98888-1234", limite_credito: 50000 })).json.id;
+    const cesta = (await req("GET", "/v1/produtos?q=cesta")).json[0].id;
+    const n = gw.estado.enviados.length;
+    const v = await req("POST", "/v1/vendas", { id: "01a22300-0000-7000-8000-0000000000cc", cliente_id: joao, itens: [{ produto_id: cesta, quantidade: 1000 }], pagamentos: [{ forma: "crediario", valor: 5000 }], crediario: { parcelas: 1, primeiro_vencimento: "2026-12-28" } });
+    expect(v.status, JSON.stringify(v.json)).toBe(201);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(gw.estado.iniciadas.at(-1)).toEqual({ account_id: 8000001, phone: "+5562988881234" });
+    expect(gw.estado.enviados.length).toBe(n + 1);
+    expect(gw.estado.enviados.at(-1)).toMatchObject({ account_id: 8000001, conversation_ref: "5562988881234" });
+    // a conversa nova aparece na lista, ligada ao cliente; o próximo aviso reaproveita (não abre outra)
+    const l = (await req("GET", "/v1/conversas")).json.find((x: { contato_nome: string }) => x.contato_nome === "João Lima");
+    expect(l).toBeTruthy();
+    const ini = gw.estado.iniciadas.length;
+    await req("POST", "/v1/vendas", { id: "01a22300-0000-7000-8000-0000000000cd", cliente_id: joao, itens: [{ produto_id: cesta, quantidade: 1000 }], pagamentos: [{ forma: "crediario", valor: 5000 }], crediario: { parcelas: 1, primeiro_vencimento: "2026-12-29" } });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(gw.estado.iniciadas.length).toBe(ini);
+    expect(gw.estado.enviados.length).toBe(n + 2);
   });
 
   it("gateway avisa que caiu: canal degradado e IA desligada; desconectar", async () => {

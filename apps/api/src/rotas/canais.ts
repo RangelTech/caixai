@@ -178,7 +178,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     if (cx.state === "connected" && canal.entregue !== 1) {
       const segredo = randomBytes(32).toString("hex");
       await gw()
-        .entrega(canal.conexao_id, `${o.urlPublica.replace(/\/$/, "")}/v1/webhooks/canais/${canal.token}`, segredo, canal.id)
+        .entrega(await contaDa(tenantId), canal.conexao_id, `${o.urlPublica.replace(/\/$/, "")}/v1/webhooks/canais/${canal.token}`, segredo, canal.id)
         .catch(traduzir);
       await a.emTenant(tenantId, (tx) => tx.updateTable("canal").set({ entregue: 1, segredo_cifrado: cifrar(o.chave, segredo), atualizado_em: a.agora() }).where("id", "=", canalId).execute());
       canal.entregue = 1;
@@ -228,7 +228,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
   rota("GET", "/v1/canais/:id", { tela: "canais" }, async (c) => {
     const s = c.get("sessao");
     const cn = await canalDo(s, idDaRota(c));
-    const r = await gw().ver(cn.conexao_id).catch(traduzir);
+    const r = await gw().ver(await contaDa(s.tenantId), cn.conexao_id).catch(traduzir);
     const canal = await aplicarConexao(s.tenantId, cn.id, r.connection);
     return c.json({ canal: visaoCanal(canal), passo: visaoPasso(r.step) });
   });
@@ -239,7 +239,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     soDono(s);
     const cn = await canalDo(s, idDaRota(c));
     const e = await corpo(c, z.object({ step_id: z.string().min(1).max(100), kind: z.string().min(1).max(40), data: z.record(z.string(), z.string().max(200)) }));
-    const r = await gw().passo(cn.conexao_id, e).catch(traduzir);
+    const r = await gw().passo(await contaDa(s.tenantId), cn.conexao_id, e).catch(traduzir);
     const canal = await aplicarConexao(s.tenantId, cn.id, r.connection);
     return c.json({ canal: visaoCanal(canal), passo: visaoPasso(r.step) });
   });
@@ -249,7 +249,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     soDono(s);
     const cn = await canalDo(s, idDaRota(c));
     await gw()
-      .desconectar(cn.conexao_id)
+      .desconectar(await contaDa(s.tenantId), cn.conexao_id)
       .catch((e) => (e instanceof ErroGateway && e.status === 404 ? null : traduzir(e)));
     await a.emTenant(s.tenantId, async (tx) => {
       await tx.updateTable("canal").set({ estado: "disconnected", ia_ligada: 0, atualizado_em: a.agora() }).where("id", "=", cn.id).execute();
@@ -492,7 +492,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     let status = "enviada";
     let externo: string | null = null;
     try {
-      const r = await gw().enviar(canal.conexao_id, v.externo, texto, chave);
+      const r = await gw().enviar(await contaDa(tenantId), canal.conexao_id, v.externo, texto, chave);
       status = r.status === "failed" ? "falhou" : "enviada";
       externo = r.external_id ?? null;
     } catch {
@@ -609,8 +609,9 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
   });
 
   /**
-   * Aviso automático (link de pagamento, parcelas, comprovante) pelo WhatsApp da loja: só com o WhatsApp conectado e
-   * uma conversa com esse cliente (o gateway ainda não inicia conversa nova). Não pausa a IA. Devolve se enviou.
+   * Aviso automático (link de pagamento, parcelas, comprovante) pelo WhatsApp da loja: só com o WhatsApp conectado.
+   * Usa a conversa que já existe com o cliente; sem conversa, abre uma nova pelo telefone do cadastro. Não pausa a IA.
+   * Devolve se enviou.
    */
   async function avisar(tenantId: string, clienteId: string | null, telefone: string | null, texto: string): Promise<boolean> {
     if (!o.gateway) return false;
@@ -619,10 +620,46 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
       const canais = await tx.selectFrom("canal").select("id").where("tenant_id", "=", tenantId).where("provedor", "=", "whatsapp").where("estado", "=", "connected").where("apagado_em", "is", null).execute();
       if (!canais.length) return null;
       const convs = await tx.selectFrom("canal_conversa").select(["id", "cliente_id", "contato_ref", "ultima_em"]).where("tenant_id", "=", tenantId).where("canal_id", "in", canais.map((x) => x.id)).where("apagado_em", "is", null).orderBy("ultima_em", "desc").execute();
-      return convs.find((x) => (clienteId && x.cliente_id === clienteId) || (fone.length === 9 && soDigitos(x.contato_ref).endsWith(fone))) ?? null;
+      const achada = convs.find((x) => (clienteId && x.cliente_id === clienteId) || (fone.length === 9 && soDigitos(x.contato_ref).endsWith(fone)));
+      return achada ? { id: achada.id } : { canalId: canais[0]!.id };
     });
     if (!conv) return false;
+    if ("canalId" in conv) {
+      const id = await abrirConversa(tenantId, conv.canalId, clienteId, telefone).catch(() => null);
+      if (!id) return false;
+      return (await enviarNaConversa(tenantId, id, texto, "aviso", null, `aviso-${uuidv7()}`).catch(() => "falhou")) === "enviada";
+    }
     return (await enviarNaConversa(tenantId, conv.id, texto, "aviso", null, `aviso-${uuidv7()}`).catch(() => "falhou")) === "enviada";
+  }
+
+  /** Telefone do cadastro no formato do WhatsApp (com o 55 do Brasil quando vier só DDD + número). */
+  function foneWhatsapp(telefone: string | null): string | null {
+    const d = soDigitos(telefone).replace(/^0+/, "");
+    if (d.length === 10 || d.length === 11) return `55${d}`;
+    if (d.length >= 12 && d.length <= 15) return d;
+    return null;
+  }
+
+  /** Abre conversa nova no gateway pelo telefone e guarda (ou reaproveita) a conversa local. Devolve o id local. */
+  async function abrirConversa(tenantId: string, canalId: string, clienteId: string | null, telefone: string | null): Promise<string | null> {
+    const fone = foneWhatsapp(telefone);
+    if (!fone) return null;
+    const canal = await a.emTenant(tenantId, (tx) => tx.selectFrom("canal").selectAll().where("tenant_id", "=", tenantId).where("id", "=", canalId).executeTakeFirstOrThrow());
+    const r = await gw().iniciar(await contaDa(tenantId), canal.conexao_id, `+${fone}`);
+    return a.emTenant(tenantId, async (tx) => {
+      const ja = await tx.selectFrom("canal_conversa").select("id").where("tenant_id", "=", tenantId).where("canal_id", "=", canalId).where("externo", "=", r.conversation_ref).executeTakeFirst();
+      if (ja) {
+        if (clienteId) await tx.updateTable("canal_conversa").set({ cliente_id: clienteId, apagado_em: null, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+        return ja.id;
+      }
+      const nome = clienteId ? ((await tx.selectFrom("cliente").select("nome").where("tenant_id", "=", tenantId).where("id", "=", clienteId).executeTakeFirst())?.nome ?? null) : null;
+      const id = uuidv7();
+      await tx
+        .insertInto("canal_conversa")
+        .values({ id, tenant_id: tenantId, canal_id: canalId, externo: r.conversation_ref, contato_nome: nome, contato_ref: fone, cliente_id: clienteId, ultima_em: a.agora(), nao_lidas: 0, ia_pausada: 0, ultimo_texto: null, ...a.controle() })
+        .execute();
+      return id;
+    });
   }
 
   return { avisar };

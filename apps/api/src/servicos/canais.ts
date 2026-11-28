@@ -75,12 +75,18 @@ export function clienteGateway(o: OpcoesGateway) {
         consent: { accepted: true, version: "caixai-1" },
         ...(provider === "whatsapp" ? { login_flow: "qr" } : {}),
       }),
-    ver: (id: string) => chamar<{ connection: ConexaoGateway; step: PassoGateway | null }>("GET", `/connections/${encodeURIComponent(id)}`),
-    passo: (id: string, p: { step_id: string; kind: string; data: Record<string, string> }) => chamar<{ connection: ConexaoGateway; step: PassoGateway | null }>("POST", `/connections/${encodeURIComponent(id)}/step`, p),
-    entrega: (id: string, webhookUrl: string, segredo: string, ref: string) => chamar<unknown>("PUT", `/connections/${encodeURIComponent(id)}/delivery`, { webhook_url: webhookUrl, webhook_secret: segredo, inbox_ref: ref }),
-    desconectar: (id: string) => chamar<unknown>("POST", `/connections/${encodeURIComponent(id)}/disconnect`, {}),
-    enviar: (id: string, conversa: string, texto: string, chave: string) =>
-      chamar<{ outbox_id: string; status: string; external_id?: string }>("POST", `/connections/${encodeURIComponent(id)}/send`, { idempotency_key: chave, conversation_ref: conversa, text: texto }),
+    // o gateway confere a conta em toda chamada (GET por query, o resto no corpo)
+    ver: (accountId: number, id: string) => chamar<{ connection: ConexaoGateway; step: PassoGateway | null }>("GET", `/connections/${encodeURIComponent(id)}?account_id=${accountId}`),
+    passo: (accountId: number, id: string, p: { step_id: string; kind: string; data: Record<string, string> }) =>
+      chamar<{ connection: ConexaoGateway; step: PassoGateway | null }>("POST", `/connections/${encodeURIComponent(id)}/step`, { ...p, account_id: accountId }),
+    entrega: (accountId: number, id: string, webhookUrl: string, segredo: string, ref: string) =>
+      chamar<unknown>("PUT", `/connections/${encodeURIComponent(id)}/delivery`, { account_id: accountId, webhook_url: webhookUrl, webhook_secret: segredo, inbox_ref: ref }),
+    desconectar: (accountId: number, id: string) => chamar<unknown>("POST", `/connections/${encodeURIComponent(id)}/disconnect`, { account_id: accountId }),
+    enviar: (accountId: number, id: string, conversa: string, texto: string, chave: string) =>
+      chamar<{ outbox_id: string; status: string; external_id?: string }>("POST", `/connections/${encodeURIComponent(id)}/send`, { account_id: accountId, idempotency_key: chave, conversation_ref: conversa, text: texto }),
+    /** Conversa nova com um telefone que nunca escreveu (WhatsApp). Devolve o conversation_ref para o enviar. */
+    iniciar: (accountId: number, id: string, telefone: string) =>
+      chamar<{ conversation_ref: string }>("POST", `/connections/${encodeURIComponent(id)}/conversations`, { account_id: accountId, phone: telefone }),
   };
 }
 
