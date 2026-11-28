@@ -322,7 +322,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     tenantId: string,
     loja: string,
     usuarioId: string,
-    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined },
+    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean },
   ) {
     const id = uuidv7();
     const tokenCob = randomBytes(18).toString("base64url");
@@ -408,8 +408,8 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         .execute(),
     );
     // link de pagamento: vai também por e-mail e WhatsApp para o cliente (quando há e-mail / WhatsApp conectado)
-    if (e.tipo === "link" && modo === "mercadopago" && r.link && e.cliente_id) whats(tenantId, e.cliente_id, `Segue o link para pagar ${reais(e.valor)} (${e.descricao}): ${r.link}\nPix, cartão ou boleto.`);
-    if (e.tipo === "link" && modo === "mercadopago" && r.link && e.cliente_id) {
+    if (e.tipo === "link" && modo === "mercadopago" && r.link && e.cliente_id && !e.semAviso) whats(tenantId, e.cliente_id, `Segue o link para pagar ${reais(e.valor)} (${e.descricao}): ${r.link}\nPix, cartão ou boleto.`);
+    if (e.tipo === "link" && modo === "mercadopago" && r.link && e.cliente_id && !e.semAviso) {
       const av = await a.emTenant(tenantId, (tx) => paraAviso(tx, tenantId, e.cliente_id ?? null, loja));
       if (av)
         enviarEmSegundoPlano(correio, {
@@ -697,8 +697,11 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
 
   return {
     /** Link de pagamento para o atendente (null no modo teste: lá não sai link de verdade). */
-    async linkPagamento(tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null) {
-      const { modo, r } = await criarCobranca(tenantId, loja, usuarioId, { tipo: "link", valor, descricao, origem_tipo: origem.tipo, origem_id: origem.id, ...(clienteId ? { cliente_id: clienteId } : {}) });
+    async linkPagamento(tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null, semAviso = false) {
+      // sem conta escolhida não gera cobrança de teste (a loja só registra): devolve null
+      const ok = await a.emTenant(tenantId, (tx) => tokenDa(tx, tenantId, loja));
+      if (!ok) return null;
+      const { modo, r } = await criarCobranca(tenantId, loja, usuarioId, { tipo: "link", valor, descricao, origem_tipo: origem.tipo, origem_id: origem.id, ...(clienteId ? { cliente_id: clienteId } : {}), semAviso });
       return modo === "mercadopago" ? r.link : null;
     },
   };

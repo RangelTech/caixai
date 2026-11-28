@@ -190,6 +190,7 @@ export function Receber() {
   return (
     <>
       <Titulo titulo="Contas a receber" descricao="Quem comprou no crediário e quanto falta receber." />
+      <AvisosAutomaticos />
       <div className="mb-8 grid gap-4 sm:grid-cols-2">
         <Cartao>
           <div className="text-sm text-zinc-500">A receber</div>
@@ -243,5 +244,66 @@ export function Receber() {
         {cliente && <ReceberDoCliente key={cliente.cliente_id} cliente={cliente} aoReceber={() => setCliente(null)} />}
       </PainelLateral>
     </>
+  );
+}
+
+interface ConfigRegua {
+  ligada: boolean;
+  dias_antes: number;
+  no_dia: boolean;
+  dias_depois: number[];
+}
+
+/** Régua de cobrança: o cliente recebe o aviso (e o link para pagar) por e-mail e WhatsApp, sem ninguém lembrar. */
+function AvisosAutomaticos() {
+  const qc = useQueryClient();
+  const [aberto, setAberto] = useState(false);
+  const cfg = useQuery({ queryKey: ["regua"], queryFn: () => api<ConfigRegua>("GET", "/v1/regua"), retry: false });
+  const salvar = useMutation({
+    mutationFn: (c: ConfigRegua) => api("PUT", "/v1/regua", c),
+    onMutate: (c) => qc.setQueryData(["regua"], c),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["regua"] }),
+  });
+  const c = cfg.data;
+  if (!c) return null;
+  const mudar = (p: Partial<ConfigRegua>) => salvar.mutate({ ...c, ...p });
+  const resumo = [c.dias_antes ? `${c.dias_antes} ${c.dias_antes === 1 ? "dia" : "dias"} antes` : null, c.no_dia ? "no dia" : null, ...c.dias_depois.map((d) => `${d} ${d === 1 ? "dia" : "dias"} depois`)].filter(Boolean).join(", ");
+  const chip = (ativo: boolean, texto: string, aoClicar: () => void) => (
+    <button key={texto} type="button" onClick={aoClicar} aria-pressed={ativo} className={cn("h-11 rounded-xl border px-4 text-sm font-medium transition-colors", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}>
+      {texto}
+    </button>
+  );
+  return (
+    <Cartao className="mb-6 flex flex-col gap-4">
+      <Interruptor
+        rotulo="Avisar os clientes sozinho"
+        ajuda={c.ligada ? `Lembrete por e-mail e WhatsApp: ${resumo || "nenhum dia escolhido"}. Com conta de pagamento escolhida, vai junto o link para pagar.` : "Desligado: ninguém recebe lembrete de vencimento."}
+        marcado={c.ligada}
+        aoMudar={(v) => mudar({ ligada: v })}
+      />
+      {c.ligada && (
+        <>
+          <button type="button" className="w-fit text-sm text-zinc-500 underline-offset-4 hover:underline" onClick={() => setAberto(!aberto)}>
+            {aberto ? "Fechar" : "Escolher os dias"}
+          </button>
+          {aberto && (
+            <div className="flex flex-col gap-4">
+              <div>
+                <div className="mb-2 text-sm font-medium">Antes do vencimento</div>
+                <div className="flex flex-wrap gap-2">{[0, 1, 2, 3, 5, 7].map((d) => chip(c.dias_antes === d, d === 0 ? "Não avisar antes" : `${d} ${d === 1 ? "dia" : "dias"}`, () => mudar({ dias_antes: d })))}</div>
+              </div>
+              <div className="flex flex-wrap gap-2">{chip(c.no_dia, "No dia do vencimento", () => mudar({ no_dia: !c.no_dia }))}</div>
+              <div>
+                <div className="mb-2 text-sm font-medium">Depois que venceu</div>
+                <div className="flex flex-wrap gap-2">
+                  {[1, 3, 7, 15, 30].map((d) => chip(c.dias_depois.includes(d), `${d} ${d === 1 ? "dia" : "dias"}`, () => mudar({ dias_depois: c.dias_depois.includes(d) ? c.dias_depois.filter((x) => x !== d) : [...c.dias_depois, d].sort((x, y) => x - y) })))}
+                </div>
+              </div>
+              <p className="text-xs text-zinc-400">O e-mail só vai para cliente com e-mail no cadastro; o WhatsApp, quando o WhatsApp da loja está conectado. Cada parcela recebe cada aviso uma vez só.</p>
+            </div>
+          )}
+        </>
+      )}
+    </Cartao>
   );
 }

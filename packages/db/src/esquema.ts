@@ -626,6 +626,20 @@ export const ESQUEMA = {
     },
     unicos: [["tenant_id", "loja_id"]],
   },
+  regua_config: {
+    // régua de cobrança do crediário (uma por empresa; sem linha = padrão: 3 dias antes, no dia, 1 e 7 dias depois)
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, ligada: c.sim, dias_antes: { tipo: "inteiro", padrao: 3 }, no_dia: c.sim, dias_depois: c.texto, criado_em: c.momento, atualizado_em: c.momento },
+    unicos: [["tenant_id"]],
+  },
+  regua_aviso: {
+    // cada parcela recebe cada etapa da régua uma vez só
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, titulo_id: c.uuid, etapa: c.texto, canais: c.inteiro, momento: c.momento },
+    unicos: [["tenant_id", "titulo_id", "etapa"]],
+  },
   conta_pagamento: {
     // contas de recebimento conectadas pela empresa (várias); a loja escolhe qual usar (config_pagamento.conta_pagamento_id)
     porTenant: true,

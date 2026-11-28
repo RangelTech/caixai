@@ -102,6 +102,12 @@ const canais =
       }
     : undefined;
 const app = criarApp(armazem, { ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
+// régua de cobrança: de hora em hora entre 8h e 20h de Brasília (cada parcela recebe cada etapa uma vez só)
+setInterval(() => {
+  const h = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }));
+  if (h >= 8 && h < 20) void app.regua().catch((e) => console.error("regua:", e instanceof Error ? e.message : e));
+}, 60 * 60_000);
+
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? "../web/dist"));
 // download dos instaladores (nome conferido: só arquivo da pasta, sem subir de diretório)
 app.get("/baixar/:arquivo", (c) => {

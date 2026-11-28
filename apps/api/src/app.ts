@@ -22,6 +22,7 @@ import { registrarRelatorios } from "./rotas/relatorios.js";
 import { registrarPagamentos, type OpcoesPagamentos } from "./rotas/pagamentos.js";
 import { registrarBalanca } from "./rotas/balanca.js";
 import { registrarCanais, type OpcoesCanais } from "./rotas/canais.js";
+import { registrarRegua } from "./rotas/regua.js";
 import { registrarDelivery } from "./rotas/delivery.js";
 import { registrarInicio } from "./rotas/inicio.js";
 import { registrarVendedor } from "./rotas/vendedor.js";
@@ -733,10 +734,11 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarVendedor(ctx, ia.modeloDa);
   const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento });
   ctx.whatsapp.avisar = canais.avisar;
+  const regua = registrarRegua(ctx, (t, l, u, v, d, or, cl) => pagamentos.linkPagamento(t, l, u, v, d, or, cl, true));
   registrarPdv(ctx);
   registrarImpressao(ctx);
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;
