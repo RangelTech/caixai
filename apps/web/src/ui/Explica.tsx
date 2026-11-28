@@ -29,7 +29,7 @@ export function Explica({ texto, pergunta }: { texto: string; pergunta?: string 
         aria-label="O que é isto?"
         aria-expanded={aberto}
         aria-controls={id}
-        onClick={(e) => (e.preventDefault(), setAberto((x) => !x))}
+        onClick={(e) => (e.preventDefault(), setAberto(true))}
         className="inline-flex size-[18px] items-center justify-center rounded-full border border-zinc-300 text-[11px] font-semibold text-zinc-500 transition-colors hover:border-zinc-500 hover:text-zinc-800"
       >
         ?
