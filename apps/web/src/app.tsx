@@ -134,7 +134,7 @@ function Raiz() {
     if (caminho === "/criar-empresa" && !instalado) return <CriarEmpresa aoCriar={() => setTem(true)} />;
     // na nuvem, quem chega sem login no endereço principal vê a página de venda; "Entrar" leva ao login
     if (!instalado && (caminho === "/" || caminho === "")) return <Landing />;
-    return <Entrar podeCriarEmpresa={!instalado} aoEntrar={() => setTem(true)} />;
+    return <Entrar podeCriarEmpresa={!instalado} aoEntrar={() => (setTem(true), caminho.startsWith("/entrar") && ir("/"))} />;
   }
   if (!ctx) return null;
 
