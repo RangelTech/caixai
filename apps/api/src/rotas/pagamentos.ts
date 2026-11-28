@@ -29,7 +29,15 @@ export interface OpcoesPagamentos {
 
 const centavos = z.number().int().min(1).max(100_000_000);
 
-export function registrarPagamentos({ a, rota, corpo, idDaRota, correio }: Contexto, o: OpcoesPagamentos | null) {
+export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsapp }: Contexto, o: OpcoesPagamentos | null) {
+  /** WhatsApp da loja para o cliente (telefone do cadastro), sem travar quem chamou. */
+  const whats = (tenantId: string, clienteId: string | null, texto: string) => {
+    if (!clienteId) return;
+    void (async () => {
+      const cl = await a.emTenant(tenantId, (tx) => tx.selectFrom("cliente").select("telefone").where("tenant_id", "=", tenantId).where("id", "=", clienteId).executeTakeFirst());
+      await whatsapp.avisar(tenantId, clienteId, cl?.telefone ?? null, texto);
+    })().catch(() => null);
+  };
   /** Cliente com e-mail e o nome da loja, para o aviso automático. */
   const paraAviso = async (tx: Tx, tenantId: string, clienteId: string | null, loja: string) => {
     if (!clienteId || !correio) return null;
@@ -114,6 +122,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio }: Conte
         titulo: "Recebemos o seu pagamento",
         linhas: [`Olá, ${av.nome.split(" ")[0]}!`, `Confirmamos o pagamento de ${reais(extra.valor ?? cb.valor)}${cb.descricao ? ` (${cb.descricao})` : ""}.`, "Obrigado pela preferência."],
       });
+    whats(tenantId, cb.cliente_id, `Recebemos o seu pagamento de ${reais(extra.valor ?? cb.valor)}${cb.descricao ? ` (${cb.descricao})` : ""}. Obrigado!`);
     let baixa = null;
     if (cb.origem_tipo === "titulo" && cb.cliente_id)
       baixa = await receberPorCobranca(a, tx, {
@@ -352,7 +361,8 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio }: Conte
         })
         .execute(),
     );
-    // link de pagamento: vai também por e-mail para o cliente que tem e-mail no cadastro
+    // link de pagamento: vai também por e-mail e WhatsApp para o cliente (quando há e-mail / WhatsApp conectado)
+    if (e.tipo === "link" && modo === "mercadopago" && r.link && e.cliente_id) whats(tenantId, e.cliente_id, `Segue o link para pagar ${reais(e.valor)} (${e.descricao}): ${r.link}\nPix, cartão ou boleto.`);
     if (e.tipo === "link" && modo === "mercadopago" && r.link && e.cliente_id) {
       const av = await a.emTenant(tenantId, (tx) => paraAviso(tx, tenantId, e.cliente_id ?? null, loja));
       if (av)

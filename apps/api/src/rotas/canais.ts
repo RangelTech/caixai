@@ -482,7 +482,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     return c.json(r);
   });
 
-  async function enviarNaConversa(tenantId: string, conversaId: string, texto: string, direcao: "atendente" | "ia", usuarioId: string | null, chave: string) {
+  async function enviarNaConversa(tenantId: string, conversaId: string, texto: string, direcao: "atendente" | "ia" | "aviso", usuarioId: string | null, chave: string) {
     const { v, canal } = await a.emTenant(tenantId, async (tx) => {
       const v = await tx.selectFrom("canal_conversa").selectAll().where("tenant_id", "=", tenantId).where("id", "=", conversaId).executeTakeFirst();
       if (!v) throw naoEncontrado("Conversa");
@@ -607,4 +607,23 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     }
     return c.body(null, 200);
   });
+
+  /**
+   * Aviso automático (link de pagamento, parcelas, comprovante) pelo WhatsApp da loja: só com o WhatsApp conectado e
+   * uma conversa com esse cliente (o gateway ainda não inicia conversa nova). Não pausa a IA. Devolve se enviou.
+   */
+  async function avisar(tenantId: string, clienteId: string | null, telefone: string | null, texto: string): Promise<boolean> {
+    if (!o.gateway) return false;
+    const fone = soDigitos(telefone).slice(-9);
+    const conv = await a.emTenant(tenantId, async (tx) => {
+      const canais = await tx.selectFrom("canal").select("id").where("tenant_id", "=", tenantId).where("provedor", "=", "whatsapp").where("estado", "=", "connected").where("apagado_em", "is", null).execute();
+      if (!canais.length) return null;
+      const convs = await tx.selectFrom("canal_conversa").select(["id", "cliente_id", "contato_ref", "ultima_em"]).where("tenant_id", "=", tenantId).where("canal_id", "in", canais.map((x) => x.id)).where("apagado_em", "is", null).orderBy("ultima_em", "desc").execute();
+      return convs.find((x) => (clienteId && x.cliente_id === clienteId) || (fone.length === 9 && soDigitos(x.contato_ref).endsWith(fone))) ?? null;
+    });
+    if (!conv) return false;
+    return (await enviarNaConversa(tenantId, conv.id, texto, "aviso", null, `aviso-${uuidv7()}`).catch(() => "falhou")) === "enviada";
+  }
+
+  return { avisar };
 }

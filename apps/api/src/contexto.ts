@@ -35,6 +35,8 @@ export interface Contexto {
   assinatura: import("./servicos/assinatura.js").ControleAssinatura;
   /** E-mail automático ao cliente da loja (comercial@rangeltech.net). null = não envia (testes, caixa instalado). */
   correio: import("./servicos/email.js").Correio | null;
+  /** Aviso pelo WhatsApp da loja (só com o WhatsApp conectado e conversa com o cliente). Preenchido pelos canais. */
+  whatsapp: { avisar(tenantId: string, clienteId: string | null, telefone: string | null, texto: string): Promise<boolean> };
 }
 
 export interface PerifericosLocais {

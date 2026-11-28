@@ -203,6 +203,19 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     expect(l.ia_pausada).toBe(true);
   });
 
+  it("aviso automático pelo WhatsApp da loja: crediário no caixa avisa as parcelas na conversa do cliente", async () => {
+    const maria = (await req("GET", "/v1/clientes?q=maria")).json[0].id;
+    const cesta = (await req("GET", "/v1/produtos?q=cesta")).json[0].id;
+    const n = gw.estado.enviados.length;
+    const v = await req("POST", "/v1/vendas", { id: "01a22300-0000-7000-8000-0000000000bb", cliente_id: maria, itens: [{ produto_id: cesta, quantidade: 1000 }], pagamentos: [{ forma: "crediario", valor: 5000 }], crediario: { parcelas: 2, primeiro_vencimento: "2026-12-28" } });
+    expect(v.status, JSON.stringify(v.json)).toBe(201);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(gw.estado.enviados.length).toBe(n + 1);
+    expect(gw.estado.enviados.at(-1)).toMatchObject({ conversation_ref: "conv-5562999990000@s.whatsapp.net" });
+    expect(gw.estado.enviados.at(-1)!.text).toContain("Parcela 1/2");
+    // a IA continua como estava (aviso não pausa a conversa)
+  });
+
   it("gateway avisa que caiu: canal degradado e IA desligada; desconectar", async () => {
     await aviso({ type: "connection.state", state: { state: "reauth_required", error_code: "checkpoint_required" } });
     const c = (await req("GET", "/v1/canais")).json;

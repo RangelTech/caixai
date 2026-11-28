@@ -51,18 +51,22 @@ const erroVenda = (e: unknown): never => {
   throw e;
 };
 
-export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio }: Contexto) {
+export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio, whatsapp }: Contexto) {
   /** Crediário: o cliente com e-mail recebe as parcelas e os vencimentos. */
   async function avisarCrediario(tenantId: string, vendaId: string) {
-    if (!correio) return;
     const d = await a.emTenant(tenantId, async (tx) => {
       const ts = await tx.selectFrom("titulo_receber").select(["cliente_id", "loja_id", "parcela", "parcelas", "vencimento", "valor"]).where("tenant_id", "=", tenantId).where("origem_id", "=", vendaId).orderBy("parcela").execute();
       if (!ts.length) return null;
-      const cl = await tx.selectFrom("cliente").select(["nome", "email"]).where("tenant_id", "=", tenantId).where("id", "=", ts[0]!.cliente_id).executeTakeFirst();
+      const cl = await tx.selectFrom("cliente").select(["nome", "email", "telefone"]).where("tenant_id", "=", tenantId).where("id", "=", ts[0]!.cliente_id).executeTakeFirst();
       const lj = await tx.selectFrom("loja").select("nome").where("tenant_id", "=", tenantId).where("id", "=", ts[0]!.loja_id).executeTakeFirst();
       return { ts, cl, loja: lj?.nome ?? "Sua loja" };
     });
-    if (!d || !emailValido(d.cl?.email)) return;
+    if (!d || !d.cl) return;
+    const brl0 = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    void whatsapp
+      .avisar(tenantId, d.ts[0]!.cliente_id, d.cl.telefone, [`Compra no crediário em ${d.loja}:`, ...d.ts.map((t) => `Parcela ${t.parcela}/${t.parcelas}: ${brl0(t.valor)} vence em ${t.vencimento.split("-").reverse().join("/")}`)].join("\n"))
+      .catch(() => null);
+    if (!emailValido(d.cl.email)) return;
     const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
     const data = (v: string) => v.split("-").reverse().join("/");
     enviarEmSegundoPlano(correio, {

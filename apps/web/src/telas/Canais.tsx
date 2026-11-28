@@ -37,7 +37,7 @@ interface ConversaResumo {
 }
 interface Mensagem {
   id: string;
-  direcao: "cliente" | "atendente" | "ia";
+  direcao: "cliente" | "atendente" | "ia" | "aviso";
   texto: string;
   status: string | null;
   momento: number;
@@ -410,7 +410,7 @@ export function Conversas() {
                     <div className={cn("rounded-2xl px-4 py-2 text-[15px]", m.direcao === "cliente" ? "bg-zinc-100" : m.direcao === "ia" ? "border border-violet-200 bg-violet-50" : "bg-zinc-900 text-white")}>{m.texto}</div>
                     <span className="mt-1 flex items-center gap-1 text-[11px] text-zinc-400">
                       {m.direcao === "ia" ? <Bot className="size-3" aria-hidden /> : m.direcao === "atendente" ? <User className="size-3" aria-hidden /> : null}
-                      {m.direcao === "ia" ? "IA · " : ""}
+                      {m.direcao === "ia" ? "IA · " : m.direcao === "aviso" ? "Aviso automático · " : ""}
                       {hora(m.momento)}
                       {m.status === "falhou" ? " · não enviada" : ""}
                     </span>
