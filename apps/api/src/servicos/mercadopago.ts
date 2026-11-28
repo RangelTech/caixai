@@ -147,6 +147,57 @@ export interface CredencialOAuth {
   refresh_token: string;
   expires_in: number;
   user_id: number;
+  public_key?: string;
+}
+
+/** Cartão digitado: o navegador manda só o token do cartão (o Caixaí nunca vê número nem código). */
+export async function cobrarCartao(o: {
+  token: string;
+  valor: number;
+  descricao: string;
+  referencia: string;
+  aviso: string;
+  cartao: { token: string; payment_method_id: string; issuer_id?: string | null | undefined; installments: number; email: string; documento?: { tipo: string; numero: string } | null | undefined };
+  taxa?: number;
+  fetch?: typeof fetch;
+}): Promise<{ id: string; status: string; detalhe: string; forma: "pix" | "cartao_credito" | "cartao_debito" | "outro" }> {
+  const j = await chamar<{ id: number; status: string; status_detail?: string; payment_type_id?: string }>(
+    o.fetch ?? fetch,
+    o.token,
+    "POST",
+    "/v1/payments",
+    {
+      transaction_amount: o.valor / 100,
+      token: o.cartao.token,
+      description: o.descricao.slice(0, 200),
+      installments: o.cartao.installments,
+      payment_method_id: o.cartao.payment_method_id,
+      ...(o.cartao.issuer_id ? { issuer_id: Number(o.cartao.issuer_id) || o.cartao.issuer_id } : {}),
+      external_reference: o.referencia,
+      notification_url: o.aviso,
+      payer: { email: o.cartao.email, ...(o.cartao.documento ? { identification: { type: o.cartao.documento.tipo, number: o.cartao.documento.numero } } : {}) },
+      ...(o.taxa ? { application_fee: o.taxa / 100 } : {}),
+    },
+    `${o.referencia}-cartao`,
+  );
+  return { id: String(j.id), status: j.status, detalhe: j.status_detail ?? "", forma: formaDoTipo(j.payment_type_id) };
+}
+
+/** Motivo da recusa em português de quem está no caixa. */
+export function motivoRecusa(detalhe: string): string {
+  const m: Record<string, string> = {
+    cc_rejected_insufficient_amount: "Cartão sem limite. Tente outro cartão ou outra forma.",
+    cc_rejected_bad_filled_security_code: "Código de segurança errado.",
+    cc_rejected_bad_filled_date: "Validade do cartão errada.",
+    cc_rejected_bad_filled_card_number: "Número do cartão errado.",
+    cc_rejected_bad_filled_other: "Algum dado do cartão está errado. Confira.",
+    cc_rejected_call_for_authorize: "O banco pediu autorização: o cliente precisa liberar a compra com o banco.",
+    cc_rejected_card_disabled: "Cartão bloqueado. O cliente precisa ligar para o banco.",
+    cc_rejected_duplicated_payment: "Pagamento repetido: esse valor já foi pago com este cartão agora há pouco.",
+    cc_rejected_high_risk: "O Mercado Pago recusou por segurança. Use outra forma de pagamento.",
+    cc_rejected_max_attempts: "Muitas tentativas com este cartão. Use outro.",
+  };
+  return m[detalhe] ?? "O cartão foi recusado. Tente outro cartão ou outra forma.";
 }
 
 /** Troca o código da autorização (ou o refresh) pelo token da conta do cliente. */

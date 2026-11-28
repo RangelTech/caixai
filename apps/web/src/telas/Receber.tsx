@@ -8,6 +8,7 @@ import { CaixaBusca, Interruptor, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
 import { CobrancaNaTela } from "../ui/Pix";
+import { CartaoDigitado } from "../ui/Cartao";
 import { formatarTelefone } from "./Pessoas";
 
 export interface ClienteDevedor {
@@ -41,7 +42,8 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
   const qc = useQueryClient();
   const parcelas = useQuery({ queryKey: ["parcelas", cliente.cliente_id], queryFn: () => api<Parcela[]>("GET", `/v1/receber/titulos?cliente_id=${cliente.cliente_id}`) });
   // link de pagamento só com conta Mercado Pago conectada; sem ela, o recebimento só é registrado
-  const pagStatus = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
+  const pagStatus = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean; cartao: { public_key: string } | null }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
+  const [noCartao, setNoCartao] = useState<number | null>(null);
   const comConta = pagStatus.data?.modo === "mercadopago";
   const [cobrar, setCobrar] = useState(true);
   const [forma, setForma] = useState<FormaRecebimento>("dinheiro");
@@ -84,6 +86,21 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
       </div>
     );
   }
+
+  if (noCartao !== null && pagStatus.data?.cartao)
+    return (
+      <CartaoDigitado
+        publicKey={pagStatus.data.cartao.public_key}
+        pedido={{ valor: noCartao, descricao: `Parcelas de ${cliente.nome}`.slice(0, 200), origem_tipo: "titulo", cliente_id: cliente.cliente_id }}
+        aoVoltar={() => setNoCartao(null)}
+        aoPago={() => {
+          setNoCartao(null);
+          setPagoPorLink(true);
+          void qc.invalidateQueries({ queryKey: ["parcelas"] });
+          void qc.invalidateQueries({ queryKey: ["devedores"] });
+        }}
+      />
+    );
 
   if (link !== null)
     return (
@@ -140,6 +157,11 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
           <Botao tamanho="lg" disabled={!valor} carregando={receber.isPending} onClick={() => (setErro(null), receber.mutate())}>
             Receber {valor ? reais(forma === "dinheiro" ? Math.min(valor, devido) : valor) : ""}
           </Botao>
+          {pagStatus.data?.cartao && (forma === "cartao_credito" || forma === "cartao_debito") && (
+            <Botao variante="secundario" tamanho="lg" disabled={!valor || (valor ?? 0) > devido} onClick={() => setNoCartao(Math.min(valor ?? 0, devido))}>
+              Digitar o cartão
+            </Botao>
+          )}
           {comConta && (
             <>
               <Botao variante="secundario" tamanho="lg" disabled={!valor || (valor ?? 0) > devido} onClick={() => setLink(Math.min(valor ?? 0, devido))}>

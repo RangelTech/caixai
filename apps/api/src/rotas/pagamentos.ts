@@ -11,7 +11,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 import { receberPorCobranca } from "./receber.js";
-import { cancelarOrdem, cobrarNaPoint, comissao, consultarOrdem, consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, listarTerminais, pixSimulado, trocarCodigo, urlAutorizacao, type Marketplace } from "../servicos/mercadopago.js";
+import { cancelarOrdem, cobrarCartao, cobrarNaPoint, comissao, motivoRecusa, consultarOrdem, consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, listarTerminais, pixSimulado, trocarCodigo, urlAutorizacao, type Marketplace } from "../servicos/mercadopago.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { emailValido, enviarEmSegundoPlano } from "../servicos/email.js";
 
@@ -57,10 +57,10 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     (await tx.selectFrom("config_pagamento").select("point_terminal").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst())?.point_terminal ?? null;
   const tokenDa = async (tx: Tx, tenantId: string, loja: string) => (await contaDa(tx, tenantId, loja))?.token ?? null;
   /** Token da conta da loja e se ela foi conectada pelo Caixaí (aí entra a comissão). Renova o OAuth perto de vencer. */
-  const contaDa = async (tx: Tx, tenantId: string, loja: string): Promise<{ token: string; conectada: boolean; contaPagamentoId: string | null } | null> => {
+  const contaDa = async (tx: Tx, tenantId: string, loja: string): Promise<{ token: string; conectada: boolean; contaPagamentoId: string | null; publicKey: string | null } | null> => {
     const cf = await tx
       .selectFrom("config_pagamento")
-      .select(["id", "token_cifrado", "ativo", "conexao", "refresh_cifrado", "expira_em", "conta_id", "conta_pagamento_id"])
+      .select(["id", "token_cifrado", "ativo", "conexao", "refresh_cifrado", "expira_em", "conta_id", "conta_pagamento_id", "public_key"])
       .where("tenant_id", "=", tenantId)
       .where("loja_id", "=", loja)
       .where("apagado_em", "is", null)
@@ -79,7 +79,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         if (cf.conta_pagamento_id) await tx.updateTable("conta_pagamento").set(novo).where("id", "=", cf.conta_pagamento_id).execute();
       }
     }
-    return { token, conectada, contaPagamentoId: cf.conta_pagamento_id };
+    return { token, conectada, contaPagamentoId: cf.conta_pagamento_id, publicKey: cf.public_key ?? null };
   };
   /** Comissão da Rangel Tech nesta cobrança (só na conta conectada pelo Caixaí). */
   const taxaDe = (conta: { conectada: boolean } | null, valor: number) => (conta?.conectada && o?.marketplace ? comissao(o.marketplace, valor) : 0);
@@ -150,7 +150,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
   };
 
   // ---------------- contas de recebimento (várias) e a escolhida da loja ----------------
-  type DadosConta = { provedor: string; conexao: string; conta: string | null; conta_id: string | null; token_cifrado: string; refresh_cifrado: string | null; expira_em: number | null };
+  type DadosConta = { provedor: string; conexao: string; conta: string | null; conta_id: string | null; token_cifrado: string; refresh_cifrado: string | null; expira_em: number | null; public_key?: string | null };
   /** Guarda (ou atualiza, se a mesma conta já estava conectada) no catálogo da empresa. */
   async function guardarConta(tx: Tx, tenantId: string, d: DadosConta): Promise<string> {
     const todas = await tx.selectFrom("conta_pagamento").select(["id", "conta_id", "conta", "conexao"]).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).execute();
@@ -169,8 +169,8 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const ct = contaId ? await tx.selectFrom("conta_pagamento").selectAll().where("tenant_id", "=", tenantId).where("id", "=", contaId).where("apagado_em", "is", null).executeTakeFirst() : null;
     if (contaId && !ct) throw naoEncontrado("Conta");
     const dados = ct
-      ? { provedor: ct.provedor, token_cifrado: ct.token_cifrado, refresh_cifrado: ct.refresh_cifrado, expira_em: ct.expira_em, conexao: ct.conexao === "oauth" ? "oauth" : null, conta: ct.conta, conta_id: ct.conta_id, conta_pagamento_id: ct.id, ativo: 1 }
-      : { provedor: "mercadopago", token_cifrado: null, refresh_cifrado: null, expira_em: null, conexao: null, conta: null, conta_id: null, conta_pagamento_id: null, ativo: 1 };
+      ? { provedor: ct.provedor, token_cifrado: ct.token_cifrado, refresh_cifrado: ct.refresh_cifrado, expira_em: ct.expira_em, conexao: ct.conexao === "oauth" ? "oauth" : null, conta: ct.conta, conta_id: ct.conta_id, conta_pagamento_id: ct.id, public_key: ct.public_key, ativo: 1 }
+      : { provedor: "mercadopago", token_cifrado: null, refresh_cifrado: null, expira_em: null, conexao: null, conta: null, conta_id: null, conta_pagamento_id: null, public_key: null, ativo: 1 };
     const ja = await tx.selectFrom("config_pagamento").select(["id", "conta_pagamento_id"]).where("tenant_id", "=", tenantId).where("loja_id", "=", loja).executeTakeFirst();
     const ctl = a.controle();
     // a maquininha é da conta: trocou de conta, escolhe de novo
@@ -309,9 +309,12 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
   rota("GET", "/v1/pagamentos/status", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
     const loja = lojaPara(s, c.req.query("loja"));
-    const r = await a.emTenant(s.tenantId, async (tx) => ({ token: await tokenDa(tx, s.tenantId, loja), terminal: await terminalDa(tx, s.tenantId, loja) }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const ct = await contaDa(tx, s.tenantId, loja);
+      return { token: ct?.token ?? null, publicKey: ct?.publicKey ?? null, terminal: await terminalDa(tx, s.tenantId, loja) };
+    });
     // sem conta ligada o sistema só REGISTRA a forma de pagamento (a loja cobra na maquininha dela); com a conta, Pix/link/Point de verdade
-    return c.json({ modo: r.token ? "mercadopago" : "simulado", point: r.token ? !!r.terminal : false });
+    return c.json({ modo: r.token ? "mercadopago" : "simulado", point: r.token ? !!r.terminal : false, cartao: r.token && r.publicKey ? { public_key: r.publicKey } : null });
   });
 
   /** Cria a cobrança (Mercado Pago da loja, ou simulada) e o índice do aviso. Usada pela tela e pelo atendente dos canais. */
@@ -420,6 +423,51 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     }
     return { id, modo, r };
   }
+
+  /**
+   * Cartão digitado (no caixa ou nas contas a receber): o formulário do Mercado Pago gera o token do cartão no navegador;
+   * aqui só cobramos com esse token na conta escolhida da loja. Aprovado: a cobrança fica paga (e baixa as parcelas).
+   */
+  const EntradaCartao = z.object({
+    loja: z.uuid().optional(),
+    valor: centavos,
+    descricao: z.string().trim().min(2).max(200),
+    origem_tipo: z.enum(["venda", "titulo", "comanda", "os", "pedido", "avulsa"]).default("avulsa"),
+    origem_id: z.uuid().optional(),
+    cliente_id: z.uuid().optional(),
+    cartao: z.object({
+      token: z.string().min(10).max(200),
+      payment_method_id: z.string().min(2).max(40),
+      issuer_id: z.union([z.string(), z.number()]).transform(String).nullable().optional(),
+      installments: z.number().int().min(1).max(24),
+      email: z.email(),
+      documento: z.object({ tipo: z.string().max(10), numero: z.string().max(20) }).nullable().optional(),
+    }),
+  });
+  rota("POST", "/v1/cobrancas/cartao", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaCartao);
+    const loja = lojaPara(s, e.loja);
+    const conta = await a.emTenant(s.tenantId, (tx) => contaDa(tx, s.tenantId, loja));
+    if (!conta?.publicKey) throw new ErroApi(409, "sem_cartao", "Para digitar cartão, conecte uma conta Mercado Pago em Pagamentos online.");
+    const id = uuidv7();
+    const tokenCob = randomBytes(18).toString("base64url");
+    const aviso = `${o!.urlPublica.replace(/\/$/, "")}/v1/webhooks/mercadopago?c=${tokenCob}`;
+    const taxa = taxaDe(conta, e.valor);
+    const r = await cobrarCartao({ token: conta.token, valor: e.valor, descricao: e.descricao, referencia: id, aviso, cartao: e.cartao, ...(taxa ? { taxa } : {}), ...(f ? { fetch: f } : {}) }).catch(erroMp);
+    const aprovado = r.status === "approved";
+    await a.emTenant(s.tenantId, async (tx) => {
+      await tx
+        .insertInto("cobranca")
+        .values({ id, tenant_id: s.tenantId, loja_id: loja, tipo: "cartao", modo: "mercadopago", valor: e.valor, descricao: e.descricao, origem_tipo: e.origem_tipo, origem_id: e.origem_id ?? null, cliente_id: e.cliente_id ?? null, status: "pendente", provedor_id: r.id, qr_code: null, qr_base64: null, link: null, token: tokenCob, pago_em: null, usuario_id: s.usuarioId, momento: a.agora(), conta_pagamento_id: conta.contaPagamentoId, ...a.controle() })
+        .execute();
+      if (aprovado) await marcarPago(tx, s.tenantId, id, { provedorId: r.id, forma: r.forma, valor: e.valor });
+      else if (r.status === "rejected") await tx.updateTable("cobranca").set({ status: "cancelado", atualizado_em: a.agora() }).where("id", "=", id).execute();
+    });
+    await a.semTenant((tx) => tx.insertInto("cobranca_indice").values({ id: uuidv7(), token: tokenCob, tenant_id: s.tenantId, cobranca_id: id, criado_em: a.agora() }).execute());
+    // em análise (in_process): fica pendente e o aviso do Mercado Pago fecha depois
+    return c.json({ id, status: aprovado ? "pago" : r.status === "rejected" ? "recusado" : "em_analise", forma: r.forma, motivo: aprovado ? null : r.status === "rejected" ? motivoRecusa(r.detalhe) : "Pagamento em análise pelo Mercado Pago. A tela avisa quando aprovar." }, aprovado ? 201 : 200);
+  });
 
   rota("POST", "/v1/cobrancas", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
@@ -606,7 +654,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const conta = await contaMercadoPago({ token: cred.access_token, ...(f ? { fetch: f } : {}) }).catch(() => String(cred.user_id));
     await a.emTenant(st.t, async (tx) => {
       await migrarLegado(tx, st.t, st.l);
-      const contaId = await guardarConta(tx, st.t, { provedor: "mercadopago", conexao: "oauth", conta, conta_id: String(cred.user_id), token_cifrado: cifrar(o.chave, cred.access_token), refresh_cifrado: cifrar(o.chave, cred.refresh_token), expira_em: a.agora() + cred.expires_in * 1000 });
+      const contaId = await guardarConta(tx, st.t, { provedor: "mercadopago", conexao: "oauth", conta, conta_id: String(cred.user_id), token_cifrado: cifrar(o.chave, cred.access_token), refresh_cifrado: cifrar(o.chave, cred.refresh_token), expira_em: a.agora() + cred.expires_in * 1000, public_key: cred.public_key ?? null });
       // acabou de conectar: a loja passa a usar esta conta (o dono troca na lista quando quiser)
       await escolherConta(tx, st.t, st.l, contaId);
       await auditar(a, tx, { tenantId: st.t, usuarioId: st.u, tela: "config_pagamentos", acao: "conectar_mercadopago", entidade: "config_pagamento", entidadeId: st.l, depois: { conta } });

@@ -622,6 +622,7 @@ export const ESQUEMA = {
       conta_id: c.textoNulo,
       /** Conta escolhida (conta_pagamento); null = nenhuma: o sistema só registra a forma de pagamento. */
       conta_pagamento_id: c.uuidNulo,
+      public_key: c.textoNulo,
     },
     unicos: [["tenant_id", "loja_id"]],
   },
@@ -632,6 +633,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, provedor: c.texto, conexao: c.texto, conta: c.textoNulo, conta_id: c.textoNulo,
       token_cifrado: c.texto, refresh_cifrado: c.textoNulo, expira_em: c.momentoNulo,
+      /** Chave pública da conta (cartão digitado: o formulário do Mercado Pago cifra o cartão no navegador). */
+      public_key: c.textoNulo,
     },
     indices: [["tenant_id"]],
   },

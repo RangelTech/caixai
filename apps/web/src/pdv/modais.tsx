@@ -6,6 +6,7 @@ import { api } from "../api";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { CampoDinheiro, lerQuantidade, reais } from "../ui/numeros";
 import { CobrancaNaTela } from "../ui/Pix";
+import { CartaoDigitado } from "../ui/Cartao";
 import { comAdicionais } from "../food/sacola";
 import type { ProdutoCaixa } from "./carrinho";
 
@@ -318,7 +319,8 @@ export function Pagamento({
   const refValor = useRef<HTMLDivElement>(null);
   const [pixNaTela, setPixNaTela] = useState<number | null>(null);
   const [naPoint, setNaPoint] = useState<{ valor: number; forma: Forma } | null>(null);
-  const pagStatus = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
+  const [digitado, setDigitado] = useState<number | null>(null);
+  const pagStatus = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean; cartao: { public_key: string } | null }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
 
   useEffect(() => {
     setValor(falta || null);
@@ -355,6 +357,23 @@ export function Pagamento({
     if (semDinheiro + v > total) return setAviso(`Pix não pode passar do que falta (${reais(falta)}).`);
     setPixNaTela(v);
   }
+
+  if (digitado !== null && pagStatus.data?.cartao)
+    return (
+      <Modal titulo="Cartão" aoFechar={() => setDigitado(null)}>
+        <CartaoDigitado
+          publicKey={pagStatus.data.cartao.public_key}
+          pedido={{ valor: digitado, descricao: "Venda no caixa", origem_tipo: "venda" }}
+          aoVoltar={() => setDigitado(null)}
+          aoPago={(f) => {
+            const novos = [...pags, { forma: (f === "cartao_debito" ? "cartao_debito" : "cartao_credito") as Forma, valor: digitado }];
+            setPags(novos);
+            setDigitado(null);
+            if (novos.reduce((x, p) => x + p.valor, 0) >= total) aoConfirmar({ pagamentos: novos, ...(novos.some((p) => p.forma === "crediario") ? { crediario: { parcelas, primeiro_vencimento: vencimento } } : {}) });
+          }}
+        />
+      </Modal>
+    );
 
   if (naPoint)
     return (
@@ -443,6 +462,20 @@ export function Pagamento({
               }}
             >
               Cobrar na maquininha
+            </Botao>
+          )}
+          {(forma === "cartao_debito" || forma === "cartao_credito") && pago < total && pagStatus.data?.cartao && (
+            <Botao
+              variante="secundario"
+              tamanho="lg"
+              onClick={() => {
+                const v = valor ?? 0;
+                if (v <= 0) return;
+                if (semDinheiro + v > total) return setAviso(`Cartão não pode passar do que falta (${reais(falta)}).`);
+                setDigitado(v);
+              }}
+            >
+              Digitar o cartão
             </Botao>
           )}
           {/* sem conta Mercado Pago conectada, Pix só registra (a loja cobra na maquininha dela) */}
