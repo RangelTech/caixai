@@ -490,6 +490,20 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contex
         throw err;
       }
     }
+    // NF-e de pedido faturado: frete, transportadora e volumes vêm do pedido
+    if (!nfce) {
+      const ped = await tx.selectFrom("pedido").select(["mod_frete", "transportadora_id", "volumes", "peso_bruto_g", "transporte"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).executeTakeFirst();
+      if (ped) {
+        base.modFrete = (ped.mod_frete ?? (ped.transporte === "transportadora" ? 1 : ped.transporte === "entrega" ? 0 : 9)) as 0 | 1 | 2 | 9;
+        const t = ped.transportadora_id ? await tx.selectFrom("transportadora").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", ped.transportadora_id).executeTakeFirst() : undefined;
+        const doc = (t?.documento ?? "").replace(/\D/g, "");
+        base.transporte = {
+          transportadora: t ? { ...(doc.length === 14 ? { cnpj: doc } : doc.length === 11 ? { cpf: doc } : {}), nome: t.nome, ie: t.ie, endereco: t.endereco, municipio: t.municipio, uf: t.uf } : null,
+          veiculo: t?.placa && t.placa_uf ? { placa: t.placa, uf: t.placa_uf, rntc: t.rntc } : null,
+          volumes: ped.volumes || ped.peso_bruto_g ? { quantidade: ped.volumes, especie: ped.volumes ? "VOLUMES" : null, pesoBrutoG: ped.peso_bruto_g } : null,
+        };
+      }
+    }
     const totalEsperado = parteMercadoria === 1 ? v.total : itens.reduce((t, i) => t + i.total, 0);
     return { v, anterior, endereco, base, totalEsperado };
   }

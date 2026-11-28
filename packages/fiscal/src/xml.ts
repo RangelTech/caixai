@@ -109,6 +109,12 @@ export interface DadosNota {
   pagamentos: PagamentoNota[];
   /** 0 emitente, 1 destinatário, 9 sem frete. */
   modFrete?: 0 | 1 | 2 | 9;
+  /** NF-e: quem transporta, o veículo (só operação interna) e os volumes. */
+  transporte?: {
+    transportadora?: { cnpj?: string; cpf?: string; nome: string; ie?: string | null; endereco?: string | null; municipio?: string | null; uf?: string | null } | null;
+    veiculo?: { placa: string; uf: string; rntc?: string | null } | null;
+    volumes?: { quantidade?: number | null; especie?: string | null; pesoLiquidoG?: number | null; pesoBrutoG?: number | null } | null;
+  } | null;
   infCpl?: string | null;
   contingencia?: { dhCont: string; xJust: string } | null;
   referencias?: string[];
@@ -369,7 +375,28 @@ export function gerarNota(d: DadosNota) {
     ibscbsTotXml(calc.itens),
   );
 
-  const transp = grupo("transp", tag("modFrete", d.modFrete ?? 9));
+  const tr = d.modelo === 55 ? d.transporte : null;
+  const kg = (g: number | null | undefined) => (g ? (g / 1000).toFixed(3) : null);
+  const ta = tr?.transportadora;
+  const vei = tr?.veiculo && destino === "interna" ? tr.veiculo : null;
+  const vol = tr?.volumes;
+  const transp = grupo(
+    "transp",
+    tag("modFrete", d.modFrete ?? 9),
+    ta
+      ? grupo(
+          "transporta",
+          ta.cnpj ? tag("CNPJ", ta.cnpj) : ta.cpf ? tag("CPF", ta.cpf) : "",
+          tag("xNome", limpar(ta.nome, 60)),
+          tag("IE", (ta.ie ?? "").replace(/\D/g, "") || null),
+          tag("xEnder", ta.endereco ? limpar(ta.endereco, 60) : null),
+          tag("xMun", ta.municipio ? limpar(ta.municipio, 60) : null),
+          tag("UF", ta.uf ?? null),
+        )
+      : "",
+    vei ? grupo("veicTransp", tag("placa", vei.placa.replace(/[^A-Z0-9]/gi, "").toUpperCase()), tag("UF", vei.uf), tag("RNTC", vei.rntc ?? null)) : "",
+    vol && (vol.quantidade || vol.pesoBrutoG || vol.pesoLiquidoG) ? grupo("vol", tag("qVol", vol.quantidade ?? null), tag("esp", vol.especie ? limpar(vol.especie, 60) : null), tag("pesoL", kg(vol.pesoLiquidoG)), tag("pesoB", kg(vol.pesoBrutoG))) : "",
+  );
   const pag = grupo(
     "pag",
     ...d.pagamentos.map((p) =>

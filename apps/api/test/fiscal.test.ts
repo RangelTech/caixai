@@ -439,6 +439,22 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("POST", "/v1/nfse", { venda_id: soProduto })).json.erro).toBe("venda_sem_servico");
     });
 
+    it("NF-e de pedido com transportadora: modFrete, transporta e volumes no XML (sem veículo em operação interestadual)", async () => {
+      const cli = (await req("GET", "/v1/clientes?q=bar")).json[0].id;
+      const t = await req("POST", "/v1/transportadoras", { nome: "Expresso Paulista", documento: "11222333000181", ie: "110042490114", endereco: "Rua das Cargas, 50", municipio: "Sao Paulo", uf: "SP", placa: "ABC1D23", placa_uf: "SP" });
+      expect(t.status, JSON.stringify(t.json)).toBe(201);
+      const p = await req("POST", "/v1/pedidos", { cliente_id: cli, itens: [{ produto_id: refri, quantidade: 2000 }], transporte: "transportadora", transportadora_id: t.json.id, frete: 2000, volumes: 2, peso_bruto_g: 12500 });
+      expect(p.status, JSON.stringify(p.json)).toBe(201);
+      const f = await req("POST", `/v1/pedidos/${p.json.id}/faturar`, { pagamentos: [{ forma: "pix", valor: p.json.total }] });
+      expect(f.status, JSON.stringify(f.json)).toBe(201);
+      const venda = (await req("GET", `/v1/pedidos/${p.json.id}`)).json.venda_id;
+      const r = await req("POST", `/v1/vendas/${venda}/nfe`);
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      const xml = sefaz.f.recebidos.at(-1)!;
+      expect(xml).toContain("<transp><modFrete>1</modFrete><transporta><CNPJ>11222333000181</CNPJ><xNome>Expresso Paulista</xNome><IE>110042490114</IE><xEnder>Rua das Cargas, 50</xEnder><xMun>Sao Paulo</xMun><UF>SP</UF></transporta><vol><qVol>2</qVol><esp>VOLUMES</esp><pesoB>12.500</pesoB></vol></transp>");
+      expect(xml).not.toContain("<veicTransp>");
+    });
+
     it("serviço com código próprio: a NFS-e da venda usa o cTribNac do cadastro do serviço; códigos diferentes pedem notas separadas", async () => {
       const conserto = await req("POST", "/v1/produtos", { descricao: "Conserto de celular", preco: 12000, tipo: "servico", ctribnac: "140101" });
       expect(conserto.status, JSON.stringify(conserto.json)).toBe(201);

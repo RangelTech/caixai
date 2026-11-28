@@ -30,7 +30,10 @@ export function ReceberAgora({
   aoRecebido,
   textoBotao = "Recebi",
   semPoint = false,
+  formaInicial,
 }: {
+  /** Forma já combinada (ex.: o pedido foi fechado no boleto): vem marcada. */
+  formaInicial?: string | undefined;
   /** Delivery: a maquininha Point fica na loja, não vai com o entregador. */
   semPoint?: boolean;
   valor: number;
@@ -43,7 +46,7 @@ export function ReceberAgora({
   textoBotao?: string;
 }) {
   const st = useStatusPagamentos();
-  const [forma, setForma] = useState<string>("pix");
+  const [forma, setForma] = useState<string>(formaInicial ?? "pix");
   const [tela, setTela] = useState<null | "pix" | "point" | "cartao">(null);
   const mp = st.data?.modo === "mercadopago";
   const point = !semPoint && !!st.data?.point;

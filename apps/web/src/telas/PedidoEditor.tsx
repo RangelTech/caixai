@@ -410,7 +410,8 @@ export function EditorPedido({ editor, setEditor, aoSalvar }: { editor: Editor; 
       }
     >
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-8 lg:grid-cols-[minmax(0,1fr)_440px]">
-        <div className={cn("min-w-0", !verCatalogo && "hidden lg:block")}>{catalogo}</div>
+        {/* o catálogo fica parado enquanto o pedido rola */}
+        <div className={cn("min-w-0 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-8rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:pr-1", !verCatalogo && "hidden lg:block")}>{catalogo}</div>
         <div className={cn("min-w-0", verCatalogo && "hidden lg:block")}>{documento}</div>
       </div>
       {/* celular: alterna catálogo e pedido */}

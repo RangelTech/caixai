@@ -333,6 +333,7 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
                   clienteId={v.cliente?.id ?? null}
                   ocupado={executar.isPending}
                   textoBotao="Faturar"
+                  formaInicial={v.pagamento?.forma}
                   outras={[
                     {
                       forma: "boleto",
