@@ -29,6 +29,7 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   usuario_loja: { tela: "usuarios_perfis", sobe: true },
   terminal: { tela: "terminais", sobe: false },
   categoria: { tela: "produtos", sobe: true },
+  area_producao: { tela: "produtos", sobe: true },
   produto: { tela: "produtos", sobe: true },
   produto_codigo: { tela: "produtos", sobe: true },
   cliente: { tela: "clientes", sobe: true },

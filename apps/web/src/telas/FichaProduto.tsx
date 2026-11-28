@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { createPortal } from "react-dom";
 import { api, ErroApi } from "../api";
 import { gruposDe, textoLimite, type Limite } from "../food/combo";
+import { useAreas } from "../food/areas";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { Interruptor } from "../ui/busca";
 import { Explica } from "../ui/Explica";
@@ -141,6 +142,12 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
   const [codigoDigitado, setCodigoDigitado] = useState("");
   const [novaCategoria, setNovaCategoria] = useState("");
   const [novoSetor, setNovoSetor] = useState<string | null>(null);
+  const areas = useAreas();
+  const criarArea = useMutation({
+    mutationFn: (nome: string) => api<{ chave: string }>("POST", "/v1/areas-producao", { nome }),
+    onSuccess: (r) => (void qc.invalidateQueries({ queryKey: ["areas-producao"] }), mudar({ setor: r.chave }), setNovoSetor(null)),
+    onError: (x) => setErro(x instanceof ErroApi ? x.message : "Não deu para criar a área."),
+  });
   const [todasUnidades, setTodasUnidades] = useState(!UNIDADES_COMUNS.includes(inicial.unidade as never));
   const [lucro, setLucro] = useState(inicial.custo && inicial.preco ? String(margemDoPreco(inicial.custo, inicial.preco) ?? "").replace(".", ",") : "");
   const descricaoRef = useRef<HTMLInputElement>(null);
@@ -237,8 +244,6 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
 
   const m = textoMargem(e.preco, e.custo);
   const unidades = todasUnidades ? UNIDADES : UNIDADES_COMUNS;
-  const setores = ["", "cozinha", "bar"];
-  const setorFora = e.setor && !setores.includes(e.setor);
   const abaixo = e.saldo !== null && e.estoque_minimo.trim() && lerQuantidade(e.estoque_minimo) !== null && e.saldo < lerQuantidade(e.estoque_minimo)!;
 
   return createPortal(
@@ -560,26 +565,36 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
               <div className="flex flex-col gap-2">
                 <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-800">
                   Quem prepara
-                  <Explica texto='O pedido vai para a tela (e a impressora) desse setor. "Sai pronto" não passa pela produção (ex.: refrigerante em lata).' />
+                  <Explica texto='O pedido aparece na tela da produção dessa área e sai na impressora dela (ex.: o hambúrguer vai para a Cozinha). "Sai pronto" não passa pela produção (ex.: refrigerante em lata). A impressora de cada área se escolhe em Periféricos.' />
                 </span>
                 <div className="flex flex-wrap gap-2">
-                  {setores.map((st) => (
-                    <Chip key={st || "pronto"} ativo={novoSetor === null && e.setor === st} aoClicar={() => (setNovoSetor(null), mudar({ setor: st }))}>
-                      {st === "" ? "Sai pronto" : st === "cozinha" ? "Cozinha" : "Bar"}
+                  <Chip ativo={!e.setor} aoClicar={() => mudar({ setor: "" })}>
+                    Sai pronto
+                  </Chip>
+                  {(areas.data ?? []).map((ar) => (
+                    <Chip key={ar.chave} ativo={e.setor === ar.chave} aoClicar={() => mudar({ setor: ar.chave })}>
+                      {ar.nome}
                     </Chip>
                   ))}
-                  {setorFora && novoSetor === null && (
-                    <Chip ativo aoClicar={() => setNovoSetor(e.setor)}>
+                  {e.setor && !(areas.data ?? []).some((ar) => ar.chave === e.setor) && (
+                    <Chip ativo aoClicar={() => undefined}>
                       <span className="capitalize">{e.setor}</span>
                     </Chip>
                   )}
-                  <Chip ativo={novoSetor !== null} aoClicar={() => setNovoSetor(setorFora ? e.setor : "")}>
-                    Outro
-                  </Chip>
                 </div>
-                {novoSetor !== null && (
-                  <Campo rotulo="Nome do setor" placeholder="Ex.: confeitaria" value={novoSetor} onChange={(x) => (setNovoSetor(x.target.value), mudar({ setor: x.target.value.trim().toLowerCase() }))} />
-                )}
+                <div className="flex gap-2">
+                  <input
+                    value={novoSetor ?? ""}
+                    onChange={(x) => setNovoSetor(x.target.value)}
+                    onKeyDown={(x) => x.key === "Enter" && (novoSetor ?? "").trim().length >= 2 && (x.preventDefault(), criarArea.mutate((novoSetor ?? "").trim()))}
+                    placeholder="Nova área (ex.: Cozinha 2, Confeitaria)"
+                    aria-label="Nova área de produção"
+                    className="h-11 min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3.5 text-[15px] focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+                  />
+                  <Botao variante="secundario" disabled={(novoSetor ?? "").trim().length < 2} carregando={criarArea.isPending} onClick={() => criarArea.mutate((novoSetor ?? "").trim())}>
+                    <Plus className="size-4" aria-hidden /> Criar
+                  </Botao>
+                </div>
               </div>
             </Bloco>
 

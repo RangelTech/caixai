@@ -507,6 +507,79 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
   });
 
   // ================= produção (cozinha, bar) =================
+  // ---------------- áreas de produção ----------------
+  /** Chave da área: o que fica no produto e na impressora ("Cozinha 1" -> "cozinha 1"). */
+  const chaveArea = (nome: string) => nome.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 30);
+
+  /** Áreas cadastradas + as que já estão em uso em produto ou impressora (de antes do cadastro existir). */
+  rota("GET", "/v1/areas-producao", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const cad = await tx.selectFrom("area_producao").select(["id", "nome", "chave", "ordem"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").orderBy("nome").execute();
+      const usadas = [
+        ...(await tx.selectFrom("produto").select("setor").distinct().where("tenant_id", "=", s.tenantId).where("setor", "is not", null).where("apagado_em", "is", null).execute()).map((x) => x.setor!),
+        ...(await tx.selectFrom("impressora").select("setor").distinct().where("tenant_id", "=", s.tenantId).where("setor", "is not", null).where("apagado_em", "is", null).execute()).map((x) => x.setor!),
+      ];
+      const extras = [...new Set(usadas.map(chaveArea))].filter((k) => k && !cad.some((x) => x.chave === k)).map((k) => ({ id: null as string | null, nome: k.charAt(0).toUpperCase() + k.slice(1), chave: k, ordem: 999 }));
+      return [...cad.map((x) => ({ ...x, id: x.id as string | null })), ...extras];
+    });
+    return c.json(r);
+  });
+
+  rota("POST", "/v1/areas-producao", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ nome: z.string().trim().min(2).max(30) }));
+    const chave = chaveArea(e.nome);
+    let id = uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ja = await tx.selectFrom("area_producao").select(["id", "apagado_em"]).where("tenant_id", "=", s.tenantId).where("chave", "=", chave).executeTakeFirst();
+      if (ja && !ja.apagado_em) throw new ErroApi(409, "area_existe", "Já existe uma área com esse nome.");
+      const n = Number((await tx.selectFrom("area_producao").select((eb) => eb.fn.countAll().as("n")).where("tenant_id", "=", s.tenantId).executeTakeFirst())?.n ?? 0);
+      if (ja) {
+        id = ja.id;
+        await tx.updateTable("area_producao").set({ nome: e.nome, ativo: 1, apagado_em: null, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+      }
+      else await tx.insertInto("area_producao").values({ id, tenant_id: s.tenantId, nome: e.nome, chave, ordem: n + 1, ativo: 1, ...a.controle() }).execute();
+    });
+    return c.json({ id, chave }, 201);
+  });
+
+  /** Renomear leva junto os produtos e as impressoras da área. */
+  rota("PATCH", "/v1/areas-producao/:id", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ nome: z.string().trim().min(2).max(30).optional(), ordem: z.number().int().min(0).max(9999).optional() }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ar = await tx.selectFrom("area_producao").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!ar) throw naoEncontrado("Área");
+      const ctl = a.controle();
+      const nova = e.nome ? chaveArea(e.nome) : ar.chave;
+      if (nova !== ar.chave) {
+        const dup = await tx.selectFrom("area_producao").select("id").where("tenant_id", "=", s.tenantId).where("chave", "=", nova).where("apagado_em", "is", null).executeTakeFirst();
+        if (dup) throw new ErroApi(409, "area_existe", "Já existe uma área com esse nome.");
+        await tx.updateTable("produto").set({ setor: nova, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("setor", "=", ar.chave).execute();
+        await tx.updateTable("impressora").set({ setor: nova, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("setor", "=", ar.chave).execute();
+      }
+      await tx.updateTable("area_producao").set({ ...(e.nome ? { nome: e.nome, chave: nova } : {}), ...(e.ordem !== undefined ? { ordem: e.ordem } : {}), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+    });
+    return c.json({ id });
+  });
+
+  /** Apagar a área: os produtos dela passam a "sai pronto" e a impressora volta a ser do caixa. */
+  rota("DELETE", "/v1/areas-producao/:id", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ar = await tx.selectFrom("area_producao").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!ar) throw naoEncontrado("Área");
+      const ctl = a.controle();
+      await tx.updateTable("produto").set({ setor: null, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("setor", "=", ar.chave).execute();
+      await tx.updateTable("impressora").set({ setor: null, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("setor", "=", ar.chave).execute();
+      await tx.updateTable("area_producao").set({ apagado_em: a.agora(), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+    });
+    return c.body(null, 204);
+  });
+
   rota("GET", "/v1/producao", { tela: "cozinha" }, async (c) => {
     const s = c.get("sessao");
     const loja = lojaDe(s, c.req.query("loja"), "cozinha");

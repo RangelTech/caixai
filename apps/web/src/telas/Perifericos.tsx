@@ -6,6 +6,7 @@ import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
 import { Interruptor, Linha, Seletor, Vazio } from "../ui/busca";
 import { PainelLateral } from "../ui/painel";
+import { nomeArea, useAreas } from "../food/areas";
 
 interface ImpressoraApi {
   id: string;
@@ -105,6 +106,7 @@ export function Perifericos() {
     staleTime: 30_000,
   });
   const [edicao, setEdicao] = useState<Rascunho | null>(null);
+  const areas = useAreas();
   const [balanca, setBalanca] = useState<RascunhoBalanca | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
@@ -423,13 +425,19 @@ export function Perifericos() {
             />
             <Escolhas
               rotulo="Para que serve"
-              opcoes={["Cupom do caixa", "cozinha", "bar", ...(edicao.setor && !["cozinha", "bar"].includes(edicao.setor) ? [edicao.setor] : [])]}
-              valor={edicao.setor || "Cupom do caixa"}
-              aoEscolher={(v) => setEdicao({ ...edicao, setor: v === "Cupom do caixa" ? "" : v, ...(v !== "Cupom do caixa" ? { padrao: false, abre_gaveta: false } : {}) })}
+              opcoes={["Cupom do caixa", ...(areas.data ?? []).map((ar) => ar.nome), ...(edicao.setor && !(areas.data ?? []).some((ar) => ar.chave === edicao.setor) ? [edicao.setor] : [])]}
+              valor={edicao.setor ? nomeArea(areas.data, edicao.setor) : "Cupom do caixa"}
+              aoEscolher={(v) => {
+                const chave = v === "Cupom do caixa" ? "" : ((areas.data ?? []).find((ar) => ar.nome === v)?.chave ?? v.toLowerCase());
+                setEdicao({ ...edicao, setor: chave, ...(chave ? { padrao: false, abre_gaveta: false } : {}) });
+              }}
               vazio=""
             />
-            {edicao.setor && <p className="-mt-3 text-sm text-zinc-500">Os pedidos do setor {edicao.setor} saem aqui sozinhos enquanto a tela da Cozinha estiver aberta no Caixaí instalado.</p>}
-            <Campo rotulo="Outro setor (opcional)" placeholder="sobremesas" value={["cozinha", "bar"].includes(edicao.setor) ? "" : edicao.setor} onChange={(e) => setEdicao({ ...edicao, setor: e.target.value.toLowerCase(), padrao: false })} />
+            {edicao.setor ? (
+              <p className="-mt-3 text-sm text-zinc-500">Os pedidos da área {nomeArea(areas.data, edicao.setor)} saem aqui sozinhos enquanto a tela de Produção estiver aberta no Caixaí instalado.</p>
+            ) : (
+              <p className="-mt-3 text-sm text-zinc-500">As áreas (Cozinha, Bar, Cozinha 2...) se cadastram na tela de Produção, botão Áreas, ou na ficha do produto.</p>
+            )}
             <Interruptor
               rotulo="Abrir a gaveta"
               ajuda="A gaveta ligada à impressora abre nas vendas em dinheiro."

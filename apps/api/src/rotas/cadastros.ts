@@ -120,7 +120,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     codigos: z.array(z.string().max(30)).max(20).default([]),
     ativo: z.boolean().default(true),
     /** Food: setor que prepara (cozinha, bar...); vazio = sai pronto. */
-    setor: z.string().trim().max(30).nullable().default(null),
+    setor: z.string().trim().toLowerCase().max(30).nullable().default(null),
     /** Food: aparece no cardápio/totem/delivery. */
     no_cardapio: z.boolean().default(true),
     marca: z.string().trim().max(60).nullable().default(null),

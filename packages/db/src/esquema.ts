@@ -455,6 +455,13 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "loja_id"]],
   },
+  area_producao: {
+    // áreas de produção (cozinha, bar, cozinha 1, confeitaria...): o produto vai para a área; a tela e a impressora da área mostram
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, chave: c.texto, ordem: { tipo: "inteiro", padrao: 0 }, ativo: c.sim },
+    unicos: [["tenant_id", "chave"]],
+  },
   impressora: {
     porTenant: true,
     controle: true,
