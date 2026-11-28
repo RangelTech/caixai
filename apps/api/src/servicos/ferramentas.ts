@@ -56,6 +56,39 @@ export const FERRAMENTAS_LEITURA: FerramentaModelo[] = [
       parameters: obj({ status: { type: "string", enum: ["autorizada", "pendente", "rejeitada", "cancelada"] } }),
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "buscar_ncm",
+      description: "Procura na tabela OFICIAL de NCM da Receita (Siscomex, vigente) pelo nome do produto ou pelo começo do código. Use sempre que perguntarem o NCM de um produto: nunca invente um NCM.",
+      parameters: obj({ termo: { type: "string", description: "Nome do produto (ex.: biscoito recheado) ou começo do código (ex.: 1905)" } }, ["termo"]),
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "tributacao_do_ncm",
+      description:
+        "Para um NCM de 8 números: descrição oficial, CEST previsto no Convênio ICMS 142/18 (substituição tributária) e se a LC 214/2025 dá redução do IBS/CBS (anexo, % e cClassTrib oficial). Use para dizer como tributar um produto na reforma.",
+      parameters: obj({ ncm: { type: "string", description: "NCM com 8 números (pontos são ignorados)" } }, ["ncm"]),
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "consultar_cclasstrib",
+      description: "Tabela oficial de cClassTrib do IBS/CBS (Portal NF-e): procura por código (ex.: 200034) ou por palavra (ex.: alimentos, medicamentos) e devolve o CST, o % de redução e se vale na NFC-e.",
+      parameters: obj({ termo: { type: "string" } }, ["termo"]),
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "conferir_tributacao_produto",
+      description: "Confere o cadastro fiscal de um produto da loja (NCM, CEST, modelo tributário em uso) contra as tabelas oficiais e aponta o que falta ou o que a reforma sugere.",
+      parameters: obj({ termo: { type: "string", description: "Nome ou código do produto" } }, ["termo"]),
+    },
+  },
 ];
 
 /** Chamada interna à API (GET) com o token do usuário. */
@@ -124,6 +157,54 @@ export async function executarFerramenta(nome: string, argumentosJson: string, c
       caminho = `/v1/notas${s("status") ? `?status=${encodeURIComponent(s("status"))}` : ""}`;
       resumo = s("status") ? `notas fiscais ${s("status")}s` : "notas fiscais";
       break;
+    case "buscar_ncm":
+      caminho = `/v1/fiscal/ncm?q=${encodeURIComponent(s("termo"))}`;
+      resumo = `tabela de NCM: "${s("termo")}"`;
+      break;
+    case "consultar_cclasstrib":
+      caminho = `/v1/fiscal/cclasstrib?q=${encodeURIComponent(s("termo"))}`;
+      resumo = `tabela cClassTrib: "${s("termo")}"`;
+      break;
+    case "tributacao_do_ncm": {
+      const ncm = s("ncm").replace(/\D/g, "");
+      if (ncm.length !== 8) return { resumo: "NCM inválido", conteudo: JSON.stringify({ erro: "O NCM tem 8 números." }) };
+      const [n, cest, reforma] = await Promise.all([chamar(`/v1/fiscal/ncm/${ncm}`), chamar(`/v1/fiscal/cest?ncm=${ncm}`), chamar(`/v1/fiscal/reforma?ncm=${ncm}`)]);
+      return {
+        resumo: `tributação do NCM ${ncm.slice(0, 4)}.${ncm.slice(4, 6)}.${ncm.slice(6)}`,
+        conteudo: JSON.stringify({
+          observacao: "Fontes oficiais: NCM do Siscomex, CEST do Convênio ICMS 142/18, reforma pela LC 214/2025 e tabela cClassTrib do Portal NF-e. Redução de anexo é SUGESTÃO: o texto do item diz a condição.",
+          ncm: n.status === 404 ? { erro: "Esse NCM não existe na tabela vigente." } : enxugar(n.json),
+          cest: enxugar(cest.json),
+          reforma: enxugar(reforma.json),
+          sem_reducao_vale: "Sem anexo: tributação integral (CST 000, cClassTrib 000001).",
+        }),
+      };
+    }
+    case "conferir_tributacao_produto": {
+      const ps = await chamar(`/v1/produtos?limite=3&q=${encodeURIComponent(s("termo"))}`);
+      const lista = Array.isArray(ps.json) ? (ps.json as { id: string; descricao: string }[]) : [];
+      if (ps.status >= 400 || !lista.length) return { resumo: `produto "${s("termo")}" (não achei)`, conteudo: JSON.stringify({ erro: "Produto não encontrado." }) };
+      const p = (await chamar(`/v1/produtos/${lista[0]!.id}`)).json as { descricao: string; ncm: string | null; cest: string | null; modelo_tributario_id: string | null; tipo: string };
+      const modelos = ((await chamar("/v1/fiscal/modelos")).json ?? []) as { id: string; nome: string; padrao: boolean; perfil: Record<string, unknown> }[];
+      const modelo = modelos.find((m) => m.id === p.modelo_tributario_id) ?? modelos.find((m) => m.padrao) ?? null;
+      const ncm = (p.ncm ?? "").replace(/\D/g, "");
+      const [cest, reforma, oficial] = ncm.length === 8 ? await Promise.all([chamar(`/v1/fiscal/cest?ncm=${ncm}`), chamar(`/v1/fiscal/reforma?ncm=${ncm}`), chamar(`/v1/fiscal/ncm/${ncm}`)]) : [null, null, null];
+      const problemas = [
+        ...(p.tipo === "servico" ? [] : ncm.length !== 8 ? ["sem NCM: a nota não sai"] : oficial?.status === 404 ? ["NCM não existe na tabela vigente"] : []),
+        ...(!modelo ? ["sem modelo tributário (nem padrão)"] : []),
+      ];
+      return {
+        resumo: `cadastro fiscal de "${p.descricao}"`,
+        conteudo: JSON.stringify({
+          produto: { descricao: p.descricao, ncm: p.ncm, cest: p.cest, tipo: p.tipo },
+          modelo_em_uso: modelo ? { nome: modelo.nome, perfil: modelo.perfil, eh_o_padrao: !p.modelo_tributario_id } : null,
+          problemas,
+          cest_previsto: cest ? enxugar(cest.json) : null,
+          reforma_sugerida: reforma ? enxugar(reforma.json) : null,
+          como_corrigir: "Na ficha do produto (Produtos > o produto > Nota fiscal) dá para escolher o NCM pela tabela, tocar no CEST sugerido e em 'Usar essa tributação' da reforma.",
+        }),
+      };
+    }
     default:
       return { resumo: "ferramenta desconhecida", conteudo: JSON.stringify({ erro: `Ferramenta ${nome} não existe.` }) };
   }
