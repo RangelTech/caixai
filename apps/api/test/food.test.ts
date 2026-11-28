@@ -171,7 +171,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("POST", `/v1/mesas/${ms[5].id}/itens`, { itens: [{ produto_id: chopp, adicionais: [xb.adicionais[0]!.id] }] })).json.erro).toBe("adicional_indisponivel");
       // tirar da lista desliga
       await req("PUT", `/v1/produtos/${burger}/adicionais`, { adicionais: [{ id: xb.adicionais[1]!.id, nome: "Queijo extra", preco: 350 }] });
-      expect((await req("GET", `/v1/produtos/${burger}/adicionais`)).json).toEqual([{ id: xb.adicionais[1]!.id, nome: "Queijo extra", preco: 350, grupo: null }]);
+      expect((await req("GET", `/v1/produtos/${burger}/adicionais`)).json).toEqual([{ id: xb.adicionais[1]!.id, nome: "Queijo extra", preco: 350, grupo: null, grupo_min: null, grupo_max: null }]);
     });
 
     it("combo: escolha obrigatória de uma opção por grupo (bebida), extras opcionais somam", async () => {
@@ -189,7 +189,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       const ms = (await req("GET", "/v1/mesas")).json;
       const lancar = (adicionais: string[]) => req("POST", `/v1/mesas/${ms[1].id}/itens`, { itens: [{ produto_id: combo, adicionais }] });
       expect((await lancar([])).json.erro).toBe("escolha_obrigatoria");
-      expect((await lancar([id("Coca"), id("Suco natural")])).json.erro).toBe("escolha_obrigatoria");
+      expect((await lancar([id("Coca"), id("Suco natural")])).json.erro).toBe("escolha_demais");
       const ok = (await lancar([id("Suco natural"), id("Bacon")])).json;
       expect(ok.itens.at(-1)).toMatchObject({ descricao: "Combo Burguer + Suco natural, Bacon", total: 3900 + 300 + 400 });
     });

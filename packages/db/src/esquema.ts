@@ -126,7 +126,8 @@ export const ESQUEMA = {
     porTenant: true,
     controle: true,
     // grupo com escolha obrigatória (ex.: "Bebida" do combo): o cliente escolhe exatamente uma opção do grupo
-    colunas: { id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, nome: c.texto, preco: c.inteiro, ordem: { tipo: "inteiro", padrao: 0 }, ativo: c.sim, grupo: c.textoNulo },
+    // grupo_min/grupo_max: limites do grupo (iguais em todos os adicionais do grupo); null = "escolha exatamente 1"; max 0 = sem limite
+    colunas: { id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, nome: c.texto, preco: c.inteiro, ordem: { tipo: "inteiro", padrao: 0 }, ativo: c.sim, grupo: c.textoNulo, grupo_min: c.inteiroNulo, grupo_max: c.inteiroNulo },
     indices: [["tenant_id", "produto_id"]],
   },
   produto_codigo: {

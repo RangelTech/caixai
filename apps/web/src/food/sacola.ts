@@ -7,7 +7,7 @@ export interface ProdutoCardapio {
   unidade: string;
   por_peso: boolean;
   /** Extras pagos (bacon, queijo...). */
-  adicionais?: { id: string; nome: string; preco: number; grupo?: string | null }[];
+  adicionais?: { id: string; nome: string; preco: number; grupo?: string | null; grupo_min?: number | null; grupo_max?: number | null }[];
 }
 
 export interface GrupoCardapio {

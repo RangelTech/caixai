@@ -1,3 +1,4 @@
+import { alternarEscolha, faltando, gruposDe, textoLimite } from "../food/combo";
 import { FORMAS, NOME_FORMA, type Forma } from "@caixai/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -610,15 +611,10 @@ export function FecharCaixa({ aoFechar, aoFechado }: { aoFechar: () => void; aoF
 export function AdicionaisCaixa({ produto, aoConfirmar, aoFechar }: { produto: ProdutoCaixa; aoConfirmar: (extras: string[]) => void; aoFechar: () => void }) {
   const todos = produto.adicionais ?? [];
   const [sel, setSel] = useState<string[]>([]);
-  const grupos = [...new Set(todos.filter((a) => a.grupo).map((a) => a.grupo!))];
-  const faltam = grupos.filter((g) => !todos.some((a) => a.grupo === g && sel.includes(a.id)));
+  const faltam = faltando(todos, sel);
+  const limites = new Map(gruposDe(todos).map((g) => [g.nome, textoLimite(g.limite)]));
   const final = comAdicionais(produto, sel);
-  const alternar = (id: string) => {
-    const a = todos.find((x) => x.id === id);
-    if (!a) return;
-    if (a.grupo) setSel([...sel.filter((x) => todos.find((y) => y.id === x)?.grupo !== a.grupo), id]);
-    else setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
-  };
+  const alternar = (id: string) => setSel(alternarEscolha(todos, sel, id));
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       const n = Number(e.key);
@@ -641,7 +637,7 @@ export function AdicionaisCaixa({ produto, aoConfirmar, aoFechar }: { produto: P
             <span>
               <span className={cn("mr-3 text-xs", sel.includes(a.id) ? "text-zinc-300" : "text-zinc-400")}>{i + 1}</span>
               {a.nome}
-              {a.grupo && <span className={cn("ml-2 text-xs", sel.includes(a.id) ? "text-zinc-300" : "text-zinc-500")}>{a.grupo}</span>}
+              {a.grupo && <span className={cn("ml-2 text-xs", sel.includes(a.id) ? "text-zinc-300" : "text-zinc-500")}>{a.grupo} · {limites.get(a.grupo)}</span>}
             </span>
             <span className="tabular-nums">{a.preco ? `+ ${reais(a.preco)}` : "incluso"}</span>
           </button>

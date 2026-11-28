@@ -8,7 +8,7 @@ export interface ProdutoCaixa {
   unidade: string;
   por_peso: boolean;
   preco: number;
-  adicionais?: { id: string; nome: string; preco: number; grupo?: string | null }[];
+  adicionais?: { id: string; nome: string; preco: number; grupo?: string | null; grupo_min?: number | null; grupo_max?: number | null }[];
 }
 
 export interface ItemCarrinho {

@@ -5,6 +5,7 @@ import { useState, type KeyboardEvent } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
 import { Explica } from "../ui/Explica";
+import { gruposDe, textoLimite, type Limite } from "../food/combo";
 import { CaixaBusca, Interruptor, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -382,44 +383,84 @@ export function Produtos() {
   );
 }
 
-/** Adicionais do produto no cardápio (bacon, queijo...): nome e preço extra; a lista inteira é salva de uma vez. */
+/** Monte o produto no jeito do iFood: grupos de escolha (com mínimo e máximo) e extras livres; a lista inteira é salva de uma vez. */
 function AdicionaisProduto({ produtoId }: { produtoId: string }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["adicionais", produtoId], queryFn: () => api<{ id: string; nome: string; preco: number; grupo: string | null }[]>("GET", `/v1/produtos/${produtoId}/adicionais`) });
+  type Item = { id: string; nome: string; preco: number; grupo: string | null; grupo_min: number | null; grupo_max: number | null };
+  const q = useQuery({ queryKey: ["adicionais", produtoId], queryFn: () => api<Item[]>("GET", `/v1/produtos/${produtoId}/adicionais`) });
   const [lista, setLista] = useState<{ id?: string; nome: string; preco: number | null; grupo: string }[] | null>(null);
+  const [limites, setLimites] = useState<Record<string, Limite> | null>(null);
   const atual = lista ?? (q.data ?? []).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco as number | null, grupo: x.grupo ?? "" }));
+  const doServidor = Object.fromEntries(gruposDe(q.data ?? []).map((g) => [g.nome, g.limite]));
+  const nomesGrupos = [...new Set(atual.map((x) => x.grupo.trim()).filter(Boolean))];
+  const limiteDe = (g: string): Limite => limites?.[g] ?? doServidor[g] ?? { minimo: 1, maximo: 1 };
+  const mudarLimite = (g: string, l: Limite) => setLimites({ ...(limites ?? doServidor), [g]: l });
+  const sujo = lista !== null || limites !== null;
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const salvar = useMutation({
-    mutationFn: () => api("PUT", `/v1/produtos/${produtoId}/adicionais`, { adicionais: atual.filter((x) => x.nome.trim()).map((x) => ({ ...(x.id ? { id: x.id } : {}), nome: x.nome.trim(), preco: x.preco ?? 0, grupo: x.grupo.trim() || null })) }),
-    onSuccess: () => (setLista(null), setMsg({ tipo: "ok", texto: "Adicionais salvos. Já aparecem no cardápio, no garçom e no totem." }), void qc.invalidateQueries({ queryKey: ["adicionais", produtoId] })),
+    mutationFn: () =>
+      api("PUT", `/v1/produtos/${produtoId}/adicionais`, {
+        adicionais: atual.filter((x) => x.nome.trim()).map((x) => ({ ...(x.id ? { id: x.id } : {}), nome: x.nome.trim(), preco: x.preco ?? 0, grupo: x.grupo.trim() || null })),
+        grupos: nomesGrupos.map((g) => ({ nome: g, ...limiteDe(g) })),
+      }),
+    onSuccess: () => (setLista(null), setLimites(null), setMsg({ tipo: "ok", texto: "Salvo. Já aparece no cardápio, no garçom, no totem, no delivery e no caixa." }), void qc.invalidateQueries({ queryKey: ["adicionais", produtoId] })),
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível salvar." }),
   });
+  const chip = (ativo: boolean, texto: string, aoClicar: () => void) => (
+    <button key={texto} type="button" aria-pressed={ativo} onClick={aoClicar} className={cn("h-10 min-w-10 rounded-xl border px-3 text-sm font-medium transition-colors", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}>
+      {texto}
+    </button>
+  );
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-4">
       <div>
-        <div className="font-medium">Adicionais no cardápio</div>
-        <div className="text-sm text-zinc-500">Extras que o cliente escolhe ao pedir (ex.: bacon + R$ 4,00). Para combo, dê o mesmo Grupo às opções (ex.: "Bebida"): o cliente escolhe uma.</div>
+        <div className="flex items-center gap-1.5 font-medium">
+          Montar o produto (adicionais e combo)
+          <Explica texto={'Como no iFood. Dê o mesmo "Grupo" às opções que o cliente escolhe juntas (ex.: Bebida: Coca, Suco; Molhos: Ketchup, Maionese). Em cada grupo você diz o mínimo e o máximo. Sem grupo = extra livre (ex.: Bacon + R$ 4,00).'} pergunta="Como montar um combo com bebida e acompanhamentos no Caixaí?" />
+        </div>
+        <div className="text-sm text-zinc-500">O preço de cada opção soma no preço do produto. Opção sem preço aparece como "incluso".</div>
       </div>
       {atual.map((x, i) => (
-        <div key={i} className="grid grid-cols-[1fr_110px_120px_auto] items-end gap-2">
-          <Campo rotulo={i === 0 ? "Adicional" : ""} aria-label={`Adicional ${i + 1}`} value={x.nome} onChange={(e) => setLista(atual.map((y, n) => (n === i ? { ...y, nome: e.target.value } : y)))} />
-          <CampoDinheiro rotulo={i === 0 ? "Preço" : ""} valor={x.preco} aoMudar={(v) => setLista(atual.map((y, n) => (n === i ? { ...y, preco: v } : y)))} />
-          <Campo rotulo={i === 0 ? "Grupo (combo)" : ""} aria-label={`Grupo ${i + 1}`} placeholder="—" value={x.grupo} onChange={(e) => setLista(atual.map((y, n) => (n === i ? { ...y, grupo: e.target.value } : y)))} />
-          <button type="button" aria-label={`Tirar ${x.nome}`} className="mb-3 text-zinc-400 hover:text-red-600" onClick={() => setLista(atual.filter((_, n) => n !== i))}>
+        <div key={i} className="grid grid-cols-[1fr_110px_130px_auto] items-end gap-2">
+          <Campo rotulo={i === 0 ? "Opção" : ""} aria-label={`Opção ${i + 1}`} value={x.nome} onChange={(e) => setLista(atual.map((y, n) => (n === i ? { ...y, nome: e.target.value } : y)))} />
+          <CampoDinheiro rotulo={i === 0 ? "Preço extra" : ""} valor={x.preco} aoMudar={(v) => setLista(atual.map((y, n) => (n === i ? { ...y, preco: v } : y)))} />
+          <Campo rotulo={i === 0 ? "Grupo" : ""} aria-label={`Grupo ${i + 1}`} placeholder="extra livre" value={x.grupo} onChange={(e) => setLista(atual.map((y, n) => (n === i ? { ...y, grupo: e.target.value } : y)))} />
+          <button type="button" aria-label={`Tirar ${x.nome}`} className="mb-1 flex size-11 items-center justify-center rounded-xl text-zinc-400 hover:bg-zinc-100 hover:text-red-600" onClick={() => setLista(atual.filter((_, n) => n !== i))}>
             <X className="size-5" aria-hidden />
           </button>
         </div>
       ))}
-      <div className="flex gap-2">
-        <Botao variante="secundario" onClick={() => setLista([...atual, { nome: "", preco: null, grupo: "" }])}>
-          <Plus className="size-4" aria-hidden /> Adicional
+      <Botao variante="secundario" onClick={() => setLista([...atual, { nome: "", preco: null, grupo: nomesGrupos.at(-1) ?? "" }])}>
+        <Plus className="size-4" aria-hidden /> Opção
+      </Botao>
+      {nomesGrupos.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl bg-zinc-50 p-3">
+          <div className="text-sm font-semibold">Regras de cada grupo</div>
+          {nomesGrupos.map((g) => {
+            const l = limiteDe(g);
+            return (
+              <div key={g} className="flex flex-col gap-2">
+                <div className="text-sm">
+                  <span className="font-medium">{g}</span> <span className="text-zinc-500">· o cliente vê: {textoLimite(l)}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-16 text-xs text-zinc-500">Mínimo</span>
+                  {[0, 1, 2, 3].map((n) => chip(l.minimo === n, n === 0 ? "Opcional" : String(n), () => mudarLimite(g, { minimo: n, maximo: l.maximo !== 0 && l.maximo < n ? n : l.maximo })))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-16 text-xs text-zinc-500">Máximo</span>
+                  {[1, 2, 3, 4, 5, 0].map((n) => chip(l.maximo === n, n === 0 ? "Sem limite" : String(n), () => mudarLimite(g, { minimo: n !== 0 && l.minimo > n ? n : l.minimo, maximo: n })))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {sujo && (
+        <Botao carregando={salvar.isPending} onClick={() => (setMsg(null), salvar.mutate())}>
+          Salvar montagem
         </Botao>
-        {lista && (
-          <Botao carregando={salvar.isPending} onClick={() => (setMsg(null), salvar.mutate())}>
-            Salvar adicionais
-          </Botao>
-        )}
-      </div>
+      )}
       {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
     </div>
   );

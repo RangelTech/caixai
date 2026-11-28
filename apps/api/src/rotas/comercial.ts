@@ -45,7 +45,7 @@ async function precificar(tx: Tx, tenantId: string, itens: (z.infer<typeof Itens
   const ids = [...new Set(itens.map((i) => i.produto_id))];
   const ps = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque"]).where("tenant_id", "=", tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
   const porId = new Map(ps.map((p) => [p.id, p as Produto]));
-  const adics = await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo"]).where("tenant_id", "=", tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
+  const adics = await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo", "grupo_min", "grupo_max"]).where("tenant_id", "=", tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
   const entrada = itens.map((i, n) => {
     const p0 = porId.get(i.produto_id);
     if (!p0) throw new ErroApi(422, "produto_inexistente", `Produto do item ${n + 1} não encontrado ou inativo.`);

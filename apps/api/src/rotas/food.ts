@@ -48,11 +48,11 @@ export async function cardapio(tx: Tx, tenantId: string) {
     .where("codigo", "not in", [CODIGO_TAXA, "TAXA-ENTREGA"])
     .orderBy("descricao")
     .execute();
-  const adics = prods.length ? await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo"]).where("tenant_id", "=", tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").orderBy("nome").execute() : [];
+  const adics = prods.length ? await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo", "grupo_min", "grupo_max"]).where("tenant_id", "=", tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").orderBy("nome").execute() : [];
   const grupos = cats.map((c) => ({ id: c.id, nome: c.nome, produtos: prods.filter((p) => p.categoria_id === c.id) })).filter((g) => g.produtos.length);
   const sem = prods.filter((p) => !p.categoria_id || !cats.some((c) => c.id === p.categoria_id));
   if (sem.length) grupos.push({ id: "outros", nome: "Outros", produtos: sem });
-  return grupos.map((g) => ({ ...g, produtos: g.produtos.map((p) => ({ id: p.id, descricao: p.descricao, preco: p.preco, unidade: p.unidade, por_peso: p.por_peso === 1, adicionais: adics.filter((x) => x.produto_id === p.id).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco, grupo: x.grupo })) })) }));
+  return grupos.map((g) => ({ ...g, produtos: g.produtos.map((p) => ({ id: p.id, descricao: p.descricao, preco: p.preco, unidade: p.unidade, por_peso: p.por_peso === 1, adicionais: adics.filter((x) => x.produto_id === p.id).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco, grupo: x.grupo, grupo_min: x.grupo_min, grupo_max: x.grupo_max })) })) }));
 }
 
 /** Comanda aberta (ou pedindo conta) da mesa, com os itens e o total. */
@@ -109,7 +109,7 @@ async function lancar(
   const ids = [...new Set(o.itens.map((i) => i.produto_id))];
   const prods = await tx.selectFrom("produto").select(["id", "descricao", "unidade", "preco", "setor", "ativo", "por_peso"]).where("tenant_id", "=", o.tenantId).where("id", "in", ids).where("apagado_em", "is", null).execute();
   const lancados: string[] = [];
-  const adics = await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo"]).where("tenant_id", "=", o.tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
+  const adics = await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo", "grupo_min", "grupo_max"]).where("tenant_id", "=", o.tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
   for (const it of o.itens) {
     const p0 = prods.find((x) => x.id === it.produto_id);
     if (!p0 || p0.ativo !== 1) throw new ErroApi(422, "produto_indisponivel", "Um dos itens não está mais disponível. Atualize o cardápio.");
@@ -135,7 +135,7 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
   rota("GET", "/v1/produtos/:id/adicionais", { tela: "produtos" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("adicional").select(["id", "nome", "preco", "grupo"]).where("tenant_id", "=", s.tenantId).where("produto_id", "=", id).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").execute());
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("adicional").select(["id", "nome", "preco", "grupo", "grupo_min", "grupo_max"]).where("tenant_id", "=", s.tenantId).where("produto_id", "=", id).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").execute());
     return c.json(r);
   });
 
@@ -143,7 +143,19 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
   rota("PUT", "/v1/produtos/:id/adicionais", { tela: "produtos" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ adicionais: z.array(z.object({ id: z.uuid().optional(), nome: z.string().trim().min(1).max(40), preco: z.number().int().min(0).max(1_000_000), grupo: z.string().trim().max(30).nullable().optional() })).max(30) }));
+    const e = await corpo(
+      c,
+      z.object({
+        adicionais: z.array(z.object({ id: z.uuid().optional(), nome: z.string().trim().min(1).max(40), preco: z.number().int().min(0).max(1_000_000), grupo: z.string().trim().max(30).nullable().optional() })).max(40),
+        // limites por grupo (ex.: Bebida: mínimo 1, máximo 1; Molhos: mínimo 0, máximo 3); sem limite = escolha exatamente 1
+        grupos: z.array(z.object({ nome: z.string().trim().min(1).max(30), minimo: z.number().int().min(0).max(20), maximo: z.number().int().min(0).max(20) })).max(10).default([]),
+      }),
+    );
+    for (const g of e.grupos) if (g.maximo > 0 && g.minimo > g.maximo) throw new ErroApi(422, "limite_invalido", `Em ${g.nome}, o mínimo não pode passar do máximo.`);
+    const limite = (grupo: string | null | undefined) => {
+      const g = grupo ? e.grupos.find((x) => x.nome.toLowerCase() === grupo.toLowerCase()) : undefined;
+      return { grupo_min: g ? g.minimo : null, grupo_max: g ? g.maximo : null };
+    };
     await a.emTenant(s.tenantId, async (tx) => {
       const p = await tx.selectFrom("produto").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!p) throw naoEncontrado("Produto");
@@ -152,8 +164,8 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
       for (const [ordem, ad] of e.adicionais.entries()) {
         if (ad.id && atuais.some((x) => x.id === ad.id)) {
           ficam.add(ad.id);
-          await tx.updateTable("adicional").set({ nome: ad.nome, preco: ad.preco, ordem, ativo: 1, grupo: ad.grupo || null, atualizado_em: a.agora() }).where("id", "=", ad.id).execute();
-        } else await tx.insertInto("adicional").values({ id: uuidv7(), tenant_id: s.tenantId, produto_id: id, nome: ad.nome, preco: ad.preco, ordem, ativo: 1, grupo: ad.grupo || null, ...a.controle() }).execute();
+          await tx.updateTable("adicional").set({ nome: ad.nome, preco: ad.preco, ordem, ativo: 1, grupo: ad.grupo || null, ...limite(ad.grupo), atualizado_em: a.agora() }).where("id", "=", ad.id).execute();
+        } else await tx.insertInto("adicional").values({ id: uuidv7(), tenant_id: s.tenantId, produto_id: id, nome: ad.nome, preco: ad.preco, ordem, ativo: 1, grupo: ad.grupo || null, ...limite(ad.grupo), ...a.controle() }).execute();
       }
       const sai = atuais.filter((x) => !ficam.has(x.id)).map((x) => x.id);
       if (sai.length) await tx.updateTable("adicional").set({ ativo: 0, atualizado_em: a.agora() }).where("id", "in", sai).execute();

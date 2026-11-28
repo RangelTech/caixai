@@ -27,7 +27,7 @@ describe("combo e adicionais na frente de caixa", () => {
     expect(lido.adicionais.map((x: { nome: string }) => x.nome)).toEqual(["Pão de queijo", "Bolo", "Leite vegetal"]);
     const id = (n: string) => lido.adicionais.find((x: { nome: string }) => x.nome === n).id;
     const venda = (itens: unknown[], valor: number) => req("POST", "/v1/vendas", { id: uuidv7(), itens, pagamentos: [{ forma: "dinheiro", valor }] });
-    expect((await venda([{ produto_id: combo.id, quantidade: 1000, adicionais: [id("Pão de queijo"), id("Bolo")] }], 5000)).json.erro).toBe("escolha_obrigatoria");
+    expect((await venda([{ produto_id: combo.id, quantidade: 1000, adicionais: [id("Pão de queijo"), id("Bolo")] }], 5000)).json.erro).toBe("escolha_demais");
     const ok = await venda([{ produto_id: combo.id, quantidade: 2000, adicionais: [id("Bolo"), id("Leite vegetal")] }], 2700);
     expect(ok.status, JSON.stringify(ok.json)).toBe(201);
     const det = (await req("GET", `/v1/vendas/${ok.json.id}`)).json;

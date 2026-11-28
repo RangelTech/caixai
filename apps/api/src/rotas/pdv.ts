@@ -121,7 +121,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
       return doBalanca ? { produto: doBalanca, etiqueta: "preco" in etiqueta ? { preco: etiqueta.preco } : { peso: etiqueta.peso } } : null;
     });
     if (!r) throw new ErroApi(404, "produto_nao_encontrado", "Produto não encontrado.");
-    const adicionais = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("adicional").select(["id", "nome", "preco", "grupo"]).where("tenant_id", "=", s.tenantId).where("produto_id", "=", r.produto.id).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").execute());
+    const adicionais = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("adicional").select(["id", "nome", "preco", "grupo", "grupo_min", "grupo_max"]).where("tenant_id", "=", s.tenantId).where("produto_id", "=", r.produto.id).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").execute());
     return c.json({ ...r.produto, por_peso: r.produto.por_peso === 1, controla_estoque: r.produto.controla_estoque === 1, etiqueta: r.etiqueta, codigo_lido: codigo, adicionais });
   });
 
@@ -281,7 +281,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
       const ids = [...new Set(e.itens.map((i) => i.produto_id))];
       const produtos = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque", "tipo"]).where("tenant_id", "=", s.tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();
       const porId = new Map(produtos.map((p) => [p.id, p]));
-      const adics = e.itens.some((i) => i.adicionais?.length) ? await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo"]).where("tenant_id", "=", s.tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute() : [];
+      const adics = e.itens.some((i) => i.adicionais?.length) ? await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo", "grupo_min", "grupo_max"]).where("tenant_id", "=", s.tenantId).where("produto_id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute() : [];
 
       // preço vem do cadastro (ou da etiqueta da balança), nunca do caixa
       const entrada: (ItemEntrada & { produto: (typeof produtos)[number] })[] = e.itens.map((i, n) => {

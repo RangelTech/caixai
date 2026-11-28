@@ -1,3 +1,4 @@
+import { alternarEscolha, faltando, gruposDe, textoLimite } from "./combo";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BellRing, Check, ChevronLeft, Minus, Plus, Receipt, Search, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -42,11 +43,10 @@ function EscolherAdicionais({ produto, aoConfirmar, aoFechar }: { produto: Produ
   const [sel, setSel] = useState<string[]>([]);
   const final = comAdicionais(produto, sel);
   const todos = produto.adicionais ?? [];
-  const grupos = [...new Set(todos.filter((a) => a.grupo).map((a) => a.grupo!))];
+  const grupos = gruposDe(todos);
   const extras = todos.filter((a) => !a.grupo);
-  const faltam = grupos.filter((g) => !todos.some((a) => a.grupo === g && sel.includes(a.id)));
-  // no grupo (ex.: Bebida do combo) a escolha é uma só: tocar troca a opção
-  const escolherNoGrupo = (g: string, id: string) => setSel([...sel.filter((x) => todos.find((a) => a.id === x)?.grupo !== g), id]);
+  const faltam = faltando(todos, sel);
+  const tocar = (id: string) => setSel(alternarEscolha(todos, sel, id));
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-900/40 sm:items-center" onClick={aoFechar}>
       <div role="dialog" aria-label={`Adicionais de ${produto.descricao}`} className="max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
@@ -54,19 +54,21 @@ function EscolherAdicionais({ produto, aoConfirmar, aoFechar }: { produto: Produ
         <div className="mb-4 text-sm text-zinc-500">{grupos.length ? "Escolha as opções do seu pedido." : "Quer acrescentar alguma coisa?"}</div>
         <div className="flex max-h-[55dvh] flex-col gap-2 overflow-y-auto">
           {grupos.map((g) => (
-            <div key={g} className="flex flex-col gap-2" role="radiogroup" aria-label={g}>
-              <div className="mt-1 text-sm font-semibold text-zinc-700">
-                {g} <span className="font-normal text-zinc-500">· escolha 1</span>
+            <div key={g.nome} className="flex flex-col gap-2" role={g.limite.maximo === 1 ? "radiogroup" : "group"} aria-label={g.nome}>
+              <div className="mt-1 flex items-center justify-between text-sm font-semibold text-zinc-700">
+                <span>
+                  {g.nome} <span className="font-normal text-zinc-500">· {textoLimite(g.limite)}</span>
+                </span>
+                {g.limite.minimo > 0 && <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">Obrigatório</span>}
               </div>
-              {todos
-                .filter((a) => a.grupo === g)
+              {g.opcoes
                 .map((a) => (
                   <button
                     key={a.id}
                     type="button"
-                    role="radio"
+                    role={g.limite.maximo === 1 ? "radio" : "checkbox"}
                     aria-checked={sel.includes(a.id)}
-                    onClick={() => escolherNoGrupo(g, a.id)}
+                    onClick={() => tocar(a.id)}
                     className={cn("flex h-14 items-center justify-between rounded-2xl border-2 px-4 text-[16px] font-medium", sel.includes(a.id) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white")}
                   >
                     <span>{a.nome}</span>
@@ -81,7 +83,7 @@ function EscolherAdicionais({ produto, aoConfirmar, aoFechar }: { produto: Produ
               key={a.id}
               type="button"
               aria-pressed={sel.includes(a.id)}
-              onClick={() => setSel(sel.includes(a.id) ? sel.filter((x) => x !== a.id) : [...sel, a.id])}
+              onClick={() => tocar(a.id)}
               className={cn("flex h-14 items-center justify-between rounded-2xl border-2 px-4 text-[16px] font-medium", sel.includes(a.id) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white")}
             >
               <span>{a.nome}</span>
