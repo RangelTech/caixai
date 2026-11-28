@@ -1,3 +1,4 @@
+import { Landing } from "./telas/Landing";
 import { AcompanharEntrega, CardapioDelivery, Delivery } from "./food/Delivery";
 import { Canais, Conversas } from "./telas/Canais";
 import { Pagamentos } from "./telas/Pagamentos";
@@ -117,6 +118,8 @@ function Raiz() {
   if (instalado && !local.data?.ativado) return <AtivarComputador aoAtivar={() => void local.refetch()} />;
   if (!tem || eu.isError) {
     if (caminho === "/criar-empresa" && !instalado) return <CriarEmpresa aoCriar={() => setTem(true)} />;
+    // na nuvem, quem chega sem login no endereço principal vê a página de venda; "Entrar" leva ao login
+    if (!instalado && (caminho === "/" || caminho === "")) return <Landing />;
     return <Entrar podeCriarEmpresa={!instalado} aoEntrar={() => setTem(true)} />;
   }
   if (!ctx) return null;

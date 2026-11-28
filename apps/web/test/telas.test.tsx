@@ -59,7 +59,8 @@ describe("modo instalado", () => {
       String(url).includes("/local/status") ? new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } }) : resposta(401, { erro: "nao_autenticado", mensagem: "Entre." }),
     );
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Entrar" })).toBeInTheDocument();
+    // na nuvem, sem login, a raiz mostra a página de venda (não a ativação do computador)
+    expect(await screen.findByRole("heading", { name: /O sistema da sua loja/ })).toBeInTheDocument();
     expect(screen.queryByText("Ativar este computador")).toBeNull();
   });
 });
