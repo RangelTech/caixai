@@ -291,6 +291,23 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   );
 
   // ---------------- perfis ----------------
+  /**
+   * Ninguém dá o que não tem: quem não é dono só cria/edita perfil e vincula pessoas com telas que ele mesmo usa,
+   * e só mexe em quem tem no máximo o acesso dele. O dono só o próprio dono altera.
+   */
+  const exigirSubconjunto = (s: Sessao, telas: Iterable<string>, oQue: string) => {
+    if (s.acesso.dono) return;
+    const minhas = telasDoUsuario(s.acesso);
+    const faltam = [...new Set(telas)].filter((t) => !minhas.has(t as Tela));
+    if (faltam.length) throw new ErroApi(403, "acima_do_seu_acesso", `${oQue} teria acesso que você não tem (${faltam.map((t) => TELAS[t as Tela]?.nome ?? t).join(", ")}). Peça ao dono.`);
+  };
+  const telasDosPerfis = async (tx: Tx, tenantId: string, perfis: string[]) =>
+    perfis.length ? (await tx.selectFrom("perfil_tela").select("tela").where("tenant_id", "=", tenantId).where("perfil_id", "in", perfis).where("apagado_em", "is", null).execute()).map((x) => x.tela) : [];
+  const exigirLojas = (s: Sessao, lojas: string[]) => {
+    if (s.acesso.dono) return;
+    if (lojas.some((l) => !s.acesso.lojas.includes(l))) throw new ErroApi(403, "loja_sem_acesso", "Você só pode dar acesso às lojas em que trabalha.");
+  };
+
   const EntradaPerfil = z.object({ nome: z.string().trim().max(60), telas: z.array(z.string()) });
 
   rota("GET", "/v1/perfis", { tela: "usuarios_perfis" }, async (c) => {
@@ -319,6 +336,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const e = await corpo(c, EntradaPerfil);
     const problemas = validarPerfil(e.nome, e.telas);
     if (problemas.length) throw new ErroApi(422, "perfil_invalido", problemas.map((p) => p.mensagem).join(" "), problemas);
+    exigirSubconjunto(s, e.telas, "Esse perfil");
     const id = uuidv7();
     await a.emTenant(s.tenantId, async (tx) => {
       const existe = await tx.selectFrom("perfil").select("id").where("tenant_id", "=", s.tenantId).where("nome", "=", e.nome).where("apagado_em", "is", null).executeTakeFirst();
@@ -336,7 +354,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const e = await corpo(c, EntradaPerfil);
     const problemas = validarPerfil(e.nome, e.telas);
     if (problemas.length) throw new ErroApi(422, "perfil_invalido", problemas.map((p) => p.mensagem).join(" "), problemas);
+    exigirSubconjunto(s, e.telas, "Esse perfil");
     await a.emTenant(s.tenantId, async (tx) => {
+      exigirSubconjunto(s, await telasDosPerfis(tx, s.tenantId, [id]), "Esse perfil hoje");
       const p = await tx.selectFrom("perfil").select(["id", "padrao", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!p) throw naoEncontrado("Perfil");
       if (p.padrao === 1) throw new ErroApi(409, "perfil_padrao", "Perfis prontos não mudam. Copie e edite a cópia.");
@@ -394,7 +414,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     if (problema) throw new ErroApi(422, "senha_fraca", problema);
     const senhaHash = await hashSenha(e.senha);
     const id = uuidv7();
+    exigirLojas(s, e.lojas);
     await a.emTenant(s.tenantId, async (tx) => {
+      exigirSubconjunto(s, await telasDosPerfis(tx, s.tenantId, e.perfis), "Essa pessoa");
       const existe = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", s.tenantId).where("email", "=", e.email).executeTakeFirst();
       if (existe) throw new ErroApi(409, "email_existe", "Já existe um usuário com esse e-mail nesta empresa.");
       await tx
@@ -415,6 +437,13 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     await a.emTenant(s.tenantId, async (tx) => {
       const u = await tx.selectFrom("usuario").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!u) throw naoEncontrado("Usuário");
+      if (u.dono === 1 && !s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono altera os dados do dono.");
+      if (!s.acesso.dono) {
+        const dela = await carregarAcesso(tx, s.tenantId, id);
+        exigirSubconjunto(s, dela ? [...telasDoUsuario({ ...dela, ativo: true })] : [], "Essa pessoa");
+        if (e.perfis) exigirSubconjunto(s, await telasDosPerfis(tx, s.tenantId, e.perfis), "Essa pessoa");
+        if (e.lojas) exigirLojas(s, e.lojas);
+      }
       if (u.dono === 1 && e.ativo === false) throw new ErroApi(409, "dono_ativo", "O dono da empresa não pode ser desativado.");
       if (id === s.usuarioId && e.ativo === false) throw new ErroApi(409, "auto_desativar", "Você não pode desativar a si mesmo.");
       const mudancas: Record<string, unknown> = {};

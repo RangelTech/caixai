@@ -371,7 +371,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     if (ch.nome === "anotar_pedido") {
       const itens = (Array.isArray(args.itens) ? args.itens : [])
         .map((i) => i as { produto_id?: unknown; quantidade?: unknown })
-        .filter((i) => typeof i.produto_id === "string" && typeof i.quantidade === "number" && i.quantidade > 0)
+        .filter((i) => typeof i.produto_id === "string" && typeof i.quantidade === "number" && i.quantidade > 0 && i.quantidade <= 999)
         .map((i) => ({ produto_id: String(i.produto_id), quantidade: Math.round(Number(i.quantidade) * 1000) }));
       if (!itens.length || itens.length > 30) return { resumo: "pedido sem itens", conteudo: "Faltam os itens do pedido." };
       const entrega = args.entrega === true;

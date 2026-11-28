@@ -181,7 +181,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
     });
   });
 
-  rota("PUT", "/v1/fiscal/config", { tela: "notas" }, async (c) => {
+  rota("PUT", "/v1/fiscal/config", { tela: "config_fiscal" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
     const e = await corpo(
@@ -270,7 +270,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
     return c.json({ ok: true });
   });
 
-  rota("POST", "/v1/fiscal/certificado", { tela: "notas" }, async (c) => {
+  rota("POST", "/v1/fiscal/certificado", { tela: "config_fiscal" }, async (c) => {
     const s = c.get("sessao");
     const fs = exigirFiscal();
     const e = await corpo(c, z.object({ loja: z.uuid().optional(), pfx_base64: z.string().min(100).max(200_000), senha: z.string().min(1).max(200) }));

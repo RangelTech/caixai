@@ -521,6 +521,8 @@ function opcoesTpRegime(regime: string) {
 
 export function ConfigFiscal() {
   const { eu } = useSessao();
+  /** Só quem tem a tela "Configuração fiscal" altera (certificado, CSC, séries, ambiente); os outros só veem. */
+  const podeAlterar = eu.usuario.dono || eu.telas.includes("config_fiscal");
   const qc = useQueryClient();
   const cfg = useQuery({ queryKey: ["fiscal-config"], queryFn: () => api<Config>("GET", "/v1/fiscal/config") });
   const [f, setF] = useState<Record<string, string>>({});
@@ -616,6 +618,11 @@ export function ConfigFiscal() {
     <>
       <Titulo titulo="Notas fiscais" descricao="Dados da loja para emitir NFC-e direto na SEFAZ." />
       <Abas abas={ABAS} atual="/notas/config" />
+      {!podeAlterar && (
+        <div className="mb-6">
+          <Aviso tipo="info">Você vê a configuração, mas quem altera é o dono ou quem tem a tela Configuração fiscal.</Aviso>
+        </div>
+      )}
       {cfg.isError && <Aviso>{cfg.error instanceof ErroApi ? cfg.error.message : "Falha ao carregar."}</Aviso>}
       {msg && (
         <div className="mb-6">
@@ -710,7 +717,7 @@ export function ConfigFiscal() {
             {campo("csc_id", "ID do CSC", { inputMode: "numeric" })}
             {campo("csc", "CSC (código da NFC-e)", { type: "password", autoComplete: "off", placeholder: c?.tem_csc ? "já cadastrado — deixe em branco para manter" : "gerado no portal da SEFAZ" })}
           </div>
-          <Botao tamanho="lg" carregando={salvar.isPending} onClick={() => (setMsg(null), salvar.mutate())}>
+          <Botao tamanho="lg" disabled={!podeAlterar} carregando={salvar.isPending} onClick={() => (setMsg(null), salvar.mutate())}>
             Salvar dados fiscais
           </Botao>
         </Cartao>
@@ -747,7 +754,7 @@ export function ConfigFiscal() {
               {arquivo ? arquivo.name : "Escolher arquivo .pfx"}
             </label>
             <Campo rotulo="Senha do certificado" type="password" autoComplete="off" value={senhaCert} onChange={(e) => setSenhaCert(e.target.value)} />
-            <Botao tamanho="lg" variante="secundario" disabled={!arquivo || !senhaCert} carregando={enviarCert.isPending} onClick={() => (setMsg(null), enviarCert.mutate())}>
+            <Botao tamanho="lg" variante="secundario" disabled={!podeAlterar || !arquivo || !senhaCert} carregando={enviarCert.isPending} onClick={() => (setMsg(null), enviarCert.mutate())}>
               Instalar certificado
             </Botao>
             <p className="text-sm text-zinc-500">O arquivo e a senha ficam cifrados no servidor e só são usados para assinar as notas.</p>
