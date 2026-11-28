@@ -65,6 +65,31 @@ export function ddlTabela(nome: NomeTabela, d: Dialeto): string[] {
   return sql;
 }
 
+/**
+ * Visão só-leitura para o painel da Rangel Tech (painel.rangeltech.net, papel `painel_leitura`): uma linha por empresa, no formato
+ * que o painel lê dos outros produtos (id, email, criado e ativo_ate em segundos, plano). Sem senha, sem dado de venda.
+ * O e-mail é o do primeiro login da empresa (o dono). Assinatura ativa vale até a última renovação + o período.
+ */
+export function ddlPainel(): string[] {
+  return [
+    `CREATE SCHEMA IF NOT EXISTS painel`,
+    `CREATE OR REPLACE VIEW painel.usuarios AS
+SELECT t.id::text AS id,
+  (SELECT li.email FROM login_indice li WHERE li.tenant_id = t.id ORDER BY li.criado_em LIMIT 1) AS email,
+  t.nome AS empresa,
+  (t.criado_em / 1000)::bigint AS criado,
+  coalesce(t.plano, 'teste') AS plano,
+  coalesce((SELECT max(a.atualizado_em / 1000 + CASE WHEN a.periodo = 'anual' THEN 366 ELSE 32 END * 86400)
+            FROM assinatura a WHERE a.tenant_id = t.id AND a.status = 'ativa'), 0)::bigint AS ativo_ate
+FROM tenant t WHERE t.apagado_em IS NULL`,
+    `DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'painel_leitura') THEN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO painel_leitura', current_database());
+  GRANT USAGE ON SCHEMA painel TO painel_leitura;
+  GRANT SELECT ON painel.usuarios TO painel_leitura;
+END IF; END $$`,
+  ];
+}
+
 /** DDL completo e idempotente (pode rodar várias vezes). */
 export function gerarDdl(d: Dialeto): string[] {
   const sql: string[] = [];
@@ -75,6 +100,7 @@ export function gerarDdl(d: Dialeto): string[] {
   if (d === "postgres") {
     // tenant não tem RLS (a API só o lê por id); a policy acima cobre o resto.
     sql.push(`GRANT SELECT ON "tenant" TO ${PAPEL_APP}`);
+    sql.push(...ddlPainel());
   }
   return sql;
 }
