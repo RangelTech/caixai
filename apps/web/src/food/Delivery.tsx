@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike, Check, ChefHat, ChevronLeft, Copy, CreditCard, Link2, MapPin, Plus, QrCode, ShoppingBag, Trash2 } from "lucide-react";
 import { CartaoDigitado } from "../ui/Cartao";
 import { ReceberAgora } from "../ui/ReceberAgora";
+import { NovoDeliveryTela, RotasDelivery, TaxaPorDistancia } from "./DeliveryOperador";
+import { buscarCep } from "../telas/Pessoas";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Titulo, cn } from "../ui/base";
@@ -370,6 +372,7 @@ function Configurar({ entregadores }: { entregadores: Entregador[] }) {
   });
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      <TaxaPorDistancia />
       <LinkCardapio />
       <Cartao className="flex flex-col gap-4 p-6">
         <p className="font-semibold">Entregadores</p>
@@ -427,7 +430,7 @@ function Configurar({ entregadores }: { entregadores: Entregador[] }) {
 export function Delivery() {
   const entregadores = useQuery({ queryKey: ["entregadores"], queryFn: () => api<Entregador[]>("GET", "/v1/entregadores") });
   const qc = useQueryClient();
-  const [aba, setAba] = useState<"quadro" | "acerto" | "configurar">("quadro");
+  const [aba, setAba] = useState<"quadro" | "rotas" | "acerto" | "configurar">("quadro");
   const [novo, setNovo] = useState(false);
   const [criado, setCriado] = useState<{ numero: number; token: string; taxa_conhecida: boolean } | null>(null);
   return (
@@ -441,12 +444,13 @@ export function Delivery() {
           </Botao>
         }
       />
-      <div className="mb-6 flex gap-2" role="tablist">
+      <div className="mb-6 flex flex-wrap gap-2" role="tablist">
         {(
           [
             ["quadro", "Quadro"],
+            ["rotas", "Entregadores e rotas"],
             ["acerto", "Acerto do dia"],
-            ["configurar", "Entregadores e bairros"],
+            ["configurar", "Configurar"],
           ] as const
         ).map(([v, n]) => (
           <button key={v} role="tab" aria-selected={aba === v} onClick={() => setAba(v)} className={cn("h-11 rounded-xl px-4 text-[15px] font-medium", aba === v ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100")}>
@@ -462,10 +466,11 @@ export function Delivery() {
         </div>
       )}
       {aba === "quadro" && <Quadro entregadores={entregadores.data ?? []} />}
+      {aba === "rotas" && <RotasDelivery entregadores={entregadores.data ?? []} />}
       {aba === "acerto" && <Acerto />}
       {aba === "configurar" && <Configurar entregadores={entregadores.data ?? []} />}
       {novo && (
-        <NovoDelivery
+        <NovoDeliveryTela
           aoFechar={() => setNovo(false)}
           aoCriar={(r) => (setNovo(false), setCriado(r), void qc.invalidateQueries({ queryKey: ["delivery"] }))}
         />
@@ -609,6 +614,7 @@ function LinkCardapio() {
 
 interface CardapioPublico {
   pagamento_online?: boolean;
+  taxa_por?: "bairro" | "distancia";
   loja: string;
   telefone: string | null;
   cardapio: GrupoCardapio[];
@@ -631,7 +637,34 @@ export function CardapioDelivery({ token }: { token: string }) {
   }, [online]);
   const [troco, setTroco] = useState<number | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const taxa = q.data?.bairros.find((b) => b.bairro === bairro)?.taxa ?? 0;
+  // taxa por distância: o CEP completa a rua e mede da loja até a casa
+  const porDistancia = q.data?.taxa_por === "distancia";
+  const [cep, setCep] = useState("");
+  const [cidade, setCidade] = useState("");
+  const [uf, setUf] = useState("");
+  const [cot, setCot] = useState<{ km: number | null; taxa: number | null; fora_area: boolean; achou: boolean } | null>(null);
+  const cepD = cep.replace(/\D/g, "");
+  useEffect(() => {
+    if (!porDistancia || cepD.length !== 8) return setCot(null);
+    let vivo = true;
+    void api<{ km: number | null; taxa: number | null; fora_area: boolean; achou: boolean }>("POST", `/v1/publico/delivery/${token}/cotar`, { cep: cepD, ...(endereco.trim().length > 5 ? { endereco: endereco.trim() } : {}), ...(cidade ? { cidade } : {}), ...(uf ? { uf } : {}) })
+      .then((r) => vivo && setCot(r))
+      .catch(() => vivo && setCot(null));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cepD, porDistancia, token]);
+  const aoCep = async (v: string) => {
+    setCep(v);
+    const r = await buscarCep(v);
+    if (!r) return;
+    if (r.logradouro) setEndereco((x) => x || `${r.logradouro}, `);
+    if (r.bairro) setBairro(r.bairro);
+    if (r.municipio) setCidade(r.municipio);
+    if (r.uf) setUf(r.uf);
+  };
+  const taxa = porDistancia ? (cot?.taxa ?? 0) : (q.data?.bairros.find((b) => b.bairro === bairro)?.taxa ?? 0);
   const pedir = useMutation({
     mutationFn: () =>
       api<{ acompanhar: string }>("POST", `/v1/publico/delivery/${token}/pedido`, {
@@ -639,6 +672,9 @@ export function CardapioDelivery({ token }: { token: string }) {
         telefone: telefone.trim(),
         endereco: endereco.trim(),
         bairro,
+        ...(cepD.length === 8 ? { cep: cepD } : {}),
+        ...(cidade ? { cidade } : {}),
+        ...(uf ? { uf } : {}),
         itens: itensParaApi(sacola),
         forma_prevista: forma,
         ...(forma === "dinheiro" && troco ? { troco_para: troco } : {}),
@@ -658,7 +694,9 @@ export function CardapioDelivery({ token }: { token: string }) {
     if (nome.trim().length < 2) return setErro("Diga o seu nome.");
     if (telefone.replace(/\D/g, "").length < 10) return setErro("Informe o telefone com DDD.");
     if (endereco.trim().length < 5) return setErro("Informe o endereço da entrega.");
-    if (!bairro) return setErro("Escolha o bairro.");
+    if (porDistancia && cepD.length !== 8) return setErro("Informe o CEP para calcular a entrega.");
+    if (porDistancia && cot?.fora_area) return setErro(`Fica a ${cot.km} km: fora da nossa área de entrega.`);
+    if (!bairro?.trim()) return setErro(porDistancia ? "Informe o bairro." : "Escolha o bairro.");
     pedir.mutate();
   }
   return (
@@ -681,12 +719,24 @@ export function CardapioDelivery({ token }: { token: string }) {
           <div className="flex flex-col gap-5">
             <Campo rotulo="Seu nome" value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="name" />
             <Campo rotulo="Telefone (WhatsApp)" inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} autoComplete="tel" placeholder="(62) 9 9999-0000" />
+            {porDistancia && <Campo rotulo="CEP" inputMode="numeric" autoComplete="postal-code" value={cep} onChange={(e) => void aoCep(e.target.value)} placeholder="00000-000" />}
             <Campo rotulo="Endereço" value={endereco} onChange={(e) => setEndereco(e.target.value)} autoComplete="street-address" placeholder="Rua, número, complemento" />
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium text-zinc-700">Bairro</span>
-              <Chips opcoes={d.bairros.map((b) => [b.bairro, `${b.bairro} · ${reais(b.taxa)}`] as [string, string])} valor={bairro} aoEscolher={setBairro} />
-              {d.bairros.length === 0 && <p className="text-sm text-zinc-500">A loja ainda não cadastrou os bairros atendidos.</p>}
-            </div>
+            {porDistancia ? (
+              <>
+                <Campo rotulo="Bairro" value={bairro ?? ""} onChange={(e) => setBairro(e.target.value)} />
+                {cot?.achou && (
+                  <p className={cn("rounded-xl px-4 py-3 text-sm", cot.fora_area ? "bg-red-50 text-red-800" : "bg-white text-zinc-700")}>
+                    {cot.fora_area ? `Fica a ${cot.km} km: fora da nossa área de entrega.` : `Entrega: ${cot.km} km · ${reais(cot.taxa ?? 0)}`}
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-zinc-700">Bairro</span>
+                <Chips opcoes={d.bairros.map((b) => [b.bairro, `${b.bairro} · ${reais(b.taxa)}`] as [string, string])} valor={bairro} aoEscolher={setBairro} />
+                {d.bairros.length === 0 && <p className="text-sm text-zinc-500">A loja ainda não cadastrou os bairros atendidos.</p>}
+              </div>
+            )}
             <div className="flex flex-col gap-2">
               <span className="text-sm font-medium text-zinc-700">Pagamento</span>
               <Chips

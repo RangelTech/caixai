@@ -564,6 +564,17 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, telefone: c.textoNulo, comissao_tipo: c.texto, comissao_valor: c.inteiro, ativo: c.sim },
     indices: [["tenant_id", "loja_id"]],
   },
+  delivery_config: {
+    // taxa de entrega: por bairro (bairro_taxa) ou por distância (faixas em km a partir da loja)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, modo: c.texto, faixas_json: c.textoNulo,
+      /** onde a loja fica (graus x 1.000.000) e o endereço usado para achar */
+      lat_e6: c.inteiroNulo, lng_e6: c.inteiroNulo, endereco_origem: c.textoNulo,
+    },
+    unicos: [["tenant_id", "loja_id"]],
+  },
   bairro_taxa: {
     porTenant: true,
     controle: true,
@@ -575,6 +586,8 @@ export const ESQUEMA = {
     porTenant: true,
     controle: true,
     colunas: {
+      /** CEP e distância calculada (metros, em linha reta) quando a taxa é por distância */
+      cep: c.textoNulo, metros: c.inteiroNulo,
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, pedido_id: c.uuid, nome: c.textoNulo, telefone: c.textoNulo, bairro: c.textoNulo,
       forma_prevista: c.textoNulo, troco_para: c.inteiroNulo, entregador_id: c.uuidNulo, status: c.texto, token: c.texto,
       saiu_em: c.momentoNulo, entregue_em: c.momentoNulo, momento: c.momento,

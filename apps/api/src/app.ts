@@ -35,6 +35,7 @@ import type { OpcoesRoteador } from "./servicos/roteador.js";
 import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
 import { registrarReceber } from "./rotas/receber.js";
+import { geocodificadorPadrao } from "./servicos/geo.js";
 export type { Guarda, PerifericosLocais, Sessao } from "./contexto.js";
 
 export interface RotaRegistrada {
@@ -84,6 +85,8 @@ export interface OpcoesApp {
   roteador?: OpcoesRoteador & { chaveCofre: Uint8Array };
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
   permiteCadastro: boolean;
+  /** Taxa de entrega por distância: acha o endereço (padrão: OpenStreetMap + BrasilAPI). */
+  geo?: import("./servicos/geo.js").Geocodificador;
   duracaoSessaoMs?: number;
   duracaoTerminalMs?: number;
 }
@@ -720,7 +723,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id
   registrarReceber(ctx);
   const comercial = registrarComercial(ctx);
-  registrarDelivery(ctx, comercial);
+  registrarDelivery(ctx, comercial, o.geo ?? geocodificadorPadrao());
   registrarInicio(ctx);
   registrarFood(ctx);
   registrarOs(ctx);

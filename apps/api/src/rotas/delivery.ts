@@ -11,6 +11,7 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { cardapio } from "./food.js";
+import { distanciaMetros, FATOR_RUA, taxaPorDistancia, type Geocodificador } from "../servicos/geo.js";
 
 const FORMAS_ENTREGA = ["dinheiro", "pix", "cartao_debito", "cartao_credito", "pago", "online"] as const;
 
@@ -44,7 +45,7 @@ export interface DependenciasDelivery {
   historico: (tx: Tx, tenantId: string, pedidoId: string, de: string | null, para: string, usuarioId: string) => Promise<void>;
 }
 
-export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: DependenciasDelivery) {
+export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: DependenciasDelivery, geo: Geocodificador) {
   const lojaDe = (s: Sessao, pedida: string | undefined) => {
     const l = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
     if (!l) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
@@ -126,7 +127,104 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
     return c.json(await a.emTenant(s.tenantId, (tx) => cardapio(tx, s.tenantId)));
   });
 
+  // ---------------- taxa por distância ----------------
+  const Faixas = z.array(z.object({ ate_km: z.number().min(0.1).max(200), taxa: z.number().int().min(0).max(100_000) })).max(20);
+  async function configDe(tenantId: string, l: string) {
+    const c = await a.emTenant(tenantId, (tx) => tx.selectFrom("delivery_config").selectAll().where("tenant_id", "=", tenantId).where("loja_id", "=", l).where("apagado_em", "is", null).executeTakeFirst());
+    return {
+      modo: (c?.modo ?? "bairro") as "bairro" | "distancia",
+      faixas: c?.faixas_json ? (JSON.parse(c.faixas_json) as { ate_km: number; taxa: number }[]) : [],
+      loja: c?.lat_e6 != null && c.lng_e6 != null ? { lat: c.lat_e6 / 1e6, lng: c.lng_e6 / 1e6 } : null,
+      origem: c?.endereco_origem ?? null,
+    };
+  }
+
+  /** Quanto custa entregar neste endereço (modo distância). fora_area = além da última faixa. */
+  async function cotar(tenantId: string, l: string, q: { cep?: string | null | undefined; endereco?: string | null | undefined; cidade?: string | null | undefined; uf?: string | null | undefined }) {
+    const cf = await configDe(tenantId, l);
+    if (cf.modo !== "distancia" || !cf.loja || !cf.faixas.length) return { modo: cf.modo, metros: null, km: null, taxa: null, fora_area: false, achou: false };
+    const p = await geo({ cep: q.cep ?? null, endereco: q.endereco ?? null, cidade: q.cidade ?? null, uf: q.uf ?? null });
+    if (!p) return { modo: cf.modo, metros: null, km: null, taxa: null, fora_area: false, achou: false };
+    const metros = distanciaMetros(cf.loja, p);
+    const taxa = taxaPorDistancia(metros, cf.faixas);
+    return { modo: cf.modo, metros, km: Math.round((metros * FATOR_RUA) / 100) / 10, taxa, fora_area: taxa === null, achou: true };
+  }
+
+  rota("GET", "/v1/delivery/config", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    return c.json(await configDe(s.tenantId, lojaDe(s, c.req.query("loja"))));
+  });
+
+  rota("PUT", "/v1/delivery/config", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), modo: z.enum(["bairro", "distancia"]), faixas: Faixas.default([]), origem: z.object({ cep: z.string().optional(), endereco: z.string().max(200).optional(), cidade: z.string().max(80).optional(), uf: z.string().max(2).optional() }).optional() }));
+    const l = lojaDe(s, e.loja_id);
+    let ponto: { lat: number; lng: number } | null = null;
+    let origem: string | null = null;
+    if (e.modo === "distancia") {
+      if (!e.faixas.length) throw new ErroApi(422, "faixas", "Informe pelo menos uma faixa (até quantos km e a taxa).");
+      const atual = await configDe(s.tenantId, l);
+      if (e.origem) {
+        ponto = await geo({ cep: e.origem.cep ?? null, endereco: e.origem.endereco ?? null, cidade: e.origem.cidade ?? null, uf: e.origem.uf ?? null });
+        if (!ponto) throw new ErroApi(422, "nao_achei_loja", "Não achei o endereço da loja no mapa. Confira o CEP e a rua.");
+        origem = [e.origem.endereco, e.origem.cidade, e.origem.uf, e.origem.cep].filter(Boolean).join(", ");
+      } else if (atual.loja) {
+        ponto = atual.loja;
+        origem = atual.origem;
+      } else throw new ErroApi(422, "sem_origem", "Informe o endereço da loja para medir a distância.");
+    }
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ja = await tx.selectFrom("delivery_config").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).executeTakeFirst();
+      const dados = { modo: e.modo, faixas_json: JSON.stringify(e.faixas), ...(ponto ? { lat_e6: Math.round(ponto.lat * 1e6), lng_e6: Math.round(ponto.lng * 1e6), endereco_origem: origem } : {}) };
+      if (ja) await tx.updateTable("delivery_config").set({ ...dados, apagado_em: null, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+      else await tx.insertInto("delivery_config").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: l, lat_e6: null, lng_e6: null, endereco_origem: null, ...dados, ...a.controle() }).execute();
+    });
+    return c.json(await configDe(s.tenantId, l));
+  });
+
+  const Cotacao = z.object({ cep: z.string().max(10).optional(), endereco: z.string().max(200).optional(), cidade: z.string().max(80).optional(), uf: z.string().max(2).optional() });
+  rota("POST", "/v1/delivery/cotar", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, Cotacao.extend({ loja_id: z.uuid().optional() }));
+    return c.json(await cotar(s.tenantId, lojaDe(s, e.loja_id), e));
+  });
+
+  /** Cliente pelo telefone: cadastro ou a última entrega (nome, endereço, bairro, CEP) para o operador não redigitar. */
+  rota("GET", "/v1/delivery/cliente", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const tel = (c.req.query("telefone") ?? "").replace(/\D/g, "");
+    if (tel.length < 8) return c.json(null);
+    const fim = tel.slice(-8);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const ult = await tx
+        .selectFrom("entrega as e")
+        .innerJoin("pedido as p", "p.id", "e.pedido_id")
+        .select(["e.nome", "e.telefone", "e.bairro", "e.cep", "p.endereco", "p.cliente_id", "e.momento"])
+        .where("e.tenant_id", "=", s.tenantId)
+        .where("e.telefone", "like", `%${fim}%`)
+        .orderBy("e.momento", "desc")
+        .executeTakeFirst();
+      const cli = await tx.selectFrom("cliente").select(["id", "nome", "telefone", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("telefone", "like", `%${fim}`).where("apagado_em", "is", null).executeTakeFirst();
+      const end = cli?.endereco_json ? (JSON.parse(cli.endereco_json) as { logradouro?: string; numero?: string; complemento?: string | null; bairro?: string; cep?: string; municipio?: string; uf?: string }) : null;
+      if (!ult && !cli) return null;
+      return {
+        cliente_id: cli?.id ?? ult?.cliente_id ?? null,
+        nome: ult?.nome ?? cli?.nome ?? "",
+        endereco: ult?.endereco ?? (end ? `${end.logradouro ?? ""}, ${end.numero ?? ""}${end.complemento ? ` ${end.complemento}` : ""}` : ""),
+        bairro: ult?.bairro ?? end?.bairro ?? "",
+        cep: ult?.cep ?? end?.cep ?? null,
+        cidade: end?.municipio ?? null,
+        uf: end?.uf ?? null,
+        ultima_em: ult?.momento ?? null,
+      };
+    });
+    return c.json(r);
+  });
+
   type NovoDelivery = {
+    cep?: string | undefined;
+    cidade?: string | undefined;
+    uf?: string | undefined;
     cliente_id?: string | undefined;
     nome: string;
     telefone?: string | undefined;
@@ -140,14 +238,18 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
   /** Cria o pedido com entrega (taxa do bairro) e o link de acompanhamento. Usado pelo balcão e pelo cardápio de delivery. */
   async function criarDelivery(tenantId: string, l: string, usuarioId: string, e: NovoDelivery) {
     const token = randomBytes(15).toString("base64url");
+    // por distância: mede do endereço da loja ao do cliente; sem achar no mapa, vale a taxa do bairro
+    const cot = await cotar(tenantId, l, { cep: e.cep, endereco: e.endereco, cidade: e.cidade, uf: e.uf });
+    if (cot.fora_area) throw new ErroApi(422, "fora_area", `Fica a ${cot.km} km: fora da área de entrega.`);
     const r = await a.emTenant(tenantId, async (tx) => {
-      const taxa = await tx.selectFrom("bairro_taxa").select(["taxa"]).where("tenant_id", "=", tenantId).where("loja_id", "=", l).where("chave", "=", textoBusca(e.bairro)).where("ativo", "=", 1).where("apagado_em", "is", null).executeTakeFirst();
+      const porBairro = await tx.selectFrom("bairro_taxa").select(["taxa"]).where("tenant_id", "=", tenantId).where("loja_id", "=", l).where("chave", "=", textoBusca(e.bairro)).where("ativo", "=", 1).where("apagado_em", "is", null).executeTakeFirst();
+      const taxa = cot.taxa !== null ? { taxa: cot.taxa } : porBairro;
       const obs = [e.observacao, e.forma_prevista === "dinheiro" && e.troco_para ? `Troco para R$ ${(e.troco_para / 100).toFixed(2).replace(".", ",")}` : null].filter(Boolean).join(" · ");
       const p = await d.criarPedidoCanal(tx, { tenantId, loja: l, usuarioId, itens: e.itens, entrega: true, endereco: e.endereco, observacao: obs, clienteId: e.cliente_id ?? null, taxaEntrega: taxa?.taxa ?? 0 });
       const id = uuidv7();
       await tx
         .insertInto("entrega")
-        .values({ id, tenant_id: tenantId, loja_id: l, pedido_id: p.id, nome: e.nome, telefone: e.telefone ?? null, bairro: e.bairro, forma_prevista: e.forma_prevista, troco_para: e.troco_para ?? null, entregador_id: null, status: "aguardando", token, saiu_em: null, entregue_em: null, momento: a.agora(), ...a.controle() })
+        .values({ id, tenant_id: tenantId, loja_id: l, pedido_id: p.id, nome: e.nome, telefone: e.telefone?.replace(/\D/g, "") || null, bairro: e.bairro, forma_prevista: e.forma_prevista, troco_para: e.troco_para ?? null, entregador_id: null, status: "aguardando", token, saiu_em: null, entregue_em: null, momento: a.agora(), cep: e.cep?.replace(/\D/g, "") || null, metros: cot.metros, ...a.controle() })
         .execute();
       return { ...p, entrega_id: id, taxa: taxa?.taxa ?? 0, taxa_conhecida: !!taxa };
     });
@@ -193,10 +295,17 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       // com conta Mercado Pago da loja, o cliente pode pagar já pelo celular (Pix ou cartão)
       online: !!(await tx.selectFrom("config_pagamento").select("id").where("tenant_id", "=", ix.tenant_id).where("loja_id", "=", ix.loja_id).where("ativo", "=", 1).where("token_cifrado", "is not", null).where("apagado_em", "is", null).executeTakeFirst()),
     }));
-    return c.json({ loja: r.loja.nome, telefone: r.loja.telefone, cardapio: r.cardapio, bairros: r.bairros, pagamento_online: r.online });
+    const cfg = await configDe(ix.tenant_id, ix.loja_id);
+    return c.json({ loja: r.loja.nome, telefone: r.loja.telefone, cardapio: r.cardapio, bairros: r.bairros, pagamento_online: r.online, taxa_por: cfg.modo === "distancia" && cfg.loja ? "distancia" : "bairro" });
   });
 
   /** Pedido do cliente pelo link: só bairros atendidos (com taxa), pagamento na entrega; cai no quadro como "Novo". */
+  rota("POST", "/v1/publico/delivery/:token/cotar", { publica: true }, async (c) => {
+    const ix = await linkDo(c.req.param("token") ?? "");
+    const e = await corpo(c, Cotacao);
+    return c.json(await cotar(ix.tenant_id, ix.loja_id, e));
+  });
+
   rota("POST", "/v1/publico/delivery/:token/pedido", { publica: true }, async (c) => {
     const token = c.req.param("token") ?? "";
     const ix = await linkDo(token);
@@ -212,14 +321,20 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
         telefone: z.string().trim().regex(/^[\d\s()+-]{10,20}$/, "Informe um telefone com DDD."),
         endereco: z.string().trim().min(5, "Informe o endereço da entrega.").max(300),
         bairro: z.string().trim().min(2).max(80),
+        cep: z.string().max(10).optional(),
+        cidade: z.string().max(80).optional(),
+        uf: z.string().max(2).optional(),
         itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1000).max(50_000), obs: z.string().max(140).optional(), adicionais: z.array(z.uuid()).max(15).optional() })).min(1).max(40),
         forma_prevista: z.enum(["dinheiro", "pix", "cartao_debito", "cartao_credito", "online"]).default("dinheiro"),
         troco_para: z.number().int().min(0).max(1_000_000).optional(),
         observacao: z.string().max(300).optional(),
       }),
     );
-    const atende = await a.emTenant(ix.tenant_id, (tx) => tx.selectFrom("bairro_taxa").select("id").where("tenant_id", "=", ix.tenant_id).where("loja_id", "=", ix.loja_id).where("chave", "=", textoBusca(e.bairro)).where("ativo", "=", 1).where("apagado_em", "is", null).executeTakeFirst());
-    if (!atende) throw new ErroApi(422, "bairro_fora", "Ainda não entregamos nesse bairro. Fale com a loja.");
+    const cfg = await configDe(ix.tenant_id, ix.loja_id);
+    if (cfg.modo !== "distancia") {
+      const atende = await a.emTenant(ix.tenant_id, (tx) => tx.selectFrom("bairro_taxa").select("id").where("tenant_id", "=", ix.tenant_id).where("loja_id", "=", ix.loja_id).where("chave", "=", textoBusca(e.bairro)).where("ativo", "=", 1).where("apagado_em", "is", null).executeTakeFirst());
+      if (!atende) throw new ErroApi(422, "bairro_fora", "Ainda não entregamos nesse bairro. Fale com a loja.");
+    }
     const dono = await a.emTenant(ix.tenant_id, (tx) => tx.selectFrom("usuario").select("id").where("tenant_id", "=", ix.tenant_id).where("dono", "=", 1).where("apagado_em", "is", null).executeTakeFirstOrThrow());
     const obsItens = e.itens.filter((i) => i.obs?.trim()).map((i) => i.obs!.trim());
     const r = await criarDelivery(ix.tenant_id, ix.loja_id, dono.id, {
@@ -227,6 +342,9 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       telefone: e.telefone,
       endereco: e.endereco,
       bairro: e.bairro,
+      ...(e.cep ? { cep: e.cep } : {}),
+      ...(e.cidade ? { cidade: e.cidade } : {}),
+      ...(e.uf ? { uf: e.uf } : {}),
       itens: e.itens.map(({ produto_id, quantidade, adicionais }) => ({ produto_id, quantidade, ...(adicionais ? { adicionais } : {}) })),
       forma_prevista: e.forma_prevista,
       ...(e.troco_para ? { troco_para: e.troco_para } : {}),
@@ -247,6 +365,9 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
         telefone: z.string().trim().max(30).optional(),
         endereco: z.string().trim().min(5, "Informe o endereço da entrega.").max(300),
         bairro: z.string().trim().min(2).max(80),
+        cep: z.string().max(10).optional(),
+        cidade: z.string().max(80).optional(),
+        uf: z.string().max(2).optional(),
         itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1), adicionais: z.array(z.uuid()).max(15).optional() })).min(1).max(100),
         forma_prevista: z.enum(FORMAS_ENTREGA).default("dinheiro"),
         troco_para: z.number().int().min(0).max(1_000_000).optional(),
@@ -324,8 +445,33 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       const g = await tx.selectFrom("entregador").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.entregador_id).where("ativo", "=", 1).where("apagado_em", "is", null).executeTakeFirst();
       if (!g) throw naoEncontrado("Entregador");
       await tx.updateTable("entrega").set({ status: "em_rota", entregador_id: g.id, saiu_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", en.id).execute();
+      await tx.updateTable("pedido").set({ status: "em_rota", atualizado_em: a.agora() }).where("id", "=", id).execute();
+      await d.historico(tx, s.tenantId, id, "pronto", "em_rota", s.usuarioId);
     });
     return c.json({ etapa: "em_rota" });
+  });
+
+  /** Vários pedidos prontos saem juntos com um entregador (a mesma rota). */
+  rota("POST", "/v1/delivery/saida", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ entregador_id: z.uuid(), pedidos: z.array(z.uuid()).min(1).max(30) }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const g = await tx.selectFrom("entregador").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.entregador_id).where("ativo", "=", 1).where("apagado_em", "is", null).executeTakeFirst();
+      if (!g) throw naoEncontrado("Entregador");
+      const saiu: number[] = [];
+      for (const id of e.pedidos) {
+        const en = await entregaDoPedido(tx, s.tenantId, id);
+        lojaDe(s, en.loja_id);
+        const p = await tx.selectFrom("pedido").select(["status", "numero"]).where("id", "=", id).executeTakeFirstOrThrow();
+        if (p.status !== "pronto" || en.status !== "aguardando") throw new ErroApi(409, "nao_pronto", `O pedido ${p.numero} não está pronto para sair.`);
+        await tx.updateTable("entrega").set({ status: "em_rota", entregador_id: g.id, saiu_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", en.id).execute();
+        await tx.updateTable("pedido").set({ status: "em_rota", atualizado_em: a.agora() }).where("id", "=", id).execute();
+        await d.historico(tx, s.tenantId, id, "pronto", "em_rota", s.usuarioId);
+        saiu.push(p.numero);
+      }
+      return { entregador: g.nome, pedidos: saiu };
+    });
+    return c.json(r);
   });
 
   /** Voltou entregue: fatura com a forma combinada (ou já pago por link) e fecha o pedido. */
