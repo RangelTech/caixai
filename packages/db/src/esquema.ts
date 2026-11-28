@@ -425,6 +425,25 @@ export const ESQUEMA = {
     indices: [["tenant_id", "loja_id", "momento"]],
     unicos: [["tenant_id", "chave"]],
   },
+  pedido_compra: {
+    // pedido de compra ao fornecedor: aberto -> enviado -> recebido (vira entrada de nota) | cancelado
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, numero: c.inteiro, fornecedor_id: c.uuid, status: c.texto, previsto_para: c.textoNulo,
+      observacao: c.textoNulo, total: c.inteiro, entrada_id: c.uuidNulo, usuario_id: c.uuid, momento: c.momento,
+    },
+    indices: [["tenant_id", "loja_id", "momento"]],
+  },
+  pedido_compra_item: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, pedido_compra_id: c.uuid, ordem: c.inteiro, produto_id: c.uuid, descricao: c.texto, unidade: c.texto,
+      quantidade: c.inteiro, custo_unitario: c.inteiro, total: c.inteiro,
+    },
+    indices: [["pedido_compra_id"]],
+  },
   produto_fornecedor: {
     // memória do casamento: código do item no fornecedor → nosso produto (fator = nossas unidades em 1 do fornecedor, milésimos)
     porTenant: true,

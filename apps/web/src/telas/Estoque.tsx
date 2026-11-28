@@ -8,6 +8,7 @@ import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/num
 import { PainelLateral } from "../ui/painel";
 import { EntradaXml } from "./EntradaXml";
 import { EntradaManual } from "./EntradaManual";
+import { Compras } from "./Compras";
 import type { ProdutoLista } from "./Produtos";
 
 interface ItemEstoque {
@@ -100,6 +101,7 @@ export function Estoque() {
   const itens = lista.data ?? [];
   const [xml, setXml] = useState(false);
   const [manual, setManual] = useState(false);
+  const [compras, setCompras] = useState(false);
   const alertas = itens.filter((i) => i.abaixo_minimo).length;
 
   return (
@@ -111,6 +113,9 @@ export function Estoque() {
           <div className="flex flex-wrap gap-3">
             <Botao variante="secundario" onClick={() => setXml(true)}>
               <FileCode2 className="size-4" aria-hidden /> Entrada por XML
+            </Botao>
+            <Botao variante="secundario" onClick={() => setCompras(true)}>
+              <FileCode2 className="size-4" aria-hidden /> Pedidos de compra
             </Botao>
             <Botao variante="secundario" onClick={() => setManual(true)}>
               <FileCode2 className="size-4" aria-hidden /> Nota sem XML
@@ -316,6 +321,7 @@ export function Estoque() {
       </PainelLateral>
       <EntradaXml aberto={xml} aoFechar={() => setXml(false)} />
       {manual && <EntradaManual aoFechar={() => setManual(false)} />}
+      {compras && <Compras aoFechar={() => setCompras(false)} />}
     </>
   );
 }

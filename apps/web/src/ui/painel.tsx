@@ -1,5 +1,5 @@
 import { ArrowLeft, X } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /** Painel lateral para formulários (em vez de tabela enorme ou modal apertado). */
@@ -53,13 +53,19 @@ export function Abas({ abas, atual }: { abas: { caminho: string; nome: string }[
  * conteúdo rolando por baixo. Esc fecha. Regra do produto: nada de painel estreito para trabalho de verdade.
  */
 export function TelaCheia({ titulo, subtitulo, aoFechar, acoes, children, rotulo }: { titulo: string; subtitulo?: ReactNode; aoFechar: () => void; acoes?: ReactNode; children: ReactNode; rotulo?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const f = (e: KeyboardEvent) => e.key === "Escape" && !(e.target as HTMLElement).closest("[data-sem-esc]") && aoFechar();
+    // telas empilhadas (compras > pedido > receber): o Esc fecha só a de cima
+    const f = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || (e.target as HTMLElement).closest("[data-sem-esc]")) return;
+      const abertas = document.querySelectorAll("[data-tela-cheia]");
+      if (abertas[abertas.length - 1] === ref.current) aoFechar();
+    };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
   }, [aoFechar]);
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={rotulo ?? titulo} className="fixed inset-0 z-40 flex flex-col bg-zinc-50">
+    <div ref={ref} data-tela-cheia role="dialog" aria-modal="true" aria-label={rotulo ?? titulo} className="fixed inset-0 z-40 flex flex-col bg-zinc-50">
       <header className="flex shrink-0 items-center gap-3 border-b border-zinc-200/80 bg-white px-4 py-3 sm:px-8">
         <button type="button" onClick={aoFechar} aria-label="Voltar" className="rounded-xl p-2.5 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900">
           <ArrowLeft className="size-5" />

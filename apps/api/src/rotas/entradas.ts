@@ -3,6 +3,7 @@ import type { Tx } from "@caixai/db";
 import { ErroEntrada, custoUnitario, gerarDanfePdf, lerNotaCompra, type NotaCompra } from "@caixai/fiscal";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
+import { saldos } from "./estoque.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 
@@ -225,11 +226,7 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
    * Entrada de nota sem XML (nota de papel, fornecedor pequeno): fornecedor, número, itens com custo e as parcelas.
    * Mesmo efeito da do XML: estoque, custo do produto, contas a pagar e o registro da nota para o fiscal.
    */
-  rota("POST", "/v1/entradas/manual", { tela: "estoque" }, async (c) => {
-    const s = c.get("sessao");
-    const e = await corpo(
-      c,
-      z.object({
+  const EntradaManual = z.object({
         loja: z.uuid().optional(),
         fornecedor_id: z.uuid(),
         numero: z.number().int().min(1).max(999_999_999),
@@ -241,10 +238,9 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
         /** outros valores da nota (frete, IPI, ST) que entram no total a pagar */
         acrescimos: z.number().int().min(0).default(0),
         parcelas: z.array(z.object({ vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), valor: z.number().int().min(1) })).max(24).default([]),
-      }),
-    );
-    const loja = lojaDe(s, e.loja);
-    const r = await a.emTenant(s.tenantId, async (tx) => {
+  });
+
+  async function lancarManual(tx: Tx, s: Sessao, loja: string, e: z.infer<typeof EntradaManual>) {
       const forn = await tx.selectFrom("fornecedor").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.fornecedor_id).where("apagado_em", "is", null).executeTakeFirst();
       if (!forn) throw naoEncontrado("Fornecedor");
       const prods = await tx.selectFrom("produto").select(["id", "controla_estoque"]).where("tenant_id", "=", s.tenantId).where("id", "in", e.itens.map((i) => i.produto_id)).where("apagado_em", "is", null).execute();
@@ -281,7 +277,124 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "estoque", acao: "entrada_manual", entidade: "entrada_nota", entidadeId: id, depois: { numero: e.numero, itens: e.itens.length, total } });
       return { id, total, contas: e.parcelas.length };
-    });
+  }
+
+  rota("POST", "/v1/entradas/manual", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaManual);
+    const loja = lojaDe(s, e.loja);
+    const r = await a.emTenant(s.tenantId, (tx) => lancarManual(tx, s, loja, e));
     return c.json({ ok: true, ...r, itens_lancados: e.itens.length, contas_a_pagar: r.contas }, 201);
+  });
+
+  // ================= pedido de compra ao fornecedor =================
+  const ItensCompra = z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1), custo_unitario: z.number().int().min(0) })).min(1).max(300);
+
+  async function detalheCompra(tx: Tx, tenantId: string, id: string) {
+    const p = await tx.selectFrom("pedido_compra as p").innerJoin("fornecedor as f", "f.id", "p.fornecedor_id").select(["p.id", "p.numero", "p.status", "p.fornecedor_id", "f.nome as fornecedor", "f.telefone as fornecedor_telefone", "p.previsto_para", "p.observacao", "p.total", "p.entrada_id", "p.momento"]).where("p.tenant_id", "=", tenantId).where("p.id", "=", id).where("p.apagado_em", "is", null).executeTakeFirst();
+    if (!p) return null;
+    const itens = await tx.selectFrom("pedido_compra_item").select(["produto_id", "descricao", "unidade", "quantidade", "custo_unitario", "total"]).where("tenant_id", "=", tenantId).where("pedido_compra_id", "=", id).orderBy("ordem").execute();
+    return { ...p, itens };
+  }
+
+  rota("GET", "/v1/compras", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const r = await a.emTenant(s.tenantId, (tx) =>
+      tx.selectFrom("pedido_compra as p").innerJoin("fornecedor as f", "f.id", "p.fornecedor_id").select(["p.id", "p.numero", "p.status", "f.nome as fornecedor", "p.total", "p.previsto_para", "p.momento"]).where("p.tenant_id", "=", s.tenantId).where("p.loja_id", "=", loja).where("p.apagado_em", "is", null).orderBy("p.momento", "desc").limit(200).execute(),
+    );
+    return c.json(r);
+  });
+
+  /** O que comprar: produtos abaixo do mínimo, com quantidade para voltar ao dobro do mínimo (arredondada à caixa), o último fornecedor e o custo. */
+  rota("GET", "/v1/compras/sugestao", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const prods = await tx.selectFrom("produto").select(["id", "descricao", "unidade", "estoque_minimo", "custo", "embalagem_qtd", "por_peso"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("controla_estoque", "=", 1).where("estoque_minimo", "is not", null).where("apagado_em", "is", null).execute();
+      if (!prods.length) return [];
+      const sal = await saldos(tx, s.tenantId, loja, prods.map((p) => p.id));
+      const baixos = prods.filter((p) => (sal.get(p.id) ?? 0) < p.estoque_minimo!);
+      if (!baixos.length) return [];
+      // fornecedor: o da última entrada desse produto
+      const ultimos = await tx
+        .selectFrom("estoque_mov as m")
+        .innerJoin("entrada_nota as en", "en.id", "m.origem_id")
+        .innerJoin("fornecedor as f", "f.id", "en.fornecedor_id")
+        .select(["m.produto_id", "f.id as fornecedor_id", "f.nome as fornecedor", "m.momento"])
+        .where("m.tenant_id", "=", s.tenantId)
+        .where("m.origem_tipo", "=", "entrada_nota")
+        .where("m.produto_id", "in", baixos.map((p) => p.id))
+        .orderBy("m.momento", "desc")
+        .execute();
+      return baixos.map((p) => {
+        const saldo = sal.get(p.id) ?? 0;
+        const falta = p.estoque_minimo! * 2 - saldo;
+        const caixa = (p.embalagem_qtd ?? 1) * 1000;
+        const quantidade = Math.max(caixa, Math.ceil(falta / caixa) * caixa);
+        const u = ultimos.find((x) => x.produto_id === p.id);
+        return { produto_id: p.id, descricao: p.descricao, unidade: p.unidade, saldo, estoque_minimo: p.estoque_minimo, quantidade, custo_unitario: p.custo, fornecedor_id: u?.fornecedor_id ?? null, fornecedor: u?.fornecedor ?? null };
+      });
+    });
+    return c.json(r);
+  });
+
+  rota("GET", "/v1/compras/:id", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const r = await a.emTenant(s.tenantId, (tx) => detalheCompra(tx, s.tenantId, idDaRota(c)));
+    if (!r) throw naoEncontrado("Pedido de compra");
+    return c.json(r);
+  });
+
+  rota("POST", "/v1/compras", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja: z.uuid().optional(), fornecedor_id: z.uuid(), itens: ItensCompra, previsto_para: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), observacao: z.string().max(500).nullable().optional() }));
+    const loja = lojaDe(s, e.loja);
+    const id = uuidv7();
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const forn = await tx.selectFrom("fornecedor").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.fornecedor_id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!forn) throw naoEncontrado("Fornecedor");
+      const prods = await tx.selectFrom("produto").select(["id", "descricao", "unidade"]).where("tenant_id", "=", s.tenantId).where("id", "in", e.itens.map((i) => i.produto_id)).where("apagado_em", "is", null).execute();
+      if (prods.length !== new Set(e.itens.map((i) => i.produto_id)).size) throw new ErroApi(422, "produto_inexistente", "Algum produto não foi encontrado.");
+      const numero = Number((await tx.selectFrom("pedido_compra").select((eb) => eb.fn.max("numero").as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst())?.n ?? 0) + 1;
+      const total = e.itens.reduce((t, i) => t + Math.round((i.quantidade * i.custo_unitario) / 1000), 0);
+      await tx.insertInto("pedido_compra").values({ id, tenant_id: s.tenantId, loja_id: loja, numero, fornecedor_id: e.fornecedor_id, status: "aberto", previsto_para: e.previsto_para ?? null, observacao: e.observacao ?? null, total, entrada_id: null, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() }).execute();
+      for (const [n, it] of e.itens.entries()) {
+        const p = prods.find((x) => x.id === it.produto_id)!;
+        await tx.insertInto("pedido_compra_item").values({ id: uuidv7(), tenant_id: s.tenantId, pedido_compra_id: id, ordem: n + 1, produto_id: p.id, descricao: p.descricao, unidade: p.unidade, quantidade: it.quantidade, custo_unitario: it.custo_unitario, total: Math.round((it.quantidade * it.custo_unitario) / 1000), ...a.controle() }).execute();
+      }
+      return detalheCompra(tx, s.tenantId, id);
+    });
+    return c.json(r, 201);
+  });
+
+  rota("POST", "/v1/compras/:id/status", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ para: z.enum(["enviado", "cancelado"]) }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const p = await tx.selectFrom("pedido_compra").select("status").where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Pedido de compra");
+      if (p.status === "recebido" || p.status === "cancelado") throw new ErroApi(409, "fechado", "Este pedido de compra já foi recebido ou cancelado.");
+      await tx.updateTable("pedido_compra").set({ status: e.para, atualizado_em: a.agora() }).where("id", "=", id).execute();
+      return detalheCompra(tx, s.tenantId, id);
+    });
+    return c.json(r);
+  });
+
+  /** Chegou a mercadoria: lança a entrada da nota com os itens (conferidos) e fecha o pedido de compra. */
+  rota("POST", "/v1/compras/:id/receber", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, EntradaManual.omit({ fornecedor_id: true }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const p = await tx.selectFrom("pedido_compra").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Pedido de compra");
+      if (p.status === "recebido" || p.status === "cancelado") throw new ErroApi(409, "fechado", "Este pedido de compra já foi recebido ou cancelado.");
+      const en = await lancarManual(tx, s, p.loja_id, { ...e, fornecedor_id: p.fornecedor_id });
+      await tx.updateTable("pedido_compra").set({ status: "recebido", entrada_id: en.id, atualizado_em: a.agora() }).where("id", "=", id).execute();
+      return { ...en, compra: await detalheCompra(tx, s.tenantId, id) };
+    });
+    return c.json(r, 201);
   });
 }

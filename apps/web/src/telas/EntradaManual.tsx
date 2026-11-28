@@ -7,14 +7,14 @@ import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
 import { TelaCheia } from "../ui/painel";
 
-type Item = { produto: { id: string; descricao: string; unidade: string; por_peso: boolean; custo: number | null }; quantidade: string; custo: number | null };
+export type Item = { produto: { id: string; descricao: string; unidade: string; por_peso: boolean; custo: number | null }; quantidade: string; custo: number | null };
 const hoje = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Entrada de nota sem XML (nota de papel ou de fornecedor pequeno): fornecedor, número, itens com custo e como vai
  * pagar. Entra no estoque, atualiza o custo, gera as contas a pagar e fica registrada para o fiscal.
  */
-export function EntradaManual({ aoFechar }: { aoFechar: () => void }) {
+export function EntradaManual({ aoFechar, inicial, compraId }: { aoFechar: () => void; inicial?: { fornecedor: { id: string; nome: string }; itens: Item[] }; compraId?: string }) {
   const qc = useQueryClient();
   const [busca, setBusca] = useState("");
   const [buscaF, setBuscaF] = useState("");
@@ -22,12 +22,12 @@ export function EntradaManual({ aoFechar }: { aoFechar: () => void }) {
   const tf = useAtrasado(buscaF);
   const produtos = useQuery({ queryKey: ["entrada-manual-prod", t], queryFn: () => api<Item["produto"][]>("GET", `/v1/produtos?limite=10&q=${encodeURIComponent(t)}`), enabled: t.trim().length >= 2 });
   const fornecedores = useQuery({ queryKey: ["fornecedores", tf], queryFn: () => api<{ id: string; nome: string; documento: string | null }[]>("GET", `/v1/fornecedores?limite=8&q=${encodeURIComponent(tf)}`), enabled: tf.trim().length >= 2 });
-  const [forn, setForn] = useState<{ id: string; nome: string } | null>(null);
+  const [forn, setForn] = useState<{ id: string; nome: string } | null>(inicial?.fornecedor ?? null);
   const [numero, setNumero] = useState("");
   const [serie, setSerie] = useState("1");
   const [emissao, setEmissao] = useState(hoje());
   const [chave, setChave] = useState("");
-  const [itens, setItens] = useState<Item[]>([]);
+  const [itens, setItens] = useState<Item[]>(inicial?.itens ?? []);
   const [acrescimos, setAcrescimos] = useState<number | null>(null);
   const [pagamento, setPagamento] = useState<"paga" | "prazos">("prazos");
   const [prazos, setPrazos] = useState("30");
@@ -40,8 +40,8 @@ export function EntradaManual({ aoFechar }: { aoFechar: () => void }) {
 
   const lancar = useMutation({
     mutationFn: () =>
-      api<{ total: number; contas_a_pagar: number }>("POST", "/v1/entradas/manual", {
-        fornecedor_id: forn!.id,
+      api<{ total: number; contas_a_pagar: number }>("POST", compraId ? `/v1/compras/${compraId}/receber` : "/v1/entradas/manual", {
+        ...(compraId ? {} : { fornecedor_id: forn!.id }),
         numero: Number(numero),
         serie: Number(serie) || 1,
         emissao,
@@ -50,7 +50,7 @@ export function EntradaManual({ aoFechar }: { aoFechar: () => void }) {
         acrescimos: acrescimos ?? 0,
         parcelas: parcelas.map((p) => ({ vencimento: p.vencimento, valor: p.valor })),
       }),
-    onSuccess: () => (void qc.invalidateQueries({ queryKey: ["estoque"] }), aoFechar()),
+    onSuccess: () => (void qc.invalidateQueries({ queryKey: ["estoque"] }), void qc.invalidateQueries({ queryKey: ["compras"] }), aoFechar()),
     onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não foi possível lançar."),
   });
   function enviar() {
@@ -65,7 +65,7 @@ export function EntradaManual({ aoFechar }: { aoFechar: () => void }) {
 
   return (
     <TelaCheia
-      titulo="Entrada de nota (sem XML)"
+      titulo={compraId ? "Receber pedido de compra" : "Entrada de nota (sem XML)"}
       subtitulo={forn ? `${forn.nome}${numero ? ` · nota ${numero}` : ""}` : "Nota de papel ou sem o arquivo"}
       aoFechar={() => (itens.length && !window.confirm("Sair sem lançar?") ? null : aoFechar())}
       acoes={
