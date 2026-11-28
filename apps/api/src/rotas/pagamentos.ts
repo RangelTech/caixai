@@ -57,10 +57,10 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     (await tx.selectFrom("config_pagamento").select("point_terminal").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst())?.point_terminal ?? null;
   const tokenDa = async (tx: Tx, tenantId: string, loja: string) => (await contaDa(tx, tenantId, loja))?.token ?? null;
   /** Token da conta da loja e se ela foi conectada pelo Caixaí (aí entra a comissão). Renova o OAuth perto de vencer. */
-  const contaDa = async (tx: Tx, tenantId: string, loja: string): Promise<{ token: string; conectada: boolean } | null> => {
+  const contaDa = async (tx: Tx, tenantId: string, loja: string): Promise<{ token: string; conectada: boolean; contaPagamentoId: string | null } | null> => {
     const cf = await tx
       .selectFrom("config_pagamento")
-      .select(["id", "token_cifrado", "ativo", "conexao", "refresh_cifrado", "expira_em", "conta_id"])
+      .select(["id", "token_cifrado", "ativo", "conexao", "refresh_cifrado", "expira_em", "conta_id", "conta_pagamento_id"])
       .where("tenant_id", "=", tenantId)
       .where("loja_id", "=", loja)
       .where("apagado_em", "is", null)
@@ -74,10 +74,12 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       const nova = await trocarCodigo(o.marketplace!, { refresh: decifrar(o.chave, cf.refresh_cifrado).toString("utf8"), ...(f ? { fetch: f } : {}) }).catch(() => null);
       if (nova) {
         token = nova.access_token;
-        await tx.updateTable("config_pagamento").set({ token_cifrado: cifrar(o.chave, nova.access_token), refresh_cifrado: cifrar(o.chave, nova.refresh_token), expira_em: a.agora() + nova.expires_in * 1000, atualizado_em: a.agora() }).where("id", "=", cf.id).execute();
+        const novo = { token_cifrado: cifrar(o.chave, nova.access_token), refresh_cifrado: cifrar(o.chave, nova.refresh_token), expira_em: a.agora() + nova.expires_in * 1000, atualizado_em: a.agora() };
+        await tx.updateTable("config_pagamento").set(novo).where("id", "=", cf.id).execute();
+        if (cf.conta_pagamento_id) await tx.updateTable("conta_pagamento").set(novo).where("id", "=", cf.conta_pagamento_id).execute();
       }
     }
-    return { token, conectada };
+    return { token, conectada, contaPagamentoId: cf.conta_pagamento_id };
   };
   /** Comissão da Rangel Tech nesta cobrança (só na conta conectada pelo Caixaí). */
   const taxaDe = (conta: { conectada: boolean } | null, valor: number) => (conta?.conectada && o?.marketplace ? comissao(o.marketplace, valor) : 0);
@@ -147,6 +149,87 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     });
   };
 
+  // ---------------- contas de recebimento (várias) e a escolhida da loja ----------------
+  type DadosConta = { provedor: string; conexao: string; conta: string | null; conta_id: string | null; token_cifrado: string; refresh_cifrado: string | null; expira_em: number | null };
+  /** Guarda (ou atualiza, se a mesma conta já estava conectada) no catálogo da empresa. */
+  async function guardarConta(tx: Tx, tenantId: string, d: DadosConta): Promise<string> {
+    const todas = await tx.selectFrom("conta_pagamento").select(["id", "conta_id", "conta", "conexao"]).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).execute();
+    const ja = todas.find((x) => (d.conta_id && x.conta_id === d.conta_id) || (!d.conta_id && x.conexao === d.conexao && x.conta === d.conta));
+    const ctl = a.controle();
+    if (ja) {
+      await tx.updateTable("conta_pagamento").set({ ...d, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", ja.id).execute();
+      return ja.id;
+    }
+    const id = uuidv7();
+    await tx.insertInto("conta_pagamento").values({ id, tenant_id: tenantId, ...d, ...ctl }).execute();
+    return id;
+  }
+  /** Loja passa a usar a conta (ou nenhuma: null = só registra a forma de pagamento). */
+  async function escolherConta(tx: Tx, tenantId: string, loja: string, contaId: string | null) {
+    const ct = contaId ? await tx.selectFrom("conta_pagamento").selectAll().where("tenant_id", "=", tenantId).where("id", "=", contaId).where("apagado_em", "is", null).executeTakeFirst() : null;
+    if (contaId && !ct) throw naoEncontrado("Conta");
+    const dados = ct
+      ? { provedor: ct.provedor, token_cifrado: ct.token_cifrado, refresh_cifrado: ct.refresh_cifrado, expira_em: ct.expira_em, conexao: ct.conexao === "oauth" ? "oauth" : null, conta: ct.conta, conta_id: ct.conta_id, conta_pagamento_id: ct.id, ativo: 1 }
+      : { provedor: "mercadopago", token_cifrado: null, refresh_cifrado: null, expira_em: null, conexao: null, conta: null, conta_id: null, conta_pagamento_id: null, ativo: 1 };
+    const ja = await tx.selectFrom("config_pagamento").select(["id", "conta_pagamento_id"]).where("tenant_id", "=", tenantId).where("loja_id", "=", loja).executeTakeFirst();
+    const ctl = a.controle();
+    // a maquininha é da conta: trocou de conta, escolhe de novo
+    const point = ja && ja.conta_pagamento_id === (ct?.id ?? null) ? {} : { point_terminal: null };
+    if (ja) await tx.updateTable("config_pagamento").set({ ...dados, ...point, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc, apagado_em: null }).where("id", "=", ja.id).execute();
+    else await tx.insertInto("config_pagamento").values({ id: uuidv7(), tenant_id: tenantId, loja_id: loja, ...dados, point_terminal: null, ...ctl }).execute();
+  }
+  /** Contas ligadas antes do catálogo existir entram nele uma vez (sem o dono refazer nada). */
+  async function migrarLegado(tx: Tx, tenantId: string, loja: string) {
+    const cf = await tx.selectFrom("config_pagamento").selectAll().where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
+    if (!cf?.token_cifrado || cf.conta_pagamento_id) return;
+    const id = await guardarConta(tx, tenantId, { provedor: cf.provedor, conexao: cf.conexao === "oauth" ? "oauth" : "token", conta: cf.conta, conta_id: cf.conta_id, token_cifrado: cf.token_cifrado, refresh_cifrado: cf.refresh_cifrado, expira_em: cf.expira_em });
+    await tx.updateTable("config_pagamento").set({ conta_pagamento_id: id }).where("id", "=", cf.id).execute();
+  }
+
+  rota("GET", "/v1/pagamentos/contas", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaPara(s, c.req.query("loja"));
+    exigirTela(s.acesso, "config_pagamentos", loja);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      await migrarLegado(tx, s.tenantId, loja);
+      const contas = await tx.selectFrom("conta_pagamento").select(["id", "provedor", "conexao", "conta", "criado_em"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("criado_em").execute();
+      const cf = await tx.selectFrom("config_pagamento").select(["conta_pagamento_id", "token_cifrado"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
+      return { contas, escolhida: cf?.token_cifrado ? (cf.conta_pagamento_id ?? null) : null };
+    });
+    return c.json({ ...r, pode_conectar: !!o?.marketplace, pode_ligar: !!o });
+  });
+
+  /** O dono escolhe a conta que a loja usa no sistema todo (ou nenhuma). */
+  rota("PUT", "/v1/pagamentos/escolha", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono escolhe a conta que recebe os pagamentos.");
+    const e = await corpo(c, z.object({ loja: z.uuid().optional(), conta_id: z.uuid().nullable() }));
+    const loja = lojaPara(s, e.loja);
+    exigirTela(s.acesso, "config_pagamentos", loja);
+    await a.emTenant(s.tenantId, async (tx) => {
+      await migrarLegado(tx, s.tenantId, loja);
+      await escolherConta(tx, s.tenantId, loja, e.conta_id);
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "config_pagamentos", acao: "escolher_conta", entidade: "config_pagamento", entidadeId: loja, depois: { conta_id: e.conta_id } });
+    });
+    return c.json({ escolhida: e.conta_id });
+  });
+
+  /** Remove a conta do catálogo (a loja que usava passa a só registrar). */
+  rota("DELETE", "/v1/pagamentos/contas/:id", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono remove contas de pagamento.");
+    const id = idDaRota(c);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ct = await tx.selectFrom("conta_pagamento").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!ct) throw naoEncontrado("Conta");
+      const lojas = await tx.selectFrom("config_pagamento").select("loja_id").where("tenant_id", "=", s.tenantId).where("conta_pagamento_id", "=", id).execute();
+      for (const l of lojas) await escolherConta(tx, s.tenantId, l.loja_id, null);
+      await tx.updateTable("conta_pagamento").set({ apagado_em: a.agora(), token_cifrado: "", refresh_cifrado: null, atualizado_em: a.agora() }).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "config_pagamentos", acao: "remover_conta", entidade: "conta_pagamento", entidadeId: id });
+    });
+    return c.body(null, 204);
+  });
+
   rota("GET", "/v1/pagamentos/config", { tela: "config_pagamentos" }, async (c) => {
     const s = c.get("sessao");
     const loja = lojaPara(s, c.req.query("loja"));
@@ -190,51 +273,10 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         ...(f ? { fetch: f } : {}),
       }).catch(erroMp);
     await a.emTenant(s.tenantId, async (tx) => {
-      const ja = await tx.selectFrom("config_pagamento").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
-      const dados = {
-        provedor: "mercadopago",
-        token_cifrado: e.token ? cifrar(o.chave, e.token) : null,
-        conta,
-        ativo: 1,
-        conexao: null,
-        refresh_cifrado: null,
-        expira_em: null,
-        conta_id: null,
-      };
-      const ctl = a.controle();
-      if (ja)
-        await tx
-          .updateTable("config_pagamento")
-          .set({
-            ...dados,
-            atualizado_em: ctl.atualizado_em,
-            versao: ctl.versao,
-            origem: ctl.origem,
-            sinc: ctl.sinc,
-            apagado_em: null,
-          })
-          .where("id", "=", ja.id)
-          .execute();
-      else
-        await tx
-          .insertInto("config_pagamento")
-          .values({
-            id: uuidv7(),
-            tenant_id: s.tenantId,
-            loja_id: loja,
-            ...dados,
-            ...ctl,
-          })
-          .execute();
-      await auditar(a, tx, {
-        tenantId: s.tenantId,
-        usuarioId: s.usuarioId,
-        tela: "config_pagamentos",
-        acao: e.token ? "ligar_mercadopago" : "desligar_mercadopago",
-        entidade: "config_pagamento",
-        entidadeId: loja,
-        depois: { conta },
-      });
+      await migrarLegado(tx, s.tenantId, loja);
+      const contaId = e.token ? await guardarConta(tx, s.tenantId, { provedor: "mercadopago", conexao: "token", conta, conta_id: null, token_cifrado: cifrar(o.chave, e.token), refresh_cifrado: null, expira_em: null }) : null;
+      await escolherConta(tx, s.tenantId, loja, contaId);
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "config_pagamentos", acao: e.token ? "ligar_mercadopago" : "desligar_mercadopago", entidade: "config_pagamento", entidadeId: loja, depois: { conta } });
     });
     return c.json({ modo: e.token ? "mercadopago" : "simulado", conta });
   });
@@ -345,6 +387,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
           pago_em: null,
           usuario_id: usuarioId,
           momento: a.agora(),
+          conta_pagamento_id: conta?.contaPagamentoId ?? null,
           ...a.controle(),
         })
         .execute(),
@@ -562,11 +605,10 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     }
     const conta = await contaMercadoPago({ token: cred.access_token, ...(f ? { fetch: f } : {}) }).catch(() => String(cred.user_id));
     await a.emTenant(st.t, async (tx) => {
-      const ja = await tx.selectFrom("config_pagamento").select("id").where("tenant_id", "=", st.t).where("loja_id", "=", st.l).executeTakeFirst();
-      const ctl = a.controle();
-      const dados = { provedor: "mercadopago", token_cifrado: cifrar(o.chave, cred.access_token), refresh_cifrado: cifrar(o.chave, cred.refresh_token), expira_em: a.agora() + cred.expires_in * 1000, conexao: "oauth", conta, conta_id: String(cred.user_id), ativo: 1, point_terminal: null };
-      if (ja) await tx.updateTable("config_pagamento").set({ ...dados, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc, apagado_em: null }).where("id", "=", ja.id).execute();
-      else await tx.insertInto("config_pagamento").values({ id: uuidv7(), tenant_id: st.t, loja_id: st.l, ...dados, ...ctl }).execute();
+      await migrarLegado(tx, st.t, st.l);
+      const contaId = await guardarConta(tx, st.t, { provedor: "mercadopago", conexao: "oauth", conta, conta_id: String(cred.user_id), token_cifrado: cifrar(o.chave, cred.access_token), refresh_cifrado: cifrar(o.chave, cred.refresh_token), expira_em: a.agora() + cred.expires_in * 1000 });
+      // acabou de conectar: a loja passa a usar esta conta (o dono troca na lista quando quiser)
+      await escolherConta(tx, st.t, st.l, contaId);
       await auditar(a, tx, { tenantId: st.t, usuarioId: st.u, tela: "config_pagamentos", acao: "conectar_mercadopago", entidade: "config_pagamento", entidadeId: st.l, depois: { conta } });
     });
     return tela("conectado");
@@ -583,9 +625,10 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const ix = await a.semTenant((tx) => tx.selectFrom("cobranca_indice").select(["tenant_id", "cobranca_id"]).where("token", "=", tokenCob).executeTakeFirst());
     if (!ix || !pagamento || !/^\d{1,30}$/.test(pagamento)) return c.body(null, 200);
     await a.emTenant(ix.tenant_id, async (tx) => {
-      const cb = await tx.selectFrom("cobranca").select(["id", "loja_id", "status", "valor"]).where("id", "=", ix.cobranca_id).executeTakeFirst();
+      const cb = await tx.selectFrom("cobranca").select(["id", "loja_id", "status", "valor", "conta_pagamento_id"]).where("id", "=", ix.cobranca_id).executeTakeFirst();
       if (!cb || cb.status !== "pendente") return;
-      const token = await tokenDa(tx, ix.tenant_id, cb.loja_id);
+      const daConta = cb.conta_pagamento_id && o ? await tx.selectFrom("conta_pagamento").select("token_cifrado").where("id", "=", cb.conta_pagamento_id).executeTakeFirst() : undefined;
+      const token = daConta?.token_cifrado ? decifrar(o!.chave, daConta.token_cifrado).toString("utf8") : await tokenDa(tx, ix.tenant_id, cb.loja_id);
       if (!token) return;
       const p = await consultarPagamento({
         token,

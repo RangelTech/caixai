@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { QrCode, ShieldCheck, Wallet } from "lucide-react";
+import { Plus, QrCode, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi, type LojaApi } from "../api";
 import { useSessao } from "../app";
@@ -57,7 +57,7 @@ export function Pagamentos() {
         tipo: "ok",
         texto: r.modo === "mercadopago" ? `Conta ${r.conta ?? ""} ligada. O Pix e os links passam a cair nela.` : "Conta desligada. As cobranças voltam ao modo de teste.",
       });
-      void qc.invalidateQueries({ queryKey: ["pagamentos-config"] });
+      atualizar();
     },
     onError: (e) =>
       setMsg({
@@ -65,7 +65,24 @@ export function Pagamentos() {
         texto: e instanceof ErroApi ? e.message : "Não foi possível salvar.",
       }),
   });
-  const ligada = cfg.data?.modo === "mercadopago";
+  const contas = useQuery({
+    queryKey: ["pagamentos-contas", lojaAtual],
+    queryFn: () => api<{ contas: { id: string; conexao: string; conta: string | null }[]; escolhida: string | null; pode_conectar: boolean; pode_ligar: boolean }>("GET", `/v1/pagamentos/contas?loja=${lojaAtual}`),
+    enabled: !!lojaAtual,
+  });
+  const atualizar = () => {
+    for (const k of ["pagamentos-contas", "pagamentos-config", "pagamentos-status", "terminais"]) void qc.invalidateQueries({ queryKey: [k] });
+  };
+  const escolher = useMutation({
+    mutationFn: (id: string | null) => api("PUT", "/v1/pagamentos/escolha", { loja: lojaAtual, conta_id: id }),
+    onSuccess: (_r, id) => (setMsg({ tipo: "ok", texto: id ? "Pronto: o sistema todo passa a receber nesta conta." : "Pronto: o sistema só registra as formas de pagamento (sem QR nem link)." }), atualizar()),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível trocar a conta." }),
+  });
+  const remover = useMutation({
+    mutationFn: (id: string) => api("DELETE", `/v1/pagamentos/contas/${id}`),
+    onSuccess: () => (setMsg({ tipo: "ok", texto: "Conta removida." }), atualizar()),
+  });
+  const ligada = !!contas.data?.escolhida;
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
@@ -90,20 +107,38 @@ export function Pagamentos() {
               <Wallet className="h-5 w-5 text-zinc-600" aria-hidden />
             </span>
             <div>
-              <p className="font-semibold">Mercado Pago</p>
-              <p className="text-sm text-zinc-500">{ligada ? `Recebendo na conta ${cfg.data?.conta ?? ""}` : "Modo teste: as cobranças não recebem dinheiro de verdade."}</p>
+              <p className="font-semibold">Conta que recebe os pagamentos</p>
+              <p className="text-sm text-zinc-500">Vale para o sistema todo: caixa, contas a receber, pedidos, delivery e totem.</p>
             </div>
           </div>
-          <Selo tom={ligada ? "marca" : "alerta"}>{ligada ? "Ligada" : "Modo teste"}</Selo>
+          <Selo tom={ligada ? "marca" : "neutro"}>{ligada ? "Recebendo" : "Só registro"}</Selo>
         </div>
-        {eu.usuario.dono && cfg.data?.pode_conectar && (
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label="Conta de pagamento em uso">
+          <OpcaoConta
+            marcada={!contas.data?.escolhida}
+            titulo="Nenhuma: só registrar"
+            detalhe="Uso a minha maquininha (de qualquer banco). O sistema só anota se foi Pix, cartão ou dinheiro, para os relatórios."
+            podeMarcar={eu.usuario.dono}
+            aoMarcar={() => escolher.mutate(null)}
+          />
+          {(contas.data?.contas ?? []).map((ct) => (
+            <OpcaoConta
+              key={ct.id}
+              marcada={contas.data?.escolhida === ct.id}
+              titulo={`Mercado Pago · ${ct.conta ?? "conta"}`}
+              detalhe={ct.conexao === "oauth" ? "Conectada pelo login do Mercado Pago. Pix com QR, link e cartão caem nesta conta." : "Ligada pelo Access Token. Pix com QR, link e cartão caem nesta conta."}
+              podeMarcar={eu.usuario.dono}
+              aoMarcar={() => escolher.mutate(ct.id)}
+              aoRemover={eu.usuario.dono ? () => remover.mutate(ct.id) : undefined}
+            />
+          ))}
+        </div>
+        {eu.usuario.dono && contas.data?.pode_conectar && (
           <div className="flex flex-col gap-3">
-            <Botao tamanho="lg" carregando={conectar.isPending} onClick={() => (setMsg(null), conectar.mutate())}>
-              {ligada ? "Conectar outra conta Mercado Pago" : "Conectar minha conta Mercado Pago"}
+            <Botao tamanho="lg" variante={(contas.data?.contas.length ?? 0) > 0 ? "secundario" : "primario"} carregando={conectar.isPending} onClick={() => (setMsg(null), conectar.mutate())}>
+              <Plus className="h-4 w-4" aria-hidden /> Conectar conta Mercado Pago
             </Botao>
-            <p className="text-sm text-zinc-500">
-              Você entra com o seu login do Mercado Pago (CPF ou CNPJ) e autoriza o Caixaí. Pix, cartão e links caem direto na sua conta. Não precisa de chave de desenvolvedor.
-            </p>
+            <p className="text-sm text-zinc-500">Você entra com o login do Mercado Pago (CPF ou CNPJ) e autoriza o Caixaí. Não precisa de chave de desenvolvedor. Dá para conectar mais de uma e escolher qual usar.</p>
             {!avancado && (
               <button type="button" className="w-fit text-sm text-zinc-500 underline-offset-4 hover:underline" onClick={() => setAvancado(true)}>
                 Prefiro colar o Access Token
@@ -111,34 +146,25 @@ export function Pagamentos() {
             )}
           </div>
         )}
-        {eu.usuario.dono ? (
-          (!cfg.data?.pode_conectar || avancado) && <>
+        {eu.usuario.dono && (!contas.data?.pode_conectar || avancado) && (
+          <>
             <Campo
-              rotulo={ligada ? "Trocar o Access Token" : "Access Token de produção"}
+              rotulo="Access Token de produção"
               placeholder="APP_USR-..."
               value={token}
               onChange={(e) => setToken(e.target.value)}
               autoComplete="off"
               ajuda="No Mercado Pago: Seu negócio → Configurações → Credenciais → Credenciais de produção. Copie o Access Token e cole aqui."
             />
-            <div className="flex flex-wrap gap-2">
-              <Botao tamanho="lg" carregando={salvar.isPending} disabled={token.trim().length < 20 || cfg.data?.pode_ligar === false} onClick={() => salvar.mutate(token.trim())}>
-                {ligada ? "Trocar conta" : "Ligar conta"}
-              </Botao>
-              {ligada && (
-                <Botao variante="perigo" tamanho="lg" onClick={() => salvar.mutate(null)}>
-                  Desligar
-                </Botao>
-              )}
-            </div>
-            {cfg.data?.pode_ligar === false && <Aviso tipo="info">Este servidor ainda não está preparado para guardar credenciais de pagamento. Fale com o suporte.</Aviso>}
+            <Botao tamanho="lg" carregando={salvar.isPending} disabled={token.trim().length < 20 || contas.data?.pode_ligar === false} onClick={() => salvar.mutate(token.trim())}>
+              Ligar esta conta
+            </Botao>
             <p className="flex items-center gap-2 text-xs text-zinc-400">
               <ShieldCheck className="h-4 w-4" aria-hidden /> O token fica guardado cifrado e nunca aparece de novo na tela.
             </p>
           </>
-        ) : (
-          <Aviso tipo="info">Só o dono da empresa liga a conta que recebe os pagamentos.</Aviso>
         )}
+        {!eu.usuario.dono && <Aviso tipo="info">Só o dono da empresa escolhe a conta que recebe os pagamentos.</Aviso>}
         {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
       </Cartao>
       {ligada && eu.usuario.dono && lojaAtual && <MaquininhaPoint loja={lojaAtual} />}
@@ -197,5 +223,27 @@ function MaquininhaPoint({ loja }: { loja: string }) {
       </div>
       {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
     </Cartao>
+  );
+}
+
+/** Cartão de escolha (rádio grande, bom para toque): a conta marcada é a que o sistema usa. */
+function OpcaoConta({ marcada, titulo, detalhe, podeMarcar, aoMarcar, aoRemover }: { marcada: boolean; titulo: string; detalhe: string; podeMarcar: boolean; aoMarcar: () => void; aoRemover?: (() => void) | undefined }) {
+  return (
+    <div className={cn("flex items-start gap-3 rounded-2xl border p-4 transition-colors", marcada ? "border-zinc-900 bg-zinc-50" : "border-zinc-200 bg-white")}>
+      <button type="button" role="radio" aria-checked={marcada} disabled={!podeMarcar} onClick={aoMarcar} className="flex min-h-11 flex-1 items-start gap-3 text-left disabled:cursor-default">
+        <span className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2", marcada ? "border-zinc-900" : "border-zinc-300")} aria-hidden>
+          {marcada && <span className="size-2.5 rounded-full bg-zinc-900" />}
+        </span>
+        <span>
+          <span className="block text-[15px] font-semibold">{titulo}</span>
+          <span className="block text-sm text-zinc-500">{detalhe}</span>
+        </span>
+      </button>
+      {aoRemover && !marcada && (
+        <button type="button" onClick={aoRemover} className="flex size-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700" aria-label={`Remover ${titulo}`}>
+          <Trash2 className="size-4" aria-hidden />
+        </button>
+      )}
+    </div>
   );
 }

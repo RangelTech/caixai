@@ -620,8 +620,20 @@ export const ESQUEMA = {
       conexao: c.textoNulo, refresh_cifrado: c.textoNulo, expira_em: c.momentoNulo,
       /** user_id da conta Mercado Pago conectada (a dona do marketplace não paga comissão a si mesma). */
       conta_id: c.textoNulo,
+      /** Conta escolhida (conta_pagamento); null = nenhuma: o sistema só registra a forma de pagamento. */
+      conta_pagamento_id: c.uuidNulo,
     },
     unicos: [["tenant_id", "loja_id"]],
+  },
+  conta_pagamento: {
+    // contas de recebimento conectadas pela empresa (várias); a loja escolhe qual usar (config_pagamento.conta_pagamento_id)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, provedor: c.texto, conexao: c.texto, conta: c.textoNulo, conta_id: c.textoNulo,
+      token_cifrado: c.texto, refresh_cifrado: c.textoNulo, expira_em: c.momentoNulo,
+    },
+    indices: [["tenant_id"]],
   },
   cobranca: {
     // Pix na tela ou link de pagamento; pendente -> pago | cancelado | expirado
@@ -631,6 +643,8 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, tipo: c.texto, modo: c.texto, valor: c.inteiro, descricao: c.texto, origem_tipo: c.textoNulo, origem_id: c.uuidNulo,
       cliente_id: c.uuidNulo, status: c.texto, provedor_id: c.textoNulo, qr_code: c.textoNulo, qr_base64: c.textoNulo, link: c.textoNulo, token: c.texto,
       pago_em: c.momentoNulo, usuario_id: c.uuid, momento: c.momento,
+      /** Conta que gerou a cobrança (o aviso confere nela, mesmo se a loja trocar de conta depois). */
+      conta_pagamento_id: c.uuidNulo,
     },
     unicos: [["token"]],
     indices: [["tenant_id", "loja_id", "status"], ["provedor_id"]],
