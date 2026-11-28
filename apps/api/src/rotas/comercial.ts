@@ -1,3 +1,4 @@
+import { filtroBusca, palavrasDe } from "../servicos/busca.js";
 import {
   FORMAS,
   ErroVenda,
@@ -127,9 +128,12 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const s = c.get("sessao");
     const loja = lojaDe(s, c.req.query("loja"));
     const h = hoje();
-    const r = await a.emTenant(s.tenantId, (tx) =>
-      tx.selectFrom("orcamento as o").leftJoin("cliente as cl", "cl.id", "o.cliente_id").leftJoin("usuario as u", "u.id", "o.vendedor_id").select(["o.id", "o.numero", "o.status", "o.validade", "o.total", "o.momento", "o.pedido_id", "cl.nome as cliente", "u.nome as vendedor"]).where("o.tenant_id", "=", s.tenantId).where("o.loja_id", "=", loja).where("o.apagado_em", "is", null).orderBy("o.momento", "desc").limit(300).execute(),
-    );
+    const busca = filtroBusca(palavrasDe(c.req.query("q")), { alias: "o", clienteAlias: "cl", itens: { tabela: "orcamento_item", fk: "orcamento_id" } });
+    const r = await a.emTenant(s.tenantId, (tx) => {
+      let q = tx.selectFrom("orcamento as o").leftJoin("cliente as cl", "cl.id", "o.cliente_id").leftJoin("usuario as u", "u.id", "o.vendedor_id").select(["o.id", "o.numero", "o.status", "o.validade", "o.total", "o.momento", "o.pedido_id", "cl.nome as cliente", "u.nome as vendedor"]).where("o.tenant_id", "=", s.tenantId).where("o.loja_id", "=", loja).where("o.apagado_em", "is", null);
+      if (busca) q = q.where(busca);
+      return q.orderBy("o.momento", "desc").limit(300).execute();
+    });
     // vencido é calculado: a data passa sozinha
     return c.json(r.map((o) => ({ ...o, status: o.status === "aberto" && !orcamentoValido(o.validade, h) ? "vencido" : o.status })));
   });
@@ -218,6 +222,8 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const r = await a.emTenant(s.tenantId, async (tx) => {
       let q = tx.selectFrom("pedido as p").leftJoin("cliente as cl", "cl.id", "p.cliente_id").leftJoin("usuario as u", "u.id", "p.vendedor_id").select(["p.id", "p.numero", "p.status", "p.total", "p.entrega", "p.previsto_para", "p.momento", "p.venda_id", "p.orcamento_id", "cl.nome as cliente", "u.nome as vendedor"]).where("p.tenant_id", "=", s.tenantId).where("p.loja_id", "=", loja).where("p.apagado_em", "is", null);
       if (status) q = q.where("p.status", "=", status);
+      const busca = filtroBusca(palavrasDe(c.req.query("q")), { alias: "p", clienteAlias: "cl", itens: { tabela: "pedido_item", fk: "pedido_id" } });
+      if (busca) q = q.where(busca);
       return q.orderBy("p.momento", "desc").limit(300).execute();
     });
     return c.json(r.map((p) => ({ ...p, entrega: p.entrega === 1 })));

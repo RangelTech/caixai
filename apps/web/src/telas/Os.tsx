@@ -3,7 +3,7 @@ import { Camera, Check, Copy, MessageCircle, Plus, Trash2, Wrench, X } from "luc
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
-import { Linha, Vazio } from "../ui/busca";
+import { Linha, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
 import { reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
 import { useContextoIa } from "../ia/contexto";
@@ -147,7 +147,8 @@ function BuscaItem({ aoEscolher }: { aoEscolher: (p: { id: string; descricao: st
 export function OrdensServico() {
   const qc = useQueryClient();
   const [filtro, setFiltro] = useState<(typeof FILTROS)[number][0]>("abertas");
-  const lista = useQuery({ queryKey: ["os", filtro], queryFn: () => api<OsLista[]>("GET", `/v1/os?status=${filtro}`) });
+  const busca = useBusca();
+  const lista = useQuery({ queryKey: ["os", filtro, busca.q], queryFn: () => api<OsLista[]>("GET", `/v1/os?status=${filtro}${busca.param ? `&${busca.param}` : ""}`) });
   const [aberta, setAberta] = useState<string | null>(null);
   const [nova, setNova] = useState(false);
   const [f, setF] = useState({ cliente_nome: "", telefone: "", equipamento: "", marca_modelo: "", defeito: "", previsao: "" });
@@ -161,6 +162,7 @@ export function OrdensServico() {
   return (
     <>
       <Titulo titulo="Ordens de serviço" descricao="Do equipamento que chega até a entrega assinada e paga." acao={<Botao onClick={() => (setMsg(null), setNova(true))}><Plus className="size-4" aria-hidden /> Nova OS</Botao>} />
+      <BuscaDaLista busca={busca} placeholder="Buscar por cliente, aparelho, defeito, peça ou número" />
       <div className="mb-6 flex flex-wrap gap-2">
         {FILTROS.map(([v, n]) => (
           <button key={v} type="button" onClick={() => setFiltro(v)} className={cn("h-11 rounded-xl border px-4 text-sm font-medium", filtro === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>

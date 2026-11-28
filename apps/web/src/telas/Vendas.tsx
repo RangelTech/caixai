@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
-import { Linha, Vazio } from "../ui/busca";
+import { Linha, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
 import { qtd, reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
 import { SITUACAO } from "./Notas";
@@ -67,7 +67,8 @@ export function Vendas() {
   const [periodo, setPeriodo] = useState<(typeof PERIODOS)[number][0]>("hoje");
   const { de, ate } = intervalo(periodo);
   const resumo = useQuery({ queryKey: ["vendas-resumo", periodo], queryFn: () => api<Resumo>("GET", `/v1/vendas/resumo?de=${de}&ate=${ate}`) });
-  const lista = useQuery({ queryKey: ["vendas", periodo], queryFn: () => api<VendaLista[]>("GET", `/v1/vendas?de=${de}&ate=${ate}`) });
+  const busca = useBusca();
+  const lista = useQuery({ queryKey: ["vendas", periodo, busca.q], queryFn: () => api<VendaLista[]>("GET", `/v1/vendas?de=${de}&ate=${ate}${busca.param ? `&${busca.param}` : ""}`) });
   const [aberta, setAberta] = useState<string | null>(null);
   const detalhe = useQuery({ queryKey: ["venda", aberta], queryFn: () => api<VendaDetalhe>("GET", `/v1/vendas/${aberta}`), enabled: !!aberta });
   const [cancelando, setCancelando] = useState(false);
@@ -158,6 +159,7 @@ export function Vendas() {
           ))}
         </div>
       )}
+      <BuscaDaLista busca={busca} />
       <div className="flex flex-col gap-3">
         {(lista.data ?? []).map((x) => (
           <Linha key={x.id} aoClicar={() => (setMsg(null), setCancelando(false), setAberta(x.id))}>

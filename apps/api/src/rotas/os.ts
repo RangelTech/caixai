@@ -1,3 +1,4 @@
+import { filtroBusca, palavrasDe } from "../servicos/busca.js";
 /**
  * Ordens de serviço (spec 67 §3): abertura (cliente, equipamento, defeito, fotos), orçamento com serviços e peças, aprovação do
  * cliente por link, execução, entrega com assinatura e faturamento (vira venda: serviço sai em NFS-e, peça em NFC-e/NF-e).
@@ -75,6 +76,8 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
         .where("tenant_id", "=", s.tenantId)
         .where("loja_id", "=", loja)
         .where("apagado_em", "is", null);
+      const busca = filtroBusca(palavrasDe(c.req.query("q")), { alias: "ordem_servico", textos: ["ordem_servico.cliente_nome", "ordem_servico.equipamento", "ordem_servico.marca_modelo", "ordem_servico.defeito", "ordem_servico.telefone"], itens: { tabela: "os_item", fk: "os_id" } });
+      if (busca) q = q.where(busca);
       if (st === "abertas") q = q.where("status", "not in", ["entregue", "cancelada"]);
       else if (st && (STATUS_OS as readonly string[]).includes(st)) q = q.where("status", "=", st);
       const lista = await q.orderBy("momento", "desc").limit(300).execute();

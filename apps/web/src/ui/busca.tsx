@@ -1,8 +1,29 @@
 import { Search } from "lucide-react";
+import { useEffect, useState } from "react";
+
+/** Texto da busca + versão "assentada" (espera a pessoa parar de digitar) e o pedaço `q=` da URL. */
+export function useBusca(atraso = 300) {
+  const [texto, setTexto] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQ(texto.trim()), atraso);
+    return () => clearTimeout(t);
+  }, [texto, atraso]);
+  return { texto, setTexto, q, param: q ? `q=${encodeURIComponent(q)}` : "" };
+}
+
+/** Caixa de busca padrão das listas: produto (nome ou código), cliente ou número. */
+export function BuscaDaLista({ busca, placeholder = "Buscar por produto, código, cliente ou número" }: { busca: ReturnType<typeof useBusca>; placeholder?: string }) {
+  return (
+    <div className="mb-4">
+      <CaixaBusca valor={busca.texto} aoMudar={busca.setTexto} placeholder={placeholder} rotulo="Buscar na lista" />
+    </div>
+  );
+}
 
 export function CaixaBusca({ valor, aoMudar, placeholder, rotulo }: { valor: string; aoMudar: (v: string) => void; placeholder: string; rotulo: string }) {
   return (
-    <div className="relative w-full max-w-sm">
+    <div className="relative w-full max-w-xl">
       <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-400" aria-hidden />
       <input
         type="search"
@@ -10,7 +31,7 @@ export function CaixaBusca({ valor, aoMudar, placeholder, rotulo }: { valor: str
         onChange={(e) => aoMudar(e.target.value)}
         placeholder={placeholder}
         aria-label={rotulo}
-        className="h-11 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-3.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+        className="h-12 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-3.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
       />
     </div>
   );
@@ -44,7 +65,7 @@ export function Seletor<T extends string | number>({ rotulo, valor, opcoes, aoMu
             role="radio"
             aria-checked={valor === o.valor}
             onClick={() => aoMudar(o.valor)}
-            className={`h-10 rounded-xl border px-3.5 text-sm font-medium transition-all duration-150 ${valor === o.valor ? "border-zinc-900 bg-zinc-900 text-white shadow-sm" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300"}`}
+            className={`h-11 rounded-xl border px-4 text-[15px] font-medium transition-all duration-150 ${valor === o.valor ? "border-zinc-900 bg-zinc-900 text-white shadow-sm" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300"}`}
           >
             {o.nome}
           </button>

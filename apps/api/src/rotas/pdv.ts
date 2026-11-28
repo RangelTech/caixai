@@ -1,3 +1,4 @@
+import { filtroBusca, palavrasDe } from "../servicos/busca.js";
 import {
   ErroVenda,
   FORMAS,
@@ -301,8 +302,9 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     const loja = lojaDo(s, c.req.query("loja"), "vendas");
     const de = Number(c.req.query("de") ?? 0) || 0;
     const ate = Number(c.req.query("ate") ?? 0) || Number.MAX_SAFE_INTEGER;
-    const r = await a.emTenant(s.tenantId, (tx) =>
-      tx
+    const busca = filtroBusca(palavrasDe(c.req.query("q")), { alias: "v", clienteAlias: "cl", itens: { tabela: "venda_item", fk: "venda_id" } });
+    const r = await a.emTenant(s.tenantId, (tx) => {
+      let q = tx
         .selectFrom("venda as v")
         .leftJoin("usuario as u", "u.id", "v.operador_id")
         .leftJoin("cliente as cl", "cl.id", "v.cliente_id")
@@ -311,11 +313,10 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
         .where("v.tenant_id", "=", s.tenantId)
         .where("v.loja_id", "=", loja)
         .where("v.momento", ">=", de)
-        .where("v.momento", "<=", ate)
-        .orderBy("v.momento", "desc")
-        .limit(500)
-        .execute(),
-    );
+        .where("v.momento", "<=", ate);
+      if (busca) q = q.where(busca);
+      return q.orderBy("v.momento", "desc").limit(500).execute();
+    });
     return c.json(r);
   });
 

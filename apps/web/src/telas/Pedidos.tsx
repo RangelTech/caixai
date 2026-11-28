@@ -6,7 +6,7 @@ import { api, ErroApi } from "../api";
 import { enviarPendentes, guardar, lerFila } from "../pedidos/fila";
 import { PinAutorizacao } from "../pdv/modais";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
-import { CaixaBusca, Interruptor, Linha, Seletor, Vazio } from "../ui/busca";
+import { BuscaDaLista, CaixaBusca, Interruptor, Linha, Seletor, Vazio, useBusca } from "../ui/busca";
 import { CampoDinheiro, qtd, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
 import { dataBr } from "./Receber";
@@ -71,8 +71,9 @@ export function Pedidos({ empresa }: { empresa: string }) {
   const qc = useQueryClient();
   const [aba, setAba] = useState<"pedidos" | "orcamentos">("pedidos");
   const [filtro, setFiltro] = useState<string>("aberto");
-  const pedidos = useQuery({ queryKey: ["pedidos"], queryFn: () => api<Resumo[]>("GET", "/v1/pedidos") });
-  const orcamentos = useQuery({ queryKey: ["orcamentos"], queryFn: () => api<Resumo[]>("GET", "/v1/orcamentos") });
+  const busca = useBusca();
+  const pedidos = useQuery({ queryKey: ["pedidos", busca.q], queryFn: () => api<Resumo[]>("GET", `/v1/pedidos${busca.param ? `?${busca.param}` : ""}`) });
+  const orcamentos = useQuery({ queryKey: ["orcamentos", busca.q], queryFn: () => api<Resumo[]>("GET", `/v1/orcamentos${busca.param ? `?${busca.param}` : ""}`) });
   const [aberto, setAberto] = useState<{ tipo: "orcamento" | "pedido"; id: string } | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [pendentes, setPendentes] = useState(() => lerFila().length);
@@ -133,9 +134,10 @@ export function Pedidos({ empresa }: { empresa: string }) {
           </button>
         ))}
       </div>
+      <BuscaDaLista busca={busca} />
       <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
         {opcoes.map(([s, nome]) => (
-          <button key={s} onClick={() => setFiltro(s)} className={cn("shrink-0 rounded-full border px-4 py-2 text-sm font-medium transition-all", filtro === s ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
+          <button key={s} onClick={() => setFiltro(s)} className={cn("h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-all", filtro === s ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
             {nome} <span className={cn("ml-1 tabular-nums", filtro === s ? "text-zinc-300" : "text-zinc-400")}>{contagem.get(s) ?? 0}</span>
           </button>
         ))}

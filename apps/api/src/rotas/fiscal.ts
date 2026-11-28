@@ -53,6 +53,7 @@ import type { Contexto, Env, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
+import { filtroBusca, palavrasDe } from "../servicos/busca.js";
 
 
 /** Falha de conexão com o Ambiente Nacional em linguagem de quem usa (o texto técnico do OpenSSL não ajuda ninguém). */
@@ -1202,9 +1203,11 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
     const loja = lojaDe(s, c.req.query("loja"), "notas");
     const st = c.req.query("status");
     const r = await a.emTenant(s.tenantId, (tx) => {
-      let q = tx.selectFrom("nota_fiscal").select(["id", "venda_id", "modelo", "serie", "numero", "chave", "status", "cstat", "motivo", "protocolo", "total", "ambiente", "momento"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null);
-      if (st) q = q.where("status", "=", st);
-      return q.orderBy("momento", "desc").limit(200).execute();
+      let q = tx.selectFrom("nota_fiscal as n").leftJoin("venda as vn", "vn.id", "n.venda_id").leftJoin("cliente as cl", "cl.id", "vn.cliente_id").select(["n.id", "n.venda_id", "n.modelo", "n.serie", "n.numero", "n.chave", "n.status", "n.cstat", "n.motivo", "n.protocolo", "n.total", "n.ambiente", "n.momento", "cl.nome as cliente"]).where("n.tenant_id", "=", s.tenantId).where("n.loja_id", "=", loja).where("n.apagado_em", "is", null);
+      if (st) q = q.where("n.status", "=", st);
+      const busca = filtroBusca(palavrasDe(c.req.query("q")), { alias: "n", clienteAlias: "cl", textos: ["n.chave"], itens: { tabela: "venda_item", fk: "venda_id", ref: "n.venda_id" } });
+      if (busca) q = q.where(busca);
+      return q.orderBy("n.momento", "desc").limit(200).execute();
     });
     return c.json(r);
   });

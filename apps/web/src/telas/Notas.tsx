@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { BASE, api, ErroApi, token } from "../api";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
-import { Linha, Seletor, Vazio } from "../ui/busca";
+import { Linha, Seletor, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
 import { CampoDinheiro, reais } from "../ui/numeros";
 import { Abas, PainelLateral } from "../ui/painel";
 import { useContextoIa } from "../ia/contexto";
@@ -166,7 +166,8 @@ const FILTROS = [
 export function Notas() {
   const qc = useQueryClient();
   const [filtro, setFiltro] = useState<(typeof FILTROS)[number][0]>("");
-  const lista = useQuery({ queryKey: ["notas", filtro], queryFn: () => api<NotaLista[]>("GET", `/v1/notas${filtro ? `?status=${filtro}` : ""}`) });
+  const busca = useBusca();
+  const lista = useQuery({ queryKey: ["notas", filtro, busca.q], queryFn: () => api<NotaLista[]>("GET", `/v1/notas?${[filtro ? `status=${filtro}` : "", busca.param].filter(Boolean).join("&")}`) });
   const [aberta, setAberta] = useState<string | null>(null);
   const det = useQuery({ queryKey: ["nota", aberta], queryFn: () => api<NotaDetalhe>("GET", `/v1/notas/${aberta}`), enabled: !!aberta });
   const [cancelando, setCancelando] = useState(false);
@@ -256,9 +257,10 @@ export function Notas() {
       />
       <PainelInutilizacao aberto={inutilizando} aoFechar={() => setInutilizando(false)} serieNfce={cfgNum.data?.serie_nfce ?? 1} serieNfe={cfgNum.data?.serie_nfe ?? 1} />
       <Abas abas={ABAS} atual="/notas" />
+      <BuscaDaLista busca={busca} placeholder="Buscar por produto, código, cliente, número ou chave" />
       <div className="mb-6 flex flex-wrap gap-2">
         {FILTROS.map(([v, nome]) => (
-          <button key={v} onClick={() => setFiltro(v)} className={cn("h-10 rounded-xl border px-4 text-sm font-medium transition-all", filtro === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}>
+          <button key={v} onClick={() => setFiltro(v)} className={cn("h-11 rounded-xl border px-4 text-sm font-medium transition-all", filtro === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}>
             {nome}
           </button>
         ))}
