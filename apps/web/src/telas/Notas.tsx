@@ -491,7 +491,7 @@ interface Config {
   tem_csc: boolean;
   certificado: { titular: string; validade: number; dias_para_vencer: number } | null;
   tp_regime_ibscbs: 1 | 2 | 3 | 4 | null;
-  nfse: { im: string | null; serie_dps: number; proximo_dps: number; ctribnac_padrao: string | null; cnbs_padrao: string | null; aliq_iss_bp: number | null; ptottribsn_bp: number | null };
+  nfse: { ambiente?: 1 | 2; im: string | null; serie_dps: number; proximo_dps: number; ctribnac_padrao: string | null; cnbs_padrao: string | null; aliq_iss_bp: number | null; ptottribsn_bp: number | null };
 }
 
 const REGIMES = [
@@ -527,6 +527,7 @@ export function ConfigFiscal() {
   const [regime, setRegime] = useState("simples");
   const [tpRegime, setTpRegime] = useState("");
   const [ambiente, setAmbiente] = useState<1 | 2>(2);
+  const [ambienteNfse, setAmbienteNfse] = useState<1 | 2>(2);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro" | "info"; texto: string } | null>(null);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [senhaCert, setSenhaCert] = useState("");
@@ -560,6 +561,7 @@ export function ConfigFiscal() {
     setRegime(c.regime ?? "simples");
     setTpRegime(c.tp_regime_ibscbs ? String(c.tp_regime_ibscbs) : "");
     setAmbiente(c.ambiente);
+    setAmbienteNfse(c.nfse?.ambiente === 1 ? 1 : 2);
   }, [cfg.data]);
 
   const campo = (k: string, rotulo: string, extra: Record<string, unknown> = {}) => <Campo rotulo={rotulo} value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} {...extra} />;
@@ -574,6 +576,7 @@ export function ConfigFiscal() {
         razao_social: f.razao_social,
         endereco: { logradouro: f.logradouro, numero: f.numero, complemento: f.complemento || null, bairro: f.bairro, cMun: f.cMun, municipio: f.municipio, uf: (f.uf ?? "").toUpperCase(), cep: f.cep },
         ambiente,
+        ambiente_nfse: ambienteNfse,
         serie_nfce: Number(f.serie_nfce || 1),
         proximo_nfce: Number(f.proximo_nfce || 1),
         csc_id: f.csc_id || null,
@@ -667,7 +670,7 @@ export function ConfigFiscal() {
             </div>
           )}
           <Seletor
-            rotulo="Ambiente"
+            rotulo="Ambiente da NF-e e NFC-e"
             valor={ambiente}
             opcoes={[
               { valor: 2 as const, nome: "Homologação (teste)" },
@@ -724,6 +727,16 @@ export function ConfigFiscal() {
             {campo("aliq_iss", "ISS (%)", { inputMode: "decimal", ajuda: "Regime normal" })}
             {campo("ptottribsn", "Simples aprox. (%)", { inputMode: "decimal", ajuda: "Alíquota efetiva do Simples" })}
           </div>
+          <Seletor
+            rotulo="Ambiente da NFS-e"
+            valor={ambienteNfse}
+            opcoes={[
+              { valor: 2 as const, nome: "Homologação (teste)" },
+              ...(eu.usuario.dono ? [{ valor: 1 as const, nome: "Produção (vale de verdade)" }] : []),
+            ]}
+            aoMudar={setAmbienteNfse}
+          />
+          <p className="text-sm text-zinc-500">Homologação serve para testar com o seu certificado: a nota vai para a Receita, mas não tem valor fiscal.</p>
           <p className="text-sm text-zinc-500">Próxima DPS: nº {c?.nfse?.proximo_dps ?? 1} · série {c?.nfse?.serie_dps ?? 1}. Não precisa de inscrição estadual nem de CSC.</p>
         </Cartao>
         {eu.usuario.dono && (

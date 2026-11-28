@@ -321,6 +321,8 @@ export const ESQUEMA = {
       contador_json: { tipo: "json", nulo: true },
       reforma_json: { tipo: "json", nulo: true },
       /** NFS-e Nacional: inscrição municipal, numeração da DPS, código de serviço padrão, ISS e % aproximado do Simples. */
+      /** Ambiente da NFS-e (1 produção, 2 homologação), separado do da NF-e/NFC-e. */
+      ambiente_nfse: { tipo: "inteiro", padrao: 2 },
       im: c.textoNulo, serie_dps: { tipo: "inteiro", padrao: 1 }, proximo_dps: { tipo: "inteiro", padrao: 1 }, ctribnac_padrao: c.textoNulo,
       cnbs_padrao: c.textoNulo, aliq_iss_bp: c.inteiroNulo, ptottribsn_bp: c.inteiroNulo,
       /** Reforma: tpRegimeIBSCBS da NF-e (1 = Simples com opção pelo regime regular do IBS/CBS; 2 a 4 = regime normal com opção pendente pelo Simples). */

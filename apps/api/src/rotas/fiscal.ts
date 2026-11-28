@@ -173,7 +173,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       contador: cf?.contador_json ? JSON.parse(cf.contador_json) : null,
       reforma: cf?.reforma_json ? JSON.parse(cf.reforma_json) : null,
       tp_regime_ibscbs: cf?.tp_regime_ibscbs ?? null,
-      nfse: { im: cf?.im ?? null, serie_dps: cf?.serie_dps ?? 1, proximo_dps: cf?.proximo_dps ?? 1, ctribnac_padrao: cf?.ctribnac_padrao ?? null, cnbs_padrao: cf?.cnbs_padrao ?? null, aliq_iss_bp: cf?.aliq_iss_bp ?? null, ptottribsn_bp: cf?.ptottribsn_bp ?? null },
+      nfse: { ambiente: cf?.ambiente_nfse ?? 2, im: cf?.im ?? null, serie_dps: cf?.serie_dps ?? 1, proximo_dps: cf?.proximo_dps ?? 1, ctribnac_padrao: cf?.ctribnac_padrao ?? null, cnbs_padrao: cf?.cnbs_padrao ?? null, aliq_iss_bp: cf?.aliq_iss_bp ?? null, ptottribsn_bp: cf?.ptottribsn_bp ?? null },
       reforma_ano: anoReforma(new Date(a.agora()).getUTCFullYear()),
       certificado: cf?.certificado_cifrado
         ? { titular: cf.certificado_titular, validade: cf.certificado_validade, dias_para_vencer: diasParaVencer({ validoAte: new Date(cf.certificado_validade ?? 0) }, new Date(a.agora())) }
@@ -194,6 +194,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         razao_social: z.string().trim().min(2).max(60),
         endereco: EsquemaEndereco,
         ambiente: z.union([z.literal(1), z.literal(2)]).default(2),
+        /** Ambiente da NFS-e, independente (só muda quando enviado). */
+        ambiente_nfse: z.union([z.literal(1), z.literal(2)]).optional(),
         // série e numeração só mudam quando enviadas (salvar outro campo nunca volta a numeração)
         serie_nfce: z.number().int().min(0).max(889).optional(),
         proximo_nfce: z.number().int().min(1).max(999_999_999).optional(),
@@ -221,7 +223,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
     const erroTp = conferirTipoRegime(e.regime as Regime, e.tp_regime_ibscbs ?? null);
     if (erroTp) throw new ErroApi(422, "tipo_regime_invalido", erroTp);
     // produção só com quem é dono: é a nota de verdade
-    if (e.ambiente === 1 && !s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono liga a emissão em produção.");
+    if ((e.ambiente === 1 || e.ambiente_nfse === 1) && !s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono liga a emissão em produção.");
     await a.emTenant(s.tenantId, async (tx) => {
       const ctl = a.controle();
       await tx
@@ -252,6 +254,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         ...(e.contador !== undefined ? { contador_json: e.contador ? JSON.stringify(e.contador) : null } : {}),
         ...(e.reforma !== undefined ? { reforma_json: e.reforma ? JSON.stringify(e.reforma) : null } : {}),
         ...(e.tp_regime_ibscbs !== undefined ? { tp_regime_ibscbs: e.tp_regime_ibscbs } : {}),
+        ...(e.ambiente_nfse !== undefined ? { ambiente_nfse: e.ambiente_nfse } : {}),
         ...Object.fromEntries((["im", "serie_dps", "proximo_dps", "ctribnac_padrao", "cnbs_padrao", "aliq_iss_bp", "ptottribsn_bp"] as const).filter((k) => e[k] !== undefined).map((k) => [k, e[k]])),
       };
       if (atual) {
@@ -259,7 +262,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       } else {
         await tx
           .insertInto("config_fiscal")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, ult_nsu_nfse: 0, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, ult_nsu_nfse: 0, ambiente_nfse: 2, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
           .execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "notas", acao: "config_fiscal", entidade: "loja", entidadeId: loja, depois: { ...e, csc: e.csc ? "***" : undefined } });
@@ -870,7 +873,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
     const ini = await a.emTenant(s.tenantId, async (tx) => ({ l: await tx.selectFrom("loja").select("cnpj").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst(), cf: await configDaLoja(tx, s.tenantId, loja) }));
     if (!ini.l?.cnpj || !ini.cf?.certificado_cifrado || !ini.cf.senha_cifrada) throw new ErroApi(422, "sem_certificado", "Configure o CNPJ e o certificado digital da loja.");
     const cert = lerPfx(decifrar(fs.chave, ini.cf.certificado_cifrado), decifrar(fs.chave, ini.cf.senha_cifrada).toString("utf8"));
-    const ambiente = ini.cf.ambiente === 1 ? 1 : 2;
+    const ambiente = ini.cf.ambiente_nfse === 1 ? 1 : 2;
     let ultimo = ini.cf.ult_nsu_nfse ?? 0;
     let novos = 0;
     // no máximo 10 lotes por vez; o resto vem na próxima sincronização
@@ -1053,7 +1056,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       let dps;
       try {
         dps = gerarDps({
-          ambiente: cf.ambiente === 1 ? 1 : 2,
+          ambiente: cf.ambiente_nfse === 1 ? 1 : 2,
           dhEmi: dh,
           competencia: dh.slice(0, 10),
           serie: cf.serie_dps,
@@ -1091,11 +1094,11 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
       await tx
         .insertInto("nota_fiscal")
         .values({
-          id: notaId, tenant_id: s.tenantId, loja_id: loja, venda_id: e.venda_id ?? null, pedido_id: null, modelo: 0, serie: cf.serie_dps, numero, chave: null, ambiente: cf.ambiente === 1 ? 1 : 2, tp_emis: 1, status: "pendente",
+          id: notaId, tenant_id: s.tenantId, loja_id: loja, venda_id: e.venda_id ?? null, pedido_id: null, modelo: 0, serie: cf.serie_dps, numero, chave: null, ambiente: cf.ambiente_nfse === 1 ? 1 : 2, tp_emis: 1, status: "pendente",
           cstat: null, motivo: null, protocolo: null, total: valor, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
         })
         .execute();
-      return { notaId, xml, ambiente: (cf.ambiente === 1 ? 1 : 2) as 1 | 2, cert, idDps: dps.id };
+      return { notaId, xml, ambiente: (cf.ambiente_nfse === 1 ? 1 : 2) as 1 | 2, cert, idDps: dps.id };
     });
 
     let r;

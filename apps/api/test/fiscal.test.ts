@@ -376,6 +376,14 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(pdfNfse.status).toBe(200);
       expect(Buffer.from(await pdfNfse.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
       expect((await req("GET", "/v1/fiscal/config")).json.nfse.proximo_dps).toBe(2);
+      // ambiente da NFS-e é separado do da NF-e/NFC-e (o cliente testa um sem ligar o outro)
+      expect(dps).toContain("<tpAmb>2</tpAmb>");
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, im: "123456", ambiente_nfse: 1 })).status).toBe(200);
+      const cfgProd = (await req("GET", "/v1/fiscal/config")).json;
+      expect([cfgProd.ambiente, cfgProd.nfse.ambiente]).toEqual([2, 1]);
+      expect((await req("POST", "/v1/nfse", { tomador: { documento: "11.222.333/0001-81", nome: "Bar do Zé" }, descricao: "Instalação e treinamento do sistema", valor: 1000 })).status).toBe(201);
+      expect(dpsEnviadas.at(-1)!).toContain("<tpAmb>1</tpAmb>");
+      expect((await req("PUT", "/v1/fiscal/config", { ...base, im: "123456", ambiente_nfse: 2 })).status).toBe(200);
       // rejeição guarda o motivo da Sefin
       sefinErro = "E0244";
       const rej = await req("POST", "/v1/nfse", { tomador: { documento: "52998224725", nome: "Maria" }, descricao: "Suporte técnico mensal", valor: 9900 });
