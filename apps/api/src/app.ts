@@ -493,10 +493,13 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json({ id });
   });
 
-  /** Limite do plano assinado na Cakto (spec 67 §23.3). Teste e sem plano: livre (a pessoa conhece tudo antes de assinar). */
+  /**
+   * Limite do plano assinado na Cakto (spec 67 §23.3): SÓ porte (lojas e caixas). Todo plano tem todas as funções, nota inclusa;
+   * o Caixaí não vende módulo. Empresa, teste e sem plano: sem limite.
+   */
   const LIMITES_PLANO: Record<string, { lojas: number; caixas: number; nome: string }> = {
     essencial: { lojas: 1, caixas: 1, nome: "Essencial" },
-    negocio: { lojas: 1, caixas: 3, nome: "Negócio" },
+    negocio: { lojas: 1, caixas: Number.POSITIVE_INFINITY, nome: "Negócio" },
   };
   const conferirLimite = async (tx: Tx, tenantId: string, tipo: "lojas" | "caixas") => {
     const plano = (await tx.selectFrom("tenant").select("plano").where("id", "=", tenantId).executeTakeFirst())?.plano ?? "";

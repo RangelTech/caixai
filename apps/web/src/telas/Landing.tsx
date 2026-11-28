@@ -11,17 +11,17 @@ export const PLANOS = [
     mensal: 129,
     anual: 1290,
     checkout: { mensal: "https://pay.cakto.com.br/copquj9", anual: "https://pay.cakto.com.br/is27evt" },
-    itens: ["Frente de caixa pelo teclado", "1 loja e 1 caixa", "Estoque e cadastro de produtos", "Crediário (fiado) com cobrança", "NFC-e direto na SEFAZ", "Pix com QR na tela do caixa", "Funciona sem internet"],
+    itens: ["1 loja e 1 caixa", "Todas as funções, sem módulo extra", "NFC-e, NF-e e NFS-e sem custo a mais", "Estoque, crediário e financeiro", "Mesas, delivery e força de vendas", "IA e WhatsApp da loja", "Funciona sem internet"],
     destaque: false,
   },
   {
     id: "negocio",
     nome: "Negócio",
-    para: "Pequena empresa com equipe",
+    para: "Loja com equipe e vários caixas",
     mensal: 397,
     anual: 3970,
     checkout: { mensal: "https://pay.cakto.com.br/32xg2tb", anual: "https://pay.cakto.com.br/hatkgov" },
-    itens: ["Tudo do Essencial", "Até 3 caixas e equipe com permissões", "Mesas, QR na mesa, garçom e cozinha", "Delivery com cardápio online", "Força de vendas no tablet", "NF-e, contas a pagar e relatórios", "IA e WhatsApp da loja"],
+    itens: ["1 loja e caixas ilimitados", "Todas as funções, sem módulo extra", "Equipe com permissões por tela", "Mesas, QR na mesa, garçom e cozinha", "Delivery e força de vendas no tablet", "Notas fiscais completas incluídas", "IA e WhatsApp da loja"],
     destaque: true,
   },
   {
@@ -31,7 +31,7 @@ export const PLANOS = [
     mensal: 1197,
     anual: 11970,
     checkout: { mensal: "https://pay.cakto.com.br/3d95npf", anual: "https://pay.cakto.com.br/bjnw5kg" },
-    itens: ["Tudo do Negócio", "Várias lojas e caixas ilimitados", "Totem de autoatendimento", "Maquininha integrada ao caixa", "WhatsApp e Instagram com IA atendendo", "Ordens de serviço", "SPED, Sintegra, NFS-e e suporte prioritário"],
+    itens: ["Lojas e caixas ilimitados", "Todas as funções, sem módulo extra", "Totem e maquininha no caixa", "WhatsApp e Instagram com IA atendendo", "SPED, Sintegra e NFS-e incluídos", "Estoque entre lojas", "Suporte prioritário"],
     destaque: false,
   },
 ] as const;
@@ -178,7 +178,7 @@ export function Landing() {
         <div className="mx-auto max-w-6xl px-6 py-20">
           <div className="flex flex-col items-center gap-4 text-center">
             <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Escolha o plano da sua loja</h2>
-            <p className="text-zinc-400">Sem taxa de instalação. No anual você ganha 2 meses.</p>
+            <p className="text-zinc-400">Todo plano tem todas as funções, inclusive nota fiscal completa. Você escolhe pelo tamanho da empresa. Sem taxa de instalação; no anual, 2 meses grátis.</p>
             <div className="flex rounded-2xl border border-white/10 bg-white/5 p-1" role="group" aria-label="Período">
               {[false, true].map((a) => (
                 <button key={String(a)} type="button" onClick={() => setAnual(a)} className={cn("rounded-xl px-5 py-2 text-sm font-semibold transition", anual === a ? "bg-white text-zinc-950" : "text-zinc-400 hover:text-white")}>

@@ -59,5 +59,12 @@ describe("assinatura pela Cakto", () => {
     expect((await t3.json()).mensagem).toContain("Essencial vale para 1 caixa");
     const l2 = await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) });
     expect(l2.status).toBe(403);
+    // Negócio: 1 loja, caixas à vontade
+    await aviso("purchase_approved", "cris@mei.com", NEGOCIO, "seg-cakto", "Caixaí Negócio - Mensal");
+    for (const n of ["Caixa 3", "Caixa 4", "Caixa 5"]) expect((await terminal(n)).status).toBe(201);
+    expect((await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) })).status).toBe(403);
+    // Empresa: sem limite
+    await aviso("purchase_approved", "cris@mei.com", "d834a0e7-6fe9-4956-97c6-1202739a07e7", "seg-cakto", "Caixaí Empresa - Mensal");
+    expect((await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) })).status).toBe(201);
   });
 });
