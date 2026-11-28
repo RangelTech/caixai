@@ -47,16 +47,33 @@ export function geocodificadorPadrao(f: typeof fetch = fetch): Geocodificador {
     if (cache.has(chave)) return cache.get(chave)!;
     let p: Ponto | null = null;
     try {
-      if (c.endereco && (c.cidade || cep)) {
-        const q = [c.endereco, c.cidade, c.uf, "Brasil"].filter(Boolean).join(", ");
-        const j = (await pedir(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`)) as { lat: string; lon: string }[] | null;
-        if (j?.[0]) p = { lat: Number(j[0].lat), lng: Number(j[0].lon) };
-      }
-      if (!p && cep.length === 8) {
-        const j = (await pedir(`https://brasilapi.com.br/api/cep/v2/${cep}`)) as { location?: { coordinates?: { latitude?: string; longitude?: string } } } | null;
+      // CEP: ponto da rua/região do CEP (BrasilAPI)
+      let pCep: Ponto | null = null;
+      let cidade = c.cidade ?? null;
+      let uf = c.uf ?? null;
+      let bairro: string | null = null;
+      let ruaCep: string | null = null;
+      if (cep.length === 8) {
+        const j = (await pedir(`https://brasilapi.com.br/api/cep/v2/${cep}`)) as { city?: string; state?: string; neighborhood?: string; street?: string; location?: { coordinates?: { latitude?: string; longitude?: string } } } | null;
         const co = j?.location?.coordinates;
-        if (co?.latitude && co.longitude) p = { lat: Number(co.latitude), lng: Number(co.longitude) };
+        if (co?.latitude && co.longitude) pCep = { lat: Number(co.latitude), lng: Number(co.longitude) };
+        cidade ??= j?.city ?? null;
+        uf ??= j?.state ?? null;
+        bairro = j?.neighborhood ?? null;
+        ruaCep = j?.street ?? null;
       }
+      // o ponto do CEP costuma ser o do bairro; a rua (com o bairro, porque "Rua 5" existe em vários) é mais precisa,
+      // mas só vale se cair perto do CEP (rua digitada errada acha outro lugar)
+      const buscarRua = async (rua: string) => {
+        const q = [rua, bairro, cidade, uf, "Brasil"].filter(Boolean).join(", ");
+        const j = (await pedir(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`)) as { lat: string; lon: string }[] | null;
+        return j?.[0] ? { lat: Number(j[0].lat), lng: Number(j[0].lon) } : null;
+      };
+      const perto = (x: Ponto | null) => !!x && (!pCep || distanciaMetros(x, pCep) <= 3000);
+      let pRua: Ponto | null = null;
+      if (c.endereco && cidade) pRua = await buscarRua(c.endereco);
+      if (!perto(pRua) && ruaCep && cidade) pRua = await buscarRua(ruaCep);
+      p = perto(pRua) ? pRua : (pCep ?? pRua);
     } catch {
       p = null;
     }
