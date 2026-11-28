@@ -33,13 +33,22 @@ async function chamar<T>(f: typeof fetch, token: string, metodo: string, caminho
 }
 
 /** Pix: cria o pagamento e devolve o copia-e-cola e a imagem do QR. */
-export async function criarPix(o: { token: string; valor: number; descricao: string; referencia: string; aviso: string; email?: string | null; fetch?: typeof fetch }): Promise<ResultadoCobranca> {
+export async function criarPix(o: { token: string; valor: number; descricao: string; referencia: string; aviso: string; email?: string | null; fetch?: typeof fetch; taxa?: number }): Promise<ResultadoCobranca> {
   const j = await chamar<{ id: number; point_of_interaction?: { transaction_data?: { qr_code?: string; qr_code_base64?: string; ticket_url?: string } } }>(
     o.fetch ?? fetch,
     o.token,
     "POST",
     "/v1/payments",
-    { transaction_amount: o.valor / 100, description: o.descricao.slice(0, 200), payment_method_id: "pix", external_reference: o.referencia, notification_url: o.aviso, payer: { email: o.email || "cliente@caixai.app" } },
+    {
+      transaction_amount: o.valor / 100,
+      description: o.descricao.slice(0, 200),
+      payment_method_id: "pix",
+      external_reference: o.referencia,
+      notification_url: o.aviso,
+      payer: { email: o.email || "cliente@caixai.app" },
+      // conta conectada pelo Caixaí (marketplace): a comissão da Rangel Tech sai do pagamento
+      ...(o.taxa ? { application_fee: o.taxa / 100 } : {}),
+    },
     o.referencia,
   );
   const td = j.point_of_interaction?.transaction_data;
@@ -47,11 +56,12 @@ export async function criarPix(o: { token: string; valor: number; descricao: str
 }
 
 /** Link de pagamento (Checkout Pro): o cliente paga com Pix, cartão ou boleto pela página do Mercado Pago. */
-export async function criarLink(o: { token: string; valor: number; descricao: string; referencia: string; aviso: string; fetch?: typeof fetch }): Promise<ResultadoCobranca> {
+export async function criarLink(o: { token: string; valor: number; descricao: string; referencia: string; aviso: string; fetch?: typeof fetch; taxa?: number }): Promise<ResultadoCobranca> {
   const j = await chamar<{ id: string; init_point?: string }>(o.fetch ?? fetch, o.token, "POST", "/checkout/preferences", {
     items: [{ title: o.descricao.slice(0, 120), quantity: 1, unit_price: o.valor / 100, currency_id: "BRL" }],
     external_reference: o.referencia,
     notification_url: o.aviso,
+    ...(o.taxa ? { marketplace_fee: o.taxa / 100 } : {}),
   });
   return { id: String(j.id), qr_code: null, qr_base64: null, link: j.init_point ?? null };
 }
@@ -110,4 +120,45 @@ export async function consultarOrdem(o: { token: string; id: string; fetch?: typ
 
 export async function cancelarOrdem(o: { token: string; id: string; fetch?: typeof fetch }): Promise<void> {
   await chamar<unknown>(o.fetch ?? fetch, o.token, "POST", `/v1/orders/${encodeURIComponent(o.id)}/cancel`, {});
+}
+
+// ---------------- conta do cliente conectada pelo Caixaí (OAuth do marketplace) ----------------
+/** Aplicação Marketplace do Caixaí no Mercado Pago (conta da Rangel Tech): recebe a comissão de cada pagamento. */
+export interface Marketplace {
+  clientId: string;
+  clientSecret: string;
+  /** Endereço de retorno cadastrado na aplicação (…/v1/pagamentos/mp/retorno). */
+  retorno: string;
+  /** Comissão fixa por pagamento, em centavos. */
+  comissaoCentavos: number;
+  /** Comissão percentual, em pontos-base (100 = 1%); vale a maior das duas. */
+  comissaoBp: number;
+}
+
+export function urlAutorizacao(m: Marketplace, state: string): string {
+  const q = new URLSearchParams({ client_id: m.clientId, response_type: "code", platform_id: "mp", state, redirect_uri: m.retorno });
+  return `https://auth.mercadopago.com.br/authorization?${q}`;
+}
+
+export interface CredencialOAuth {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  user_id: number;
+}
+
+/** Troca o código da autorização (ou o refresh) pelo token da conta do cliente. */
+export async function trocarCodigo(m: Marketplace, o: { code?: string; refresh?: string; fetch?: typeof fetch }): Promise<CredencialOAuth> {
+  const corpo = o.code
+    ? { client_id: m.clientId, client_secret: m.clientSecret, grant_type: "authorization_code", code: o.code, redirect_uri: m.retorno }
+    : { client_id: m.clientId, client_secret: m.clientSecret, grant_type: "refresh_token", refresh_token: o.refresh };
+  const r = await (o.fetch ?? fetch)(`${URL_MP}/oauth/token`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(corpo) });
+  const j = (await r.json().catch(() => ({}))) as Partial<CredencialOAuth> & { message?: string };
+  if (!r.ok || !j.access_token) throw new ErroMercadoPago(`O Mercado Pago não autorizou a conta: ${j.message ?? r.status}`);
+  return j as CredencialOAuth;
+}
+
+/** Comissão de um pagamento na conta conectada (a maior entre a fixa e a percentual). */
+export function comissao(m: Marketplace, valor: number): number {
+  return Math.min(Math.max(m.comissaoCentavos, Math.round((valor * m.comissaoBp) / 10_000)), Math.floor(valor / 2));
 }

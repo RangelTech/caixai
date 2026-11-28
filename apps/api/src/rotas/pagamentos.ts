@@ -11,7 +11,8 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 import { receberPorCobranca } from "./receber.js";
-import { cancelarOrdem, cobrarNaPoint, consultarOrdem, consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, listarTerminais, pixSimulado } from "../servicos/mercadopago.js";
+import { cancelarOrdem, cobrarNaPoint, comissao, consultarOrdem, consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, listarTerminais, pixSimulado, trocarCodigo, urlAutorizacao, type Marketplace } from "../servicos/mercadopago.js";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 export interface OpcoesPagamentos {
   /** Chave (32 bytes) que cifra o token do Mercado Pago no banco. */
@@ -19,6 +20,8 @@ export interface OpcoesPagamentos {
   /** Endereço público da API (para o aviso do Mercado Pago), ex.: https://api.caixai.app */
   urlPublica: string;
   fetch?: typeof fetch;
+  /** Aplicação Marketplace do Caixaí: o cliente conecta a conta dele com um clique e a comissão sai de cada pagamento. */
+  marketplace?: Marketplace | null;
 }
 
 const centavos = z.number().int().min(1).max(100_000_000);
@@ -33,17 +36,31 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
   /** Maquininha Point ligada à loja (só vale com a conta ligada). */
   const terminalDa = async (tx: Tx, tenantId: string, loja: string) =>
     (await tx.selectFrom("config_pagamento").select("point_terminal").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst())?.point_terminal ?? null;
-  const tokenDa = async (tx: Tx, tenantId: string, loja: string) => {
+  const tokenDa = async (tx: Tx, tenantId: string, loja: string) => (await contaDa(tx, tenantId, loja))?.token ?? null;
+  /** Token da conta da loja e se ela foi conectada pelo Caixaí (aí entra a comissão). Renova o OAuth perto de vencer. */
+  const contaDa = async (tx: Tx, tenantId: string, loja: string): Promise<{ token: string; conectada: boolean } | null> => {
     const cf = await tx
       .selectFrom("config_pagamento")
-      .select(["token_cifrado", "ativo"])
+      .select(["id", "token_cifrado", "ativo", "conexao", "refresh_cifrado", "expira_em"])
       .where("tenant_id", "=", tenantId)
       .where("loja_id", "=", loja)
       .where("apagado_em", "is", null)
       .executeTakeFirst();
     if (!o || !cf?.token_cifrado || cf.ativo !== 1) return null;
-    return decifrar(o.chave, cf.token_cifrado).toString("utf8");
+    let token = decifrar(o.chave, cf.token_cifrado).toString("utf8");
+    const conectada = cf.conexao === "oauth" && !!o.marketplace;
+    // o token do OAuth vale 6 meses: renova faltando 15 dias (se falhar, segue com o atual até vencer)
+    if (conectada && cf.refresh_cifrado && (cf.expira_em ?? 0) - a.agora() < 15 * 86_400_000) {
+      const nova = await trocarCodigo(o.marketplace!, { refresh: decifrar(o.chave, cf.refresh_cifrado).toString("utf8"), ...(f ? { fetch: f } : {}) }).catch(() => null);
+      if (nova) {
+        token = nova.access_token;
+        await tx.updateTable("config_pagamento").set({ token_cifrado: cifrar(o.chave, nova.access_token), refresh_cifrado: cifrar(o.chave, nova.refresh_token), expira_em: a.agora() + nova.expires_in * 1000, atualizado_em: a.agora() }).where("id", "=", cf.id).execute();
+      }
+    }
+    return { token, conectada };
   };
+  /** Comissão da Rangel Tech nesta cobrança (só na conta conectada pelo Caixaí). */
+  const taxaDe = (conta: { conectada: boolean } | null, valor: number) => (conta?.conectada && o?.marketplace ? comissao(o.marketplace, valor) : 0);
   const f = o?.fetch;
   const erroMp = (err: unknown): never => {
     if (err instanceof ErroMercadoPago) throw new ErroApi(422, "mercadopago", err.message);
@@ -104,12 +121,16 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
     const loja = lojaPara(s, c.req.query("loja"));
     exigirTela(s.acesso, "config_pagamentos", loja);
     const cf = await a.emTenant(s.tenantId, (tx) =>
-      tx.selectFrom("config_pagamento").select(["conta", "token_cifrado", "ativo"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst(),
+      tx.selectFrom("config_pagamento").select(["conta", "token_cifrado", "ativo", "conexao"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst(),
     );
     return c.json({
       modo: cf?.token_cifrado && cf.ativo === 1 && o ? "mercadopago" : "simulado",
       conta: cf?.conta ?? null,
       pode_ligar: !!o,
+      // conectar com um clique (login do Mercado Pago) quando o servidor tem a aplicação marketplace
+      pode_conectar: !!o?.marketplace,
+      conectada: cf?.conexao === "oauth",
+      comissao: o?.marketplace ? { centavos: o.marketplace.comissaoCentavos, bp: o.marketplace.comissaoBp } : null,
     });
   });
 
@@ -144,6 +165,9 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
         token_cifrado: e.token ? cifrar(o.chave, e.token) : null,
         conta,
         ativo: 1,
+        conexao: null,
+        refresh_cifrado: null,
+        expira_em: null,
       };
       const ctl = a.controle();
       if (ja)
@@ -225,7 +249,9 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
   ) {
     const id = uuidv7();
     const tokenCob = randomBytes(18).toString("base64url");
-    const token = await a.emTenant(tenantId, (tx) => tokenDa(tx, tenantId, loja));
+    const conta = await a.emTenant(tenantId, (tx) => contaDa(tx, tenantId, loja));
+    const token = conta?.token ?? null;
+    const taxa = taxaDe(conta, e.valor);
     let r;
     if (e.tipo === "point") {
       if (!token) r = { id: `sim-${id}`, qr_code: null, qr_base64: null, link: null };
@@ -249,6 +275,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
               referencia: id,
               aviso,
               email: email ?? null,
+              ...(taxa ? { taxa } : {}),
               ...(f ? { fetch: f } : {}),
             })
           : criarLink({
@@ -257,6 +284,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
               descricao: e.descricao,
               referencia: id,
               aviso,
+              ...(taxa ? { taxa } : {}),
               ...(f ? { fetch: f } : {}),
             })
       ).catch(erroMp);
@@ -447,6 +475,57 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
   });
 
   /** Aviso do Mercado Pago. O corpo só diz o id do pagamento: a situação vem de uma consulta com o token da loja. */
+  // ---------------- conectar a conta do cliente com um clique (OAuth do marketplace) ----------------
+  /** state assinado (tenant, loja, quem pediu, validade): o retorno é público e não pode ser forjado. */
+  const assinarState = (d: { t: string; l: string; u: string; e: number }) => {
+    const corpo = Buffer.from(JSON.stringify(d)).toString("base64url");
+    return `${corpo}.${createHmac("sha256", o!.chave).update(corpo).digest("base64url")}`;
+  };
+  const lerState = (st: string) => {
+    const [corpo, sig] = st.split(".");
+    if (!corpo || !sig) return null;
+    const esperado = createHmac("sha256", o!.chave).update(corpo).digest();
+    const dado = Buffer.from(sig, "base64url");
+    if (dado.length !== esperado.length || !timingSafeEqual(dado, esperado)) return null;
+    const d = JSON.parse(Buffer.from(corpo, "base64url").toString()) as { t: string; l: string; u: string; e: number };
+    return d.e > a.agora() ? d : null;
+  };
+
+  rota("POST", "/v1/pagamentos/mp/conectar", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono conecta a conta que recebe os pagamentos.");
+    if (!o?.marketplace) throw new ErroApi(503, "sem_marketplace", "Conectar pelo Mercado Pago ainda não está ligado neste servidor.");
+    const e = await corpo(c, z.object({ loja: z.uuid().optional() }));
+    const loja = lojaPara(s, e.loja);
+    exigirTela(s.acesso, "config_pagamentos", loja);
+    return c.json({ url: urlAutorizacao(o.marketplace, assinarState({ t: s.tenantId, l: loja, u: s.usuarioId, e: a.agora() + 15 * 60_000 })) });
+  });
+
+  /** O Mercado Pago volta aqui depois do login do cliente: troca o código pelo acesso e guarda cifrado. */
+  rota("GET", "/v1/pagamentos/mp/retorno", { publica: true }, async (c) => {
+    const tela = (r: string) => c.redirect(`${(o?.urlPublica ?? "").replace(/\/$/, "")}/#/pagamentos?mp=${r}`, 302);
+    if (!o?.marketplace) return tela("desligado");
+    const st = lerState(c.req.query("state") ?? "");
+    const code = c.req.query("code") ?? "";
+    if (!st || !/^[A-Za-z0-9_-]{8,200}$/.test(code)) return tela("invalido");
+    let cred;
+    try {
+      cred = await trocarCodigo(o.marketplace, { code, ...(f ? { fetch: f } : {}) });
+    } catch {
+      return tela("recusado");
+    }
+    const conta = await contaMercadoPago({ token: cred.access_token, ...(f ? { fetch: f } : {}) }).catch(() => String(cred.user_id));
+    await a.emTenant(st.t, async (tx) => {
+      const ja = await tx.selectFrom("config_pagamento").select("id").where("tenant_id", "=", st.t).where("loja_id", "=", st.l).executeTakeFirst();
+      const ctl = a.controle();
+      const dados = { provedor: "mercadopago", token_cifrado: cifrar(o.chave, cred.access_token), refresh_cifrado: cifrar(o.chave, cred.refresh_token), expira_em: a.agora() + cred.expires_in * 1000, conexao: "oauth", conta, ativo: 1, point_terminal: null };
+      if (ja) await tx.updateTable("config_pagamento").set({ ...dados, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc, apagado_em: null }).where("id", "=", ja.id).execute();
+      else await tx.insertInto("config_pagamento").values({ id: uuidv7(), tenant_id: st.t, loja_id: st.l, ...dados, ...ctl }).execute();
+      await auditar(a, tx, { tenantId: st.t, usuarioId: st.u, tela: "config_pagamentos", acao: "conectar_mercadopago", entidade: "config_pagamento", entidadeId: st.l, depois: { conta } });
+    });
+    return tela("conectado");
+  });
+
   rota("POST", "/v1/webhooks/mercadopago", { publica: true }, async (c) => {
     const tokenCob = c.req.query("c") ?? "";
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(tokenCob)) return c.body(null, 200);

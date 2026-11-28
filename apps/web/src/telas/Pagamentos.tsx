@@ -11,7 +11,18 @@ interface Config {
   modo: "mercadopago" | "simulado";
   conta: string | null;
   pode_ligar: boolean;
+  /** Conectar com o login do Mercado Pago (sem chave de desenvolvedor). */
+  pode_conectar?: boolean;
+  conectada?: boolean;
 }
+
+/** Volta do login do Mercado Pago: #/pagamentos?mp=conectado|recusado|invalido */
+const RETORNO_MP: Record<string, { tipo: "ok" | "erro"; texto: string }> = {
+  conectado: { tipo: "ok", texto: "Conta Mercado Pago conectada. O Pix, o cartão e os links passam a cair nela." },
+  recusado: { tipo: "erro", texto: "O Mercado Pago não autorizou a conexão. Tente de novo." },
+  invalido: { tipo: "erro", texto: "A conexão expirou. Clique em Conectar de novo." },
+  desligado: { tipo: "erro", texto: "Conectar pelo Mercado Pago ainda não está ligado. Fale com o suporte." },
+};
 
 /** Configurações > Pagamentos online (spec 67 §21.5): o dono liga a conta Mercado Pago que recebe o Pix e os links. */
 export function Pagamentos() {
@@ -30,7 +41,13 @@ export function Pagamentos() {
     enabled: !!lojaAtual,
   });
   const [token, setToken] = useState("");
-  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(() => RETORNO_MP[new URLSearchParams(location.hash.split("?")[1] ?? "").get("mp") ?? ""] ?? null);
+  const [avancado, setAvancado] = useState(false);
+  const conectar = useMutation({
+    mutationFn: () => api<{ url: string }>("POST", "/v1/pagamentos/mp/conectar", { loja: lojaAtual }),
+    onSuccess: (r) => void (location.href = r.url),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível abrir o Mercado Pago." }),
+  });
   const [teste, setTeste] = useState(false);
   const salvar = useMutation({
     mutationFn: (t: string | null) => api<{ modo: string; conta: string | null }>("PUT", "/v1/pagamentos/config", { loja: lojaAtual, token: t }),
@@ -79,8 +96,23 @@ export function Pagamentos() {
           </div>
           <Selo tom={ligada ? "marca" : "alerta"}>{ligada ? "Ligada" : "Modo teste"}</Selo>
         </div>
+        {eu.usuario.dono && cfg.data?.pode_conectar && (
+          <div className="flex flex-col gap-3">
+            <Botao tamanho="lg" carregando={conectar.isPending} onClick={() => (setMsg(null), conectar.mutate())}>
+              {ligada ? "Conectar outra conta Mercado Pago" : "Conectar minha conta Mercado Pago"}
+            </Botao>
+            <p className="text-sm text-zinc-500">
+              Você entra com o seu login do Mercado Pago (CPF ou CNPJ) e autoriza o Caixaí. Pix, cartão e links caem direto na sua conta. Não precisa de chave de desenvolvedor.
+            </p>
+            {!avancado && (
+              <button type="button" className="w-fit text-sm text-zinc-500 underline-offset-4 hover:underline" onClick={() => setAvancado(true)}>
+                Prefiro colar o Access Token
+              </button>
+            )}
+          </div>
+        )}
         {eu.usuario.dono ? (
-          <>
+          (!cfg.data?.pode_conectar || avancado) && <>
             <Campo
               rotulo={ligada ? "Trocar o Access Token" : "Access Token de produção"}
               placeholder="APP_USR-..."

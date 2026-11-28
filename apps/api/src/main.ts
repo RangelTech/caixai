@@ -73,7 +73,18 @@ const downloads = {
   },
 };
 // Mercado Pago: o token de cada loja fica cifrado com a chave do cofre; o aviso chega no endereço público da API
-const pagamentos = chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre) && process.env.CAIXAI_URL_PUBLICA ? { chave: Buffer.from(chaveCofre, "hex"), urlPublica: process.env.CAIXAI_URL_PUBLICA } : undefined;
+// aplicação Marketplace do Caixaí no Mercado Pago (conta da Rangel Tech): o cliente conecta com um clique e a comissão sai de cada pagamento
+const marketplace =
+  process.env.CAIXAI_MP_CLIENT_ID && process.env.CAIXAI_MP_CLIENT_SECRET && process.env.CAIXAI_URL_PUBLICA
+    ? {
+        clientId: process.env.CAIXAI_MP_CLIENT_ID,
+        clientSecret: process.env.CAIXAI_MP_CLIENT_SECRET,
+        retorno: `${process.env.CAIXAI_URL_PUBLICA.replace(/\/$/, "")}/v1/pagamentos/mp/retorno`,
+        comissaoCentavos: Number(process.env.CAIXAI_MP_COMISSAO_CENTAVOS ?? 2),
+        comissaoBp: Number(process.env.CAIXAI_MP_COMISSAO_BP ?? 0),
+      }
+    : null;
+const pagamentos = chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre) && process.env.CAIXAI_URL_PUBLICA ? { chave: Buffer.from(chaveCofre, "hex"), urlPublica: process.env.CAIXAI_URL_PUBLICA, marketplace } : undefined;
 // canais: gateway da casa (rt-canais) na rede interna; o aviso volta pelo endereço público da API
 const canais =
   chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre) && process.env.CAIXAI_URL_PUBLICA
