@@ -40,6 +40,9 @@ type FormaRecebimento = "dinheiro" | "pix" | "cartao_debito" | "cartao_credito";
 export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id: string; nome: string }; aoReceber: () => void }) {
   const qc = useQueryClient();
   const parcelas = useQuery({ queryKey: ["parcelas", cliente.cliente_id], queryFn: () => api<Parcela[]>("GET", `/v1/receber/titulos?cliente_id=${cliente.cliente_id}`) });
+  // link de pagamento só com conta Mercado Pago conectada; sem ela, o recebimento só é registrado
+  const pagStatus = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
+  const comConta = pagStatus.data?.modo === "mercadopago";
   const [cobrar, setCobrar] = useState(true);
   const [forma, setForma] = useState<FormaRecebimento>("dinheiro");
   const abertas = (parcelas.data ?? []).filter((p) => p.saldo > 0);
@@ -137,10 +140,14 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
           <Botao tamanho="lg" disabled={!valor} carregando={receber.isPending} onClick={() => (setErro(null), receber.mutate())}>
             Receber {valor ? reais(forma === "dinheiro" ? Math.min(valor, devido) : valor) : ""}
           </Botao>
-          <Botao variante="secundario" tamanho="lg" disabled={!valor || (valor ?? 0) > devido} onClick={() => setLink(Math.min(valor ?? 0, devido))}>
-            Mandar link de pagamento
-          </Botao>
-          <p className="-mt-3 text-center text-xs text-zinc-400">O cliente paga com Pix, cartão ou boleto. Quando cair, as parcelas são baixadas sozinhas.</p>
+          {comConta && (
+            <>
+              <Botao variante="secundario" tamanho="lg" disabled={!valor || (valor ?? 0) > devido} onClick={() => setLink(Math.min(valor ?? 0, devido))}>
+                Mandar link de pagamento
+              </Botao>
+              <p className="-mt-3 text-center text-xs text-zinc-400">O cliente paga com Pix, cartão ou boleto. Quando cair, as parcelas são baixadas sozinhas.</p>
+            </>
+          )}
         </>
       )}
     </div>

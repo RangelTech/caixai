@@ -445,7 +445,8 @@ export function Pagamento({
               Cobrar na maquininha
             </Botao>
           )}
-          {forma === "pix" && pago < total && (
+          {/* sem conta Mercado Pago conectada, Pix só registra (a loja cobra na maquininha dela) */}
+          {forma === "pix" && pago < total && pagStatus.data?.modo === "mercadopago" && (
             <Botao variante="secundario" tamanho="lg" onClick={abrirPix}>
               Mostrar QR do Pix na tela
             </Botao>

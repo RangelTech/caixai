@@ -33,6 +33,8 @@ export interface Contexto {
   perifericos: PerifericosLocais | null;
   /** Cobrança: o que exige assinatura em dia (desligada nos testes e no caixa instalado). */
   assinatura: import("./servicos/assinatura.js").ControleAssinatura;
+  /** E-mail automático ao cliente da loja (comercial@rangeltech.net). null = não envia (testes, caixa instalado). */
+  correio: import("./servicos/email.js").Correio | null;
 }
 
 export interface PerifericosLocais {

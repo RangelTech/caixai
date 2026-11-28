@@ -13,6 +13,9 @@ import { auditar } from "../servicos/empresa.js";
 import { receberPorCobranca } from "./receber.js";
 import { cancelarOrdem, cobrarNaPoint, comissao, consultarOrdem, consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, listarTerminais, pixSimulado, trocarCodigo, urlAutorizacao, type Marketplace } from "../servicos/mercadopago.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { emailValido, enviarEmSegundoPlano } from "../servicos/email.js";
+
+const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 export interface OpcoesPagamentos {
   /** Chave (32 bytes) que cifra o token do Mercado Pago no banco. */
@@ -26,7 +29,15 @@ export interface OpcoesPagamentos {
 
 const centavos = z.number().int().min(1).max(100_000_000);
 
-export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: OpcoesPagamentos | null) {
+export function registrarPagamentos({ a, rota, corpo, idDaRota, correio }: Contexto, o: OpcoesPagamentos | null) {
+  /** Cliente com e-mail e o nome da loja, para o aviso automático. */
+  const paraAviso = async (tx: Tx, tenantId: string, clienteId: string | null, loja: string) => {
+    if (!clienteId || !correio) return null;
+    const cl = await tx.selectFrom("cliente").select(["nome", "email"]).where("tenant_id", "=", tenantId).where("id", "=", clienteId).executeTakeFirst();
+    if (!emailValido(cl?.email)) return null;
+    const lj = await tx.selectFrom("loja").select("nome").where("tenant_id", "=", tenantId).where("id", "=", loja).executeTakeFirst();
+    return { email: cl!.email!.trim(), nome: cl!.nome, loja: lj?.nome ?? "Sua loja" };
+  };
   const lojaPara = (s: Sessao, pedida: string | undefined) => {
     const l = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
     if (!l) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
@@ -92,7 +103,17 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
       .where("status", "=", "pendente")
       .executeTakeFirst();
     if (!Number(n.numUpdatedRows)) return;
-    const cb = await tx.selectFrom("cobranca").select(["origem_tipo", "cliente_id", "valor", "usuario_id"]).where("id", "=", id).executeTakeFirstOrThrow();
+    const cb = await tx.selectFrom("cobranca").select(["origem_tipo", "cliente_id", "valor", "usuario_id", "loja_id", "descricao"]).where("id", "=", id).executeTakeFirstOrThrow();
+    // comprovante por e-mail (só quem tem e-mail no cadastro)
+    const av = await paraAviso(tx, tenantId, cb.cliente_id, cb.loja_id);
+    if (av)
+      enviarEmSegundoPlano(correio, {
+        para: av.email,
+        loja: av.loja,
+        assunto: `Pagamento recebido - ${av.loja}`,
+        titulo: "Recebemos o seu pagamento",
+        linhas: [`Olá, ${av.nome.split(" ")[0]}!`, `Confirmamos o pagamento de ${reais(extra.valor ?? cb.valor)}${cb.descricao ? ` (${cb.descricao})` : ""}.`, "Obrigado pela preferência."],
+      });
     let baixa = null;
     if (cb.origem_tipo === "titulo" && cb.cliente_id)
       baixa = await receberPorCobranca(a, tx, {
@@ -238,8 +259,8 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
     const s = c.get("sessao");
     const loja = lojaPara(s, c.req.query("loja"));
     const r = await a.emTenant(s.tenantId, async (tx) => ({ token: await tokenDa(tx, s.tenantId, loja), terminal: await terminalDa(tx, s.tenantId, loja) }));
-    // no modo teste a maquininha é simulada; com a conta ligada, só aparece se houver uma escolhida
-    return c.json({ modo: r.token ? "mercadopago" : "simulado", point: r.token ? !!r.terminal : true });
+    // sem conta ligada o sistema só REGISTRA a forma de pagamento (a loja cobra na maquininha dela); com a conta, Pix/link/Point de verdade
+    return c.json({ modo: r.token ? "mercadopago" : "simulado", point: r.token ? !!r.terminal : false });
   });
 
   /** Cria a cobrança (Mercado Pago da loja, ou simulada) e o índice do aviso. Usada pela tela e pelo atendente dos canais. */
@@ -331,6 +352,19 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
         })
         .execute(),
     );
+    // link de pagamento: vai também por e-mail para o cliente que tem e-mail no cadastro
+    if (e.tipo === "link" && modo === "mercadopago" && r.link && e.cliente_id) {
+      const av = await a.emTenant(tenantId, (tx) => paraAviso(tx, tenantId, e.cliente_id ?? null, loja));
+      if (av)
+        enviarEmSegundoPlano(correio, {
+          para: av.email,
+          loja: av.loja,
+          assunto: `Link de pagamento de ${reais(e.valor)} - ${av.loja}`,
+          titulo: "Seu link de pagamento",
+          linhas: [`Olá, ${av.nome.split(" ")[0]}!`, `${av.loja} enviou um link para você pagar ${reais(e.valor)}: ${e.descricao}.`, "Dá para pagar com Pix, cartão ou boleto."],
+          botao: { texto: "Pagar agora", url: r.link },
+        });
+    }
     return { id, modo, r };
   }
 

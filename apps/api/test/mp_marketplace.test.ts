@@ -36,6 +36,7 @@ describe("Conectar Mercado Pago (marketplace): conta do cliente com um clique e 
   let tk: string;
   let tkCaixa: string;
   const mp = mpFalso();
+  const emails: { para: string; assunto: string; linhas: string[]; botao?: { url: string } | null }[] = [];
   const req = async (m: string, c: string, corpo?: unknown, t = tk) => {
     const r = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: `Bearer ${t}` }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
     const txt = await r.text();
@@ -46,6 +47,7 @@ describe("Conectar Mercado Pago (marketplace): conta do cliente com um clique e 
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => agora });
     app = criarApp(a, {
       permiteCadastro: true,
+      correio: { enviar: async (m) => void emails.push(m) },
       pagamentos: {
         chave: Buffer.alloc(32, 9),
         urlPublica: "https://caixai.test",
@@ -120,5 +122,28 @@ describe("Conectar Mercado Pago (marketplace): conta do cliente com um clique e 
     expect((await app2.request("/v1/cobrancas", { method: "POST", headers: h, body: JSON.stringify({ tipo: "pix", valor: 100, descricao: "Teste", origem_tipo: "avulsa" }) })).status).toBe(201);
     expect(m2.chamadas.find((c) => c.url.endsWith("/v1/payments"))!.corpo.application_fee).toBeUndefined();
     await b.fechar();
+  });
+
+  it("e-mail automático: só para cliente com e-mail; link de pagamento e parcelas do crediário", async () => {
+    const comEmail = (await req("POST", "/v1/clientes", { nome: "Ana Souza", email: "ana@cliente.com", limite_credito: 100000 })).json.id;
+    const semEmail = (await req("POST", "/v1/clientes", { nome: "Beto Sem Email", limite_credito: 100000 })).json.id;
+    const antes = emails.length;
+    await req("POST", "/v1/cobrancas", { tipo: "link", valor: 3000, descricao: "Pedido 9", origem_tipo: "avulsa", cliente_id: semEmail });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(emails.length).toBe(antes);
+    await req("POST", "/v1/cobrancas", { tipo: "link", valor: 3000, descricao: "Pedido 10", origem_tipo: "avulsa", cliente_id: comEmail });
+    await new Promise((r) => setTimeout(r, 30));
+    const link = emails.at(-1)!;
+    expect(link).toMatchObject({ para: "ana@cliente.com", botao: { url: "https://mp.test/pagar" } });
+    expect(link.assunto).toContain("Link de pagamento de R$");
+    // crediário no caixa: parcelas por e-mail
+    const prod = (await req("POST", "/v1/produtos", { descricao: "Panela", preco: 9000, controla_estoque: false })).json.id;
+    await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
+    const venda = await req("POST", "/v1/vendas", { id: "01a22300-0000-7000-8000-0000000000aa", cliente_id: comEmail, itens: [{ produto_id: prod, quantidade: 1000 }], pagamentos: [{ forma: "crediario", valor: 9000 }], crediario: { parcelas: 3, primeiro_vencimento: "2026-12-28" } });
+    expect(venda.status, JSON.stringify(venda.json)).toBe(201);
+    await new Promise((r) => setTimeout(r, 50));
+    const cred = emails.at(-1)!;
+    expect(cred.assunto).toContain("crediário");
+    expect(cred.linhas.filter((l) => l.startsWith("Parcela ")).length).toBeGreaterThanOrEqual(1);
   });
 });

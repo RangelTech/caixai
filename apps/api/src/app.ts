@@ -63,6 +63,8 @@ export interface OpcoesApp {
   fiscal?: OpcoesFiscal;
   /** Liga a cobrança (produção): sem assinatura o sistema trava; no teste da Cakto, sem IA e sem nota. */
   cobranca?: boolean;
+  /** E-mail automático ao cliente (só quem tem e-mail no cadastro). */
+  correio?: import("./servicos/email.js").Correio | null;
   /** Consulta o CNPJ na Receita no cadastro (produção: BrasilAPI). Sem ela, só os dígitos. */
   consultarCnpj?: ConsultaCnpj | null;
   /** Só no caixa instalado: emite NFC-e em contingência (sem internet) com o kit guardado no computador. */
@@ -709,7 +711,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   });
 
   // ---------------- módulos ----------------
-  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca };
+  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null };
   const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca);
   registrarCadastros(ctx);
   registrarEstoque(ctx);

@@ -1,3 +1,4 @@
+import { emailValido, enviarEmSegundoPlano } from "../servicos/email.js";
 import { filtroBusca, palavrasDe } from "../servicos/busca.js";
 import {
   ErroVenda,
@@ -50,7 +51,28 @@ const erroVenda = (e: unknown): never => {
   throw e;
 };
 
-export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contexto) {
+export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio }: Contexto) {
+  /** Crediário: o cliente com e-mail recebe as parcelas e os vencimentos. */
+  async function avisarCrediario(tenantId: string, vendaId: string) {
+    if (!correio) return;
+    const d = await a.emTenant(tenantId, async (tx) => {
+      const ts = await tx.selectFrom("titulo_receber").select(["cliente_id", "loja_id", "parcela", "parcelas", "vencimento", "valor"]).where("tenant_id", "=", tenantId).where("origem_id", "=", vendaId).orderBy("parcela").execute();
+      if (!ts.length) return null;
+      const cl = await tx.selectFrom("cliente").select(["nome", "email"]).where("tenant_id", "=", tenantId).where("id", "=", ts[0]!.cliente_id).executeTakeFirst();
+      const lj = await tx.selectFrom("loja").select("nome").where("tenant_id", "=", tenantId).where("id", "=", ts[0]!.loja_id).executeTakeFirst();
+      return { ts, cl, loja: lj?.nome ?? "Sua loja" };
+    });
+    if (!d || !emailValido(d.cl?.email)) return;
+    const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const data = (v: string) => v.split("-").reverse().join("/");
+    enviarEmSegundoPlano(correio, {
+      para: d.cl!.email!.trim(),
+      loja: d.loja,
+      assunto: `Sua compra no crediário - ${d.loja}`,
+      titulo: "Sua compra no crediário",
+      linhas: [`Olá, ${d.cl!.nome.split(" ")[0]}!`, `Total no crediário: ${brl(d.ts.reduce((t, x) => t + x.valor, 0))}.`, ...d.ts.map((t) => `Parcela ${t.parcela}/${t.parcelas}: ${brl(t.valor)}, vence em ${data(t.vencimento)}.`)],
+    });
+  }
   const sessaoAberta = (tx: Tx, s: Sessao, loja: string) => sessaoAbertaDe(tx, s.tenantId, s.usuarioId, loja, terminalLocal());
 
   /** Autorização no próprio caixa: quem está logado tem a tela, ou outra pessoa digita o PIN dela. */
@@ -294,6 +316,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal }: Contex
       });
       return { venda, nova: true };
     });
+    if (r.nova) void avisarCrediario(s.tenantId, e.id).catch(() => null);
     return c.json(r.venda, r.nova ? 201 : 200);
   });
 

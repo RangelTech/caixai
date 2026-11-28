@@ -1,3 +1,4 @@
+import { correioSmtp } from "./servicos/email.js";
 import { consultarCnpjBrasilApi } from "./servicos/documento.js";
 /**
  * Servidor da nuvem (API + telas web).
@@ -73,6 +74,11 @@ const downloads = {
   },
 };
 // Mercado Pago: o token de cada loja fica cifrado com a chave do cofre; o aviso chega no endereço público da API
+// e-mail automático ao cliente da loja (comercial@rangeltech.net, SMTP da Hostinger)
+const correio =
+  process.env.CAIXAI_SMTP_USUARIO && process.env.CAIXAI_SMTP_SENHA
+    ? correioSmtp({ host: process.env.CAIXAI_SMTP_HOST ?? "smtp.hostinger.com", porta: Number(process.env.CAIXAI_SMTP_PORTA ?? 465), usuario: process.env.CAIXAI_SMTP_USUARIO, senha: process.env.CAIXAI_SMTP_SENHA })
+    : null;
 // aplicação Marketplace do Caixaí no Mercado Pago (conta da Rangel Tech): o cliente conecta com um clique e a comissão sai de cada pagamento
 const marketplace =
   process.env.CAIXAI_MP_CLIENT_ID && process.env.CAIXAI_MP_CLIENT_SECRET && process.env.CAIXAI_URL_PUBLICA
@@ -95,7 +101,7 @@ const canais =
         urlPublica: process.env.CAIXAI_URL_PUBLICA,
       }
     : undefined;
-const app = criarApp(armazem, { ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
+const app = criarApp(armazem, { ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? "../web/dist"));
 // download dos instaladores (nome conferido: só arquivo da pasta, sem subir de diretório)
 app.get("/baixar/:arquivo", (c) => {

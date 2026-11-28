@@ -127,7 +127,7 @@ export function Totem({ loja }: { loja: string }) {
           <div className="mx-auto grid max-w-3xl gap-4 sm:grid-cols-2">
             {(
               [
-                ["pix", "Pix", "Leia o QR no app do banco", QrCode, true],
+                ["pix", "Pix", "Leia o QR no app do banco", QrCode, pagamentos.data?.modo === "mercadopago"],
                 ["cartao_debito", "Débito", "Na maquininha ao lado", CreditCard, !!pagamentos.data?.point],
                 ["cartao_credito", "Crédito", "Na maquininha ao lado", CreditCard, !!pagamentos.data?.point],
               ] as const
