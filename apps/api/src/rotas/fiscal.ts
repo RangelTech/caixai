@@ -55,6 +55,8 @@ import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 import { filtroBusca, palavrasDe } from "../servicos/busca.js";
 import { buscarNcm, ncmPorCodigo, vigenciaNcm } from "../servicos/ncm.js";
+import { cestsDoNcm } from "../servicos/cest.js";
+import { buscarCclass, cclassExiste, fonteReforma, sugestaoReforma } from "../servicos/reforma.js";
 
 
 /** Falha de conexão com o Ambiente Nacional em linguagem de quem usa (o texto técnico do OpenSSL não ajuda ninguém). */
@@ -109,7 +111,7 @@ const EsquemaPerfil = z.object({
   aprox_estadual_bp: z.number().int().min(0).max(10000).optional(),
   origem: z.number().int().min(0).max(8).optional(),
   cst_ibscbs: z.string().regex(/^\d{3}$/, "CST do IBS/CBS tem 3 números.").optional(),
-  cclass_trib: z.string().regex(/^\d{6}$/, "cClassTrib tem 6 números.").optional(),
+  cclass_trib: z.string().regex(/^\d{6}$/, "cClassTrib tem 6 números.").refine((v) => !!cclassExiste(v), "Esse cClassTrib não está na tabela oficial vigente.").optional(),
   reducao_ibscbs_bp: z.number().int().min(0).max(10000).optional(),
 });
 
@@ -324,6 +326,15 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contex
     return c.json({ vigencia: vigenciaNcm(), itens: buscarNcm(q, 20) });
   });
 
+  /** CEST que o Convênio ICMS 142/18 prevê para o NCM (vazio = sem substituição tributária). */
+  rota("GET", "/v1/fiscal/cest", { tela: "produtos" }, async (c) => c.json(cestsDoNcm(c.req.query("ncm") ?? "")));
+
+  /** Em quais anexos da LC 214 o NCM aparece (redução de 60% ou zero) e o cClassTrib oficial de cada um. */
+  rota("GET", "/v1/fiscal/reforma", { tela: "produtos" }, async (c) => c.json({ fonte: fonteReforma(), sugestoes: sugestaoReforma(c.req.query("ncm") ?? "") }));
+
+  /** Tabela oficial de cClassTrib (busca por código ou nome). */
+  rota("GET", "/v1/fiscal/cclasstrib", { tela: "produtos" }, async (c) => c.json(buscarCclass(c.req.query("q") ?? "")));
+
   rota("GET", "/v1/fiscal/ncm/:codigo", { tela: "produtos" }, async (c) => {
     const n = ncmPorCodigo(c.req.param("codigo") ?? "");
     if (!n) throw new ErroApi(404, "ncm_inexistente", "Esse NCM não existe na tabela vigente da Receita.");
@@ -353,6 +364,32 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contex
     const id = uuidv7();
     await a.emTenant(s.tenantId, (tx) => gravarModelo(tx, s, id, e as never, true));
     return c.json({ id }, 201);
+  });
+
+  /**
+   * Modelo tributário para um cClassTrib da reforma (vem da sugestão pelo NCM na ficha do produto): reaproveita um
+   * modelo que já tenha esse cClassTrib; senão cria um a partir do modelo padrão (mesmo ICMS/PIS/COFINS), só trocando
+   * o IBS/CBS. Quem cadastra produto usa, sem precisar abrir a tela de notas.
+   */
+  rota("POST", "/v1/fiscal/modelos/reforma", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ cclass_trib: z.string().regex(/^\d{6}$/), titulo: z.string().trim().max(40).optional() }));
+    const cc = cclassExiste(e.cclass_trib);
+    if (!cc) throw new ErroApi(422, "cclass_inexistente", "Esse cClassTrib não está na tabela oficial vigente.");
+    const [cst, , , redIbs, redCbs] = cc;
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const modelos = await tx.selectFrom("modelo_tributario").select(["id", "nome", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
+      const ja = modelos.find((m) => (JSON.parse(m.perfil_json) as { cclass_trib?: string }).cclass_trib === e.cclass_trib);
+      if (ja) return { id: ja.id, nome: ja.nome, criado: false };
+      const base = modelos.find((m) => m.padrao === 1);
+      const perfil = { ...(base ? JSON.parse(base.perfil_json) : { icms: "tributado", pis_cofins: "tributado" }), cst_ibscbs: cst, cclass_trib: e.cclass_trib, reducao_ibscbs_bp: Math.round(Math.max(redIbs, redCbs) * 100) };
+      const red = Math.max(redIbs, redCbs);
+      const nome = `${(base?.nome ?? "Padrão").slice(0, 20)} · ${e.titulo ?? e.cclass_trib} (${red === 100 ? "zero" : `-${red}%`})`.slice(0, 60);
+      const id = uuidv7();
+      await gravarModelo(tx, s, id, { nome, perfil, padrao: false } as never, true);
+      return { id, nome, criado: true };
+    });
+    return c.json(r, r.criado ? 201 : 200);
   });
 
   rota("PUT", "/v1/fiscal/modelos/:id", { tela: "notas" }, async (c) => {

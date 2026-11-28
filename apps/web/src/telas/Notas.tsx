@@ -1008,6 +1008,7 @@ export function ModelosTributarios() {
               value={reforma.cclass}
               onChange={(e) => setReforma({ ...reforma, cclass: e.target.value.replace(/\D/g, "").slice(0, 6) })}
             />
+            <NomeCclass codigo={reforma.cclass} />
           </div>
           <Seletor
             rotulo="Usar para produto sem modelo"
@@ -1024,3 +1025,18 @@ export function ModelosTributarios() {
   );
 }
 
+
+/** Mostra o nome oficial do cClassTrib digitado (tabela do Portal NF-e) ou avisa que ele não existe. */
+function NomeCclass({ codigo }: { codigo: string }) {
+  const q = useQuery({ queryKey: ["cclass", codigo], queryFn: () => api<{ cst: string; cclass_trib: string; nome: string; reducao_pct: number; nfce: boolean }[]>("GET", `/v1/fiscal/cclasstrib?q=${codigo}`), enabled: codigo.length === 6, staleTime: 3_600_000 });
+  if (codigo.length !== 6 || !q.data) return null;
+  const c = q.data.find((x) => x.cclass_trib === codigo);
+  if (!c) return <p className="-mt-2 text-sm text-red-600">Esse cClassTrib não está na tabela oficial vigente.</p>;
+  return (
+    <p className="-mt-2 text-sm text-zinc-600">
+      {c.nome} · CST {c.cst}
+      {c.reducao_pct ? ` · redução de ${c.reducao_pct}%` : ""}
+      {!c.nfce ? " · não vale na NFC-e (só NF-e)" : ""}
+    </p>
+  );
+}

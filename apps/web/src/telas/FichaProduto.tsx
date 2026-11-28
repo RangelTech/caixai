@@ -144,7 +144,7 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
   const descricaoRef = useRef<HTMLInputElement>(null);
   const fotoRef = useRef<HTMLInputElement>(null);
   const categorias = useQuery({ queryKey: ["categorias"], queryFn: () => api<Categoria[]>("GET", "/v1/categorias") });
-  const modelos = useQuery({ queryKey: ["modelos-tributarios"], queryFn: () => api<{ id: string; nome: string; padrao: boolean }[]>("GET", "/v1/fiscal/modelos").catch(() => []) });
+  const modelos = useQuery({ queryKey: ["modelos-tributarios"], queryFn: () => api<{ id: string; nome: string; padrao: boolean; perfil?: { cclass_trib?: string } }[]>("GET", "/v1/fiscal/modelos").catch(() => []) });
   const sujo = JSON.stringify(edicao) !== original;
   const novo = !edicao.id;
   const e = edicao;
@@ -426,13 +426,11 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
               {e.tipo === "produto" && (
                 <div className="grid gap-3">
                   <CampoNcm valor={e.ncm} nomeProduto={e.descricao} aoMudar={(ncm) => mudar({ ncm })} />
-                  <Campo
-                    rotulo="CEST"
-                    inputMode="numeric"
-                    placeholder="7 números (se tiver)"
-                    explica={{ texto: "Só para produtos com substituição tributária (bebidas, cigarro, peças, remédios...). Também vem na nota do fornecedor. Se não tiver, deixe em branco.", pergunta: `"${e.descricao || "este produto"}" tem CEST? Qual?` }}
-                    value={e.cest}
-                    onChange={(x) => mudar({ cest: x.target.value.replace(/\D/g, "").slice(0, 7) })}
+                  <CampoCest valor={e.cest} ncm={e.ncm} nomeProduto={e.descricao} aoMudar={(cest) => mudar({ cest })} />
+                  <ReformaPeloNcm
+                    ncm={e.ncm}
+                    cclassAtual={(modelos.data ?? []).find((m) => (e.modelo_tributario_id ? m.id === e.modelo_tributario_id : m.padrao))?.perfil?.cclass_trib ?? null}
+                    aoUsar={(id) => (void qc.invalidateQueries({ queryKey: ["modelos-tributarios"] }), mudar({ modelo_tributario_id: id }))}
                   />
                 </div>
               )}
@@ -746,6 +744,99 @@ function CampoNcm({ valor, nomeProduto, aoMudar }: { valor: string; nomeProduto:
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * CEST pelo NCM (Convênio ICMS 142/18): com o NCM escolhido, mostra os CEST que o convênio prevê para ele.
+ * Nenhum = produto fora da substituição tributária (deixa em branco).
+ */
+function CampoCest({ valor, ncm, nomeProduto, aoMudar }: { valor: string; ncm: string; nomeProduto: string; aoMudar: (cest: string) => void }) {
+  const q = useQuery({ queryKey: ["cest", ncm], queryFn: () => api<{ cest: string; descricao: string; segmento: string }[]>("GET", `/v1/fiscal/cest?ncm=${ncm}`), enabled: ncm.length === 8, staleTime: 3_600_000 });
+  const fmt = (c: string) => (c.length === 7 ? `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5)}` : c);
+  const lista = q.data ?? [];
+  return (
+    <div className="flex flex-col gap-2">
+      <Campo
+        rotulo="CEST"
+        inputMode="numeric"
+        placeholder="7 números (se tiver)"
+        explica={{ texto: "Só para produtos com substituição tributária de ICMS (bebidas, autopeças, material de construção, remédios...). Com o NCM preenchido, o sistema mostra o CEST que a lei prevê. Se não aparecer nenhum, deixe em branco.", pergunta: `"${nomeProduto || "este produto"}" tem CEST? Qual?` }}
+        value={valor}
+        onChange={(x) => aoMudar(x.target.value.replace(/\D/g, "").slice(0, 7))}
+      />
+      {ncm.length === 8 && q.isSuccess && (
+        lista.length === 0 ? (
+          <p className="text-sm text-zinc-500">Pelo Convênio ICMS 142/18, este NCM não tem CEST (sem substituição tributária). {valor ? "Confira se o CEST preenchido está certo." : "Deixe em branco."}</p>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-zinc-500">CEST previsto para este NCM (toque para usar)</span>
+            {lista.slice(0, 8).map((c) => (
+              <button
+                key={c.cest}
+                type="button"
+                onClick={() => aoMudar(valor === c.cest ? "" : c.cest)}
+                className={cn("flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors", valor === c.cest ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white hover:border-zinc-300")}
+              >
+                <span className="text-sm">
+                  <span className="font-semibold tabular-nums">{fmt(c.cest)}</span> · {c.descricao}
+                </span>
+                <span className={cn("text-xs", valor === c.cest ? "text-zinc-300" : "text-zinc-500")}>{c.segmento}</span>
+              </button>
+            ))}
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+type Sugestao = { anexo: string; titulo: string; cst: string; cclass_trib: string; reducao_pct: number; itens: string[] };
+
+/**
+ * Reforma tributária pelo NCM: se o NCM está num anexo da LC 214/2025 (redução de 60% ou alíquota zero do IBS/CBS),
+ * mostra o anexo, o texto do item para conferir e um botão que já escolhe (ou cria) o modelo tributário certo.
+ */
+function ReformaPeloNcm({ ncm, cclassAtual, aoUsar }: { ncm: string; cclassAtual: string | null; aoUsar: (modeloId: string) => void }) {
+  const q = useQuery({ queryKey: ["reforma", ncm], queryFn: () => api<{ fonte: string; sugestoes: Sugestao[] }>("GET", `/v1/fiscal/reforma?ncm=${ncm}`), enabled: ncm.length === 8, staleTime: 3_600_000 });
+  const usar = useMutation({ mutationFn: (sg: Sugestao) => api<{ id: string; nome: string }>("POST", "/v1/fiscal/modelos/reforma", { cclass_trib: sg.cclass_trib, titulo: sg.titulo }), onSuccess: (r) => aoUsar(r.id) });
+  if (ncm.length !== 8 || !q.data) return null;
+  const lista = q.data.sugestoes;
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+      <span className="flex items-center gap-1.5 text-sm font-semibold text-zinc-800">
+        Reforma tributária (IBS e CBS) para este NCM
+        <Explica texto="A LC 214/2025 dá redução de 60% ou alíquota zero do IBS e da CBS para produtos listados nos anexos dela (cesta básica, alimentos, higiene, medicamentos...). O sistema procura o NCM nos anexos e no código oficial (cClassTrib). Confira o texto do item: alguns têm condição." pergunta="Meu produto tem direito à redução do IBS e da CBS da reforma? Como confirmo?" />
+      </span>
+      {lista.length === 0 ? (
+        <p className="text-sm text-zinc-600">Não aparece em nenhum anexo de redução: tributação integral (CST 000, cClassTrib 000001), que é o modelo padrão.</p>
+      ) : (
+        lista.map((sg) => {
+          const emUso = cclassAtual === sg.cclass_trib;
+          return (
+            <div key={sg.anexo} className="flex flex-col gap-2 rounded-xl bg-white p-3">
+              <div className="text-[15px]">
+                <span className="font-semibold">{sg.reducao_pct >= 100 ? "Alíquota zero" : `Redução de ${sg.reducao_pct}%`}</span> · Anexo {sg.anexo} ({sg.titulo}) · cClassTrib {sg.cclass_trib}
+              </div>
+              {sg.itens.map((t, i) => (
+                <p key={i} className="line-clamp-2 text-xs text-zinc-500">
+                  “{t}”
+                </p>
+              ))}
+              {emUso ? (
+                <span className="text-sm font-medium text-emerald-700">Em uso neste produto.</span>
+              ) : (
+                <Botao variante="secundario" carregando={usar.isPending && usar.variables?.anexo === sg.anexo} onClick={() => usar.mutate(sg)}>
+                  Usar essa tributação
+                </Botao>
+              )}
+            </div>
+          );
+        })
+      )}
+      {usar.isError && <Aviso>{usar.error instanceof ErroApi ? usar.error.message : "Não deu para aplicar."}</Aviso>}
+      <p className="text-xs text-zinc-400">Fonte: LC 214/2025 e tabela oficial {q.data.fonte.replace(/\.xlsx$/, "")}.</p>
     </div>
   );
 }
