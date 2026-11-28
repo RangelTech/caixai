@@ -1,0 +1,40 @@
+name: Release
+# Publica a imagem da nuvem + release-manifest. NAO faz deploy (so o vps_rt_infra implanta).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versao (ex.: v0.1.0)"
+        required: true
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build da imagem
+        run: |
+          V="${{ inputs.version }}"
+          docker build -t "caixai:${V}" .
+          docker save "caixai:${V}" | gzip -9 > image.tar.gz
+          echo "IMAGE_ID=sha256:$(gunzip -c image.tar.gz | tar -xO manifest.json | python3 -c "import sys,json,re;print(re.sub(r'^.*/','',json.load(sys.stdin)[0]['Config']).replace('.json',''))")" >> "$GITHUB_ENV"
+          echo "ARCHIVE_SHA=$(sha256sum image.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      - name: Manifesto
+        run: |
+          python3 - <<'PY'
+          import json, os, datetime
+          v = "${{ inputs.version }}"
+          m = {"schema": 1, "service": "caixai", "repo": "RangelTech/caixai", "commit": os.environ["GITHUB_SHA"][:7], "version": v,
+               "artifact": {"type": "docker-archive", "asset": "image.tar.gz", "sha256": os.environ["ARCHIVE_SHA"], "image_id": os.environ["IMAGE_ID"], "tag": "caixai:" + v},
+               "built_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+               "healthcheck": {"path": "/v1/saude", "expect": 200, "timeout_s": 90, "port": 8080},
+               "env": {"required": ["PG_URL", "CAIXAI_CHAVE_FISCAL"]}, "resources": {"memory": "2g", "cpus": "2"}}
+          json.dump(m, open("release-manifest.json", "w"), indent=2)
+          PY
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ inputs.version }}"
+          gh release create "$V" release-manifest.json image.tar.gz --title "$V" --notes "Artefato docker-archive. Deploy: somente vps_rt_infra." --target "${GITHUB_SHA}" || gh release upload "$V" release-manifest.json image.tar.gz --clobber

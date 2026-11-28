@@ -11,3 +11,8 @@ target/
 *.db-shm
 infra/.xsd_nfe/
 infra/.xsd_nfse/
+dados-*/
+dados-*.log
+*.pfx
+*.p12
+infra/tk.txt
