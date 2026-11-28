@@ -11,7 +11,7 @@ import { CampoDinheiro, qtd, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
 import { dataBr } from "./Receber";
 
-interface ProdutoCat {
+export interface ProdutoCat {
   id: string;
   codigo: string;
   descricao: string;
@@ -20,7 +20,7 @@ interface ProdutoCat {
   preco: number;
   disponivel: number | null;
 }
-interface ClienteMini {
+export interface ClienteMini {
   id: string;
   nome: string;
   telefone: string | null;
@@ -50,8 +50,8 @@ interface Detalhe extends Omit<Resumo, "cliente"> {
   historico?: { para: string; momento: number; usuario: string | null }[];
 }
 
-type Linha = { produto: ProdutoCat; quantidade: number };
-type Editor = { tipo: "orcamento" | "pedido"; cliente: ClienteMini | null; linhas: Linha[]; desconto: number | null; entrega: boolean; endereco: string; observacao: string };
+export type Linha = { produto: ProdutoCat; quantidade: number };
+export type Editor = { tipo: "orcamento" | "pedido"; cliente: ClienteMini | null; linhas: Linha[]; desconto: number | null; entrega: boolean; endereco: string; observacao: string };
 
 const STATUS_ORC = [
   ["aberto", "Abertos"],
@@ -167,7 +167,7 @@ export function Pedidos({ empresa }: { empresa: string }) {
   );
 }
 
-function EditorPedido({ editor, setEditor, aoSalvar }: { editor: Editor; setEditor: (e: Editor | null) => void; aoSalvar: (guardadoOffline: boolean) => void }) {
+export function EditorPedido({ editor, setEditor, aoSalvar }: { editor: Editor; setEditor: (e: Editor | null) => void; aoSalvar: (guardadoOffline: boolean) => void }) {
   const [buscaProd, setBuscaProd] = useState("");
   const [buscaCli, setBuscaCli] = useState("");
   const tp = useAtrasado(buscaProd);

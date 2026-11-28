@@ -18,6 +18,8 @@ Antes de rodar: `pnpm -r build` (ou `npx tsc -p .` em `apps/api` e `apps/local`,
 | `qa_os.py` | — | ordens de serviço, orçamento pelo link e assinatura |
 | `qa_ia.py` | 8099 + 8197 | gaveta "Pergunte à IA" com modelo falso |
 | `qa_inicio.py` | 8091 | tela Início: resumo de hoje e primeiros passos |
+| `qa_vendedor.py` | 8088 | força de vendas no tablet e no celular (carteira, cliente, pedir de novo) |
+| `qa_landing.py` | 8089 | página de venda e checkout da Cakto |
 | `qa_pdv_combo.py` | 8090 | combo na frente de caixa pelo teclado (números marcam, Enter lança) |
 | `qa_v46.py` | 8099 | compras recebidas, devolução ao fornecedor, NFS-e |
 

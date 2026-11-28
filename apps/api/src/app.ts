@@ -21,6 +21,7 @@ import { registrarBalanca } from "./rotas/balanca.js";
 import { registrarCanais, type OpcoesCanais } from "./rotas/canais.js";
 import { registrarDelivery } from "./rotas/delivery.js";
 import { registrarInicio } from "./rotas/inicio.js";
+import { registrarVendedor } from "./rotas/vendedor.js";
 import { registrarAssinaturas } from "./rotas/assinaturas.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
@@ -617,6 +618,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarFiscal(ctx, o.fiscal ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
   const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
+  registrarVendedor(ctx, ia.modeloDa);
   registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento });
   registrarPdv(ctx);
   registrarImpressao(ctx);

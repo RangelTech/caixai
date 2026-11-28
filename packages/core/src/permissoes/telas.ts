@@ -30,6 +30,7 @@ export const TELAS = {
   autorizacoes_caixa: { nome: "Autorizações do caixa", grupo: "vendas", descricao: "Liberar desconto acima do limite e sangria com o próprio PIN" },
 
   pedidos: { nome: "Pedidos", grupo: "pedidos_food", descricao: "Orçamentos e pedidos de venda" },
+  forca_vendas: { nome: "Força de vendas", grupo: "pedidos_food", descricao: "Carteira de clientes, pedido na visita e IA para o vendedor externo" },
   mesas_comandas: { nome: "Mesas e comandas", grupo: "pedidos_food", descricao: "Abrir mesa, lançar e fechar comanda" },
   cozinha: { nome: "Cozinha", grupo: "pedidos_food", descricao: "Tela de produção por setor" },
   delivery: { nome: "Delivery", grupo: "pedidos_food", descricao: "Entregas e retiradas" },

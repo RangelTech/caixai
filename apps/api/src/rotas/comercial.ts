@@ -230,8 +230,11 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const palavras = textoBusca(c.req.query("q") ?? "").split(" ").filter(Boolean).slice(0, 6);
     const r = await a.emTenant(s.tenantId, async (tx) => {
       let q = tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null);
-      for (const p of palavras) q = q.where("busca", "like", `%${p}%`);
-      const ps = await q.orderBy("descricao").limit(40).execute();
+      // ids=...: o "pedir de novo" da força de vendas pega os produtos do último pedido
+      const ids = (c.req.query("ids") ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 60);
+      if (ids.length) q = q.where("id", "in", ids);
+      else for (const p of palavras) q = q.where("busca", "like", `%${p}%`);
+      const ps = await q.orderBy("descricao").limit(ids.length ? 60 : 40).execute();
       const sal = await saldos(tx, s.tenantId, loja, ps.map((p) => p.id));
       const res = await reservas(tx, s.tenantId, loja);
       return ps.map((p) => ({ ...p, por_peso: p.por_peso === 1, disponivel: p.controla_estoque === 1 ? (sal.get(p.id) ?? 0) - (res.get(p.id) ?? 0) : null }));

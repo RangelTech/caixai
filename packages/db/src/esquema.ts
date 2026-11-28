@@ -505,6 +505,13 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, os_id: c.uuid, criado_em: c.momento },
     unicos: [["token"]],
   },
+  meta_vendedor: {
+    // meta do mês (centavos) e comissão (pontos-base) de cada vendedor
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, usuario_id: c.uuid, mes: c.texto, valor: c.inteiro, comissao_bp: c.inteiro },
+    unicos: [["tenant_id", "usuario_id", "mes"]],
+  },
   entregador: {
     // comissão: fixa (centavos por entrega) ou percentual (pontos-base sobre a taxa de entrega)
     porTenant: true,
