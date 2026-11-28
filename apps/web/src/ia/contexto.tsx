@@ -45,6 +45,12 @@ export function ProvedorIa({ children }: { children: ReactNode }) {
     setAberto(true);
   }, []);
   const fechar = useCallback(() => setAberto(false), []);
+  // o "?" dos campos (ui/Explica) pede para a IA explicar
+  useEffect(() => {
+    const f = (e: Event) => abrir(String((e as CustomEvent).detail ?? ""), true);
+    window.addEventListener("caixai:perguntar", f);
+    return () => window.removeEventListener("caixai:perguntar", f);
+  }, [abrir]);
   // F1 abre a IA em qualquer tela (inclusive no caixa); Esc fecha a gaveta
   useEffect(() => {
     const f = (e: KeyboardEvent) => {

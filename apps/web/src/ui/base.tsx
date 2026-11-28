@@ -1,3 +1,4 @@
+import { Explica } from "./Explica";
 import { clsx, type ClassValue } from "clsx";
 import { Loader2 } from "lucide-react";
 import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
@@ -36,15 +37,18 @@ export const Botao = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButt
   },
 );
 
-export const Campo = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { rotulo: string; ajuda?: string | undefined; erro?: string | undefined }>(
-  function Campo({ rotulo, ajuda, erro, className, id, ...p }, ref) {
+export const Campo = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { rotulo: string; ajuda?: string | undefined; erro?: string | undefined; explica?: { texto: string; pergunta?: string } | undefined }>(
+  function Campo({ rotulo, ajuda, erro, explica, className, id, ...p }, ref) {
     const auto = useId();
     const i = id ?? auto;
     return (
       <div className="flex flex-col gap-2">
-        <label htmlFor={i} className="text-sm font-medium text-zinc-800">
-          {rotulo}
-        </label>
+        <span className="flex items-center gap-1.5">
+          <label htmlFor={i} className="text-sm font-medium text-zinc-800">
+            {rotulo}
+          </label>
+          {explica && <Explica texto={explica.texto} {...(explica.pergunta ? { pergunta: explica.pergunta } : {})} />}
+        </span>
         <input
           ref={ref}
           id={i}

@@ -24,7 +24,7 @@ export function lerDinheiro(t: string): number | null {
 
 const paraTexto = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2).replace(".", ","));
 
-export function CampoDinheiro({ rotulo, valor, aoMudar, ajuda, erro, autoFocus }: { rotulo: string; valor: number | null; aoMudar: (c: number | null) => void; ajuda?: string | undefined; erro?: string | undefined; autoFocus?: boolean }) {
+export function CampoDinheiro({ rotulo, valor, aoMudar, ajuda, erro, autoFocus, explica }: { rotulo: string; valor: number | null; aoMudar: (c: number | null) => void; ajuda?: string | undefined; erro?: string | undefined; autoFocus?: boolean; explica?: { texto: string; pergunta?: string } | undefined }) {
   const [texto, setTexto] = useState(paraTexto(valor));
   useEffect(() => {
     if (lerDinheiro(texto) !== valor) setTexto(paraTexto(valor));
@@ -46,6 +46,7 @@ export function CampoDinheiro({ rotulo, valor, aoMudar, ajuda, erro, autoFocus }
       // digitar substitui o valor sugerido em vez de somar texto a ele
       onFocus={(e) => e.target.select()}
       ajuda={ajuda}
+      explica={explica}
       erro={invalido ? "Valor inválido. Exemplo: 12,90" : erro}
     />
   );

@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Barcode, Plus, X } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import { api, ErroApi } from "../api";
-import { Aviso, Botao, Campo, Selo, Titulo } from "../ui/base";
+import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
+import { Explica } from "../ui/Explica";
 import { CaixaBusca, Interruptor, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -40,11 +41,17 @@ type Rascunho = {
   estoque_minimo: string;
   categoria_id: string;
   ncm: string;
+  cest: string;
+  modelo_tributario_id: string;
   codigos: string[];
   ativo: boolean;
 };
 
-const novo = (): Rascunho => ({ codigo: "", descricao: "", tipo: "produto", unidade: "UN", por_peso: false, preco: null, custo: null, controla_estoque: true, estoque_minimo: "", categoria_id: "", ncm: "", codigos: [], ativo: true });
+const novo = (): Rascunho => ({ codigo: "", descricao: "", tipo: "produto", unidade: "UN", por_peso: false, preco: null, custo: null, controla_estoque: true, estoque_minimo: "", categoria_id: "", ncm: "", cest: "", modelo_tributario_id: "", codigos: [], ativo: true });
+
+/** Lucro desejado sobre o custo (markup): custo R$ 10 + 50% = preço R$ 15. */
+export const precoPelaMargem = (custo: number, pct: number) => Math.round(custo * (1 + pct / 100));
+export const margemDoPreco = (custo: number, preco: number) => (custo > 0 ? Math.round(((preco - custo) / custo) * 1000) / 10 : null);
 
 /** Margem em % com uma casa, para mostrar enquanto digita o preço. */
 export function textoMargem(preco: number | null, custo: number | null): string | null {
@@ -69,15 +76,18 @@ export function Produtos() {
   const [erro, setErro] = useState<string | null>(null);
   const [codigoDigitado, setCodigoDigitado] = useState("");
   const [novaCategoria, setNovaCategoria] = useState("");
+  const [lucro, setLucro] = useState("");
+  const modelos = useQuery({ queryKey: ["modelos-tributarios"], queryFn: () => api<{ id: string; nome: string; padrao: boolean }[]>("GET", "/v1/fiscal/modelos").catch(() => []) });
 
   const abrir = async (id: string) => {
     setErro(null);
-    const p = await api<ProdutoLista & { ncm: string | null; codigos: string[] }>("GET", `/v1/produtos/${id}`);
+    const p = await api<ProdutoLista & { ncm: string | null; cest: string | null; modelo_tributario_id: string | null; codigos: string[] }>("GET", `/v1/produtos/${id}`);
     setEdicao({
       id: p.id, codigo: p.codigo, descricao: p.descricao, tipo: p.tipo, unidade: p.unidade, por_peso: p.por_peso, preco: p.preco, custo: p.custo,
       controla_estoque: p.controla_estoque, estoque_minimo: p.estoque_minimo === null ? "" : qtd(p.estoque_minimo, p.por_peso), categoria_id: p.categoria_id ?? "",
-      ncm: p.ncm ?? "", codigos: p.codigos, ativo: p.ativo,
+      ncm: p.ncm ?? "", cest: p.cest ?? "", modelo_tributario_id: p.modelo_tributario_id ?? "", codigos: p.codigos, ativo: p.ativo,
     });
+    setLucro(p.custo && p.preco ? String(margemDoPreco(p.custo, p.preco) ?? "") : "");
   };
 
   const salvar = useMutation({
@@ -88,7 +98,8 @@ export function Produtos() {
       const corpo = {
         ...(r.codigo.trim() ? { codigo: r.codigo.trim() } : {}),
         descricao: r.descricao, tipo: r.tipo, unidade: r.unidade, por_peso: r.por_peso, preco: r.preco, custo: r.custo,
-        controla_estoque: r.controla_estoque, estoque_minimo: minimo, categoria_id: r.categoria_id || null, ncm: r.ncm.trim() || null, codigos: r.codigos, ativo: r.ativo,
+        controla_estoque: r.controla_estoque, estoque_minimo: minimo, categoria_id: r.categoria_id || null, ncm: r.ncm.trim() || null,
+        cest: r.cest.trim() || null, modelo_tributario_id: r.modelo_tributario_id || null, codigos: r.codigos, ativo: r.ativo,
       };
       return r.id ? api("PATCH", `/v1/produtos/${r.id}`, corpo) : api("POST", "/v1/produtos", corpo);
     },
@@ -192,16 +203,55 @@ export function Produtos() {
         {edicao && (
           <div className="flex flex-col gap-6">
             <Campo rotulo="Descrição" autoFocus value={edicao.descricao} onChange={(e) => setEdicao({ ...edicao, descricao: e.target.value })} />
-            <div className="grid grid-cols-2 gap-4">
-              <CampoDinheiro rotulo="Preço de venda" valor={edicao.preco} aoMudar={(v) => setEdicao({ ...edicao, preco: v })} ajuda={edicao.por_peso ? `por ${edicao.unidade}` : undefined} />
-              <CampoDinheiro rotulo="Custo" valor={edicao.custo} aoMudar={(v) => setEdicao({ ...edicao, custo: v })} ajuda={m ? `Margem de ${m}` : "Opcional, para ver a margem."} />
+            <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 p-4">
+              <div className="text-sm font-semibold">Preço e lucro</div>
+              <div className="grid grid-cols-3 gap-3">
+                <CampoDinheiro
+                  rotulo="Custo"
+                  valor={edicao.custo}
+                  explica={{ texto: "Quanto você paga por uma unidade (ou por quilo, se vende por peso), com frete e impostos da compra." }}
+                  aoMudar={(v) => {
+                    const pct = Number(lucro.replace(",", "."));
+                    setEdicao({ ...edicao, custo: v, ...(v && lucro.trim() && !Number.isNaN(pct) ? { preco: precoPelaMargem(v, pct) } : {}) });
+                  }}
+                />
+                <Campo
+                  rotulo="Lucro (%)"
+                  inputMode="decimal"
+                  placeholder="Ex.: 50"
+                  value={lucro}
+                  explica={{ texto: "Quanto você quer ganhar em cima do custo. Custo R$ 10,00 com 50% de lucro = preço R$ 15,00. Digitou o preço direto? O lucro é calculado sozinho.", pergunta: "Qual porcentagem de lucro sobre o custo é comum para o meu tipo de produto?" }}
+                  onChange={(e) => {
+                    const t = e.target.value.replace(/[^\d,.]/g, "");
+                    setLucro(t);
+                    const pct = Number(t.replace(",", "."));
+                    if (edicao.custo && t.trim() && !Number.isNaN(pct)) setEdicao({ ...edicao, preco: precoPelaMargem(edicao.custo, pct) });
+                  }}
+                />
+                <CampoDinheiro
+                  rotulo="Preço de venda"
+                  valor={edicao.preco}
+                  ajuda={edicao.por_peso ? `por ${edicao.unidade}` : undefined}
+                  aoMudar={(v) => {
+                    setEdicao({ ...edicao, preco: v });
+                    if (v && edicao.custo) setLucro(String(margemDoPreco(edicao.custo, v) ?? "").replace(".", ","));
+                  }}
+                />
+              </div>
+              {edicao.preco !== null && edicao.custo !== null && edicao.custo > 0 && (
+                <p className={cn("text-sm", edicao.preco < edicao.custo ? "text-red-600" : "text-zinc-500")}>
+                  {edicao.preco < edicao.custo
+                    ? `Atenção: vendendo abaixo do custo (prejuízo de ${reais(edicao.custo - edicao.preco)} por unidade).`
+                    : `Lucro de ${reais(edicao.preco - edicao.custo)} por unidade${m ? ` · margem de ${m} sobre a venda` : ""}.`}
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-4">
               <Seletor rotulo="Tipo" valor={edicao.tipo} opcoes={[{ valor: "produto", nome: "Produto" }, { valor: "servico", nome: "Serviço" }]} aoMudar={(v) => setEdicao({ ...edicao, tipo: v, ...(v === "servico" ? { por_peso: false, controla_estoque: false } : {}) })} />
               <Seletor rotulo="Unidade" valor={edicao.unidade} opcoes={UNIDADES.map((u) => ({ valor: u, nome: u }))} aoMudar={(v) => setEdicao({ ...edicao, unidade: v })} />
             </div>
             {edicao.tipo === "produto" && (
-              <Interruptor rotulo="Vendido por peso" ajuda="O caixa lê o peso da balança ou da etiqueta." marcado={edicao.por_peso} aoMudar={(v) => setEdicao({ ...edicao, por_peso: v, unidade: v && edicao.unidade === "UN" ? "KG" : edicao.unidade })} />
+              <Interruptor rotulo="Vendido por peso" ajuda="O preço é por quilo (ou litro). O caixa lê o peso da balança ou da etiqueta da balança." marcado={edicao.por_peso} aoMudar={(v) => setEdicao({ ...edicao, por_peso: v, unidade: v && edicao.unidade === "UN" ? "KG" : edicao.unidade })} />
             )}
 
             <div className="flex flex-col gap-2">
@@ -231,10 +281,67 @@ export function Produtos() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <Campo rotulo="Código interno" placeholder="automático" ajuda="Curto, usado na balança." value={edicao.codigo} onChange={(e) => setEdicao({ ...edicao, codigo: e.target.value })} />
-              <Campo rotulo="NCM" inputMode="numeric" placeholder="8 números" ajuda="Para a nota fiscal." value={edicao.ncm} onChange={(e) => setEdicao({ ...edicao, ncm: e.target.value.replace(/\D/g, "").slice(0, 8) })} />
-            </div>
+            <Campo
+              rotulo="Código interno"
+              placeholder="automático"
+              explica={{ texto: "Um código curto seu (ex.: 101). É o que a balança imprime na etiqueta e o que o caixa digita rápido. Se deixar em branco, o sistema cria." }}
+              value={edicao.codigo}
+              onChange={(e) => setEdicao({ ...edicao, codigo: e.target.value })}
+            />
+
+            {edicao.tipo === "produto" && (
+              <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 p-4">
+                <div className="text-sm font-semibold">Nota fiscal (tributação)</div>
+                <div className="grid grid-cols-2 gap-3">
+                  <Campo
+                    rotulo="NCM"
+                    inputMode="numeric"
+                    placeholder="8 números"
+                    explica={{
+                      texto: "Código do produto na tabela da Receita (8 números). Sem ele a nota não sai. Está na nota de compra do fornecedor, no item do produto.",
+                      pergunta: `Qual é o NCM de "${edicao.descricao || "este produto"}"?`,
+                    }}
+                    value={edicao.ncm}
+                    onChange={(e) => setEdicao({ ...edicao, ncm: e.target.value.replace(/\D/g, "").slice(0, 8) })}
+                  />
+                  <Campo
+                    rotulo="CEST"
+                    inputMode="numeric"
+                    placeholder="7 números (se tiver)"
+                    explica={{
+                      texto: "Só para produtos com substituição tributária (bebidas, cigarro, peças, remédios...). Também vem na nota do fornecedor. Se não tiver, deixe em branco.",
+                      pergunta: `"${edicao.descricao || "este produto"}" tem CEST? Qual?`,
+                    }}
+                    value={edicao.cest}
+                    onChange={(e) => setEdicao({ ...edicao, cest: e.target.value.replace(/\D/g, "").slice(0, 7) })}
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-800">
+                    Modelo tributário
+                    <Explica
+                      texto="Diz como o imposto deste produto é calculado: ICMS, PIS/COFINS e, com a reforma, IBS e CBS (CST e classificação). Crie os modelos em Notas fiscais > Modelos tributários; o modelo padrão vale para quem não escolher."
+                      pergunta={`Qual modelo tributário usar para "${edicao.descricao || "este produto"}" na minha empresa?`}
+                    />
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {[{ id: "", nome: "Padrão da empresa", padrao: false }, ...(modelos.data ?? [])].map((md) => (
+                      <button
+                        key={md.id || "padrao"}
+                        type="button"
+                        aria-pressed={edicao.modelo_tributario_id === md.id}
+                        onClick={() => setEdicao({ ...edicao, modelo_tributario_id: md.id })}
+                        className={cn("h-11 rounded-xl border px-4 text-sm font-medium transition-colors", edicao.modelo_tributario_id === md.id ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300")}
+                      >
+                        {md.nome}
+                        {md.padrao ? " (padrão)" : ""}
+                      </button>
+                    ))}
+                  </div>
+                  {(modelos.data ?? []).length === 0 && <p className="text-sm text-zinc-500">Nenhum modelo criado ainda. Para emitir nota, crie o primeiro em Notas fiscais.</p>}
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-col gap-2">
               <Seletor
@@ -259,7 +366,7 @@ export function Produtos() {
 
             {edicao.tipo === "produto" && (
               <>
-                <Interruptor rotulo="Controlar estoque" ajuda="Desligue para itens que não se contam (ex.: sacola)." marcado={edicao.controla_estoque} aoMudar={(v) => setEdicao({ ...edicao, controla_estoque: v })} />
+                <Interruptor rotulo="Controlar estoque" ajuda="O sistema conta quanto tem: baixa na venda e soma na entrada. Desligue para o que não se conta (ex.: sacola, gelo)." marcado={edicao.controla_estoque} aoMudar={(v) => setEdicao({ ...edicao, controla_estoque: v })} />
                 {edicao.controla_estoque && (
                   <Campo rotulo="Estoque mínimo" inputMode="decimal" placeholder={edicao.por_peso ? "Ex.: 2,5" : "Ex.: 12"} ajuda="Abaixo disso o produto aparece no alerta de reposição." value={edicao.estoque_minimo} onChange={(e) => setEdicao({ ...edicao, estoque_minimo: e.target.value })} />
                 )}
