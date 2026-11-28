@@ -55,6 +55,23 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
   /** Maquininha Point ligada à loja (só vale com a conta ligada). */
   const terminalDa = async (tx: Tx, tenantId: string, loja: string) =>
     (await tx.selectFrom("config_pagamento").select("point_terminal").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst())?.point_terminal ?? null;
+  /**
+   * Qual Point recebe a cobrança: a que o aparelho escolheu (cadastrada na loja), a presa ao caixa instalado desta
+   * sessão, ou a padrão da loja.
+   */
+  const pointPara = async (tx: Tx, tenantId: string, loja: string, pedida: string | null, terminalSessao: string | null) => {
+    const padrao = await terminalDa(tx, tenantId, loja);
+    if (pedida) {
+      if (pedida === padrao) return pedida;
+      const m = await tx.selectFrom("maquininha").select("point_id").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("point_id", "=", pedida).where("apagado_em", "is", null).executeTakeFirst();
+      if (m) return m.point_id;
+    }
+    if (terminalSessao) {
+      const m = await tx.selectFrom("maquininha").select("point_id").where("tenant_id", "=", tenantId).where("terminal_id", "=", terminalSessao).where("apagado_em", "is", null).executeTakeFirst();
+      if (m) return m.point_id;
+    }
+    return padrao;
+  };
   const tokenDa = async (tx: Tx, tenantId: string, loja: string) => (await contaDa(tx, tenantId, loja))?.token ?? null;
   /** Token da conta da loja e se ela foi conectada pelo Caixaí (aí entra a comissão). Renova o OAuth perto de vencer. */
   const contaDa = async (tx: Tx, tenantId: string, loja: string): Promise<{ token: string; conectada: boolean; contaPagamentoId: string | null; publicKey: string | null } | null> => {
@@ -286,9 +303,51 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const s = c.get("sessao");
     const loja = lojaPara(s, c.req.query("loja"));
     const { token, terminal } = await a.emTenant(s.tenantId, async (tx) => ({ token: await tokenDa(tx, s.tenantId, loja), terminal: await terminalDa(tx, s.tenantId, loja) }));
-    if (!token) return c.json({ terminais: [], escolhido: null });
+    if (!token) return c.json({ terminais: [], escolhido: null, caixas: [] });
     const ts = await listarTerminais({ token, ...(f ? { fetch: f } : {}) }).catch(erroMp);
-    return c.json({ terminais: ts, escolhido: terminal });
+    const { nomes, caixas } = await a.emTenant(s.tenantId, async (tx) => ({
+      nomes: await tx.selectFrom("maquininha").select(["point_id", "nome", "terminal_id"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).execute(),
+      caixas: await tx.selectFrom("terminal").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("nome").execute(),
+    }));
+    return c.json({ terminais: ts.map((t) => ({ ...t, nome: nomes.find((n) => n.point_id === t.id)?.nome ?? null, terminal_id: nomes.find((n) => n.point_id === t.id)?.terminal_id ?? null })), escolhido: terminal, caixas });
+  });
+
+  /** Dá nome à maquininha e, se quiser, prende a um caixa instalado (cada caixa cobra na sua). */
+  rota("PUT", "/v1/pagamentos/maquininhas/:point", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono organiza as maquininhas.");
+    const point = c.req.param("point") ?? "";
+    if (!/^[A-Za-z0-9_-]{4,80}$/.test(point)) throw new ErroApi(422, "point_invalida", "Maquininha inválida.");
+    const e = await corpo(c, z.object({ loja: z.uuid().optional(), nome: z.string().trim().min(1).max(40), terminal_id: z.uuid().nullable().default(null) }));
+    const loja = lojaPara(s, e.loja);
+    exigirTela(s.acesso, "config_pagamentos", loja);
+    await a.emTenant(s.tenantId, async (tx) => {
+      if (e.terminal_id) {
+        const t = await tx.selectFrom("terminal").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.terminal_id).where("loja_id", "=", loja).executeTakeFirst();
+        if (!t) throw new ErroApi(422, "caixa_inexistente", "Caixa não encontrado nesta loja.");
+        // um caixa usa uma maquininha só
+        await tx.updateTable("maquininha").set({ terminal_id: null, atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("terminal_id", "=", e.terminal_id).where("point_id", "<>", point).execute();
+      }
+      const ja = await tx.selectFrom("maquininha").select("id").where("tenant_id", "=", s.tenantId).where("point_id", "=", point).executeTakeFirst();
+      if (ja) await tx.updateTable("maquininha").set({ nome: e.nome, terminal_id: e.terminal_id, loja_id: loja, apagado_em: null, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+      else await tx.insertInto("maquininha").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, point_id: point, nome: e.nome, terminal_id: e.terminal_id, ...a.controle() }).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "config_pagamentos", acao: "maquininha", entidade: "loja", entidadeId: loja, depois: { point, nome: e.nome, terminal_id: e.terminal_id } });
+    });
+    return c.json({ point_id: point });
+  });
+
+  /** Para o aparelho escolher "esta tela usa a maquininha X" (totem, tablet, caixa no navegador). */
+  rota("GET", "/v1/pagamentos/maquininhas", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaPara(s, c.req.query("loja"));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const padrao = await terminalDa(tx, s.tenantId, loja);
+      const lista = await tx.selectFrom("maquininha").select(["point_id", "nome", "terminal_id"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).orderBy("nome").execute();
+      const desteCaixa = s.terminalId ? (lista.find((m) => m.terminal_id === s.terminalId)?.point_id ?? null) : null;
+      const todas = [...lista.map((m) => ({ point_id: m.point_id, nome: m.nome })), ...(padrao && !lista.some((m) => m.point_id === padrao) ? [{ point_id: padrao, nome: "Maquininha da loja" }] : [])];
+      return { maquininhas: todas, padrao, deste_caixa: desteCaixa };
+    });
+    return c.json(r);
   });
 
   rota("PUT", "/v1/pagamentos/point", { tela: "config_pagamentos" }, async (c) => {
@@ -322,7 +381,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     tenantId: string,
     loja: string,
     usuarioId: string,
-    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean },
+    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean; point_id?: string | undefined; terminal_sessao?: string | null },
   ) {
     const id = uuidv7();
     const tokenCob = randomBytes(18).toString("base64url");
@@ -333,7 +392,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     if (e.tipo === "point") {
       if (!token) r = { id: `sim-${id}`, qr_code: null, qr_base64: null, link: null };
       else {
-        const terminal = await a.emTenant(tenantId, (tx) => terminalDa(tx, tenantId, loja));
+        const terminal = await a.emTenant(tenantId, (tx) => pointPara(tx, tenantId, loja, e.point_id ?? null, e.terminal_sessao ?? null));
         if (!terminal) throw new ErroApi(409, "sem_point", "Nenhuma maquininha Point ligada a esta loja. Escolha em Configurações > Pagamentos online.");
         r = await cobrarNaPoint({ token, terminal, valor: e.valor, referencia: id, ...(f ? { fetch: f } : {}) }).catch(erroMp);
       }
@@ -448,6 +507,13 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const s = c.get("sessao");
     const e = await corpo(c, EntradaCartao);
     const loja = lojaPara(s, e.loja);
+    const r = await cobrarComCartao(s.tenantId, loja, s.usuarioId, e);
+    return c.json(r, r.status === "pago" ? 201 : 200);
+  });
+
+  /** Cobra o cartão digitado (token do formulário do Mercado Pago) e grava a cobrança; aprovado já marca pago. */
+  async function cobrarComCartao(tenantId: string, loja: string, usuarioId: string, e: Omit<z.infer<typeof EntradaCartao>, "loja">) {
+    const s = { tenantId, usuarioId };
     const conta = await a.emTenant(s.tenantId, (tx) => contaDa(tx, s.tenantId, loja));
     if (!conta?.publicKey) throw new ErroApi(409, "sem_cartao", "Para digitar cartão, conecte uma conta Mercado Pago em Pagamentos online.");
     const id = uuidv7();
@@ -466,7 +532,53 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     });
     await a.semTenant((tx) => tx.insertInto("cobranca_indice").values({ id: uuidv7(), token: tokenCob, tenant_id: s.tenantId, cobranca_id: id, criado_em: a.agora() }).execute());
     // em análise (in_process): fica pendente e o aviso do Mercado Pago fecha depois
-    return c.json({ id, status: aprovado ? "pago" : r.status === "rejected" ? "recusado" : "em_analise", forma: r.forma, motivo: aprovado ? null : r.status === "rejected" ? motivoRecusa(r.detalhe) : "Pagamento em análise pelo Mercado Pago. A tela avisa quando aprovar." }, aprovado ? 201 : 200);
+    return { id, status: (aprovado ? "pago" : r.status === "rejected" ? "recusado" : "em_analise") as "pago" | "recusado" | "em_analise", forma: r.forma, motivo: aprovado ? null : r.status === "rejected" ? motivoRecusa(r.detalhe) : "Pagamento em análise pelo Mercado Pago. A tela avisa quando aprovar." };
+  }
+
+  // ---------------- delivery: o cliente paga pelo celular, na página de acompanhamento (sem login) ----------------
+  async function pedidoDaEntrega(token: string) {
+    if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) throw naoEncontrado("Entrega");
+    const ix = await a.semTenant((tx) => tx.selectFrom("entrega_indice").select(["tenant_id", "entrega_id"]).where("token", "=", token).executeTakeFirst());
+    if (!ix) throw naoEncontrado("Entrega");
+    return a.emTenant(ix.tenant_id, async (tx) => {
+      const e = await tx.selectFrom("entrega as e").innerJoin("pedido as p", "p.id", "e.pedido_id").select(["e.status as etapa", "p.id", "p.numero", "p.total", "p.taxa_entrega", "p.loja_id", "p.cliente_id", "p.status"]).where("e.id", "=", ix.entrega_id).executeTakeFirstOrThrow();
+      const dono = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", ix.tenant_id).where("dono", "=", 1).where("apagado_em", "is", null).executeTakeFirstOrThrow();
+      const pago = await tx.selectFrom("cobranca").select(["id", "tipo"]).where("tenant_id", "=", ix.tenant_id).where("origem_tipo", "=", "pedido").where("origem_id", "=", e.id).where("status", "=", "pago").executeTakeFirst();
+      return { tenantId: ix.tenant_id, dono: dono.id, pedido: e, pago: !!pago };
+    });
+  }
+  const podePagarOnline = (x: Awaited<ReturnType<typeof pedidoDaEntrega>>) => {
+    if (x.pago) throw new ErroApi(409, "ja_pago", "Este pedido já está pago.");
+    if (x.pedido.status === "cancelado" || x.pedido.etapa === "entregue" || x.pedido.etapa === "cancelada") throw new ErroApi(409, "encerrado", "Este pedido não aceita mais pagamento online.");
+  };
+
+  /** O que a página do cliente mostra: se dá para pagar agora (loja com Mercado Pago) e se já pagou. */
+  rota("GET", "/v1/publico/entregas/:token/pagamento", { publica: true }, async (c) => {
+    const x = await pedidoDaEntrega(c.req.param("token") ?? "");
+    const conta = await a.emTenant(x.tenantId, (tx) => contaDa(tx, x.tenantId, x.pedido.loja_id));
+    return c.json({ pago: x.pago, valor: x.pedido.total + x.pedido.taxa_entrega, online: !!conta?.conectada || !!conta?.token, public_key: conta?.publicKey ?? null });
+  });
+
+  rota("POST", "/v1/publico/entregas/:token/pix", { publica: true }, async (c) => {
+    const x = await pedidoDaEntrega(c.req.param("token") ?? "");
+    podePagarOnline(x);
+    // um Pix pendente por pedido: recarregar a página não gera outro
+    const pend = await a.emTenant(x.tenantId, (tx) =>
+      tx.selectFrom("cobranca").select(["id", "qr_code", "qr_base64", "modo"]).where("tenant_id", "=", x.tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", x.pedido.id).where("tipo", "=", "pix").where("status", "=", "pendente").executeTakeFirst(),
+    );
+    if (pend) return c.json({ id: pend.id, qr_code: pend.qr_code, qr_base64: pend.qr_base64, modo: pend.modo });
+    const valor = x.pedido.total + x.pedido.taxa_entrega;
+    const { id, modo, r } = await criarCobranca(x.tenantId, x.pedido.loja_id, x.dono, { tipo: "pix", valor, descricao: `Pedido ${x.pedido.numero}`, origem_tipo: "pedido", origem_id: x.pedido.id, ...(x.pedido.cliente_id ? { cliente_id: x.pedido.cliente_id } : {}), semAviso: true });
+    return c.json({ id, qr_code: r.qr_code, qr_base64: r.qr_base64, modo }, 201);
+  });
+
+  rota("POST", "/v1/publico/entregas/:token/cartao", { publica: true }, async (c) => {
+    const x = await pedidoDaEntrega(c.req.param("token") ?? "");
+    podePagarOnline(x);
+    const e = await corpo(c, EntradaCartao.pick({ cartao: true }));
+    // o valor vem do pedido (nunca do navegador do cliente)
+    const r = await cobrarComCartao(x.tenantId, x.pedido.loja_id, x.dono, { cartao: e.cartao, valor: x.pedido.total + x.pedido.taxa_entrega, descricao: `Pedido ${x.pedido.numero}`, origem_tipo: "pedido", origem_id: x.pedido.id, ...(x.pedido.cliente_id ? { cliente_id: x.pedido.cliente_id } : {}) });
+    return c.json(r, r.status === "pago" ? 201 : 200);
   });
 
   rota("POST", "/v1/cobrancas", { autenticado: true }, async (c) => {
@@ -481,13 +593,14 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         origem_tipo: z.enum(["venda", "titulo", "comanda", "os", "pedido", "avulsa"]).default("avulsa"),
         origem_id: z.uuid().optional(),
         cliente_id: z.uuid().optional(),
+        point_id: z.string().trim().regex(/^[A-Za-z0-9_-]{4,80}$/).optional(),
       }),
     );
     const loja = lojaPara(s, e.loja);
     // quem pode cobrar: caixa, contas a receber, mesas, OS ou pedidos
     if (!(["pdv", "contas_receber", "mesas_comandas", "ordens_servico", "pedidos"] as const).some((t) => podeAcessar(s.acesso, t, loja)))
       throw new ErroApi(403, "sem_tela", "Você não tem acesso a cobranças.");
-    const { id, modo, r } = await criarCobranca(s.tenantId, loja, s.usuarioId, e);
+    const { id, modo, r } = await criarCobranca(s.tenantId, loja, s.usuarioId, { ...e, terminal_sessao: s.terminalId });
     return c.json(
       {
         id,

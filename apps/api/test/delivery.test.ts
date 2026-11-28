@@ -155,6 +155,31 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(r.entregadores).toEqual([{ entregador_id: motoboy, nome: "Carlos Moto", entregas: 1, taxas: 800, comissao: 400, recebido_dinheiro: 6500 }]);
     });
 
+    it("cliente paga pelo celular (Pix): mesmo Pix ao recarregar, quadro mostra pago, entregue sem escolher forma", async () => {
+      const tok = (await req("POST", "/v1/delivery/link", { ligado: true })).json.token as string;
+      const r = await req("POST", `/v1/publico/delivery/${tok}/pedido`, { nome: "Rui", telefone: "(62) 99777-1122", endereco: "Rua 9, 1", bairro: "Centro", itens: [{ produto_id: refri, quantidade: 1000 }], forma_prevista: "online" }, null);
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      const ac = r.json.acompanhar as string;
+      expect((await req("GET", `/v1/publico/entregas/${ac}/pagamento`, undefined, null)).json).toMatchObject({ pago: false, valor: 700 + 500 });
+      const pix = await req("POST", `/v1/publico/entregas/${ac}/pix`, undefined, null);
+      expect(pix.status, JSON.stringify(pix.json)).toBe(201);
+      expect((await req("POST", `/v1/publico/entregas/${ac}/pix`, undefined, null)).json.id).toBe(pix.json.id);
+      const card = () => req("GET", "/v1/delivery").then((x) => x.json.find((c: { numero: number }) => c.numero === r.json.numero));
+      expect((await card()).pago_online).toBe(false);
+      const id = (await card()).pedido_id;
+      await req("POST", `/v1/delivery/${id}/avancar`);
+      await req("POST", `/v1/delivery/${id}/avancar`);
+      await req("POST", `/v1/delivery/${id}/saiu`, { entregador_id: motoboy });
+      expect((await req("POST", `/v1/delivery/${id}/entregue`, { forma: "pago" })).json.erro).toBe("nao_pago");
+      expect((await req("POST", `/v1/cobrancas/${pix.json.id}/simular-pago`)).status).toBe(204);
+      expect((await req("GET", `/v1/publico/entregas/${ac}/pagamento`, undefined, null)).json.pago).toBe(true);
+      expect((await req("POST", `/v1/publico/entregas/${ac}/pix`, undefined, null)).json.erro).toBe("ja_pago");
+      expect((await card()).pago_online).toBe(true);
+      const ent = await req("POST", `/v1/delivery/${id}/entregue`, {});
+      expect(ent.json, JSON.stringify(ent.json)).toMatchObject({ etapa: "entregue", total: 1200 });
+      await req("POST", "/v1/delivery/link", { ligado: false });
+    });
+
     it("cancelar com motivo; entregue não cancela", async () => {
       expect((await req("POST", `/v1/delivery/${pedidos[1]!.pedido_id}/cancelar`, { motivo: "" })).status).toBe(422);
       expect((await req("POST", `/v1/delivery/${pedidos[1]!.pedido_id}/cancelar`, { motivo: "cliente desistiu" })).status).toBe(204);

@@ -24,6 +24,8 @@ export interface PedidoCobranca {
   origem_tipo?: "venda" | "titulo" | "comanda" | "os" | "pedido" | "avulsa";
   origem_id?: string;
   cliente_id?: string;
+  /** Point escolhida pelo aparelho (senão o servidor usa a do caixa instalado ou a da loja). */
+  point_id?: string;
 }
 
 function QrDoTexto({ texto, base64 }: { texto: string | null; base64: string | null }) {

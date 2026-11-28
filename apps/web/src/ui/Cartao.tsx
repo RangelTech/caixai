@@ -46,7 +46,7 @@ interface DadosBrick {
  * Cartão digitado no caixa ou nas contas a receber. O cliente (ou o atendente) digita os dados no formulário do
  * Mercado Pago; o Caixaí recebe só o token e cobra na conta escolhida. Aprovado: aoPago com a forma (crédito/débito).
  */
-export function CartaoDigitado({ publicKey, pedido, aoPago, aoVoltar }: { publicKey: string; pedido: PedidoCartao; aoPago: (forma: Forma) => void; aoVoltar: () => void }) {
+export function CartaoDigitado({ publicKey, pedido, aoPago, aoVoltar, url = "/v1/cobrancas/cartao" }: { publicKey: string; pedido: PedidoCartao; url?: string; aoPago: (forma: Forma, cobrancaId: string) => void; aoVoltar: () => void }) {
   const [estado, setEstado] = useState<"carregando" | "pronto" | "pago" | "erro">("carregando");
   const [msg, setMsg] = useState<string | null>(null);
   const id = useRef(`cartao-${Math.random().toString(36).slice(2)}`);
@@ -67,7 +67,7 @@ export function CartaoDigitado({ publicKey, pedido, aoPago, aoVoltar }: { public
             onSubmit: async (d: DadosBrick) => {
               setMsg(null);
               try {
-                const r = await api<{ status: "pago" | "recusado" | "em_analise"; forma: Forma; motivo: string | null }>("POST", "/v1/cobrancas/cartao", {
+                const r = await api<{ id: string; status: "pago" | "recusado" | "em_analise"; forma: Forma; motivo: string | null }>("POST", url, {
                   ...pedido,
                   cartao: {
                     token: d.token,
@@ -80,7 +80,7 @@ export function CartaoDigitado({ publicKey, pedido, aoPago, aoVoltar }: { public
                 });
                 if (r.status === "pago") {
                   setEstado("pago");
-                  setTimeout(() => aoPago(r.forma), 900);
+                  setTimeout(() => aoPago(r.forma, r.id), 900);
                 } else setMsg(r.motivo ?? "O cartão foi recusado.");
               } catch (e) {
                 setMsg(e instanceof ErroApi ? e.message : "Não foi possível cobrar agora. Tente de novo.");

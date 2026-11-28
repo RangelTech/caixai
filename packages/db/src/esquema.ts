@@ -620,6 +620,13 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, texto: c.texto, revisado: c.nao, usuario_id: c.uuidNulo, momento: c.momento },
     unicos: [["tenant_id"]],
   },
+  maquininha: {
+    // Point da conta com nome ("Caixa 1", "Totem") e, se quiser, presa a um caixa instalado (terminal)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, point_id: c.texto, nome: c.texto, terminal_id: c.uuidNulo },
+    unicos: [["tenant_id", "point_id"]],
+  },
   config_pagamento: {
     // conta do PRÓPRIO cliente no Mercado Pago (token cifrado); sem token = modo simulado (para testar)
     porTenant: true,

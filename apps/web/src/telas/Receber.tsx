@@ -10,6 +10,7 @@ import { PainelLateral } from "../ui/painel";
 import { CobrancaNaTela } from "../ui/Pix";
 import { CartaoDigitado } from "../ui/Cartao";
 import { formatarTelefone } from "./Pessoas";
+import { CobrarNaPoint } from "../ui/Maquininha";
 
 export interface ClienteDevedor {
   cliente_id: string;
@@ -52,7 +53,7 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
   const [valor, setValor] = useState<number | null>(null);
   const [feito, setFeito] = useState<null | { recebido: number; saldo_restante: number; troco: number }>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [link, setLink] = useState<number | null>(null);
+  const [link, setLink] = useState<{ tipo: "link" | "pix" | "point"; valor: number } | null>(null);
   const [pagoPorLink, setPagoPorLink] = useState(false);
   useEffect(() => {
     setValor(devido || null);
@@ -102,10 +103,23 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
       />
     );
 
+  if (link !== null && link.tipo === "point")
+    return (
+      <CobrarNaPoint
+        pedido={{ valor: link.valor, descricao: `Parcelas de ${cliente.nome}`.slice(0, 200), origem_tipo: "titulo", cliente_id: cliente.cliente_id }}
+        aoVoltar={() => setLink(null)}
+        aoPago={() => {
+          setLink(null);
+          setPagoPorLink(true);
+          void qc.invalidateQueries({ queryKey: ["parcelas"] });
+          void qc.invalidateQueries({ queryKey: ["devedores"] });
+        }}
+      />
+    );
   if (link !== null)
     return (
       <CobrancaNaTela
-        pedido={{ tipo: "link", valor: link, descricao: `Parcelas de ${cliente.nome}`.slice(0, 200), origem_tipo: "titulo", cliente_id: cliente.cliente_id }}
+        pedido={{ tipo: link.tipo, valor: link.valor, descricao: `Parcelas de ${cliente.nome}`.slice(0, 200), origem_tipo: "titulo", cliente_id: cliente.cliente_id }}
         aoVoltar={() => setLink(null)}
         aoPago={() => {
           setLink(null);
@@ -118,7 +132,7 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
 
   return (
     <div className="flex flex-col gap-6">
-      {pagoPorLink && <Aviso tipo="ok">O cliente pagou pelo link. As parcelas já foram baixadas.</Aviso>}
+      {pagoPorLink && <Aviso tipo="ok">Pagamento confirmado pelo Mercado Pago. As parcelas já foram baixadas.</Aviso>}
       <div className="flex flex-col gap-2">
         {(parcelas.data ?? []).map((p) => (
           <div key={p.id} className={cn("flex items-center justify-between rounded-xl px-4 py-3 text-sm", p.situacao === "vencido" ? "bg-amber-50" : p.saldo === 0 ? "bg-zinc-50 text-zinc-400" : "bg-zinc-50")}>
@@ -162,9 +176,19 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
               Digitar o cartão
             </Botao>
           )}
+          {comConta && forma === "pix" && (
+            <Botao variante="secundario" tamanho="lg" disabled={!valor || (valor ?? 0) > devido} onClick={() => setLink({ tipo: "pix", valor: Math.min(valor ?? 0, devido) })}>
+              Mostrar QR do Pix na tela
+            </Botao>
+          )}
+          {pagStatus.data?.point && (forma === "cartao_credito" || forma === "cartao_debito") && (
+            <Botao variante="secundario" tamanho="lg" disabled={!valor || (valor ?? 0) > devido} onClick={() => setLink({ tipo: "point", valor: Math.min(valor ?? 0, devido) })}>
+              Cobrar na maquininha
+            </Botao>
+          )}
           {comConta && (
             <>
-              <Botao variante="secundario" tamanho="lg" disabled={!valor || (valor ?? 0) > devido} onClick={() => setLink(Math.min(valor ?? 0, devido))}>
+              <Botao variante="secundario" tamanho="lg" disabled={!valor || (valor ?? 0) > devido} onClick={() => setLink({ tipo: "link", valor: Math.min(valor ?? 0, devido) })}>
                 Mandar link de pagamento
               </Botao>
               <p className="-mt-3 text-center text-xs text-zinc-400">O cliente paga com Pix, cartão ou boleto. Quando cair, as parcelas são baixadas sozinhas.</p>

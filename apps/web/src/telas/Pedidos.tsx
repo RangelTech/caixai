@@ -1,7 +1,7 @@
 import { NOME_FORMA, NOME_STATUS_PEDIDO, calcularVenda, proximoStatus, uuidv7, type StatusPedido } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudOff, Minus, Plus, Send, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { enviarPendentes, guardar, lerFila } from "../pedidos/fila";
 import { PinAutorizacao } from "../pdv/modais";
@@ -10,6 +10,7 @@ import { BuscaDaLista, CaixaBusca, Interruptor, Linha, Seletor, Vazio, useBusca 
 import { CampoDinheiro, qtd, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
 import { dataBr } from "./Receber";
+import { ReceberAgora } from "../ui/ReceberAgora";
 
 export interface ProdutoCat {
   id: string;
@@ -331,7 +332,7 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
   const [entrega, setEntrega] = useState(false);
   const [endereco, setEndereco] = useState("");
   const [motivo, setMotivo] = useState("");
-  const [forma, setForma] = useState<FormaFat>("pix");
+  const formaFat = useRef<string>("pix");
   const [parcelas, setParcelas] = useState(1);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
 
@@ -344,7 +345,8 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
       if (oque === "faturar") {
         const venc = new Date();
         venc.setDate(venc.getDate() + 30);
-        return api("POST", `/v1/pedidos/${v.id}/faturar`, { pagamentos: [{ forma, valor: v.total }], ...(forma === "crediario" ? { crediario: { parcelas, primeiro_vencimento: venc.toISOString().slice(0, 10) } } : {}) });
+        const f = formaFat.current;
+        return api("POST", `/v1/pedidos/${v.id}/faturar`, { pagamentos: [{ forma: f, valor: v.total }], ...(f === "crediario" ? { crediario: { parcelas, primeiro_vencimento: venc.toISOString().slice(0, 10) } } : {}) });
       }
       return api("POST", `/v1/pedidos/${v.id}/status`, { para: oque });
     },
@@ -457,16 +459,19 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
           )}
           {acao === "faturar" && (
             <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 p-4">
-              <Seletor<FormaFat> rotulo="Como o cliente paga" valor={forma} opcoes={(["pix", "cartao_debito", "cartao_credito", "dinheiro", "crediario"] as const).map((f) => ({ valor: f, nome: NOME_FORMA[f] }))} aoMudar={setForma} />
-              {forma === "crediario" && <Seletor<number> rotulo="Parcelas" valor={parcelas} opcoes={[1, 2, 3, 4, 5, 6].map((n) => ({ valor: n, nome: `${n}x` }))} aoMudar={setParcelas} />}
-              <div className="flex justify-end gap-2">
-                <Botao variante="secundario" onClick={() => setAcao(null)}>
-                  Voltar
-                </Botao>
-                <Botao carregando={executar.isPending} onClick={() => executar.mutate("faturar")}>
-                  Faturar {reais(v.total)}
-                </Botao>
-              </div>
+              <ReceberAgora
+                valor={v.total}
+                descricao={`Pedido ${v.numero}`}
+                origem={{ tipo: "pedido", id: v.id }}
+                clienteId={v.cliente?.id ?? null}
+                ocupado={executar.isPending}
+                textoBotao="Faturar"
+                outras={[{ forma: "crediario", nome: "Crediário", detalhe: <Seletor<number> rotulo="Parcelas" valor={parcelas} opcoes={[1, 2, 3, 4, 5, 6].map((n) => ({ valor: n, nome: `${n}x` }))} aoMudar={setParcelas} /> }]}
+                aoRecebido={(f) => ((formaFat.current = f), executar.mutate("faturar"))}
+              />
+              <Botao variante="fantasma" onClick={() => setAcao(null)}>
+                Voltar
+              </Botao>
             </div>
           )}
           {acao === "cancelar" && (

@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
 import { reais } from "../ui/numeros";
+import { CartaoDigitado } from "../ui/Cartao";
 import { CobrancaNaTela, type Cobranca } from "../ui/Pix";
 import { ListaCardapio, RevisaoSacola } from "./Cardapio";
 import { contarItens, itensParaApi, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
+import { CobrarNaPoint } from "../ui/Maquininha";
 
 const LINHAS = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
 
@@ -45,9 +47,9 @@ function TecladoTela({ valor, aoMudar }: { valor: string; aoMudar: (v: string) =
 /** Totem de autoatendimento (spec 67 §21.4): toque para pedir, digite o nome, pague no Pix ou na maquininha (ou no caixa) e receba a senha. */
 export function Totem({ loja }: { loja: string }) {
   const cardapio = useQuery({ queryKey: ["cardapio"], queryFn: () => api<GrupoCardapio[]>("GET", "/v1/cardapio"), refetchInterval: 60_000 });
-  const [etapa, setEtapa] = useState<"inicio" | "cardapio" | "revisar" | "nome" | "pagar" | "cobrando" | "senha">("inicio");
+  const [etapa, setEtapa] = useState<"inicio" | "cardapio" | "revisar" | "nome" | "pagar" | "cobrando" | "cartao" | "senha">("inicio");
   const [meio, setMeio] = useState<"pix" | "cartao_debito" | "cartao_credito">("pix");
-  const pagamentos = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
+  const pagamentos = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean; cartao: { public_key: string } | null }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
   const [sacola, setSacola] = useState<Sacola>([]);
   const [nome, setNome] = useState("");
   const [viagem, setViagem] = useState(false);
@@ -63,7 +65,7 @@ export function Totem({ loja }: { loja: string }) {
   // a tela da senha volta sozinha ao início; abandono no meio do pedido também (2 min parado)
   useEffect(() => {
     // pagando: nunca recomeça sozinho (o dinheiro pode estar caindo)
-    if (etapa === "inicio" || etapa === "cobrando") return;
+    if (etapa === "inicio" || etapa === "cobrando" || etapa === "cartao") return;
     const t = setTimeout(recomecar, etapa === "senha" ? 15_000 : 120_000);
     return () => clearTimeout(t);
   }, [etapa, sacola, nome]);
@@ -139,19 +141,43 @@ export function Totem({ loja }: { loja: string }) {
                   <span className="text-lg font-normal text-zinc-500">{d}</span>
                 </button>
               ))}
+            {pagamentos.data?.cartao && (
+              <button type="button" onClick={() => (setErro(null), setEtapa("cartao"))} className="flex h-36 flex-col items-center justify-center gap-2 rounded-3xl border-2 border-zinc-200 bg-white text-3xl font-bold shadow-sm active:scale-[.98]">
+                <CreditCard className="size-10" aria-hidden /> Cartão
+                <span className="text-lg font-normal text-zinc-500">Digite os dados na tela</span>
+              </button>
+            )}
             <button type="button" disabled={enviar.isPending} onClick={() => (setErro(null), enviar.mutate(null))} className="flex h-36 flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-zinc-300 bg-white text-3xl font-bold active:scale-[.98]">
               <Wallet className="size-10" aria-hidden /> Pagar no caixa
               <span className="text-lg font-normal text-zinc-500">Dinheiro ou outra forma</span>
             </button>
           </div>
         )}
+        {etapa === "cartao" && pagamentos.data?.cartao && (
+          <div className="mx-auto max-w-md rounded-3xl bg-white p-8 shadow-sm">
+            <CartaoDigitado
+              publicKey={pagamentos.data.cartao.public_key}
+              pedido={{ valor: totalSacola(sacola), descricao: `Totem · ${nome.trim()}`.slice(0, 200), origem_tipo: "comanda" }}
+              aoVoltar={() => setEtapa("pagar")}
+              aoPago={(f, id) => enviar.mutate({ cobranca_id: id, forma: f === "cartao_debito" ? "cartao_debito" : "cartao_credito" })}
+            />
+          </div>
+        )}
         {etapa === "cobrando" && (
           <div className="mx-auto max-w-md rounded-3xl bg-white p-8 shadow-sm">
-            <CobrancaNaTela
-              pedido={{ tipo: meio === "pix" ? "pix" : "point", valor: totalSacola(sacola), descricao: `Totem · ${nome.trim()}`.slice(0, 200), origem_tipo: "comanda" }}
-              aoVoltar={() => setEtapa("pagar")}
-              aoPago={(c: Cobranca) => enviar.mutate({ cobranca_id: c.id, forma: meio })}
-            />
+            {meio === "pix" ? (
+              <CobrancaNaTela
+                pedido={{ tipo: "pix", valor: totalSacola(sacola), descricao: `Totem · ${nome.trim()}`.slice(0, 200), origem_tipo: "comanda" }}
+                aoVoltar={() => setEtapa("pagar")}
+                aoPago={(c: Cobranca) => enviar.mutate({ cobranca_id: c.id, forma: meio })}
+              />
+            ) : (
+              <CobrarNaPoint
+                pedido={{ valor: totalSacola(sacola), descricao: `Totem · ${nome.trim()}`.slice(0, 200), origem_tipo: "comanda" }}
+                aoVoltar={() => setEtapa("pagar")}
+                aoPago={(c: Cobranca) => enviar.mutate({ cobranca_id: c.id, forma: meio })}
+              />
+            )}
           </div>
         )}
       </main>

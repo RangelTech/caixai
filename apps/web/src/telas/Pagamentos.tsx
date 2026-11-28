@@ -195,34 +195,80 @@ export function Pagamentos() {
   );
 }
 
-/** Maquininha Point da loja: escolhida por toque entre as da conta (precisam estar em modo PDV). */
+type Point = { id: string; modo: string | null; nome: string | null; terminal_id: string | null };
+
+/**
+ * Maquininhas Point da conta. Cada uma ganha um nome e pode ficar presa a um caixa instalado (caixa 1 na Point X,
+ * caixa 2 na Point Y). Totem e telas no navegador escolhem a sua na primeira cobrança e o aparelho lembra.
+ * A "padrão da loja" é a usada quando nada disso foi definido.
+ */
 function MaquininhaPoint({ loja }: { loja: string }) {
   const qc = useQueryClient();
-  const t = useQuery({ queryKey: ["terminais", loja], queryFn: () => api<{ terminais: { id: string; modo: string | null }[]; escolhido: string | null }>("GET", `/v1/pagamentos/terminais?loja=${loja}`), retry: false });
+  const t = useQuery({ queryKey: ["terminais", loja], queryFn: () => api<{ terminais: Point[]; escolhido: string | null; caixas: { id: string; nome: string }[] }>("GET", `/v1/pagamentos/terminais?loja=${loja}`), retry: false });
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
-  const escolher = useMutation({
+  const atualizar = () => (void qc.invalidateQueries({ queryKey: ["terminais"] }), void qc.invalidateQueries({ queryKey: ["pagamentos-status"] }), void qc.invalidateQueries({ queryKey: ["maquininhas"] }));
+  const padrao = useMutation({
     mutationFn: (id: string | null) => api("PUT", "/v1/pagamentos/point", { loja, terminal_id: id }),
-    onSuccess: (_r, id) => (setMsg({ tipo: "ok", texto: id ? "Maquininha ligada ao caixa. No pagamento em cartão aparece \"Cobrar na maquininha\"." : "Maquininha desligada do caixa." }), void qc.invalidateQueries({ queryKey: ["terminais"] }), void qc.invalidateQueries({ queryKey: ["pagamentos-status"] })),
+    onSuccess: () => (setMsg({ tipo: "ok", texto: "Maquininha padrão da loja atualizada." }), atualizar()),
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível." }),
   });
+  const salvar = useMutation({
+    mutationFn: (v: { id: string; nome: string; terminal_id: string | null }) => api("PUT", `/v1/pagamentos/maquininhas/${encodeURIComponent(v.id)}`, { loja, nome: v.nome, terminal_id: v.terminal_id }),
+    onSuccess: () => (setMsg({ tipo: "ok", texto: "Maquininha salva." }), atualizar()),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível." }),
+  });
+  const lista = t.data?.terminais ?? [];
   return (
     <Cartao className="flex flex-col gap-4 p-6">
       <div>
-        <p className="font-semibold">Maquininha Point</p>
-        <p className="text-sm text-zinc-500">O caixa manda o valor para a maquininha e a venda fecha sozinha quando o cartão passa.</p>
+        <p className="font-semibold">Maquininhas Point</p>
+        <p className="text-sm text-zinc-500">
+          O valor vai para a maquininha e a venda fecha sozinha quando o cartão passa. Dê um nome a cada uma e diga qual caixa usa qual. Totem e tablets escolhem a deles na primeira cobrança (o aparelho lembra).
+        </p>
       </div>
       {t.isError && <Aviso>Não deu para listar as maquininhas da conta.</Aviso>}
-      {t.data && t.data.terminais.length === 0 && <Aviso tipo="info">Nenhuma maquininha Point nesta conta. Vincule a maquininha no app do Mercado Pago e volte aqui.</Aviso>}
-      <div className="flex flex-wrap gap-2">
-        {(t.data?.terminais ?? []).map((m) => (
-          <button key={m.id} type="button" onClick={() => escolher.mutate(m.id === t.data?.escolhido ? null : m.id)} className={cn("rounded-xl border px-4 py-3 text-left text-sm transition-colors", m.id === t.data?.escolhido ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 hover:border-zinc-300")}>
-            <span className="block font-medium">{m.id.split("__")[1] ?? m.id}</span>
-            <span className={cn("block text-xs", m.id === t.data?.escolhido ? "text-zinc-300" : "text-zinc-500")}>{m.id === t.data?.escolhido ? "Ligada a este caixa" : m.modo === "PDV" ? "Pronta (modo PDV)" : "Mude para modo PDV no app"}</span>
-          </button>
-        ))}
-      </div>
+      {t.data && lista.length === 0 && <Aviso tipo="info">Nenhuma maquininha Point nesta conta. Vincule a maquininha no app do Mercado Pago e volte aqui.</Aviso>}
+      {lista.map((m, n) => (
+        <LinhaPoint key={m.id} m={m} n={n} padrao={t.data?.escolhido === m.id} caixas={t.data?.caixas ?? []} ocupado={salvar.isPending || padrao.isPending} aoPadrao={() => padrao.mutate(t.data?.escolhido === m.id ? null : m.id)} aoSalvar={(nome, terminal_id) => salvar.mutate({ id: m.id, nome, terminal_id })} />
+      ))}
       {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
     </Cartao>
+  );
+}
+
+function LinhaPoint({ m, n, padrao, caixas, ocupado, aoPadrao, aoSalvar }: { m: Point; n: number; padrao: boolean; caixas: { id: string; nome: string }[]; ocupado: boolean; aoPadrao: () => void; aoSalvar: (nome: string, terminal: string | null) => void }) {
+  const [nome, setNome] = useState(m.nome ?? `Maquininha ${n + 1}`);
+  const [caixa, setCaixa] = useState<string | null>(m.terminal_id);
+  const mudou = nome !== (m.nome ?? `Maquininha ${n + 1}`) || caixa !== m.terminal_id || !m.nome;
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-zinc-500">
+          {m.id.split("__")[1] ?? m.id} · {m.modo === "PDV" ? "pronta (modo PDV)" : "mude para modo PDV no app do Mercado Pago"}
+        </span>
+        <button type="button" role="switch" aria-checked={padrao} onClick={aoPadrao} className={cn("h-9 rounded-full border px-3 text-sm font-medium", padrao ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 text-zinc-600")}>
+          {padrao ? "Padrão da loja" : "Usar como padrão"}
+        </button>
+      </div>
+      <Campo rotulo="Nome" value={nome} placeholder="Ex.: Caixa 1, Totem" onChange={(e) => setNome(e.target.value)} />
+      {caixas.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-zinc-800">Caixa instalado que usa esta maquininha</span>
+          <div className="flex flex-wrap gap-2">
+            {[{ id: null as string | null, nome: "Nenhum" }, ...caixas].map((c) => (
+              <button key={c.id ?? "nenhum"} type="button" aria-pressed={caixa === c.id} onClick={() => setCaixa(c.id)} className={cn("h-11 rounded-xl border px-4 text-sm font-medium", caixa === c.id ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
+                {c.nome}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {mudou && (
+        <Botao carregando={ocupado} disabled={!nome.trim()} onClick={() => aoSalvar(nome.trim(), caixa)}>
+          Salvar
+        </Botao>
+      )}
+    </div>
   );
 }
 

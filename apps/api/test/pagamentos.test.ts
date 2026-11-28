@@ -343,6 +343,25 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect([...mp.ordens.values()].at(-1)!.status).toBe("canceled");
     });
 
+    it("várias maquininhas: nome, escolha do aparelho e padrão da loja", async () => {
+      const padrao = "NEWLAND_N950__N950NCB801293324";
+      const pm = await req("PUT", `/v1/pagamentos/maquininhas/${padrao}`, { nome: "Caixa 1" });
+      expect(pm.status, JSON.stringify(pm.json)).toBe(200);
+      await req("PUT", "/v1/pagamentos/maquininhas/PAX_A910__TOTEM0001", { nome: "Totem" });
+      const l = (await req("GET", "/v1/pagamentos/maquininhas")).json;
+      expect(l).toMatchObject({ padrao, deste_caixa: null });
+      expect(l.maquininhas.map((m: { nome: string }) => m.nome)).toEqual(["Caixa 1", "Totem"]);
+      expect((await req("GET", "/v1/pagamentos/terminais")).json.terminais[0]).toMatchObject({ nome: "Caixa 1" });
+      // o totem escolheu a dele
+      await req("POST", "/v1/cobrancas", { tipo: "point", valor: 900, descricao: "Totem", point_id: "PAX_A910__TOTEM0001" });
+      expect([...mp.ordens.values()].at(-1)!.terminal).toBe("PAX_A910__TOTEM0001");
+      // maquininha que não é da loja: cai na padrão
+      await req("POST", "/v1/cobrancas", { tipo: "point", valor: 900, descricao: "Outra", point_id: "OUTRA_LOJA__9999" });
+      expect([...mp.ordens.values()].at(-1)!.terminal).toBe(padrao);
+      // caixa inexistente não prende
+      expect((await req("PUT", "/v1/pagamentos/maquininhas/PAX_A910__TOTEM0001", { nome: "Totem", terminal_id: "01900000-0000-7000-8000-000000000000" })).json.erro).toBe("caixa_inexistente");
+    });
+
     it("desliga a conta e volta ao simulado", async () => {
       expect((await req("PUT", "/v1/pagamentos/config", { token: null })).json.modo).toBe("simulado");
       expect((await req("GET", "/v1/pagamentos/status")).json.modo).toBe("simulado");

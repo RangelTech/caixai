@@ -7,6 +7,7 @@ import { Linha, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
 import { reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
 import { useContextoIa } from "../ia/contexto";
+import { ReceberAgora } from "../ui/ReceberAgora";
 
 type StatusOs = "aberta" | "orcamento" | "aprovada" | "recusada" | "execucao" | "pronta" | "entregue" | "cancelada";
 interface OsLista {
@@ -339,14 +340,15 @@ function PainelOs({ id, aoFechar }: { id: string; aoFechar: () => void }) {
             <Campo rotulo="Quem está retirando" value={recebido} onChange={(e) => setRecebido(e.target.value)} />
             <div className="text-sm font-medium text-zinc-800">Assinatura de quem retira</div>
             <Assinatura aoMudar={setAssinatura} />
-            <div className="text-sm font-medium text-zinc-800">{o.total ? `Recebeu ${reais(o.total)} em:` : "Sem valor a cobrar"}</div>
-            <div className="grid grid-cols-2 gap-2">
-              {(o.total ? ([["pix", "Pix"], ["cartao_credito", "Crédito"], ["cartao_debito", "Débito"], ["dinheiro", "Dinheiro"]] as const) : ([["pix", "Entregar"]] as const)).map(([fm, n]) => (
-                <button key={fm} type="button" disabled={!assinatura || recebido.trim().length < 2 || entregar.isPending} onClick={() => (setMsg(null), entregar.mutate(fm))} className="h-14 rounded-2xl bg-zinc-900 text-[15px] font-semibold text-white disabled:opacity-30 active:scale-[.98]">
-                  {n}
-                </button>
-              ))}
-            </div>
+            {!assinatura || recebido.trim().length < 2 ? (
+              <p className="text-sm text-zinc-500">Preencha quem retira e a assinatura para receber e entregar.</p>
+            ) : o.total ? (
+              <ReceberAgora valor={o.total} descricao={`OS ${o.numero}`} origem={{ tipo: "os", id: o.id }} ocupado={entregar.isPending} textoBotao="Entregar e receber" aoRecebido={(fm) => (setMsg(null), entregar.mutate(fm))} />
+            ) : (
+              <Botao tamanho="lg" carregando={entregar.isPending} onClick={() => (setMsg(null), entregar.mutate("pix"))}>
+                Entregar (sem valor a cobrar)
+              </Botao>
+            )}
             <button type="button" onClick={() => setEntregando(false)} className="h-11 text-sm font-medium text-zinc-600">Voltar</button>
           </div>
         )}

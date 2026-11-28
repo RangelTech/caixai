@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, Check, ChefHat, ChevronLeft, Copy, Link2, MapPin, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { Bike, Check, ChefHat, ChevronLeft, Copy, CreditCard, Link2, MapPin, Plus, QrCode, ShoppingBag, Trash2 } from "lucide-react";
+import { CartaoDigitado } from "../ui/Cartao";
+import { ReceberAgora } from "../ui/ReceberAgora";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Titulo, cn } from "../ui/base";
@@ -19,6 +21,7 @@ interface Entregador {
   ativo: boolean;
 }
 interface Card {
+  pago_online?: boolean;
   pedido_id: string;
   numero: number;
   nome: string | null;
@@ -36,7 +39,7 @@ interface Card {
   momento: number;
   itens: { descricao: string; quantidade: number; unidade: string }[];
 }
-type Forma = "dinheiro" | "pix" | "cartao_debito" | "cartao_credito";
+type Forma = "dinheiro" | "pix" | "cartao_debito" | "cartao_credito" | "online";
 
 const FORMAS: [Forma | "pago", string][] = [
   ["dinheiro", "Dinheiro"],
@@ -44,6 +47,7 @@ const FORMAS: [Forma | "pago", string][] = [
   ["cartao_debito", "Débito"],
   ["cartao_credito", "Crédito"],
   ["pago", "Já pago"],
+  ["online", "Pagar pelo celular"],
 ];
 const NOME_FORMA: Record<string, string> = Object.fromEntries(FORMAS);
 const COLUNAS: { id: Card["coluna"]; nome: string }[] = [
@@ -154,9 +158,10 @@ function Quadro({ entregadores }: { entregadores: Entregador[] }) {
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [cancelando, setCancelando] = useState<Card | null>(null);
   const [motivo, setMotivo] = useState("");
+  const [recebendo, setRecebendo] = useState<Card | null>(null);
   const acao = useMutation({
     mutationFn: (v: { id: string; caminho: string; corpo?: unknown }) => api("POST", `/v1/delivery/${v.id}/${v.caminho}`, v.corpo ?? {}),
-    onSuccess: () => (setCancelando(null), setMotivo(""), void qc.invalidateQueries({ queryKey: ["delivery"] }), void qc.invalidateQueries({ queryKey: ["delivery-rota"] })),
+    onSuccess: () => (setRecebendo(null), setCancelando(null), setMotivo(""), void qc.invalidateQueries({ queryKey: ["delivery"] }), void qc.invalidateQueries({ queryKey: ["delivery-rota"] })),
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível." }),
   });
   const rota = useQuery({ queryKey: ["delivery-rota"], queryFn: () => api<{ grupos: { bairro: string; entregas: unknown[] }[]; mapa: string | null }>("GET", "/v1/delivery/rota"), refetchInterval: 15000 });
@@ -247,19 +252,15 @@ function Quadro({ entregadores }: { entregadores: Entregador[] }) {
                   )}
                   {col.id === "em_rota" && (
                     <div className="flex flex-col gap-2">
-                      <span className="text-xs font-medium text-zinc-500">Entregue e recebido em:</span>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(["dinheiro", "pix", "cartao_debito", "cartao_credito"] as Forma[]).map((f) => (
-                          <button
-                            key={f}
-                            type="button"
-                            onClick={() => acao.mutate({ id: c.pedido_id, caminho: "entregue", corpo: { forma: f } })}
-                            className={cn("h-12 rounded-xl text-[15px] font-medium active:scale-[.98]", f === c.forma_prevista ? "bg-zinc-900 text-white" : "border border-zinc-200 bg-white")}
-                          >
-                            {NOME_FORMA[f]}
-                          </button>
-                        ))}
-                      </div>
+                      {c.pago_online ? (
+                        <button type="button" onClick={() => acao.mutate({ id: c.pedido_id, caminho: "entregue", corpo: { forma: "pago" } })} className="h-12 rounded-xl bg-zinc-900 text-[15px] font-medium text-white active:scale-[.98]">
+                          Entregue (já pago online)
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => setRecebendo(c)} className="h-12 rounded-xl bg-zinc-900 text-[15px] font-medium text-white active:scale-[.98]">
+                          Entregue: receber {reais(c.total)}
+                        </button>
+                      )}
                     </div>
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm">
@@ -301,6 +302,19 @@ function Quadro({ entregadores }: { entregadores: Entregador[] }) {
           }
         >
           <Campo rotulo="Motivo" autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Cliente desistiu" />
+        </PainelLateral>
+      )}
+      {recebendo && (
+        <PainelLateral aberto titulo={`Entrega do pedido ${recebendo.numero}`} aoFechar={() => setRecebendo(null)}>
+          <ReceberAgora
+            valor={recebendo.total}
+            descricao={`Pedido ${recebendo.numero}`}
+            origem={{ tipo: "pedido", id: recebendo.pedido_id }}
+            ocupado={acao.isPending}
+            textoBotao="Entregue: recebi"
+            semPoint
+            aoRecebido={(f) => acao.mutate({ id: recebendo.pedido_id, caminho: "entregue", corpo: { forma: f } })}
+          />
         </PainelLateral>
       )}
     </div>
@@ -505,6 +519,7 @@ export function AcompanharEntrega({ token }: { token: string }) {
           ))}
         </ol>
       )}
+      {d.etapa !== "cancelado" && d.etapa !== "entregue" && <PagarPedidoOnline token={token} />}
       <Cartao className="flex flex-col gap-2 p-5">
         {d.itens.map((i, n) => (
           <p key={n} className="text-[15px]">
@@ -593,6 +608,7 @@ function LinkCardapio() {
 }
 
 interface CardapioPublico {
+  pagamento_online?: boolean;
   loja: string;
   telefone: string | null;
   cardapio: GrupoCardapio[];
@@ -609,6 +625,10 @@ export function CardapioDelivery({ token }: { token: string }) {
   const [endereco, setEndereco] = useState("");
   const [bairro, setBairro] = useState<string | null>(null);
   const [forma, setForma] = useState<Forma>("pix");
+  const online = q.data?.pagamento_online;
+  useEffect(() => {
+    if (online) setForma("online");
+  }, [online]);
   const [troco, setTroco] = useState<number | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const taxa = q.data?.bairros.find((b) => b.bairro === bairro)?.taxa ?? 0;
@@ -668,8 +688,16 @@ export function CardapioDelivery({ token }: { token: string }) {
               {d.bairros.length === 0 && <p className="text-sm text-zinc-500">A loja ainda não cadastrou os bairros atendidos.</p>}
             </div>
             <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium text-zinc-700">Pagamento na entrega</span>
-              <Chips opcoes={FORMAS.filter(([f]) => f !== "pago") as [Forma, string][]} valor={forma} aoEscolher={setForma} />
+              <span className="text-sm font-medium text-zinc-700">Pagamento</span>
+              <Chips
+                opcoes={[
+                  ...(d.pagamento_online ? ([["online", "Pagar agora (Pix ou cartão)"]] as [Forma, string][]) : []),
+                  ...(FORMAS.filter(([f]) => f !== "pago" && f !== "online").map(([f, n]) => [f, `${n} na entrega`]) as [Forma, string][]),
+                ]}
+                valor={forma}
+                aoEscolher={setForma}
+              />
+              {forma === "online" && <p className="text-sm text-zinc-500">Depois de enviar, a próxima tela mostra o Pix (QR e copia e cola) ou o cartão.</p>}
               {forma === "dinheiro" && <CampoDinheiro rotulo="Troco para" valor={troco} aoMudar={setTroco} ajuda="Deixe em branco se não precisar de troco." />}
             </div>
             <div className="rounded-2xl bg-white p-4 text-[15px]">
@@ -702,5 +730,80 @@ export function CardapioDelivery({ token }: { token: string }) {
         </footer>
       )}
     </div>
+  );
+}
+
+/** O cliente paga o pedido pelo celular (Pix com QR/copia e cola ou cartão digitado), sem login. */
+function PagarPedidoOnline({ token }: { token: string }) {
+  const qc = useQueryClient();
+  const st = useQuery({
+    queryKey: ["pagar-entrega", token],
+    queryFn: () => api<{ pago: boolean; valor: number; online: boolean; public_key: string | null }>("GET", `/v1/publico/entregas/${token}/pagamento`),
+    refetchInterval: (q) => (q.state.data?.pago ? false : 4000),
+    retry: false,
+  });
+  const [modo, setModo] = useState<null | "pix" | "cartao">(null);
+  const [copiado, setCopiado] = useState(false);
+  const pix = useMutation({ mutationFn: () => api<{ id: string; qr_code: string | null; qr_base64: string | null; modo: string }>("POST", `/v1/publico/entregas/${token}/pix`) });
+  if (!st.data?.online) return null;
+  if (st.data.pago)
+    return (
+      <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 px-5 py-4 text-emerald-900">
+        <Check className="size-6" aria-hidden />
+        <div>
+          <p className="font-semibold">Pagamento confirmado</p>
+          <p className="text-sm">É só receber o pedido. Obrigado!</p>
+        </div>
+      </div>
+    );
+  return (
+    <Cartao className="flex flex-col gap-4 p-5">
+      <div className="flex items-baseline justify-between">
+        <p className="text-lg font-semibold">Pagar agora</p>
+        <p className="text-xl font-bold tabular-nums">{reais(st.data.valor)}</p>
+      </div>
+      {modo === null && (
+        <div className="grid grid-cols-2 gap-3">
+          <button type="button" onClick={() => (setModo("pix"), pix.mutate())} className="flex h-16 items-center justify-center gap-2 rounded-2xl bg-zinc-900 text-[17px] font-semibold text-white active:scale-[.98]">
+            <QrCode className="size-5" aria-hidden /> Pix
+          </button>
+          {st.data.public_key && (
+            <button type="button" onClick={() => setModo("cartao")} className="flex h-16 items-center justify-center gap-2 rounded-2xl border-2 border-zinc-900 text-[17px] font-semibold active:scale-[.98]">
+              <CreditCard className="size-5" aria-hidden /> Cartão
+            </button>
+          )}
+        </div>
+      )}
+      {modo === "pix" && (
+        <div className="flex flex-col items-center gap-3">
+          {pix.isPending && <p className="py-8 text-zinc-500">Gerando o Pix…</p>}
+          {pix.isError && <Aviso>{pix.error instanceof ErroApi ? pix.error.message : "Não deu para gerar o Pix. Tente de novo."}</Aviso>}
+          {pix.data?.qr_base64 && <img src={`data:image/png;base64,${pix.data.qr_base64}`} alt="QR Code do Pix" width={220} height={220} className="rounded-xl" />}
+          {pix.data?.qr_code && (
+            <Botao
+              variante="secundario"
+              className="w-full"
+              onClick={() => void navigator.clipboard?.writeText(pix.data!.qr_code!).then(() => setCopiado(true))}
+            >
+              <Copy className="size-4" aria-hidden /> {copiado ? "Copiado! Cole no app do banco" : "Copiar Pix copia e cola"}
+            </Botao>
+          )}
+          {pix.data && <p className="text-center text-sm text-zinc-500">Pague no app do seu banco. Esta tela confirma sozinha quando cair.</p>}
+          <Botao variante="fantasma" onClick={() => setModo(null)}>
+            Voltar
+          </Botao>
+        </div>
+      )}
+      {modo === "cartao" && st.data.public_key && (
+        <CartaoDigitado
+          publicKey={st.data.public_key}
+          url={`/v1/publico/entregas/${token}/cartao`}
+          pedido={{ valor: st.data.valor, descricao: "Pedido" }}
+          aoVoltar={() => setModo(null)}
+          aoPago={() => (setModo(null), void qc.invalidateQueries({ queryKey: ["pagar-entrega", token] }))}
+        />
+      )}
+      {modo === null && <p className="text-center text-xs text-zinc-400">Ou pague na entrega, como combinado.</p>}
+    </Cartao>
   );
 }

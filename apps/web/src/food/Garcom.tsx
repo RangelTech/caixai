@@ -1,4 +1,4 @@
-import { CobrancaNaTela } from "../ui/Pix";
+import { ReceberAgora } from "../ui/ReceberAgora";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, BellRing, Check, ChevronLeft, Plus, Receipt, Send, X } from "lucide-react";
 import { useState } from "react";
@@ -306,7 +306,6 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
     onError: (e) => erro(e, "Não foi possível passar os itens."),
   });
   const total = comanda.data ? (taxa ? comanda.data.total_com_taxa : comanda.data.subtotal) : 0;
-  const [pixQr, setPixQr] = useState(false);
   const [pessoas, setPessoas] = useState(1);
   const [pagos, setPagos] = useState<{ forma: string; valor: number }[]>([]);
   const partes = dividirConta(total, pessoas);
@@ -495,43 +494,17 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
               </div>
             )}
           </div>
-          {pixQr ? (
-            <div className="rounded-2xl border border-zinc-200 bg-white p-5">
-              <CobrancaNaTela
-                pedido={{
-                  tipo: "pix",
-                  valor: proxima,
-                  descricao: pessoas > 1 ? `Mesa ${mesa.numero} · pessoa ${pagos.length + 1}/${pessoas}` : `Mesa ${mesa.numero}`,
-                  origem_tipo: "comanda",
-                  ...(comandaId ? { origem_id: comandaId } : {}),
-                }}
-                aoVoltar={() => setPixQr(false)}
-                aoPago={() => (setPixQr(false), pagarParte("pix"))}
-              />
-            </div>
-          ) : (
-            <button type="button" onClick={() => (setMsg(null), setPixQr(true))} className="h-16 rounded-2xl border-2 border-zinc-900 bg-white text-lg font-semibold text-zinc-900 active:scale-[.98]">
-              Pix com QR na tela
-            </button>
-          )}
-          {!pixQr && (
-            <>
-              <div className="text-sm font-medium text-zinc-600">Ou, se já pagou:</div>
-              <div className="grid grid-cols-2 gap-3">
-                {FORMAS_RAPIDAS.map(([f, n]) => (
-                  <button
-                    key={f}
-                    type="button"
-                    disabled={fechar.isPending}
-                    onClick={() => pagarParte(f)}
-                    className="h-16 rounded-2xl bg-zinc-900 text-lg font-semibold text-white shadow-sm disabled:opacity-40 active:scale-[.98]"
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
+          <div className="rounded-2xl border border-zinc-200 bg-white p-4">
+            <ReceberAgora
+              key={pagos.length}
+              valor={proxima}
+              descricao={pessoas > 1 ? `Mesa ${mesa.numero} · pessoa ${pagos.length + 1}/${pessoas}` : `Mesa ${mesa.numero}`}
+              origem={{ tipo: "comanda", ...(comandaId ? { id: comandaId } : {}) }}
+              ocupado={fechar.isPending}
+              textoBotao={pessoas > 1 && pagos.length + 1 < pessoas ? "Recebi" : "Fechar a conta:"}
+              aoRecebido={(f) => pagarParte(f)}
+            />
+          </div>
         </div>
       )}
 

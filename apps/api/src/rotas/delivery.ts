@@ -12,7 +12,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { cardapio } from "./food.js";
 
-const FORMAS_ENTREGA = ["dinheiro", "pix", "cartao_debito", "cartao_credito", "pago"] as const;
+const FORMAS_ENTREGA = ["dinheiro", "pix", "cartao_debito", "cartao_credito", "pago", "online"] as const;
 
 /** Comissão do entregador por uma entrega: fixa (centavos) ou percentual (pontos-base) da taxa. */
 export function comissaoEntrega(taxa: number, tipo: string, valor: number): number {
@@ -190,8 +190,10 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       loja: (await tx.selectFrom("loja").select(["nome", "telefone"]).where("id", "=", ix.loja_id).executeTakeFirst()) ?? { nome: "", telefone: null },
       cardapio: await cardapio(tx, ix.tenant_id),
       bairros: await tx.selectFrom("bairro_taxa").select(["bairro", "taxa"]).where("tenant_id", "=", ix.tenant_id).where("loja_id", "=", ix.loja_id).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("bairro").execute(),
+      // com conta Mercado Pago da loja, o cliente pode pagar já pelo celular (Pix ou cartão)
+      online: !!(await tx.selectFrom("config_pagamento").select("id").where("tenant_id", "=", ix.tenant_id).where("loja_id", "=", ix.loja_id).where("ativo", "=", 1).where("token_cifrado", "is not", null).where("apagado_em", "is", null).executeTakeFirst()),
     }));
-    return c.json({ loja: r.loja.nome, telefone: r.loja.telefone, cardapio: r.cardapio, bairros: r.bairros });
+    return c.json({ loja: r.loja.nome, telefone: r.loja.telefone, cardapio: r.cardapio, bairros: r.bairros, pagamento_online: r.online });
   });
 
   /** Pedido do cliente pelo link: só bairros atendidos (com taxa), pagamento na entrega; cai no quadro como "Novo". */
@@ -211,7 +213,7 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
         endereco: z.string().trim().min(5, "Informe o endereço da entrega.").max(300),
         bairro: z.string().trim().min(2).max(80),
         itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1000).max(50_000), obs: z.string().max(140).optional(), adicionais: z.array(z.uuid()).max(15).optional() })).min(1).max(40),
-        forma_prevista: z.enum(["dinheiro", "pix", "cartao_debito", "cartao_credito"]).default("dinheiro"),
+        forma_prevista: z.enum(["dinheiro", "pix", "cartao_debito", "cartao_credito", "online"]).default("dinheiro"),
         troco_para: z.number().int().min(0).max(1_000_000).optional(),
         observacao: z.string().max(300).optional(),
       }),
@@ -275,8 +277,10 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
         .execute();
       const ids = linhas.map((x) => x.pedido_id);
       const itens = ids.length ? await tx.selectFrom("pedido_item").select(["pedido_id", "descricao", "quantidade", "unidade"]).where("tenant_id", "=", s.tenantId).where("pedido_id", "in", ids).orderBy("ordem").execute() : [];
+      const pagos = new Set(ids.length ? (await tx.selectFrom("cobranca").select("origem_id").where("tenant_id", "=", s.tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "in", ids).where("status", "=", "pago").execute()).map((x) => x.origem_id) : []);
       return linhas.map((x) => ({
         ...x,
+        pago_online: pagos.has(x.pedido_id),
         total: x.total + x.taxa_entrega,
         coluna: x.etapa === "entregue" ? "entregue" : x.etapa === "cancelada" || x.status === "cancelado" ? "cancelado" : x.etapa === "em_rota" ? "em_rota" : x.status === "aberto" ? "novo" : x.status === "em_separacao" ? "preparando" : "pronto",
         itens: itens.filter((i) => i.pedido_id === x.pedido_id).map((i) => ({ descricao: i.descricao, quantidade: i.quantidade, unidade: i.unidade })),
@@ -328,13 +332,17 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
   rota("POST", "/v1/delivery/:id/entregue", { tela: "delivery" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ forma: z.enum(["dinheiro", "pix", "cartao_debito", "cartao_credito", "outro"]) }));
+    const e = await corpo(c, z.object({ forma: z.enum(["dinheiro", "pix", "cartao_debito", "cartao_credito", "outro", "pago"]).default("pago") }));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const en = await entregaDoPedido(tx, s.tenantId, id);
       lojaDe(s, en.loja_id);
       if (en.status !== "em_rota") throw new ErroApi(409, "nao_saiu", "Marque a saída do entregador antes.");
       const p = await tx.selectFrom("pedido").select(["total", "taxa_entrega", "status"]).where("id", "=", id).executeTakeFirstOrThrow();
-      await d.faturarPedido(tx, s, id, { pagamentos: [{ forma: e.forma, valor: p.total + p.taxa_entrega }] });
+      // pago pelo celular (Pix ou cartão online): a forma vem da cobrança, não do entregador
+      const online = await tx.selectFrom("cobranca").select("tipo").where("tenant_id", "=", s.tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", id).where("status", "=", "pago").executeTakeFirst();
+      if (!online && e.forma === "pago") throw new ErroApi(409, "nao_pago", "O pagamento online deste pedido não foi confirmado. Escolha como o cliente pagou.");
+      const forma = online ? (online.tipo === "pix" ? "pix" : online.tipo === "cartao" || online.tipo === "point" ? "cartao_credito" : "outro") : (e.forma as Exclude<typeof e.forma, "pago">);
+      await d.faturarPedido(tx, s, id, { pagamentos: [{ forma, valor: p.total + p.taxa_entrega }] });
       await tx.updateTable("pedido").set({ status: "entregue", atualizado_em: a.agora() }).where("id", "=", id).execute();
       await d.historico(tx, s.tenantId, id, "faturado", "entregue", s.usuarioId);
       await tx.updateTable("entrega").set({ status: "entregue", entregue_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", en.id).execute();
