@@ -1,5 +1,5 @@
 import { PERFIS_PADRAO, TELAS, TODAS_TELAS, exigirTela, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
-import type { Armazem } from "@caixai/db";
+import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { carregarAcesso } from "./acesso.js";
@@ -493,11 +493,32 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json({ id });
   });
 
+  /** Limite do plano assinado na Cakto (spec 67 §23.3). Teste e sem plano: livre (a pessoa conhece tudo antes de assinar). */
+  const LIMITES_PLANO: Record<string, { lojas: number; caixas: number; nome: string }> = {
+    essencial: { lojas: 1, caixas: 1, nome: "Essencial" },
+    negocio: { lojas: 1, caixas: 3, nome: "Negócio" },
+  };
+  const conferirLimite = async (tx: Tx, tenantId: string, tipo: "lojas" | "caixas") => {
+    const plano = (await tx.selectFrom("tenant").select("plano").where("id", "=", tenantId).executeTakeFirst())?.plano ?? "";
+    const lim = LIMITES_PLANO[plano];
+    if (!lim) return;
+    const r =
+      tipo === "lojas"
+        ? await tx.selectFrom("loja").select((x) => x.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).executeTakeFirst()
+        : await tx.selectFrom("terminal").select((x) => x.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).where("ativo", "=", 1).executeTakeFirst();
+    const n = Number(r?.n ?? 0);
+    if (n >= lim[tipo]) {
+      const qtd = tipo === "lojas" ? `${lim.lojas} loja${lim.lojas > 1 ? "s" : ""}` : `${lim.caixas} caixa${lim.caixas > 1 ? "s" : ""}`;
+      throw new ErroApi(403, "limite_do_plano", `O plano ${lim.nome} vale para ${qtd}. Mude de plano para ${tipo === "lojas" ? "abrir outra loja" : "ativar mais um computador"} (ou desative um caixa antigo).`);
+    }
+  };
+
   rota("POST", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, EntradaLoja);
     const id = uuidv7();
     await a.emTenant(s.tenantId, async (tx) => {
+      await conferirLimite(tx, s.tenantId, "lojas");
       await tx
         .insertInto("loja")
         .values({ id, tenant_id: s.tenantId, nome: e.nome, cnpj: e.cnpj ?? null, ie: null, im: null, regime: null, endereco_json: null, telefone: e.telefone ?? null, ativa: 1, ...a.controle() })
@@ -526,6 +547,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     await a.emTenant(s.tenantId, async (tx) => {
       const loja = await tx.selectFrom("loja").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.loja_id).where("apagado_em", "is", null).executeTakeFirst();
       if (!loja) throw new ErroApi(422, "loja_inexistente", "Escolha uma loja da empresa.");
+      await conferirLimite(tx, s.tenantId, "caixas");
       await tx
         .insertInto("terminal")
         .values({ id, tenant_id: s.tenantId, loja_id: e.loja_id, nome: e.nome, chave_publica: e.chave_publica, sistema: e.sistema ?? null, versao_app: e.versao_app ?? null, servidor_loja: 0, visto_em: a.agora(), ativo: 1, ...a.controle() })

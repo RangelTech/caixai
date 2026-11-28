@@ -43,4 +43,21 @@ describe("assinatura pela Cakto", () => {
   it("produto que não é do Caixaí é ignorado", async () => {
     expect((await (await aviso("purchase_approved", "z@z.com", "outro-produto")).json()).aplicados).toBe(0);
   });
+
+  it("limite do plano: Essencial vale 1 loja e 1 caixa; teste é livre", async () => {
+    const r = await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Mei da Cris", nome: "Cris", email: "cris@mei.com", senha: "senha-forte-1" }) })).json();
+    const h = { "content-type": "application/json", authorization: `Bearer ${r.token}` };
+    const eu = await (await app.request("/v1/eu", { headers: h })).json();
+    const loja = eu.lojas?.[0]?.id ?? r.lojaId;
+    const terminal = (nome: string) => app.request("/v1/terminais", { method: "POST", headers: h, body: JSON.stringify({ nome, loja_id: loja, chave_publica: "x".repeat(44) }) });
+    // em teste: pode tudo
+    expect((await terminal("Caixa 1")).status).toBe(201);
+    expect((await terminal("Caixa 2")).status).toBe(201);
+    await aviso("purchase_approved", "cris@mei.com", "80a4af66-d213-41e9-89c8-abe58fa59fb1", "seg-cakto", "Caixaí Essencial - Mensal");
+    const t3 = await terminal("Caixa 3");
+    expect(t3.status).toBe(403);
+    expect((await t3.json()).mensagem).toContain("Essencial vale para 1 caixa");
+    const l2 = await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) });
+    expect(l2.status).toBe(403);
+  });
 });
