@@ -384,7 +384,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contex
       const base = modelos.find((m) => m.padrao === 1);
       const perfil = { ...(base ? JSON.parse(base.perfil_json) : { icms: "tributado", pis_cofins: "tributado" }), cst_ibscbs: cst, cclass_trib: e.cclass_trib, reducao_ibscbs_bp: Math.round(Math.max(redIbs, redCbs) * 100) };
       const red = Math.max(redIbs, redCbs);
-      const nome = `${(base?.nome ?? "Padrão").slice(0, 20)} · ${e.titulo ?? e.cclass_trib} (${red === 100 ? "zero" : `-${red}%`})`.slice(0, 60);
+      // nome curto e claro na lista de modelos: o que é e quanto reduz (o ICMS vem do modelo padrão)
+      const nome = `${e.titulo ?? `cClassTrib ${e.cclass_trib}`} · IBS/CBS ${red === 100 ? "zero" : `-${red}%`}`.slice(0, 60);
       const id = uuidv7();
       await gravarModelo(tx, s, id, { nome, perfil, padrao: false } as never, true);
       return { id, nome, criado: true };
