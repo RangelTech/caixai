@@ -82,6 +82,7 @@ const marketplace =
         retorno: `${process.env.CAIXAI_URL_PUBLICA.replace(/\/$/, "")}/v1/pagamentos/mp/retorno`,
         comissaoCentavos: Number(process.env.CAIXAI_MP_COMISSAO_CENTAVOS ?? 2),
         comissaoBp: Number(process.env.CAIXAI_MP_COMISSAO_BP ?? 0),
+        donoId: process.env.CAIXAI_MP_DONO_ID ?? null,
       }
     : null;
 const pagamentos = chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre) && process.env.CAIXAI_URL_PUBLICA ? { chave: Buffer.from(chaveCofre, "hex"), urlPublica: process.env.CAIXAI_URL_PUBLICA, marketplace } : undefined;

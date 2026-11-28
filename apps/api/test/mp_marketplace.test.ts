@@ -108,4 +108,17 @@ describe("Conectar Mercado Pago (marketplace): conta do cliente com um clique e 
     await req("POST", "/v1/cobrancas", { tipo: "pix", valor: 1000, descricao: "Café", origem_tipo: "avulsa" });
     expect(mp.refreshes()).toBe(1);
   });
+
+  it("a própria conta dona do marketplace conectada cobra sem comissão (o Mercado Pago recusaria)", async () => {
+    const b = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => agora });
+    const m2 = mpFalso();
+    const app2 = criarApp(b, { permiteCadastro: true, pagamentos: { chave: Buffer.alloc(32, 9), urlPublica: "https://caixai.test", fetch: m2.f, marketplace: { clientId: "1", clientSecret: "segredo-app", retorno: "https://caixai.test/v1/pagamentos/mp/retorno", comissaoCentavos: 2, comissaoBp: 0, donoId: "4242" } } });
+    const t2 = (await (await app2.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Rangel Tech", nome: "Lucas", email: "l@rt.com", senha: "senha-forte-1" }) })).json()).token;
+    const h = { "content-type": "application/json", authorization: `Bearer ${t2}` };
+    const url = (await (await app2.request("/v1/pagamentos/mp/conectar", { method: "POST", headers: h, body: "{}" })).json()).url;
+    await app2.request(`/v1/pagamentos/mp/retorno?code=COD-OK-123&state=${new URL(url).searchParams.get("state")}`);
+    expect((await app2.request("/v1/cobrancas", { method: "POST", headers: h, body: JSON.stringify({ tipo: "pix", valor: 100, descricao: "Teste", origem_tipo: "avulsa" }) })).status).toBe(201);
+    expect(m2.chamadas.find((c) => c.url.endsWith("/v1/payments"))!.corpo.application_fee).toBeUndefined();
+    await b.fechar();
+  });
 });

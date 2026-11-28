@@ -133,6 +133,8 @@ export interface Marketplace {
   comissaoCentavos: number;
   /** Comissão percentual, em pontos-base (100 = 1%); vale a maior das duas. */
   comissaoBp: number;
+  /** user_id da conta dona da aplicação: conectada nela mesma, o Mercado Pago recusa comissão. */
+  donoId?: string | null;
 }
 
 export function urlAutorizacao(m: Marketplace, state: string): string {

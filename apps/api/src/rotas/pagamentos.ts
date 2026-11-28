@@ -41,14 +41,15 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
   const contaDa = async (tx: Tx, tenantId: string, loja: string): Promise<{ token: string; conectada: boolean } | null> => {
     const cf = await tx
       .selectFrom("config_pagamento")
-      .select(["id", "token_cifrado", "ativo", "conexao", "refresh_cifrado", "expira_em"])
+      .select(["id", "token_cifrado", "ativo", "conexao", "refresh_cifrado", "expira_em", "conta_id"])
       .where("tenant_id", "=", tenantId)
       .where("loja_id", "=", loja)
       .where("apagado_em", "is", null)
       .executeTakeFirst();
     if (!o || !cf?.token_cifrado || cf.ativo !== 1) return null;
     let token = decifrar(o.chave, cf.token_cifrado).toString("utf8");
-    const conectada = cf.conexao === "oauth" && !!o.marketplace;
+    // conectada pelo Caixaí e não é a própria conta dona do marketplace (o Mercado Pago recusa comissão para si mesma)
+    const conectada = cf.conexao === "oauth" && !!o.marketplace && !(o.marketplace.donoId && cf.conta_id === o.marketplace.donoId);
     // o token do OAuth vale 6 meses: renova faltando 15 dias (se falhar, segue com o atual até vencer)
     if (conectada && cf.refresh_cifrado && (cf.expira_em ?? 0) - a.agora() < 15 * 86_400_000) {
       const nova = await trocarCodigo(o.marketplace!, { refresh: decifrar(o.chave, cf.refresh_cifrado).toString("utf8"), ...(f ? { fetch: f } : {}) }).catch(() => null);
@@ -168,6 +169,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
         conexao: null,
         refresh_cifrado: null,
         expira_em: null,
+        conta_id: null,
       };
       const ctl = a.controle();
       if (ja)
@@ -518,7 +520,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota }: Contexto, o: O
     await a.emTenant(st.t, async (tx) => {
       const ja = await tx.selectFrom("config_pagamento").select("id").where("tenant_id", "=", st.t).where("loja_id", "=", st.l).executeTakeFirst();
       const ctl = a.controle();
-      const dados = { provedor: "mercadopago", token_cifrado: cifrar(o.chave, cred.access_token), refresh_cifrado: cifrar(o.chave, cred.refresh_token), expira_em: a.agora() + cred.expires_in * 1000, conexao: "oauth", conta, ativo: 1, point_terminal: null };
+      const dados = { provedor: "mercadopago", token_cifrado: cifrar(o.chave, cred.access_token), refresh_cifrado: cifrar(o.chave, cred.refresh_token), expira_em: a.agora() + cred.expires_in * 1000, conexao: "oauth", conta, conta_id: String(cred.user_id), ativo: 1, point_terminal: null };
       if (ja) await tx.updateTable("config_pagamento").set({ ...dados, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc, apagado_em: null }).where("id", "=", ja.id).execute();
       else await tx.insertInto("config_pagamento").values({ id: uuidv7(), tenant_id: st.t, loja_id: st.l, ...dados, ...ctl }).execute();
       await auditar(a, tx, { tenantId: st.t, usuarioId: st.u, tela: "config_pagamentos", acao: "conectar_mercadopago", entidade: "config_pagamento", entidadeId: st.l, depois: { conta } });
