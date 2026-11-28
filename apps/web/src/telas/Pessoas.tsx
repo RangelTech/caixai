@@ -5,7 +5,7 @@ import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo } from "../ui/base";
 import { CaixaBusca, Interruptor, Linha, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
-import { PainelLateral } from "../ui/painel";
+import { TelaCheia } from "../ui/painel";
 
 interface PessoaApi {
   id: string;
@@ -13,16 +13,36 @@ interface PessoaApi {
   documento: string | null;
   telefone: string | null;
   email: string | null;
-  observacao: string | null;
+  observacao?: string | null;
   ativo: boolean;
   limite_credito?: number;
   bloqueado?: boolean;
-  endereco?: Record<string, string | null> | null;
+  endereco?: Record<string, string | null> | string | null;
+  ie?: string | null;
+  municipio?: string | null;
+  uf?: string | null;
+  placa?: string | null;
+  placa_uf?: string | null;
+  rntc?: string | null;
 }
 
-type Rascunho = { id?: string; nome: string; documento: string; telefone: string; email: string; observacao: string; ativo: boolean; limite_credito: number | null; bloqueado: boolean; end: Record<string, string> };
+type Rascunho = {
+  id?: string;
+  nome: string;
+  documento: string;
+  telefone: string;
+  email: string;
+  observacao: string;
+  ativo: boolean;
+  limite_credito: number | null;
+  bloqueado: boolean;
+  end: Record<string, string>;
+  /** transportadora */
+  tr: Record<string, string>;
+};
 
 const CAMPOS_END = ["logradouro", "numero", "complemento", "bairro", "municipio", "uf", "cep", "cMun", "ie"] as const;
+const CAMPOS_TR = ["ie", "endereco", "municipio", "uf", "placa", "placa_uf", "rntc"] as const;
 
 /** Endereço do formulário para a API: tudo vazio = sem endereço; UF em maiúsculas; opcionais vazios saem como null. */
 export function enderecoParaApi(end: Record<string, string>): Record<string, string | null> | null {
@@ -45,25 +65,56 @@ export function formatarTelefone(t: string | null): string {
   return t;
 }
 
+/** CEP -> rua, bairro, cidade, UF e código IBGE (ViaCEP, gratuito). Devolve null se não achar. */
+export async function buscarCep(cep: string): Promise<Record<string, string> | null> {
+  const d = cep.replace(/\D/g, "");
+  if (d.length !== 8) return null;
+  try {
+    const r = await fetch(`https://viacep.com.br/ws/${d}/json/`);
+    const j = (await r.json()) as { erro?: boolean; logradouro?: string; bairro?: string; localidade?: string; uf?: string; ibge?: string };
+    if (j.erro) return null;
+    return { logradouro: j.logradouro ?? "", bairro: j.bairro ?? "", municipio: j.localidade ?? "", uf: j.uf ?? "", cMun: j.ibge ?? "", cep: `${d.slice(0, 5)}-${d.slice(5)}` };
+  } catch {
+    return null;
+  }
+}
+
 const CONFIG = {
   clientes: { titulo: "Clientes", descricao: "Quem compra de você, com limite para o crediário.", novo: "Novo cliente", singular: "cliente" },
-  fornecedores: { titulo: "Fornecedores", descricao: "De quem você compra mercadoria.", novo: "Novo fornecedor", singular: "fornecedor" },
+  fornecedores: { titulo: "Fornecedores", descricao: "De quem você compra mercadoria (ligados à entrada de notas).", novo: "Novo fornecedor", singular: "fornecedor" },
+  transportadoras: { titulo: "Transportadoras", descricao: "Quem leva os pedidos. Vai no pedido e na NF-e.", novo: "Nova transportadora", singular: "transportadora" },
 } as const;
+
+function Bloco({ titulo, descricao, children }: { titulo: string; descricao?: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4 rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      <div>
+        <h3 className="text-[15px] font-semibold">{titulo}</h3>
+        {descricao && <p className="text-sm text-zinc-500">{descricao}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
   const cfg = CONFIG[tipo];
   const ehCliente = tipo === "clientes";
+  const ehTransp = tipo === "transportadoras";
   const qc = useQueryClient();
   const [busca, setBusca] = useState("");
   const termo = useAtrasado(busca);
   const lista = useQuery({ queryKey: [tipo, termo], queryFn: () => api<PessoaApi[]>("GET", `/v1/${tipo}?limite=200&q=${encodeURIComponent(termo)}`), placeholderData: (a) => a });
   const [edicao, setEdicao] = useState<Rascunho | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [cepMsg, setCepMsg] = useState<string | null>(null);
 
   const salvar = useMutation({
     mutationFn: (r: Rascunho) => {
-      const corpo: Record<string, unknown> = { nome: r.nome, documento: r.documento, telefone: r.telefone, email: r.email, observacao: r.observacao.trim() || null, ativo: r.ativo };
+      const corpo: Record<string, unknown> = { nome: r.nome, documento: r.documento, telefone: r.telefone, email: r.email, ativo: r.ativo };
+      if (!ehTransp) corpo.observacao = r.observacao.trim() || null;
       if (ehCliente) Object.assign(corpo, { limite_credito: r.limite_credito ?? 0, bloqueado: r.bloqueado, endereco: enderecoParaApi(r.end) });
+      if (ehTransp) for (const k of CAMPOS_TR) corpo[k] = (r.tr[k] ?? "").trim() ? (k === "uf" || k === "placa" || k === "placa_uf" ? r.tr[k]!.trim().toUpperCase() : r.tr[k]!.trim()) : null;
       return r.id ? api("PATCH", `/v1/${tipo}/${r.id}`, corpo) : api("POST", `/v1/${tipo}`, corpo);
     },
     onSuccess: () => {
@@ -75,11 +126,25 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
 
   const abrir = (p?: PessoaApi) => {
     setErro(null);
+    setCepMsg(null);
     setEdicao(
       p
-        ? { id: p.id, nome: p.nome, documento: formatarDocumento(p.documento), telefone: formatarTelefone(p.telefone), email: p.email ?? "", observacao: p.observacao ?? "", ativo: p.ativo, limite_credito: p.limite_credito ?? 0, bloqueado: !!p.bloqueado, end: Object.fromEntries(CAMPOS_END.map((k) => [k, p.endereco?.[k] ?? ""])) }
-        : { nome: "", documento: "", telefone: "", email: "", observacao: "", ativo: true, limite_credito: 0, bloqueado: false, end: {} },
+        ? {
+            id: p.id, nome: p.nome, documento: formatarDocumento(p.documento), telefone: formatarTelefone(p.telefone), email: p.email ?? "", observacao: p.observacao ?? "", ativo: p.ativo,
+            limite_credito: p.limite_credito ?? 0, bloqueado: !!p.bloqueado,
+            end: Object.fromEntries(CAMPOS_END.map((k) => [k, (typeof p.endereco === "object" && p.endereco ? p.endereco[k] : "") ?? ""])),
+            tr: Object.fromEntries(CAMPOS_TR.map((k) => [k, ((p as unknown as Record<string, string | null>)[k] ?? "") as string])),
+          }
+        : { nome: "", documento: "", telefone: "", email: "", observacao: "", ativo: true, limite_credito: 0, bloqueado: false, end: {}, tr: {} },
     );
+  };
+
+  const preencherCep = async (cep: string) => {
+    if (!edicao) return;
+    const r = await buscarCep(cep);
+    if (!r) return setCepMsg("CEP não encontrado. Preencha à mão.");
+    setCepMsg(null);
+    setEdicao((e) => (e ? { ...e, end: { ...e.end, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v)) } } : e));
   };
 
   return (
@@ -94,14 +159,16 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
         }
       />
       <div className="mb-6">
-        <CaixaBusca valor={busca} aoMudar={setBusca} placeholder="Nome, CPF/CNPJ ou telefone" rotulo={`Buscar ${cfg.singular}`} />
+        <CaixaBusca valor={busca} aoMudar={setBusca} placeholder={ehTransp ? "Nome, CNPJ ou placa" : "Nome, CPF/CNPJ ou telefone"} rotulo={`Buscar ${cfg.singular}`} />
       </div>
       <div className="flex flex-col gap-3">
         {(lista.data ?? []).map((p) => (
           <Linha key={p.id} aoClicar={() => abrir(p)}>
             <div className="min-w-0">
               <div className="truncate font-medium">{p.nome}</div>
-              <div className="truncate text-sm text-zinc-500">{[formatarDocumento(p.documento), formatarTelefone(p.telefone), p.email].filter(Boolean).join(" · ") || "Sem contato"}</div>
+              <div className="truncate text-sm text-zinc-500">
+                {[formatarDocumento(p.documento), formatarTelefone(p.telefone), p.email, ehTransp && p.placa ? `placa ${p.placa}` : null, ehTransp && p.municipio ? `${p.municipio}/${p.uf ?? ""}` : null].filter(Boolean).join(" · ") || "Sem contato"}
+              </div>
             </div>
             <div className="flex shrink-0 items-center gap-3">
               {p.bloqueado && <Selo tom="alerta">Bloqueado</Selo>}
@@ -110,48 +177,66 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
             </div>
           </Linha>
         ))}
-        {lista.isSuccess && lista.data.length === 0 && <Vazio>{busca ? "Ninguém encontrado." : `Cadastre o primeiro ${cfg.singular}.`}</Vazio>}
+        {lista.isSuccess && lista.data.length === 0 && <Vazio>{busca ? "Ninguém encontrado." : `Cadastre ${ehTransp ? "a primeira" : "o primeiro"} ${cfg.singular}.`}</Vazio>}
       </div>
 
-      <PainelLateral
-        aberto={!!edicao}
-        titulo={edicao?.id ? `Editar ${cfg.singular}` : cfg.novo}
-        aoFechar={() => setEdicao(null)}
-        rodape={
-          <>
-            <Botao variante="secundario" onClick={() => setEdicao(null)}>
-              Cancelar
-            </Botao>
-            <Botao carregando={salvar.isPending} onClick={() => edicao && (setErro(null), salvar.mutate(edicao))}>
-              Salvar
-            </Botao>
-          </>
-        }
-      >
-        {edicao && (
-          <div className="flex flex-col gap-6">
-            <Campo rotulo="Nome" autoFocus value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} />
-            <div className="grid grid-cols-2 gap-4">
-              <Campo rotulo="CPF ou CNPJ" inputMode="numeric" ajuda="Opcional." value={edicao.documento} onChange={(e) => setEdicao({ ...edicao, documento: e.target.value })} />
-              <Campo rotulo="Telefone" inputMode="tel" placeholder="(11) 98765-4321" value={edicao.telefone} onChange={(e) => setEdicao({ ...edicao, telefone: e.target.value })} />
+      {edicao && (
+        <TelaCheia
+          titulo={edicao.id ? edicao.nome || `Editar ${cfg.singular}` : cfg.novo}
+          subtitulo={cfg.titulo}
+          aoFechar={() => setEdicao(null)}
+          acoes={
+            <>
+              <Botao variante="secundario" className="hidden sm:inline-flex" onClick={() => setEdicao(null)}>
+                Cancelar
+              </Botao>
+              <Botao carregando={salvar.isPending} onClick={() => (setErro(null), salvar.mutate(edicao))}>
+                Salvar
+              </Botao>
+            </>
+          }
+        >
+          <div className="mx-auto grid max-w-5xl gap-6 px-4 py-6 sm:px-8 lg:grid-cols-2">
+            <div className="flex flex-col gap-6">
+              {erro && <Aviso>{erro}</Aviso>}
+              <Bloco titulo="Dados">
+                <Campo rotulo={ehTransp ? "Razão social ou nome" : "Nome"} autoFocus value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Campo rotulo="CPF ou CNPJ" inputMode="numeric" ajuda={ehCliente ? "Obrigatório para boleto e NF-e." : "Opcional."} value={edicao.documento} onChange={(e) => setEdicao({ ...edicao, documento: e.target.value })} />
+                  <Campo rotulo="Telefone" inputMode="tel" placeholder="(11) 98765-4321" value={edicao.telefone} onChange={(e) => setEdicao({ ...edicao, telefone: e.target.value })} />
+                </div>
+                <Campo rotulo="E-mail" type="email" ajuda={ehCliente ? "Recebe o link de pagamento, o comprovante e os lembretes de vencimento." : undefined} value={edicao.email} onChange={(e) => setEdicao({ ...edicao, email: e.target.value })} />
+                {ehTransp && <Campo rotulo="Inscrição estadual" value={edicao.tr.ie ?? ""} onChange={(e) => setEdicao({ ...edicao, tr: { ...edicao.tr, ie: e.target.value } })} />}
+              </Bloco>
+              {ehCliente && (
+                <Bloco titulo="Crédito" descricao="Crediário da loja (fiado).">
+                  <CampoDinheiro rotulo="Limite de crédito" valor={edicao.limite_credito} aoMudar={(v) => setEdicao({ ...edicao, limite_credito: v })} ajuda="Quanto este cliente pode dever no crediário. Zero = não compra fiado." />
+                  <Interruptor rotulo="Bloqueado" ajuda="Não compra no crediário enquanto estiver bloqueado." marcado={edicao.bloqueado} aoMudar={(v) => setEdicao({ ...edicao, bloqueado: v })} />
+                </Bloco>
+              )}
+              {ehTransp && (
+                <Bloco titulo="Veículo" descricao="Vai na NF-e quando a mercadoria sai com esta transportadora.">
+                  <div className="grid grid-cols-2 gap-4">
+                    <Campo rotulo="Placa" placeholder="ABC1D23" value={edicao.tr.placa ?? ""} onChange={(e) => setEdicao({ ...edicao, tr: { ...edicao.tr, placa: e.target.value.toUpperCase() } })} />
+                    <Campo rotulo="UF da placa" maxLength={2} value={edicao.tr.placa_uf ?? ""} onChange={(e) => setEdicao({ ...edicao, tr: { ...edicao.tr, placa_uf: e.target.value.toUpperCase() } })} />
+                  </div>
+                  <Campo rotulo="RNTC (ANTT)" ajuda="Opcional." value={edicao.tr.rntc ?? ""} onChange={(e) => setEdicao({ ...edicao, tr: { ...edicao.tr, rntc: e.target.value } })} />
+                </Bloco>
+              )}
             </div>
-            <Campo rotulo="E-mail" type="email" value={edicao.email} onChange={(e) => setEdicao({ ...edicao, email: e.target.value })} />
-            {ehCliente && (
-              <>
-                <CampoDinheiro rotulo="Limite de crédito" valor={edicao.limite_credito} aoMudar={(v) => setEdicao({ ...edicao, limite_credito: v })} ajuda="Quanto este cliente pode dever no crediário. Zero = não compra fiado." />
-                <Interruptor rotulo="Bloqueado" ajuda="Não compra no crediário enquanto estiver bloqueado." marcado={edicao.bloqueado} aoMudar={(v) => setEdicao({ ...edicao, bloqueado: v })} />
-                <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 p-4">
-                  <div>
-                    <div className="text-[15px] font-medium">Endereço</div>
-                    <div className="text-sm text-zinc-500">Opcional. Necessário para emitir NF-e para este cliente.</div>
+            <div className="flex flex-col gap-6">
+              {ehCliente && (
+                <Bloco titulo="Endereço" descricao="Digite o CEP: rua, bairro, cidade e o código IBGE vêm sozinhos. Necessário para NF-e e entrega.">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Campo rotulo="CEP" inputMode="numeric" value={edicao.end.cep ?? ""} onChange={(e) => (setEdicao({ ...edicao, end: { ...edicao.end, cep: e.target.value } }), e.target.value.replace(/\D/g, "").length === 8 && void preencherCep(e.target.value))} erro={cepMsg ?? undefined} />
+                    <Campo rotulo="Número" value={edicao.end.numero ?? ""} onChange={(e) => setEdicao({ ...edicao, end: { ...edicao.end, numero: e.target.value } })} />
                   </div>
                   {(
                     [
-                      [["logradouro", "Rua"], ["numero", "Número"]],
+                      [["logradouro", "Rua"]],
                       [["complemento", "Complemento"], ["bairro", "Bairro"]],
                       [["municipio", "Cidade"], ["uf", "UF"]],
-                      [["cep", "CEP"], ["cMun", "Código IBGE"]],
-                      [["ie", "Inscrição estadual (se for contribuinte)"]],
+                      [["cMun", "Código IBGE"], ["ie", "Inscrição estadual (se contribuinte)"]],
                     ] as const
                   ).map((linha, n) => (
                     <div key={n} className={linha.length === 2 ? "grid gap-4 sm:grid-cols-2" : ""}>
@@ -160,20 +245,31 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
                       ))}
                     </div>
                   ))}
-                </div>
-              </>
-            )}
-            <div className="flex flex-col gap-2">
-              <label htmlFor="obs" className="text-sm font-medium text-zinc-800">
-                Observação
-              </label>
-              <textarea id="obs" rows={3} value={edicao.observacao} onChange={(e) => setEdicao({ ...edicao, observacao: e.target.value })} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+                </Bloco>
+              )}
+              {ehTransp && (
+                <Bloco titulo="Endereço">
+                  <Campo rotulo="Endereço" value={edicao.tr.endereco ?? ""} onChange={(e) => setEdicao({ ...edicao, tr: { ...edicao.tr, endereco: e.target.value } })} />
+                  <div className="grid grid-cols-[1fr_90px] gap-4">
+                    <Campo rotulo="Cidade" value={edicao.tr.municipio ?? ""} onChange={(e) => setEdicao({ ...edicao, tr: { ...edicao.tr, municipio: e.target.value } })} />
+                    <Campo rotulo="UF" maxLength={2} value={edicao.tr.uf ?? ""} onChange={(e) => setEdicao({ ...edicao, tr: { ...edicao.tr, uf: e.target.value.toUpperCase() } })} />
+                  </div>
+                </Bloco>
+              )}
+              {!ehTransp && (
+                <Bloco titulo="Observação">
+                  <textarea aria-label="Observação" rows={4} value={edicao.observacao} onChange={(e) => setEdicao({ ...edicao, observacao: e.target.value })} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+                </Bloco>
+              )}
+              {edicao.id && (
+                <Bloco titulo="Situação">
+                  <Interruptor rotulo="Ativo" marcado={edicao.ativo} aoMudar={(v) => setEdicao({ ...edicao, ativo: v })} />
+                </Bloco>
+              )}
             </div>
-            {edicao.id && <Interruptor rotulo="Ativo" marcado={edicao.ativo} aoMudar={(v) => setEdicao({ ...edicao, ativo: v })} />}
-            {erro && <Aviso>{erro}</Aviso>}
           </div>
-        )}
-      </PainelLateral>
+        </TelaCheia>
+      )}
     </>
   );
 }

@@ -96,8 +96,13 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
       tipo === "pedido"
         ? { historico: await tx.selectFrom("pedido_status_hist as h").leftJoin("usuario as u", "u.id", "h.usuario_id").select(["h.de", "h.para", "h.momento", "u.nome as usuario"]).where("h.tenant_id", "=", tenantId).where("h.pedido_id", "=", id).orderBy("h.momento").execute() }
         : {};
-    const { versao: _v, sinc: _s, origem: _o, apagado_em: _a, ...limpo } = cab;
-    return { ...limpo, ...(tipo === "pedido" ? { entrega: cab.entrega === 1 } : {}), itens, cliente, vendedor: vendedor?.nome ?? null, ...extra };
+    const { versao: _v, sinc: _s, origem: _o, apagado_em: _a, pagamento_json: _pj, ...limpo } = cab;
+    const transportadora = tipo === "pedido" && cab.transportadora_id ? ((await tx.selectFrom("transportadora").select(["id", "nome", "documento"]).where("id", "=", cab.transportadora_id).executeTakeFirst()) ?? null) : null;
+    const pedidoExtra =
+      tipo === "pedido"
+        ? { entrega: cab.entrega === 1, transporte: cab.transporte ?? (cab.entrega === 1 ? "entrega" : "retira"), transportadora, pagamento: cab.pagamento_json ? JSON.parse(cab.pagamento_json) : null }
+        : {};
+    return { ...limpo, ...pedidoExtra, itens, cliente, vendedor: vendedor?.nome ?? null, ...extra };
   }
 
   // ================= orçamentos =================
@@ -191,13 +196,29 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
   });
 
   // ================= pedidos =================
-  const EntradaPedido = EntradaOrcamento.omit({ validade_dias: true }).extend({ entrega: z.boolean().default(false), endereco: z.string().max(300).nullable().optional(), previsto_para: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() });
+  const Pagamento = z.object({ forma: z.enum(FORMAS), prazos: z.array(z.number().int().min(0).max(365)).max(24).optional(), parcelas: z.number().int().min(1).max(24).optional() });
+  const EntradaPedido = EntradaOrcamento.omit({ validade_dias: true }).extend({
+    entrega: z.boolean().default(false),
+    endereco: z.string().max(300).nullable().optional(),
+    previsto_para: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    /** retira no balcão, entrega da loja ou transportadora (a NF-e leva a transportadora e o frete). */
+    transporte: z.enum(["retira", "entrega", "transportadora"]).optional(),
+    transportadora_id: z.uuid().nullable().optional(),
+    frete: centavos.default(0),
+    mod_frete: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(9)]).nullable().optional(),
+    volumes: z.number().int().min(1).max(100000).nullable().optional(),
+    peso_bruto_g: z.number().int().min(1).max(100_000_000).nullable().optional(),
+    pagamento: Pagamento.nullable().optional(),
+  });
 
   rota("POST", "/v1/pedidos", { tela: "pedidos" }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, EntradaPedido);
     const loja = lojaDe(s, e.loja_id);
-    if (e.entrega && !e.endereco) throw new ErroApi(422, "endereco", "Informe o endereço da entrega.");
+    const transporte = e.transporte ?? (e.entrega ? "entrega" : "retira");
+    if (transporte === "entrega" && !e.endereco) throw new ErroApi(422, "endereco", "Informe o endereço da entrega.");
+    if (transporte === "transportadora" && !e.transportadora_id) throw new ErroApi(422, "transportadora", "Escolha a transportadora.");
+    if (e.pagamento?.forma === "boleto" && !e.cliente_id) throw new ErroApi(422, "cliente_obrigatorio", "Boleto precisa de um cliente.");
     const id = e.id ?? uuidv7();
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const ja = await detalhe(tx, s.tenantId, "pedido", id);
@@ -207,7 +228,14 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
       const numero = await proximoNumero(tx, "pedido", s.tenantId, loja);
       await tx
         .insertInto("pedido")
-        .values({ id, tenant_id: s.tenantId, loja_id: loja, numero, orcamento_id: null, cliente_id: e.cliente_id ?? null, vendedor_id: s.usuarioId, status: "aberto", entrega: e.entrega ? 1 : 0, endereco: e.endereco ?? null, taxa_entrega: 0, subtotal: totais.subtotal, desconto: totais.descontoTotal, total: totais.total, observacao: e.observacao ?? null, previsto_para: e.previsto_para ?? null, venda_id: null, momento: a.agora(), ...a.controle() })
+        .values({
+          id, tenant_id: s.tenantId, loja_id: loja, numero, orcamento_id: null, cliente_id: e.cliente_id ?? null, vendedor_id: s.usuarioId, status: "aberto",
+          entrega: transporte === "entrega" ? 1 : 0, endereco: e.endereco ?? null, taxa_entrega: transporte === "retira" ? 0 : e.frete, subtotal: totais.subtotal, desconto: totais.descontoTotal, total: totais.total,
+          observacao: e.observacao ?? null, previsto_para: e.previsto_para ?? null, venda_id: null, momento: a.agora(),
+          transporte, transportadora_id: transporte === "transportadora" ? (e.transportadora_id ?? null) : null,
+          mod_frete: e.mod_frete ?? (transporte === "retira" ? 9 : transporte === "entrega" ? 0 : 1), volumes: e.volumes ?? null, peso_bruto_g: e.peso_bruto_g ?? null,
+          pagamento_json: e.pagamento ? JSON.stringify(e.pagamento) : null, ...a.controle(),
+        })
         .execute();
       await gravarItens(tx, "pedido_item", "pedido_id", id, s.tenantId, entrada, totais);
       await historico(tx, s.tenantId, id, null, "aberto", s.usuarioId);
@@ -236,12 +264,15 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const loja = lojaDe(s, c.req.query("loja"));
     const palavras = textoBusca(c.req.query("q") ?? "").split(" ").filter(Boolean).slice(0, 6);
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      let q = tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque", "preco_atacado", "atacado_min"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null);
+      let q = tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque", "preco_atacado", "atacado_min", "categoria_id", "marca", "referencia", "tipo"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).where("codigo", "not in", ["TAXA-ENTREGA", "TAXA-SERVICO"]);
+      const cat = c.req.query("categoria");
+      if (cat && /^[0-9a-f-]{36}$/i.test(cat)) q = q.where("categoria_id", "=", cat);
       // ids=...: o "pedir de novo" da força de vendas pega os produtos do último pedido
       const ids = (c.req.query("ids") ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 60);
       if (ids.length) q = q.where("id", "in", ids);
       else for (const p of palavras) q = q.where("busca", "like", `%${p}%`);
-      const ps = await q.orderBy("descricao").limit(ids.length ? 60 : 40).execute();
+      // navegando sem busca (lista do pedido) traz mais; buscando, os 40 melhores
+      const ps = await q.orderBy("descricao").limit(ids.length ? 60 : palavras.length ? 40 : 300).execute();
       const sal = await saldos(tx, s.tenantId, loja, ps.map((p) => p.id));
       const res = await reservas(tx, s.tenantId, loja);
       return ps.map((p) => ({ ...p, por_peso: p.por_peso === 1, disponivel: p.controla_estoque === 1 ? (sal.get(p.id) ?? 0) - (res.get(p.id) ?? 0) : null }));
@@ -259,7 +290,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
   rota("POST", "/v1/pedidos/:id/status", { tela: "pedidos" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ para: z.enum(["aberto", "em_separacao", "pronto", "entregue", "cancelado"]), motivo: z.string().max(200).optional() }));
+    const e = await corpo(c, z.object({ para: z.enum(["aberto", "em_separacao", "pronto", "em_rota", "entregue", "cancelado"]), motivo: z.string().max(200).optional() }));
     await a.emTenant(s.tenantId, async (tx) => {
       const p = await tx.selectFrom("pedido").select(["status", "loja_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!p) throw naoEncontrado("Pedido");
@@ -276,6 +307,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
   const EntradaFaturar = z.object({
     pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.min(1), detalhe: z.string().max(100).optional() })).min(1).max(10),
     crediario: z.object({ parcelas: z.number().int().min(1).max(24), primeiro_vencimento: z.string(), intervalo: z.union([z.literal("mensal"), z.number().int().min(1).max(90)]).default("mensal") }).optional(),
+    boleto: z.object({ prazos: z.array(z.number().int().min(0).max(365)).min(1).max(24) }).optional(),
     cpf_nota: z.string().optional(),
   });
 
@@ -308,11 +340,11 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
       quantidade: i.quantidade,
       desconto: i.desconto,
     }));
-    if (p.entrega === 1 && p.taxa_entrega > 0) entrada.push({ produto: await produtoTaxaEntrega(tx, s.tenantId), precoUnitario: p.taxa_entrega, quantidade: 1000, desconto: 0 });
+    if (p.entrega === 1 && p.taxa_entrega > 0 && (p.transporte ?? "entrega") === "entrega") entrada.push({ produto: await produtoTaxaEntrega(tx, s.tenantId), precoUnitario: p.taxa_entrega, quantidade: 1000, desconto: 0 });
     const vendaId = uuidv7();
     const venda = await gravarVenda(a, tx, {
       tenantId: s.tenantId, usuarioId: s.usuarioId, loja: p.loja_id, terminal, sessaoId: sessao?.id ?? null, id: vendaId, itens: entrada, desconto: 0,
-      pagamentos: e.pagamentos, clienteId: p.cliente_id, cpfNota: e.cpf_nota?.replace(/\D/g, "") || null, crediario: e.crediario, origem: { tipo: "pedido", id },
+      pagamentos: e.pagamentos, clienteId: p.cliente_id, cpfNota: e.cpf_nota?.replace(/\D/g, "") || null, crediario: e.crediario, boleto: e.boleto ?? (p.pagamento_json ? ((JSON.parse(p.pagamento_json) as { prazos?: number[] }).prazos?.length ? { prazos: (JSON.parse(p.pagamento_json) as { prazos: number[] }).prazos } : undefined) : undefined), origem: { tipo: "pedido", id },
     });
     const ctl = a.controle();
     await tx.updateTable("pedido").set({ status: "faturado", venda_id: vendaId, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
@@ -364,6 +396,8 @@ export async function reservas(tx: Tx, tenantId: string, loja: string): Promise<
     .where("p.tenant_id", "=", tenantId)
     .where("p.loja_id", "=", loja)
     .where("p.status", "in", RESERVA_ESTOQUE as StatusPedido[])
+    // em rota já faturado: o estoque já saiu na venda, não reserva de novo
+    .where("p.venda_id", "is", null)
     .where("p.apagado_em", "is", null)
     .groupBy("i.produto_id")
     .execute();

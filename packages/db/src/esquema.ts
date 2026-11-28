@@ -229,6 +229,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, cliente_id: c.uuid, origem_tipo: c.texto, origem_id: c.uuid,
       parcela: c.inteiro, parcelas: c.inteiro, vencimento: c.texto, valor: c.inteiro, status: c.texto, momento: c.momento,
+      /** null = crediário da loja; "boleto" = parcela de boleto (boleto_status: a_emitir até o banco emitir). */
+      forma: c.textoNulo, boleto_status: c.textoNulo, boleto_ref: c.textoNulo, boleto_linha: c.textoNulo,
     },
     indices: [["tenant_id", "cliente_id", "status"], ["tenant_id", "vencimento"], ["origem_id"]],
   },
@@ -258,8 +260,24 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, numero: c.inteiro, orcamento_id: c.uuidNulo, cliente_id: c.uuidNulo, vendedor_id: c.uuid,
       status: c.texto, entrega: c.nao, endereco: c.textoNulo, taxa_entrega: { tipo: "inteiro", padrao: 0 }, subtotal: c.inteiro,
       desconto: c.inteiro, total: c.inteiro, observacao: c.textoNulo, previsto_para: c.textoNulo, venda_id: c.uuidNulo, momento: c.momento,
+      /** retira (balcão) | entrega (entregador da loja) | transportadora. null = antigo (vale o campo entrega). */
+      transporte: c.textoNulo, transportadora_id: c.uuidNulo,
+      /** NF-e: 0 emitente, 1 destinatário, 2 terceiros, 9 sem frete. */
+      mod_frete: c.inteiroNulo, volumes: c.inteiroNulo, peso_bruto_g: c.inteiroNulo,
+      /** Como o cliente combinou pagar: {"forma":"boleto","prazos":[30,60]} (vem preenchido ao faturar). */
+      pagamento_json: c.textoNulo,
     },
     indices: [["tenant_id", "loja_id", "status"]],
+  },
+  transportadora: {
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, nome: c.texto, documento: c.textoNulo, ie: c.textoNulo, telefone: c.textoNulo, email: c.textoNulo,
+      endereco: c.textoNulo, municipio: c.textoNulo, uf: c.textoNulo, placa: c.textoNulo, placa_uf: c.textoNulo, rntc: c.textoNulo,
+      ativo: c.sim, busca: c.texto,
+    },
+    indices: [["tenant_id", "busca"]],
   },
   pedido_item: {
     porTenant: true,

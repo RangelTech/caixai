@@ -1,33 +1,20 @@
-import { NOME_FORMA, NOME_STATUS_PEDIDO, calcularVenda, precoNaQuantidade, proximoStatus, uuidv7, type StatusPedido } from "@caixai/core";
+import { NOME_STATUS_PEDIDO, lerPrazos, proximoStatus, type StatusPedido } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CloudOff, Minus, Plus, Send, Trash2 } from "lucide-react";
+import { CloudOff, Plus, Send } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { enviarPendentes, guardar, lerFila } from "../pedidos/fila";
 import { PinAutorizacao } from "../pdv/modais";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
-import { BuscaDaLista, CaixaBusca, Interruptor, Linha, Seletor, Vazio, useBusca } from "../ui/busca";
-import { CampoDinheiro, qtd, reais, useAtrasado } from "../ui/numeros";
-import { PainelLateral } from "../ui/painel";
+import { BuscaDaLista, Interruptor, Linha, Seletor, Vazio, useBusca } from "../ui/busca";
+import { qtd, reais } from "../ui/numeros";
+import { TelaCheia } from "../ui/painel";
 import { dataBr } from "./Receber";
 import { ReceberAgora } from "../ui/ReceberAgora";
+import { EditorPedido, nomeForma, type ClienteMini, type Editor } from "./PedidoEditor";
 
-export interface ProdutoCat {
-  id: string;
-  codigo: string;
-  descricao: string;
-  unidade: string;
-  por_peso: boolean;
-  preco: number;
-  disponivel: number | null;
-  preco_atacado?: number | null;
-  atacado_min?: number | null;
-}
-export interface ClienteMini {
-  id: string;
-  nome: string;
-  telefone: string | null;
-}
+export { EditorPedido, type ClienteMini, type Editor, type Linha, type ProdutoCat } from "./PedidoEditor";
+
 interface Resumo {
   id: string;
   numero: number;
@@ -48,13 +35,16 @@ interface Detalhe extends Omit<Resumo, "cliente"> {
   desconto: number;
   observacao: string | null;
   endereco?: string | null;
+  transporte?: "retira" | "entrega" | "transportadora";
+  transportadora?: { id: string; nome: string; documento: string | null } | null;
+  taxa_entrega?: number;
+  volumes?: number | null;
+  pagamento?: { forma: string; prazos?: number[] } | null;
   itens: { produto_id: string; descricao: string; unidade: string; quantidade: number; preco_unitario: number; desconto: number; total: number }[];
   cliente: ClienteMini | null;
   historico?: { para: string; momento: number; usuario: string | null }[];
 }
 
-export type Linha = { produto: ProdutoCat; quantidade: number };
-export type Editor = { tipo: "orcamento" | "pedido"; cliente: ClienteMini | null; linhas: Linha[]; desconto: number | null; entrega: boolean; endereco: string; observacao: string };
 
 const STATUS_ORC = [
   ["aberto", "Abertos"],
@@ -62,7 +52,7 @@ const STATUS_ORC = [
   ["vencido", "Vencidos"],
   ["recusado", "Recusados"],
 ] as const;
-const STATUS_PED: StatusPedido[] = ["aberto", "em_separacao", "pronto", "faturado", "entregue", "cancelado"];
+const STATUS_PED: StatusPedido[] = ["aberto", "em_separacao", "pronto", "em_rota", "faturado", "entregue", "cancelado"];
 
 /** Texto para mandar o orçamento pelo WhatsApp. */
 export function textoWhatsApp(d: { numero: number; tipo: "orcamento" | "pedido"; itens: Detalhe["itens"]; total: number; validade?: string; empresa: string }): string {
@@ -172,170 +162,19 @@ export function Pedidos({ empresa }: { empresa: string }) {
   );
 }
 
-export function EditorPedido({ editor, setEditor, aoSalvar }: { editor: Editor; setEditor: (e: Editor | null) => void; aoSalvar: (guardadoOffline: boolean) => void }) {
-  const [buscaProd, setBuscaProd] = useState("");
-  const [buscaCli, setBuscaCli] = useState("");
-  const tp = useAtrasado(buscaProd);
-  const tc = useAtrasado(buscaCli);
-  const produtos = useQuery({ queryKey: ["catalogo", tp], queryFn: () => api<ProdutoCat[]>("GET", `/v1/pedidos/catalogo?q=${encodeURIComponent(tp)}`), enabled: tp.trim().length > 1 });
-  const clientes = useQuery({ queryKey: ["clientes-busca", tc], queryFn: () => api<ClienteMini[]>("GET", `/v1/clientes?limite=8&q=${encodeURIComponent(tc)}`), enabled: tc.trim().length > 1 && !editor.cliente });
-  const [erro, setErro] = useState<string | null>(null);
-  const [pin, setPin] = useState<{ erro: string | null } | null>(null);
-  const [enviando, setEnviando] = useState(false);
-
-  const totais = useMemo(() => {
-    if (!editor.linhas.length) return null;
-    try {
-      return calcularVenda(editor.linhas.map((l) => ({ precoUnitario: precoNaQuantidade(l.produto, l.quantidade), quantidade: l.quantidade })), editor.desconto ?? 0);
-    } catch {
-      return calcularVenda(editor.linhas.map((l) => ({ precoUnitario: precoNaQuantidade(l.produto, l.quantidade), quantidade: l.quantidade })));
-    }
-  }, [editor.linhas, editor.desconto]);
-
-  const mudarQtd = (i: number, delta: number) => {
-    const l = editor.linhas[i]!;
-    const passo = l.produto.por_peso ? 500 : 1000;
-    const q = l.quantidade + delta * passo;
-    setEditor({ ...editor, linhas: q <= 0 ? editor.linhas.filter((_, n) => n !== i) : editor.linhas.map((x, n) => (n === i ? { ...x, quantidade: q } : x)) });
-  };
-
-  async function salvar(autorizacao?: { usuario_id: string; pin: string }) {
-    setErro(null);
-    if (!editor.linhas.length) return setErro("Adicione pelo menos um produto.");
-    if (editor.entrega && !editor.endereco.trim()) return setErro("Informe o endereço da entrega.");
-    const id = uuidv7();
-    const corpo = {
-      id,
-      ...(editor.cliente ? { cliente_id: editor.cliente.id } : {}),
-      itens: editor.linhas.map((l) => ({ produto_id: l.produto.id, quantidade: l.quantidade })),
-      desconto: editor.desconto ?? 0,
-      ...(editor.observacao.trim() ? { observacao: editor.observacao.trim() } : {}),
-      ...(editor.tipo === "pedido" ? { entrega: editor.entrega, ...(editor.entrega ? { endereco: editor.endereco.trim() } : {}) } : {}),
-      ...(autorizacao ? { autorizacao } : {}),
-    };
-    setEnviando(true);
-    try {
-      await api("POST", editor.tipo === "pedido" ? "/v1/pedidos" : "/v1/orcamentos", corpo);
-      setPin(null);
-      aoSalvar(false);
-    } catch (e) {
-      if (e instanceof ErroApi && e.codigo === "sem_conexao") {
-        guardar({ id, tipo: editor.tipo, corpo });
-        aoSalvar(true);
-      } else if (e instanceof ErroApi && (e.codigo === "autorizacao_necessaria" || e.codigo === "autorizacao_invalida")) {
-        setPin({ erro: e.codigo === "autorizacao_invalida" ? e.message : null });
-      } else setErro(e instanceof Error ? e.message : "Não foi possível salvar.");
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  return (
-    <PainelLateral
-      aberto
-      titulo={editor.tipo === "pedido" ? "Novo pedido" : "Novo orçamento"}
-      aoFechar={() => setEditor(null)}
-      rodape={
-        <div className="flex w-full items-center justify-between gap-3">
-          <div className="text-left">
-            <div className="text-xs text-zinc-500">Total</div>
-            <div className="text-xl font-bold tabular-nums">{reais(totais?.total ?? 0)}</div>
-          </div>
-          <Botao tamanho="lg" carregando={enviando} onClick={() => void salvar()}>
-            Salvar {editor.tipo === "pedido" ? "pedido" : "orçamento"}
-          </Botao>
-        </div>
-      }
-    >
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-800">Cliente</span>
-          {editor.cliente ? (
-            <div className="flex items-center justify-between rounded-xl bg-zinc-50 px-4 py-3">
-              <span className="font-medium">{editor.cliente.nome}</span>
-              <button className="text-sm text-zinc-500" onClick={() => setEditor({ ...editor, cliente: null })}>
-                trocar
-              </button>
-            </div>
-          ) : (
-            <>
-              <CaixaBusca valor={buscaCli} aoMudar={setBuscaCli} placeholder="Buscar cliente (opcional)" rotulo="Buscar cliente" />
-              {(clientes.data ?? []).map((c) => (
-                <button key={c.id} onClick={() => (setEditor({ ...editor, cliente: c }), setBuscaCli(""))} className="rounded-xl px-4 py-2.5 text-left hover:bg-zinc-50">
-                  {c.nome}
-                </button>
-              ))}
-            </>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-800">Produtos</span>
-          <CaixaBusca valor={buscaProd} aoMudar={setBuscaProd} placeholder="Buscar produto" rotulo="Buscar produto" />
-          {buscaProd.trim().length > 1 &&
-            (produtos.data ?? []).map((p) => (
-              <button
-                key={p.id}
-                onClick={() => {
-                  const i = editor.linhas.findIndex((l) => l.produto.id === p.id);
-                  const passo = p.por_peso ? 1000 : 1000;
-                  setEditor({ ...editor, linhas: i >= 0 ? editor.linhas.map((l, n) => (n === i ? { ...l, quantidade: l.quantidade + passo } : l)) : [...editor.linhas, { produto: p, quantidade: passo }] });
-                  setBuscaProd("");
-                }}
-                className="flex items-center justify-between rounded-xl px-4 py-2.5 text-left hover:bg-zinc-50"
-              >
-                <span>
-                  {p.descricao}
-                  {p.disponivel !== null && <span className={cn("ml-2 text-xs", p.disponivel > 0 ? "text-zinc-400" : "text-red-600")}>{p.disponivel > 0 ? `${qtd(p.disponivel, p.por_peso)} disponível` : "sem estoque"}</span>}
-                </span>
-                <span className="font-semibold tabular-nums">{reais(p.preco)}</span>
-              </button>
-            ))}
-          {editor.linhas.map((l, i) => (
-            <div key={l.produto.id} className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 px-4 py-3">
-              <div className="min-w-0">
-                <div className="truncate font-medium">{l.produto.descricao}</div>
-                <div className="text-sm text-zinc-500 tabular-nums">{reais(precoNaQuantidade(l.produto, l.quantidade))} / {l.produto.unidade}{precoNaQuantidade(l.produto, l.quantidade) < l.produto.preco ? " (atacado)" : ""}</div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button aria-label="Menos" onClick={() => mudarQtd(i, -1)} className="flex size-9 items-center justify-center rounded-xl border border-zinc-200 hover:bg-zinc-50">
-                  {l.quantidade <= (l.produto.por_peso ? 500 : 1000) ? <Trash2 className="size-4" /> : <Minus className="size-4" />}
-                </button>
-                <span className="w-14 text-center font-semibold tabular-nums">{qtd(l.quantidade, l.produto.por_peso)}</span>
-                <button aria-label="Mais" onClick={() => mudarQtd(i, 1)} className="flex size-9 items-center justify-center rounded-xl border border-zinc-200 hover:bg-zinc-50">
-                  <Plus className="size-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <CampoDinheiro rotulo="Desconto" valor={editor.desconto} aoMudar={(v) => setEditor({ ...editor, desconto: v })} ajuda="Acima de 10% pede a autorização de um gerente." />
-        {editor.tipo === "pedido" && (
-          <>
-            <Interruptor rotulo="Entregar" marcado={editor.entrega} aoMudar={(v) => setEditor({ ...editor, entrega: v })} />
-            {editor.entrega && <Campo rotulo="Endereço da entrega" value={editor.endereco} onChange={(e) => setEditor({ ...editor, endereco: e.target.value })} />}
-          </>
-        )}
-        <Campo rotulo="Observação" value={editor.observacao} onChange={(e) => setEditor({ ...editor, observacao: e.target.value })} />
-        {erro && <Aviso>{erro}</Aviso>}
-      </div>
-      {pin && <PinAutorizacao motivo="Desconto acima de 10% precisa da autorização de um gerente." erro={pin.erro} aoFechar={() => setPin(null)} aoConfirmar={(a) => void salvar(a)} />}
-    </PainelLateral>
-  );
-}
-
-type FormaFat = "dinheiro" | "pix" | "cartao_debito" | "cartao_credito" | "crediario";
+const NOME_TRANSPORTE = { retira: "Retira no balcão", entrega: "Entrega da loja", transportadora: "Transportadora" } as const;
 
 function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: { tipo: "orcamento" | "pedido"; id: string }; empresa: string; aoFechar: () => void; aoMudar: () => void; aoIrPara: (a: { tipo: "orcamento" | "pedido"; id: string }) => void }) {
   const caminho = alvo.tipo === "pedido" ? "/v1/pedidos" : "/v1/orcamentos";
   const d = useQuery({ queryKey: [alvo.tipo, alvo.id], queryFn: () => api<Detalhe>("GET", `${caminho}/${alvo.id}`) });
+  const venda = useQuery({ queryKey: ["venda", d.data?.venda_id], queryFn: () => api<{ nota: { id: string; modelo: number; status: string; numero?: number } | null }>("GET", `/v1/vendas/${d.data!.venda_id}`), enabled: !!d.data?.venda_id });
   const [acao, setAcao] = useState<null | "aprovar" | "faturar" | "cancelar">(null);
   const [entrega, setEntrega] = useState(false);
   const [endereco, setEndereco] = useState("");
   const [motivo, setMotivo] = useState("");
   const formaFat = useRef<string>("pix");
   const [parcelas, setParcelas] = useState(1);
+  const [prazos, setPrazos] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
 
   const executar = useMutation({
@@ -344,11 +183,18 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
       if (oque === "aprovar") return api<Detalhe>("POST", `/v1/orcamentos/${v.id}/aprovar`, { entrega, ...(entrega ? { endereco } : {}) });
       if (oque === "recusar") return api("POST", `/v1/orcamentos/${v.id}/recusar`, {});
       if (oque === "cancelar") return api("POST", `/v1/pedidos/${v.id}/status`, { para: "cancelado", motivo });
+      if (oque === "nfe") return api("POST", `/v1/vendas/${v.venda_id}/nfe`, {});
       if (oque === "faturar") {
         const venc = new Date();
         venc.setDate(venc.getDate() + 30);
         const f = formaFat.current;
-        return api("POST", `/v1/pedidos/${v.id}/faturar`, { pagamentos: [{ forma: f, valor: v.total }], ...(f === "crediario" ? { crediario: { parcelas, primeiro_vencimento: venc.toISOString().slice(0, 10) } } : {}) });
+        const dias = f === "boleto" ? lerPrazos(prazos ?? (v.pagamento?.prazos?.join("/") || "30")) : null;
+        if (f === "boleto" && !dias) throw new ErroApi(422, "prazos", "Prazos do boleto inválidos. Ex.: 30/60/90.");
+        return api("POST", `/v1/pedidos/${v.id}/faturar`, {
+          pagamentos: [{ forma: f, valor: v.total + (v.transporte === "entrega" ? (v.taxa_entrega ?? 0) : 0) }],
+          ...(f === "crediario" ? { crediario: { parcelas, primeiro_vencimento: venc.toISOString().slice(0, 10) } } : {}),
+          ...(dias ? { boleto: { prazos: dias } } : {}),
+        });
       }
       return api("POST", `/v1/pedidos/${v.id}/status`, { para: oque });
     },
@@ -356,28 +202,34 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
       setAcao(null);
       aoMudar();
       void d.refetch();
+      void venda.refetch();
       if (oque === "aprovar") aoIrPara({ tipo: "pedido", id: (r as Detalhe).id });
-      setMsg({ tipo: "ok", texto: oque === "faturar" ? "Pedido faturado: a venda foi gerada." : "Feito." });
+      setMsg({ tipo: "ok", texto: oque === "faturar" ? "Pedido faturado: a venda foi gerada. Emita a nota quando quiser." : oque === "nfe" ? "NF-e enviada." : "Feito." });
     },
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não deu certo." }),
   });
 
   const v = d.data;
-  const prox = v && alvo.tipo === "pedido" ? proximoStatus(v.status as StatusPedido, !!v.entrega) : null;
+  const ehPedido = alvo.tipo === "pedido";
+  const prox = v && ehPedido ? proximoStatus(v.status as StatusPedido, v.transporte ? v.transporte !== "retira" : !!v.entrega) : null;
   const zap = v ? `https://wa.me/${v.cliente?.telefone ? `55${v.cliente.telefone}` : ""}?text=${encodeURIComponent(textoWhatsApp({ numero: v.numero, tipo: alvo.tipo, itens: v.itens, total: v.total, ...(v.validade ? { validade: v.validade } : {}), empresa }))}` : "#";
+  const taxa = v?.transporte === "entrega" ? (v.taxa_entrega ?? 0) : 0;
+  const prazosPadrao = v?.pagamento?.prazos?.join("/") ?? "30";
+  const passos: StatusPedido[] = v?.transporte === "retira" || (!v?.transporte && !v?.entrega) ? ["aberto", "em_separacao", "pronto", "faturado", "entregue"] : ["aberto", "em_separacao", "pronto", "faturado", "em_rota", "entregue"];
+  const atual = v ? passos.indexOf(v.status as StatusPedido) : -1;
 
   return (
-    <PainelLateral
-      aberto
-      titulo={v ? `${alvo.tipo === "pedido" ? "Pedido" : "Orçamento"} nº ${v.numero}` : ""}
+    <TelaCheia
+      titulo={v ? `${ehPedido ? "Pedido" : "Orçamento"} nº ${v.numero}` : "Carregando…"}
+      subtitulo={v ? `${v.cliente?.nome ?? "Sem cliente"} · ${reais(v.total + taxa)}` : undefined}
       aoFechar={aoFechar}
-      rodape={
-        v && !acao ? (
-          <div className="flex w-full flex-wrap justify-end gap-2">
-            <a href={zap} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center rounded-xl border border-zinc-200 px-4 text-sm font-medium hover:bg-zinc-50">
+      acoes={
+        v && (
+          <>
+            <a href={zap} target="_blank" rel="noreferrer" className="hidden h-11 items-center rounded-xl border border-zinc-200 bg-white px-4 text-sm font-medium hover:bg-zinc-50 sm:inline-flex">
               WhatsApp
             </a>
-            {alvo.tipo === "orcamento" && v.status === "aberto" && (
+            {!ehPedido && v.status === "aberto" && (
               <>
                 <Botao variante="secundario" onClick={() => executar.mutate("recusar")}>
                   Recusar
@@ -385,113 +237,209 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
                 <Botao onClick={() => setAcao("aprovar")}>Aprovar → pedido</Botao>
               </>
             )}
-            {alvo.tipo === "pedido" && !["faturado", "entregue", "cancelado"].includes(v.status) && (
-              <Botao variante="perigo" onClick={() => setAcao("cancelar")}>
-                Cancelar
+            {ehPedido && ["aberto", "em_separacao", "pronto", "em_rota"].includes(v.status) && !v.venda_id && <Botao onClick={() => setAcao("faturar")}>Faturar</Botao>}
+            {ehPedido && v.venda_id && !venda.data?.nota && (
+              <Botao variante="secundario" carregando={executar.isPending && executar.variables === "nfe"} onClick={() => executar.mutate("nfe")}>
+                Emitir NF-e
               </Botao>
             )}
-            {prox && prox !== "faturado" && (
-              <Botao variante="secundario" carregando={executar.isPending} onClick={() => executar.mutate(prox)}>
-                → {NOME_STATUS_PEDIDO[prox]}
-              </Botao>
-            )}
-            {alvo.tipo === "pedido" && ["aberto", "em_separacao", "pronto"].includes(v.status) && <Botao onClick={() => setAcao("faturar")}>Faturar</Botao>}
-          </div>
-        ) : undefined
+          </>
+        )
       }
     >
       {v && (
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <Selo tom={v.status === "cancelado" || v.status === "recusado" ? "alerta" : "marca"}>{NOME_STATUS_PEDIDO[v.status as StatusPedido] ?? v.status}</Selo>
-            {v.orcamento_id && (
-              <button className="text-sm text-zinc-500 underline-offset-4 hover:underline" onClick={() => aoIrPara({ tipo: "orcamento", id: v.orcamento_id! })}>
-                veio do orçamento
-              </button>
+        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="flex min-w-0 flex-col gap-6">
+            {ehPedido && v.status !== "cancelado" && (
+              <ol className="flex flex-wrap items-center gap-2" aria-label="Andamento">
+                {passos.map((p, n) => (
+                  <li key={p} className={cn("rounded-full px-3.5 py-1.5 text-sm font-medium", n < atual ? "bg-zinc-200 text-zinc-700" : n === atual ? "bg-zinc-900 text-white" : "bg-white text-zinc-400 ring-1 ring-zinc-200")}>
+                    {NOME_STATUS_PEDIDO[p]}
+                  </li>
+                ))}
+              </ol>
             )}
-            {v.pedido_id && (
-              <button className="text-sm text-zinc-500 underline-offset-4 hover:underline" onClick={() => aoIrPara({ tipo: "pedido", id: v.pedido_id! })}>
-                virou pedido
-              </button>
-            )}
-            {v.venda_id && <span className="text-sm text-emerald-700">venda gerada</span>}
-          </div>
-          {v.cliente && <div className="text-[15px]">{v.cliente.nome}</div>}
-          {v.endereco && <div className="text-sm text-zinc-500">Entrega: {v.endereco}</div>}
-          <div className="flex flex-col gap-2">
-            {v.itens.map((i, n) => (
-              <div key={n} className="flex justify-between gap-4 text-[15px]">
-                <span>
-                  {i.descricao}
-                  <span className="block text-sm text-zinc-500">
-                    {qtd(i.quantidade, i.unidade !== "UN")} {i.unidade} × {reais(i.preco_unitario)}
-                  </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Selo tom={v.status === "cancelado" || v.status === "recusado" ? "alerta" : "marca"}>{NOME_STATUS_PEDIDO[v.status as StatusPedido] ?? v.status}</Selo>
+              {v.orcamento_id && (
+                <button className="text-sm text-zinc-500 underline-offset-4 hover:underline" onClick={() => aoIrPara({ tipo: "orcamento", id: v.orcamento_id! })}>
+                  veio do orçamento
+                </button>
+              )}
+              {v.pedido_id && (
+                <button className="text-sm text-zinc-500 underline-offset-4 hover:underline" onClick={() => aoIrPara({ tipo: "pedido", id: v.pedido_id! })}>
+                  virou pedido
+                </button>
+              )}
+              {v.venda_id && <span className="text-sm text-emerald-700">venda gerada</span>}
+              {venda.data?.nota && (
+                <span className="text-sm text-emerald-700">
+                  · {venda.data.nota.modelo === 55 ? "NF-e" : venda.data.nota.modelo === 65 ? "NFC-e" : "nota"} {venda.data.nota.status}
                 </span>
-                <span className="tabular-nums">{reais(i.total)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="flex justify-between border-t border-zinc-100 pt-4 text-lg font-semibold">
-            <span>Total{v.desconto > 0 ? ` (desconto ${reais(v.desconto)})` : ""}</span>
-            <span className="tabular-nums">{reais(v.total)}</span>
-          </div>
-          {v.historico && (
-            <ol className="flex flex-col gap-1 text-sm text-zinc-500">
-              {v.historico.map((h, n) => (
-                <li key={n}>
-                  {new Date(h.momento).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {NOME_STATUS_PEDIDO[h.para as StatusPedido] ?? h.para}
-                  {h.usuario ? ` · ${h.usuario}` : ""}
-                </li>
+              )}
+            </div>
+            <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200/80 bg-white p-5">
+              {v.itens.map((i, n) => (
+                <div key={n} className="flex justify-between gap-4 border-b border-zinc-100 pb-3 text-[15px] last:border-0 last:pb-0">
+                  <span className="min-w-0">
+                    {i.descricao}
+                    <span className="block text-sm text-zinc-500">
+                      {qtd(i.quantidade, i.unidade !== "UN")} {i.unidade} × {reais(i.preco_unitario)}
+                      {i.desconto > 0 ? ` · desconto ${reais(i.desconto)}` : ""}
+                    </span>
+                  </span>
+                  <span className="shrink-0 tabular-nums">{reais(i.total)}</span>
+                </div>
               ))}
-            </ol>
-          )}
-          {acao === "aprovar" && (
-            <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 p-4">
-              <Interruptor rotulo="Entregar" marcado={entrega} aoMudar={setEntrega} />
-              {entrega && <Campo rotulo="Endereço" value={endereco} onChange={(e) => setEndereco(e.target.value)} />}
-              <div className="flex justify-end gap-2">
-                <Botao variante="secundario" onClick={() => setAcao(null)}>
-                  Voltar
-                </Botao>
-                <Botao carregando={executar.isPending} onClick={() => executar.mutate("aprovar")}>
-                  Virar pedido
-                </Botao>
+              <div className="flex flex-col gap-1 border-t border-zinc-200 pt-3 text-[15px]">
+                {v.desconto > 0 && (
+                  <div className="flex justify-between text-zinc-600">
+                    <span>Desconto</span>
+                    <span className="tabular-nums">- {reais(v.desconto)}</span>
+                  </div>
+                )}
+                {taxa > 0 && (
+                  <div className="flex justify-between text-zinc-600">
+                    <span>Taxa de entrega</span>
+                    <span className="tabular-nums">{reais(taxa)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-lg font-semibold">
+                  <span>Total</span>
+                  <span className="tabular-nums">{reais(v.total + taxa)}</span>
+                </div>
               </div>
             </div>
-          )}
-          {acao === "faturar" && (
-            <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 p-4">
-              <ReceberAgora
-                valor={v.total}
-                descricao={`Pedido ${v.numero}`}
-                origem={{ tipo: "pedido", id: v.id }}
-                clienteId={v.cliente?.id ?? null}
-                ocupado={executar.isPending}
-                textoBotao="Faturar"
-                outras={[{ forma: "crediario", nome: "Crediário", detalhe: <Seletor<number> rotulo="Parcelas" valor={parcelas} opcoes={[1, 2, 3, 4, 5, 6].map((n) => ({ valor: n, nome: `${n}x` }))} aoMudar={setParcelas} /> }]}
-                aoRecebido={(f) => ((formaFat.current = f), executar.mutate("faturar"))}
-              />
-              <Botao variante="fantasma" onClick={() => setAcao(null)}>
-                Voltar
-              </Botao>
-            </div>
-          )}
-          {acao === "cancelar" && (
-            <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-4">
-              <Campo rotulo="Motivo" autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-              <div className="flex justify-end gap-2">
-                <Botao variante="secundario" onClick={() => setAcao(null)}>
+            {v.historico && v.historico.length > 0 && (
+              <ol className="flex flex-col gap-1 text-sm text-zinc-500">
+                {v.historico.map((h, n) => (
+                  <li key={n}>
+                    {new Date(h.momento).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {NOME_STATUS_PEDIDO[h.para as StatusPedido] ?? h.para}
+                    {h.usuario ? ` · ${h.usuario}` : ""}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-4">
+            {msg && <Aviso tipo={msg.tipo === "ok" ? "ok" : "erro"}>{msg.texto}</Aviso>}
+            {acao === "faturar" && (
+              <div className="flex flex-col gap-4 rounded-2xl border border-zinc-900 bg-white p-5">
+                <ReceberAgora
+                  valor={v.total + taxa}
+                  descricao={`Pedido ${v.numero}`}
+                  origem={{ tipo: "pedido", id: v.id }}
+                  clienteId={v.cliente?.id ?? null}
+                  ocupado={executar.isPending}
+                  textoBotao="Faturar"
+                  outras={[
+                    {
+                      forma: "boleto",
+                      nome: "Boleto",
+                      detalhe: (
+                        <Campo
+                          rotulo="Prazos do boleto (dias)"
+                          placeholder="30/60/90"
+                          value={prazos ?? prazosPadrao}
+                          onChange={(e) => setPrazos(e.target.value)}
+                          ajuda={(() => {
+                            const ds = lerPrazos(prazos ?? prazosPadrao);
+                            return ds ? `${ds.length}x · boletos ficam "a emitir" até ligar o banco` : "Use dias crescentes separados por /";
+                          })()}
+                        />
+                      ),
+                    },
+                    { forma: "crediario", nome: "Crediário", detalhe: <Seletor<number> rotulo="Parcelas" valor={parcelas} opcoes={[1, 2, 3, 4, 5, 6].map((n) => ({ valor: n, nome: `${n}x` }))} aoMudar={setParcelas} /> },
+                  ]}
+                  aoRecebido={(f) => ((formaFat.current = f), executar.mutate("faturar"))}
+                />
+                <Botao variante="fantasma" onClick={() => setAcao(null)}>
                   Voltar
                 </Botao>
-                <Botao variante="perigo" disabled={motivo.trim().length < 3} carregando={executar.isPending} onClick={() => executar.mutate("cancelar")}>
-                  Cancelar pedido
-                </Botao>
               </div>
+            )}
+            {acao === "aprovar" && (
+              <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-5">
+                <Interruptor rotulo="Entregar" marcado={entrega} aoMudar={setEntrega} />
+                {entrega && <Campo rotulo="Endereço" value={endereco} onChange={(e) => setEndereco(e.target.value)} />}
+                <div className="flex justify-end gap-2">
+                  <Botao variante="secundario" onClick={() => setAcao(null)}>
+                    Voltar
+                  </Botao>
+                  <Botao carregando={executar.isPending} onClick={() => executar.mutate("aprovar")}>
+                    Virar pedido
+                  </Botao>
+                </div>
+              </div>
+            )}
+            {acao === "cancelar" && (
+              <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-5">
+                <Campo rotulo="Motivo" autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+                <div className="flex justify-end gap-2">
+                  <Botao variante="secundario" onClick={() => setAcao(null)}>
+                    Voltar
+                  </Botao>
+                  <Botao variante="perigo" disabled={motivo.trim().length < 3} carregando={executar.isPending} onClick={() => executar.mutate("cancelar")}>
+                    Cancelar pedido
+                  </Botao>
+                </div>
+              </div>
+            )}
+            {!acao && ehPedido && (
+              <div className="flex flex-col gap-2">
+                {prox && prox !== "faturado" && (
+                  <Botao tamanho="lg" carregando={executar.isPending && executar.variables === prox} onClick={() => executar.mutate(prox)}>
+                    {prox === "em_rota" ? "Saiu para entrega" : `→ ${NOME_STATUS_PEDIDO[prox]}`}
+                  </Botao>
+                )}
+                {["pronto"].includes(v.status) && (v.transporte ?? (v.entrega ? "entrega" : "retira")) !== "retira" && (
+                  <Botao variante="secundario" onClick={() => executar.mutate("em_rota")}>
+                    Saiu para entrega (fatura na volta)
+                  </Botao>
+                )}
+                {!["faturado", "entregue", "cancelado"].includes(v.status) && (
+                  <Botao variante="perigo" onClick={() => setAcao("cancelar")}>
+                    Cancelar pedido
+                  </Botao>
+                )}
+              </div>
+            )}
+            <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200/80 bg-white p-5 text-[15px]">
+              <div>
+                <div className="text-xs font-medium uppercase tracking-wide text-zinc-400">Cliente</div>
+                <div className="font-medium">{v.cliente?.nome ?? "Sem cliente"}</div>
+                {v.cliente?.telefone && <div className="text-sm text-zinc-500">{v.cliente.telefone}</div>}
+              </div>
+              {ehPedido && (
+                <div>
+                  <div className="text-xs font-medium uppercase tracking-wide text-zinc-400">Entrega</div>
+                  <div>{NOME_TRANSPORTE[v.transporte ?? (v.entrega ? "entrega" : "retira")]}</div>
+                  {v.transportadora && <div className="text-sm text-zinc-600">{v.transportadora.nome}</div>}
+                  {v.endereco && <div className="text-sm text-zinc-500">{v.endereco}</div>}
+                  {v.volumes ? <div className="text-sm text-zinc-500">{v.volumes} volume(s)</div> : null}
+                  {v.previsto_para && <div className="text-sm text-zinc-500">Previsto para {dataBr(v.previsto_para)}</div>}
+                </div>
+              )}
+              {ehPedido && v.pagamento && (
+                <div>
+                  <div className="text-xs font-medium uppercase tracking-wide text-zinc-400">Pagamento combinado</div>
+                  <div>
+                    {nomeForma(v.pagamento.forma)}
+                    {v.pagamento.prazos?.length ? ` · ${v.pagamento.prazos.join("/")} dias` : ""}
+                  </div>
+                </div>
+              )}
+              {v.observacao && (
+                <div>
+                  <div className="text-xs font-medium uppercase tracking-wide text-zinc-400">Observação</div>
+                  <div className="text-sm text-zinc-600">{v.observacao}</div>
+                </div>
+              )}
             </div>
-          )}
-          {msg && <Aviso tipo={msg.tipo === "ok" ? "ok" : "erro"}>{msg.texto}</Aviso>}
+          </div>
         </div>
       )}
-    </PainelLateral>
+    </TelaCheia>
   );
 }

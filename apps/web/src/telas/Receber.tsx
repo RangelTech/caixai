@@ -32,6 +32,8 @@ interface Parcela {
   atraso: number;
   multa: number;
   juros: number;
+  forma?: string | null;
+  boleto_status?: string | null;
 }
 
 export const dataBr = (iso: string) => iso.split("-").reverse().join("/");
@@ -143,6 +145,7 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
               · vence {dataBr(p.vencimento)}
               {p.situacao === "vencido" && <span className="ml-2 font-medium text-amber-800">{p.atraso} dias de atraso</span>}
               {p.situacao === "pago" && <span className="ml-2">paga</span>}
+              {p.forma === "boleto" && <span className="ml-2 rounded-full bg-zinc-200 px-2 py-0.5 text-xs font-medium text-zinc-700">{p.boleto_status === "a_emitir" ? "boleto a emitir" : "boleto"}</span>}
             </span>
             <span className="text-right tabular-nums">
               {p.saldo > 0 ? reais(p.saldo) : reais(p.valor)}

@@ -39,6 +39,7 @@ import { Totem } from "./food/Totem";
 import { Aparelhos } from "./telas/Aparelhos";
 import { OrcamentoOs, OrdensServico } from "./telas/Os";
 import { Relatorios } from "./telas/Relatorios";
+import { Abas } from "./ui/painel";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -202,7 +203,13 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/empresa")) return <Empresa />;
   if (caminho.startsWith("/estoque")) return <Estoque />;
   if (caminho.startsWith("/clientes")) return <Pessoas key="clientes" tipo="clientes" />;
-  if (caminho.startsWith("/fornecedores")) return <Pessoas key="fornecedores" tipo="fornecedores" />;
+  if (caminho.startsWith("/fornecedores"))
+    return (
+      <>
+        <Abas abas={[{ caminho: "/fornecedores", nome: "Fornecedores" }, { caminho: "/fornecedores/transportadoras", nome: "Transportadoras" }]} atual={caminho.startsWith("/fornecedores/transportadoras") ? "/fornecedores/transportadoras" : "/fornecedores"} />
+        {caminho.startsWith("/fornecedores/transportadoras") ? <Pessoas key="transportadoras" tipo="transportadoras" /> : <Pessoas key="fornecedores" tipo="fornecedores" />}
+      </>
+    );
   return <Inicio />;
 }
 

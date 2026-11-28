@@ -94,7 +94,7 @@ export interface OpcoesContingencia {
 }
 
 const REGIMES = ["mei", "simples", "simples_excesso", "presumido", "real"] as const;
-const TPAG: Record<Forma, PagamentoNota["tPag"]> = { dinheiro: "01", pix: "17", cartao_credito: "03", cartao_debito: "04", crediario: "05", outro: "99" };
+const TPAG: Record<Forma, PagamentoNota["tPag"]> = { dinheiro: "01", pix: "17", cartao_credito: "03", cartao_debito: "04", crediario: "05", boleto: "15", outro: "99" };
 
 const EsquemaPerfil = z.object({
   icms: z.enum(["tributado", "reducao", "st_anterior", "substituto", "isento", "nao_tributado", "imune", "suspenso"]),

@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -45,5 +45,33 @@ export function Abas({ abas, atual }: { abas: { caminho: string; nome: string }[
         </a>
       ))}
     </div>
+  );
+}
+
+/**
+ * Tela cheia para cadastro e documento (pedido, orçamento, produto...): cabeçalho fixo com voltar e as ações,
+ * conteúdo rolando por baixo. Esc fecha. Regra do produto: nada de painel estreito para trabalho de verdade.
+ */
+export function TelaCheia({ titulo, subtitulo, aoFechar, acoes, children, rotulo }: { titulo: string; subtitulo?: ReactNode; aoFechar: () => void; acoes?: ReactNode; children: ReactNode; rotulo?: string }) {
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => e.key === "Escape" && !(e.target as HTMLElement).closest("[data-sem-esc]") && aoFechar();
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [aoFechar]);
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={rotulo ?? titulo} className="fixed inset-0 z-40 flex flex-col bg-zinc-50">
+      <header className="flex shrink-0 items-center gap-3 border-b border-zinc-200/80 bg-white px-4 py-3 sm:px-8">
+        <button type="button" onClick={aoFechar} aria-label="Voltar" className="rounded-xl p-2.5 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900">
+          <ArrowLeft className="size-5" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-lg font-semibold">{titulo}</h2>
+          {subtitulo && <div className="truncate text-sm text-zinc-500">{subtitulo}</div>}
+        </div>
+        {acoes && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{acoes}</div>}
+      </header>
+      <div className="flex-1 overflow-y-auto overscroll-contain">{children}</div>
+    </div>,
+    document.body,
   );
 }

@@ -1,4 +1,4 @@
-import { ErroVenda, calcularVenda, conferirCrediario, conferirPagamentos, parcelasCrediario, uuidv7, type Forma, type ItemEntrada, type Totais } from "@caixai/core";
+import { ErroVenda, calcularVenda, conferirCrediario, conferirPagamentos, parcelasCrediario, uuidv7, type Forma, type ItemEntrada, type Totais, parcelasPorPrazos } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { sql } from "kysely";
 import { ErroApi } from "../erros.js";
@@ -44,6 +44,8 @@ export interface NovaVenda {
   clienteId: string | null;
   cpfNota: string | null;
   crediario?: { parcelas: number; primeiro_vencimento: string; intervalo: "mensal" | number } | undefined;
+  /** Boleto: prazos em dias a partir de hoje (ex.: [30, 60, 90]); cada parcela vira título "boleto a emitir". */
+  boleto?: { prazos: number[] } | undefined;
   /** Chamado com os totais: devolve quem autorizou o desconto (ou null), ou lança se faltar autorização. */
   autorizarDesconto?: (t: Totais) => Promise<string | null>;
   /** De onde veio (pedido), para a trilha orçamento → pedido → venda → nota. */
@@ -85,7 +87,22 @@ export async function gravarVenda(a: Armazem, tx: Tx, n: NovaVenda) {
     } catch (err) {
       return erroVenda(err);
     }
-  } else if (n.clienteId) {
+  }
+  const valorBoleto = n.pagamentos.filter((p) => p.forma === "boleto").reduce((x, p) => x + p.valor, 0);
+  let parcelasBoleto: ReturnType<typeof parcelasPorPrazos> = [];
+  if (valorBoleto > 0) {
+    if (!n.clienteId) throw new ErroApi(422, "cliente_obrigatorio", "Boleto precisa de um cliente (com CPF ou CNPJ).");
+    const cli = await tx.selectFrom("cliente").select(["documento"]).where("tenant_id", "=", n.tenantId).where("id", "=", n.clienteId).where("apagado_em", "is", null).executeTakeFirst();
+    if (!cli) throw new ErroApi(422, "cliente_inexistente", "Cliente não encontrado.");
+    const doc = (cli.documento ?? "").replace(/\D/g, "");
+    if (doc.length !== 11 && doc.length !== 14) throw new ErroApi(422, "cliente_sem_documento", "Para boleto, cadastre o CPF ou CNPJ do cliente.");
+    try {
+      parcelasBoleto = parcelasPorPrazos(valorBoleto, n.boleto?.prazos?.length ? n.boleto.prazos : [30], new Date(a.agora() - 3 * 3_600_000).toISOString().slice(0, 10));
+    } catch (err) {
+      return erroVenda(err);
+    }
+  }
+  if (valorCrediario <= 0 && n.clienteId) {
     const cli = await tx.selectFrom("cliente").select("id").where("tenant_id", "=", n.tenantId).where("id", "=", n.clienteId).executeTakeFirst();
     if (!cli) throw new ErroApi(422, "cliente_inexistente", "Cliente não encontrado.");
   }
@@ -120,7 +137,13 @@ export async function gravarVenda(a: Armazem, tx: Tx, n: NovaVenda) {
   for (const p of parcelas) {
     await tx
       .insertInto("titulo_receber")
-      .values({ id: uuidv7(), tenant_id: n.tenantId, loja_id: n.loja, cliente_id: n.clienteId!, origem_tipo: "venda", origem_id: n.id, parcela: p.numero, parcelas: parcelas.length, vencimento: p.vencimento, valor: p.valor, status: "aberto", momento: agora, ...a.controle() })
+      .values({ id: uuidv7(), tenant_id: n.tenantId, loja_id: n.loja, cliente_id: n.clienteId!, origem_tipo: "venda", origem_id: n.id, parcela: p.numero, parcelas: parcelas.length, vencimento: p.vencimento, valor: p.valor, status: "aberto", momento: agora, forma: null, ...a.controle() })
+      .execute();
+  }
+  for (const p of parcelasBoleto) {
+    await tx
+      .insertInto("titulo_receber")
+      .values({ id: uuidv7(), tenant_id: n.tenantId, loja_id: n.loja, cliente_id: n.clienteId!, origem_tipo: "venda", origem_id: n.id, parcela: p.numero, parcelas: parcelasBoleto.length, vencimento: p.vencimento, valor: p.valor, status: "aberto", momento: agora, forma: "boleto", boleto_status: "a_emitir", ...a.controle() })
       .execute();
   }
   if (autorizadoPor) await auditar(a, tx, { tenantId: n.tenantId, usuarioId: n.usuarioId, lojaId: n.loja, tela: "pdv", acao: "desconto_autorizado", entidade: "venda", entidadeId: n.id, autorizadoPor, depois: { desconto: totais.descontoTotal } });

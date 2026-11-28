@@ -382,6 +382,70 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       .default(null),
   });
 
+  // ================= transportadoras (pedido e NF-e) =================
+  const EntradaTransportadora = z.object({
+    nome: z.string().trim().min(2).max(120),
+    documento,
+    ie: z.string().trim().max(20).nullable().default(null),
+    telefone,
+    email,
+    endereco: z.string().trim().max(120).nullable().default(null),
+    municipio: z.string().trim().max(60).nullable().default(null),
+    uf: z.string().regex(/^[A-Z]{2}$/, "UF com 2 letras maiúsculas.").nullable().default(null),
+    placa: z.string().trim().toUpperCase().regex(/^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/, "Placa inválida.").nullable().default(null),
+    placa_uf: z.string().regex(/^[A-Z]{2}$/).nullable().default(null),
+    rntc: z.string().trim().max(20).nullable().default(null),
+    ativo: z.boolean().default(true),
+  });
+  const limparTransp = (x: Record<string, unknown>) => {
+    const { busca: _b, sinc: _s, versao: _v, origem: _o, apagado_em: _a, ...l } = x;
+    return { ...l, ativo: x.ativo === 1 };
+  };
+
+  // qualquer um que faz pedido escolhe a transportadora; cadastrar é da tela de fornecedores
+  rota("GET", "/v1/transportadoras", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const palavras = palavrasDaBusca(c.req.query("q"));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      let q = tx.selectFrom("transportadora").selectAll().where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null);
+      for (const p of palavras) q = q.where("busca", "like", `%${escaparLike(p)}%`);
+      return q.orderBy("nome").limit(100).execute();
+    });
+    return c.json(r.map((x) => limparTransp(x as unknown as Record<string, unknown>)));
+  });
+
+  rota("POST", "/v1/transportadoras", { tela: "fornecedores" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaTransportadora);
+    const id = uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      if (e.documento) {
+        const dup = await tx.selectFrom("transportadora").select("nome").where("tenant_id", "=", s.tenantId).where("documento", "=", e.documento).where("apagado_em", "is", null).executeTakeFirst();
+        if (dup) throw new ErroApi(409, "documento_em_uso", `Esse documento já é da transportadora ${dup.nome}.`);
+      }
+      await tx.insertInto("transportadora").values({ id, tenant_id: s.tenantId, ...e, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.nome, e.documento, e.placa), ...a.controle() }).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "fornecedores", acao: "criar", entidade: "transportadora", entidadeId: id, depois: e });
+    });
+    return c.json({ id }, 201);
+  });
+
+  rota("PATCH", "/v1/transportadoras/:id", { tela: "fornecedores" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const bruto = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const p = EntradaTransportadora.partial().parse(bruto);
+    const novo: Record<string, unknown> = Object.fromEntries(Object.entries(p).filter(([k]) => k in bruto));
+    if ("ativo" in novo) novo.ativo = novo.ativo ? 1 : 0;
+    await a.emTenant(s.tenantId, async (tx) => {
+      const atual = await tx.selectFrom("transportadora").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!atual) throw naoEncontrado("Transportadora");
+      const ctl = a.controle();
+      const final = { ...atual, ...novo } as typeof atual;
+      await tx.updateTable("transportadora").set({ ...novo, busca: textoBusca(final.nome, final.documento, final.placa), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+    });
+    return c.json({ id });
+  });
+
   const EntradaFornecedor = z.object({ nome: z.string().trim().min(2).max(120), documento, telefone, email, observacao: z.string().max(500).nullable().default(null), ativo: z.boolean().default(true) });
 
   for (const [entidade, tabela, tela, Entrada] of [

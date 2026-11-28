@@ -4,7 +4,7 @@
  */
 import { ErroValor, percentual, ratear, totalItem, type Centavos, type Milesimos } from "./dinheiro.js";
 
-export const FORMAS = ["dinheiro", "pix", "cartao_credito", "cartao_debito", "crediario", "outro"] as const;
+export const FORMAS = ["dinheiro", "pix", "cartao_credito", "cartao_debito", "crediario", "boleto", "outro"] as const;
 export type Forma = (typeof FORMAS)[number];
 
 export const NOME_FORMA: Record<Forma, string> = {
@@ -13,8 +13,35 @@ export const NOME_FORMA: Record<Forma, string> = {
   cartao_credito: "Cartão de crédito",
   cartao_debito: "Cartão de débito",
   crediario: "Crediário",
+  boleto: "Boleto",
   outro: "Outro",
 };
+
+/** Prazos de boleto mais usados (dias depois da venda). O vendedor também digita os seus (ex.: 10/20/35). */
+export const PRAZOS_COMUNS: readonly { nome: string; dias: number[] }[] = [
+  { nome: "À vista (7 dias)", dias: [7] },
+  { nome: "28 dias", dias: [28] },
+  { nome: "30 dias", dias: [30] },
+  { nome: "30/60", dias: [30, 60] },
+  { nome: "30/60/90", dias: [30, 60, 90] },
+  { nome: "28/56/84", dias: [28, 56, 84] },
+];
+
+/** "30/60/90" ou "10, 20" -> [30, 60, 90]: dias crescentes de 1 a 365, no máximo 24 parcelas. */
+export function lerPrazos(t: string): number[] | null {
+  const d = t.split(/[\s/,;+-]+/).filter(Boolean).map(Number);
+  if (!d.length || d.length > 24 || d.some((x) => !Number.isInteger(x) || x < 0 || x > 365)) return null;
+  for (let i = 1; i < d.length; i++) if (d[i]! <= d[i - 1]!) return null;
+  return d;
+}
+
+/** Parcelas do boleto pelos prazos (dias a partir da data base, AAAA-MM-DD). Centavos que sobram vão nas primeiras. */
+export function parcelasPorPrazos(valor: Centavos, dias: readonly number[], base: string): Parcela[] {
+  if (!dias.length || dias.length > 24) throw new ErroVenda("parcelas", "De 1 a 24 parcelas.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) throw new ErroVenda("vencimento", "Data base inválida.");
+  const valores = ratear(valor, dias.map(() => 1));
+  return valores.map((v, i) => ({ numero: i + 1, vencimento: somarDias(base, dias[i]!), valor: v }));
+}
 
 /**
  * Preço de atacado: a partir de `atacado_min` (milésimos) o item sai por `preco_atacado`. Vale no caixa, no pedido

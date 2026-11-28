@@ -267,6 +267,7 @@ const CURTO: Record<Forma, string> = {
   cartao_debito: "Débito",
   cartao_credito: "Crédito",
   crediario: "Crediário",
+  boleto: "Boleto",
   outro: "Outro",
 };
 
