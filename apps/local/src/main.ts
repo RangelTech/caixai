@@ -10,7 +10,7 @@ import { abrirSqlite, criarArmazem } from "@caixai/db";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { configEmArquivo } from "./config.js";
+import { configEmArquivo, kitEmArquivo } from "./config.js";
 import { servirEstaticos } from "@caixai/api";
 import { criarServidorLocal } from "./servidor.js";
 
@@ -24,7 +24,10 @@ const { db } = await abrirSqlite(join(dados, "caixai.db"));
 // nó do relógio: o id do terminal; antes de ativar, um aleatório (dois computadores novos nunca colidem)
 const no = config.ler()?.terminal_id.replace(/-/g, "") ?? `pre${randomBytes(6).toString("hex")}`;
 const armazem = criarArmazem("sqlite", db, { no });
-const { app, sincronizador } = criarServidorLocal({ armazem, config, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
+const kit = kitEmArquivo(join(dados, "contingencia.bin"), () => config.ler()?.chave_privada ?? null);
+const { app, sincronizador, transmitirContingencias } = criarServidorLocal({ armazem, config, kit, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
+// notas emitidas sem internet sobem sozinhas quando a rede volta
+const timerContingencia = setInterval(() => void transmitirContingencias().catch(() => 0), 120_000);
 
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? join(dados, "..", "web")));
 app.get("*", (c, next) => (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/") ? next() : (estaticos(c.req.path) ?? next())));
@@ -38,6 +41,7 @@ console.log(`caixai local em http://${host}:${porta} (dados: ${dados})`);
 
 const sair = async () => {
   sincronizador.parar();
+  clearInterval(timerContingencia);
   await armazem.fechar();
   process.exit(0);
 };

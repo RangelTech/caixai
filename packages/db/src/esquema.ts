@@ -651,6 +651,13 @@ export const ESQUEMA = {
     },
     indices: [["email"]],
   },
+  serie_contingencia: {
+    // série da NFC-e em contingência de cada computador de caixa (só a nuvem grava; não sincroniza)
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, terminal_id: c.uuid, serie: c.inteiro, criado_em: c.momento },
+    unicos: [["tenant_id", "loja_id", "terminal_id"], ["tenant_id", "loja_id", "serie"]],
+  },
   login_indice: {
     // sem RLS: o login precisa achar a empresa pelo e-mail antes de saber o tenant
     porTenant: false,

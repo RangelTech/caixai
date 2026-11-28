@@ -24,7 +24,7 @@ import { registrarInicio } from "./rotas/inicio.js";
 import { registrarVendedor } from "./rotas/vendedor.js";
 import { registrarAssinaturas } from "./rotas/assinaturas.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
-import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
+import { registrarFiscal, type OpcoesContingencia, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
 import type { ModeloIa } from "./servicos/ia.js";
 import type { OpcoesRoteador } from "./servicos/roteador.js";
@@ -58,6 +58,8 @@ export interface OpcoesApp {
   aoGravar?: () => void;
   /** Emissão de notas (chave de cifra dos segredos fiscais). Sem ela, as rotas fiscais respondem 503. */
   fiscal?: OpcoesFiscal;
+  /** Só no caixa instalado: emite NFC-e em contingência (sem internet) com o kit guardado no computador. */
+  contingencia?: OpcoesContingencia;
   /** Modelo de IA (Hermes dos produtos na nuvem). Sem ele, /v1/ia/perguntar responde 503. */
   ia?: ModeloIa;
   /** Segredo do webhook da Cakto (assinatura do Caixaí). */
@@ -615,7 +617,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null);
   registrarBalanca(ctx);
   registrarFinanceiro(ctx);
-  registrarFiscal(ctx, o.fiscal ?? null);
+  registrarFiscal(ctx, o.fiscal ?? null, o.contingencia ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
   const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
   registrarVendedor(ctx, ia.modeloDa);

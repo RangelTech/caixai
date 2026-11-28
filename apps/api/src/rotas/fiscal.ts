@@ -73,6 +73,22 @@ export interface OpcoesFiscal {
   transporteAdn?: TransporteGet;
 }
 
+/** Kit de contingência guardado no computador do caixa (cópia do certificado e do CSC, série só deste terminal). */
+export interface KitContingencia {
+  loja_id: string;
+  serie: number;
+  proximo: number;
+  pfx: string;
+  senha: string;
+  csc_id: string;
+  csc: string;
+  validade: number | null;
+  config: { ambiente: number; razao_social: string | null; resp_tec_json: string | null; reforma_json: string | null; tp_regime_ibscbs: number | null };
+}
+export interface OpcoesContingencia {
+  kit: () => KitContingencia | null;
+}
+
 const REGIMES = ["mei", "simples", "simples_excesso", "presumido", "real"] as const;
 const TPAG: Record<Forma, PagamentoNota["tPag"]> = { dinheiro: "01", pix: "17", cartao_credito: "03", cartao_debito: "04", crediario: "05", outro: "99" };
 
@@ -119,7 +135,7 @@ function lojaDe(s: Sessao, pedida: string | undefined, tela: "notas" | "pdv"): s
   return l;
 }
 
-export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: OpcoesFiscal | null) {
+export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: OpcoesFiscal | null, contingencia: OpcoesContingencia | null = null) {
   const exigirFiscal = () => {
     if (!f) throw new ErroApi(503, "fiscal_desligado", "Emissão de nota não está ligada neste servidor.");
     return f;
@@ -335,6 +351,107 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
   });
 
   // ================= emissão da nota da venda (NFC-e no caixa, NF-e para cliente identificado) =================
+  /** O que a nota da venda precisa da configuração fiscal (na nuvem vem do banco; no caixa, do kit de contingência). */
+  type CfNota = { ambiente: number; razao_social: string | null; resp_tec_json: string | null; reforma_json: string | null; tp_regime_ibscbs: number | null };
+
+  /** Confere a venda e monta os dados da nota (sem série, número e cNF). Igual na nuvem e na contingência do caixa. */
+  async function montarDaVenda(tx: Tx, s: Sessao, vendaId: string, modelo: 55 | 65, cf: CfNota | undefined) {
+    const nfce = modelo === 65;
+    const v = await tx.selectFrom("venda").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", vendaId).executeTakeFirst();
+    if (!v) throw naoEncontrado("Venda");
+    exigirTela(s.acesso, nfce ? "pdv" : "notas", v.loja_id);
+    if (v.status !== "concluida") throw new ErroApi(409, "venda_cancelada", "Venda cancelada não emite nota.");
+    const notas = await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).where("apagado_em", "is", null).orderBy("momento", "desc").execute();
+    // uma venda tem uma nota só: autorizada (NFC-e ou NF-e) ou em contingência bloqueia a outra
+    if (notas.some((n) => n.status === "autorizada" || n.status === "denegada")) throw new ErroApi(409, "ja_tem_nota", "Essa venda já tem nota autorizada.");
+    if (notas.some((n) => n.status === "contingencia")) throw new ErroApi(409, "ja_tem_nota", "Essa venda já tem nota emitida em contingência.");
+    const anterior = notas.find((n) => n.modelo === modelo && n.status !== "cancelada");
+
+    const l = await tx.selectFrom("loja").select(["cnpj", "ie", "regime", "endereco_json", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", v.loja_id).executeTakeFirst();
+    if (!l?.cnpj || !l.regime || !l.endereco_json || !cf) throw new ErroApi(422, "sem_config", "Preencha os dados fiscais da loja.");
+    const endereco = JSON.parse(l.endereco_json) as Endereco;
+
+    // NF-e: o destinatário é o cliente da venda, com documento e endereço
+    let destinatario: DadosNota["destinatario"] = null;
+    let destino: "interna" | "interestadual" = "interna";
+    if (!nfce) {
+      const cli = v.cliente_id ? await tx.selectFrom("cliente").select(["nome", "documento", "email", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", v.cliente_id).executeTakeFirst() : undefined;
+      if (!cli) throw new ErroApi(422, "sem_cliente", "A NF-e precisa de um cliente na venda.");
+      const doc = (cli.documento ?? "").replace(/\D/g, "");
+      const end = cli.endereco_json ? (JSON.parse(cli.endereco_json) as Endereco & { ie?: string | null }) : null;
+      if (doc.length !== 11 && doc.length !== 14) throw new ErroApi(422, "cliente_sem_documento", `Cadastre o CPF ou CNPJ de ${cli.nome}.`);
+      if (!end?.cMun || !end.uf || !end.logradouro) throw new ErroApi(422, "cliente_sem_endereco", `Cadastre o endereço completo de ${cli.nome} (com o código IBGE da cidade).`);
+      const ie = (end.ie ?? "").replace(/\D/g, "");
+      destinatario = { ...(doc.length === 14 ? { cnpj: doc } : { cpf: doc }), nome: cli.nome, indIEDest: ie ? 1 : 9, ie: ie || null, email: cli.email, endereco: end };
+      destino = end.uf === endereco.uf ? "interna" : "interestadual";
+    }
+
+    const todosItens = await tx.selectFrom("venda_item").selectAll().where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).orderBy("ordem").execute();
+    const prods = await tx.selectFrom("produto").select(["id", "ncm", "cest", "modelo_tributario_id", "tipo"]).where("tenant_id", "=", s.tenantId).where("id", "in", todosItens.map((i) => i.produto_id)).execute();
+    // serviço não vai na NFC-e/NF-e (vai na NFS-e); venda mista leva só a mercadoria
+    const servico = new Set(prods.filter((p) => p.tipo === "servico").map((p) => p.id));
+    const itens = todosItens.filter((i) => !servico.has(i.produto_id));
+    if (!itens.length) throw new ErroApi(422, "venda_so_servico", "Esta venda só tem serviço: emita a NFS-e.");
+    const parteMercadoria = todosItens.length === itens.length ? 1 : itens.reduce((t, i) => t + i.total, 0) / Math.max(todosItens.reduce((t, i) => t + i.total, 0), 1);
+    const modelos = await tx.selectFrom("modelo_tributario").select(["id", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
+    const padrao = modelos.find((m) => m.padrao === 1);
+    const pags = (await tx.selectFrom("pagamento").select(["forma", "valor"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).execute()).map((p) => ({ ...p, valor: parteMercadoria === 1 ? p.valor : Math.ceil(p.valor * parteMercadoria) }));
+
+    const pendencias: string[] = [];
+    const itensNota = itens.map((it) => {
+      const p = prods.find((x) => x.id === it.produto_id);
+      const m = modelos.find((x) => x.id === p?.modelo_tributario_id) ?? padrao;
+      if (!p?.ncm) pendencias.push(`${it.descricao}: sem NCM`);
+      if (!m) pendencias.push(`${it.descricao}: sem modelo tributário`);
+      const perfil: PerfilTributario & { origem?: number } = m ? JSON.parse(m.perfil_json) : { icms: "tributado", pis_cofins: "tributado" };
+      return {
+        codigo: it.codigo,
+        descricao: it.descricao,
+        unidade: it.unidade,
+        entrada: { ncm: (p?.ncm ?? "").replace(/\D/g, ""), cest: p?.cest ?? null, origem: perfil.origem ?? 0, quantidade: it.quantidade, valor_unitario: it.preco_unitario, desconto: it.desconto, perfil },
+      };
+    });
+    if (pendencias.length) throw new ErroApi(422, "produto_sem_fiscal", `Falta dado fiscal: ${pendencias.slice(0, 5).join("; ")}.`);
+
+    const cpf = v.cpf_nota?.replace(/\D/g, "") ?? "";
+    const base: Omit<DadosNota, "serie" | "numero" | "cNF"> = {
+      ambiente: cf.ambiente === 1 ? 1 : 2,
+      modelo,
+      dhEmi: dhBrasilia(a.agora()),
+      emitente: { cnpj: l.cnpj, razao: cf.razao_social ?? l.nome, fantasia: l.nome, ie: l.ie ?? "", regime: l.regime as Regime, tpRegimeIBSCBS: (cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null) ?? null, endereco },
+      destinatario: nfce ? (cpf.length === 11 ? { cpf } : cpf.length === 14 ? { cnpj: cpf } : null) : destinatario,
+      destino,
+      ...(nfce ? {} : { indPres: 1 as const }),
+      itens: itensNota,
+      pagamentos: pags.map((p) => ({ tPag: TPAG[p.forma as Forma] ?? "99", valor: p.valor })),
+      respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : null,
+    };
+    // reforma tributária: IBS/CBS no regime normal, pelo cronograma (ou pela alíquota que a empresa informou)
+    if (ibscbsRegular(l.regime as Regime, cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null)) {
+      try {
+        base.reforma = aliquotasReforma(Number(base.dhEmi.slice(0, 4)), cf.reforma_json ? JSON.parse(cf.reforma_json) : null);
+      } catch (err) {
+        if (err instanceof ErroReforma) throw new ErroApi(422, "reforma_sem_aliquota", err.message);
+        throw err;
+      }
+    }
+    const totalEsperado = parteMercadoria === 1 ? v.total : itens.reduce((t, i) => t + i.total, 0);
+    return { v, anterior, endereco, base, totalEsperado };
+  }
+
+  /** Gera a nota e confere o total com o da venda. */
+  function gerarConferida(dados: DadosNota, totalEsperado: number) {
+    let nota;
+    try {
+      nota = gerarNota(dados);
+    } catch (err) {
+      if (err instanceof ErroFiscal || err instanceof ErroNota) throw new ErroApi(422, "nota_invalida", err.message);
+      throw err;
+    }
+    if (nota.calculo.totais.vNF !== totalEsperado) throw new ErroApi(422, "total_diferente", "O total da nota não bate com o da venda.");
+    return nota;
+  }
+
   async function emitirDaVenda(c: Context<Env>, modelo: 55 | 65) {
     const s = c.get("sessao");
     const fs = exigirFiscal();
@@ -343,66 +460,14 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
 
     // 1) monta, numera, assina e grava como pendente (tudo numa transação; a SEFAZ fica fora dela)
     const prep = await a.emTenant(s.tenantId, async (tx) => {
-      const v = await tx.selectFrom("venda").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", vendaId).executeTakeFirst();
-      if (!v) throw naoEncontrado("Venda");
-      exigirTela(s.acesso, nfce ? "pdv" : "notas", v.loja_id);
-      if (v.status !== "concluida") throw new ErroApi(409, "venda_cancelada", "Venda cancelada não emite nota.");
-      const notas = await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).where("apagado_em", "is", null).orderBy("momento", "desc").execute();
-      // uma venda tem uma nota só: autorizada (NFC-e ou NF-e) bloqueia a outra
-      if (notas.some((n) => n.status === "autorizada" || n.status === "denegada")) throw new ErroApi(409, "ja_tem_nota", "Essa venda já tem nota autorizada.");
-      const anterior = notas.find((n) => n.modelo === modelo && n.status !== "cancelada");
-
-      const l = await tx.selectFrom("loja").select(["cnpj", "ie", "regime", "endereco_json", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", v.loja_id).executeTakeFirst();
-      const cf = await configDaLoja(tx, s.tenantId, v.loja_id);
-      if (!l?.cnpj || !l.regime || !l.endereco_json || !cf) throw new ErroApi(422, "sem_config", "Preencha os dados fiscais da loja.");
-      if (!cf.certificado_cifrado || !cf.senha_cifrada) throw new ErroApi(422, "sem_certificado", "Envie o certificado digital da loja.");
-      if (nfce && (!cf.csc_cifrado || !cf.csc_id)) throw new ErroApi(422, "sem_csc", "Cadastre o CSC (código da NFC-e) da loja.");
-      const endereco = JSON.parse(l.endereco_json) as Endereco;
-
-      // NF-e: o destinatário é o cliente da venda, com documento e endereço
-      let destinatario: DadosNota["destinatario"] = null;
-      let destino: "interna" | "interestadual" = "interna";
-      if (!nfce) {
-        const cli = v.cliente_id ? await tx.selectFrom("cliente").select(["nome", "documento", "email", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", v.cliente_id).executeTakeFirst() : undefined;
-        if (!cli) throw new ErroApi(422, "sem_cliente", "A NF-e precisa de um cliente na venda.");
-        const doc = (cli.documento ?? "").replace(/\D/g, "");
-        const end = cli.endereco_json ? (JSON.parse(cli.endereco_json) as Endereco & { ie?: string | null }) : null;
-        if (doc.length !== 11 && doc.length !== 14) throw new ErroApi(422, "cliente_sem_documento", `Cadastre o CPF ou CNPJ de ${cli.nome}.`);
-        if (!end?.cMun || !end.uf || !end.logradouro) throw new ErroApi(422, "cliente_sem_endereco", `Cadastre o endereço completo de ${cli.nome} (com o código IBGE da cidade).`);
-        const ie = (end.ie ?? "").replace(/\D/g, "");
-        destinatario = { ...(doc.length === 14 ? { cnpj: doc } : { cpf: doc }), nome: cli.nome, indIEDest: ie ? 1 : 9, ie: ie || null, email: cli.email, endereco: end };
-        destino = end.uf === endereco.uf ? "interna" : "interestadual";
-      }
-
-      const todosItens = await tx.selectFrom("venda_item").selectAll().where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).orderBy("ordem").execute();
-      const prods = await tx.selectFrom("produto").select(["id", "ncm", "cest", "modelo_tributario_id", "tipo"]).where("tenant_id", "=", s.tenantId).where("id", "in", todosItens.map((i) => i.produto_id)).execute();
-      // serviço não vai na NFC-e/NF-e (vai na NFS-e); venda mista leva só a mercadoria
-      const servico = new Set(prods.filter((p) => p.tipo === "servico").map((p) => p.id));
-      const itens = todosItens.filter((i) => !servico.has(i.produto_id));
-      if (!itens.length) throw new ErroApi(422, "venda_so_servico", "Esta venda só tem serviço: emita a NFS-e.");
-      const parteMercadoria = todosItens.length === itens.length ? 1 : itens.reduce((t, i) => t + i.total, 0) / Math.max(todosItens.reduce((t, i) => t + i.total, 0), 1);
-      const modelos = await tx.selectFrom("modelo_tributario").select(["id", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
-      const padrao = modelos.find((m) => m.padrao === 1);
-      const pags = (await tx.selectFrom("pagamento").select(["forma", "valor"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).execute()).map((p) => ({ ...p, valor: parteMercadoria === 1 ? p.valor : Math.ceil(p.valor * parteMercadoria) }));
-
-      const pendencias: string[] = [];
-      const itensNota = itens.map((it) => {
-        const p = prods.find((x) => x.id === it.produto_id);
-        const m = modelos.find((x) => x.id === p?.modelo_tributario_id) ?? padrao;
-        if (!p?.ncm) pendencias.push(`${it.descricao}: sem NCM`);
-        if (!m) pendencias.push(`${it.descricao}: sem modelo tributário`);
-        const perfil: PerfilTributario & { origem?: number } = m ? JSON.parse(m.perfil_json) : { icms: "tributado", pis_cofins: "tributado" };
-        return {
-          codigo: it.codigo,
-          descricao: it.descricao,
-          unidade: it.unidade,
-          entrada: { ncm: (p?.ncm ?? "").replace(/\D/g, ""), cest: p?.cest ?? null, origem: perfil.origem ?? 0, quantidade: it.quantidade, valor_unitario: it.preco_unitario, desconto: it.desconto, perfil },
-        };
-      });
-      if (pendencias.length) throw new ErroApi(422, "produto_sem_fiscal", `Falta dado fiscal: ${pendencias.slice(0, 5).join("; ")}.`);
+      const lojaVenda = (await tx.selectFrom("venda").select("loja_id").where("tenant_id", "=", s.tenantId).where("id", "=", vendaId).executeTakeFirst())?.loja_id;
+      const cf = lojaVenda ? await configDaLoja(tx, s.tenantId, lojaVenda) : undefined;
+      const { v, anterior, endereco, base, totalEsperado } = await montarDaVenda(tx, s, vendaId, modelo, cf);
+      if (!cf!.certificado_cifrado || !cf!.senha_cifrada) throw new ErroApi(422, "sem_certificado", "Envie o certificado digital da loja.");
+      if (nfce && (!cf!.csc_cifrado || !cf!.csc_id)) throw new ErroApi(422, "sem_csc", "Cadastre o CSC (código da NFC-e) da loja.");
 
       // número: reaproveita o da tentativa rejeitada; senão pega o próximo da série
-      let serie = nfce ? cf.serie_nfce : cf.serie_nfe;
+      let serie = nfce ? cf!.serie_nfce : cf!.serie_nfe;
       let numero: number;
       let notaId: string;
       if (anterior && (anterior.status === "rejeitada" || anterior.status === "pendente")) {
@@ -410,51 +475,18 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
         numero = anterior.numero;
         notaId = anterior.id;
       } else {
-        numero = nfce ? cf.proximo_nfce : cf.proximo_nfe;
+        numero = nfce ? cf!.proximo_nfce : cf!.proximo_nfe;
         notaId = uuidv7();
         const ctl = a.controle();
-        await tx.updateTable("config_fiscal").set({ ...(nfce ? { proximo_nfce: numero + 1 } : { proximo_nfe: numero + 1 }), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", cf.id).execute();
+        await tx.updateTable("config_fiscal").set({ ...(nfce ? { proximo_nfce: numero + 1 } : { proximo_nfe: numero + 1 }), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", cf!.id).execute();
       }
+      const dados: DadosNota = { ...base, serie, numero, cNF: sortearCNF(numero) };
+      const nota = gerarConferida(dados, totalEsperado);
 
-      const cpf = v.cpf_nota?.replace(/\D/g, "") ?? "";
-      const dados: DadosNota = {
-        ambiente: cf.ambiente === 1 ? 1 : 2,
-        modelo,
-        serie,
-        numero,
-        cNF: sortearCNF(numero),
-        dhEmi: dhBrasilia(a.agora()),
-        emitente: { cnpj: l.cnpj, razao: cf.razao_social ?? l.nome, fantasia: l.nome, ie: l.ie ?? "", regime: l.regime as Regime, tpRegimeIBSCBS: (cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null) ?? null, endereco },
-        destinatario: nfce ? (cpf.length === 11 ? { cpf } : cpf.length === 14 ? { cnpj: cpf } : null) : destinatario,
-        destino,
-        ...(nfce ? {} : { indPres: 1 as const }),
-        itens: itensNota,
-        pagamentos: pags.map((p) => ({ tPag: TPAG[p.forma as Forma] ?? "99", valor: p.valor })),
-        respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : null,
-      };
-      // reforma tributária: IBS/CBS no regime normal, pelo cronograma (ou pela alíquota que a empresa informou)
-      if (ibscbsRegular(l.regime as Regime, cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null)) {
-        try {
-          dados.reforma = aliquotasReforma(Number(dados.dhEmi.slice(0, 4)), cf.reforma_json ? JSON.parse(cf.reforma_json) : null);
-        } catch (err) {
-          if (err instanceof ErroReforma) throw new ErroApi(422, "reforma_sem_aliquota", err.message);
-          throw err;
-        }
-      }
-      let nota;
-      try {
-        nota = gerarNota(dados);
-      } catch (err) {
-        if (err instanceof ErroFiscal || err instanceof ErroNota) throw new ErroApi(422, "nota_invalida", err.message);
-        throw err;
-      }
-      if (nota.calculo.totais.vNF !== (parteMercadoria === 1 ? v.total : itens.reduce((t, i) => t + i.total, 0))) throw new ErroApi(422, "total_diferente", "O total da nota não bate com o da venda.");
-
-      const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
+      const cert = lerPfx(decifrar(fs.chave, cf!.certificado_cifrado), decifrar(fs.chave, cf!.senha_cifrada).toString("utf8"));
       const assinada = assinarXml(nota.xml, "infNFe", cert);
-      const qr = nfce ? montarQrCode({ uf: endereco.uf, ambiente: dados.ambiente, chave: nota.chave, csc: { id: cf.csc_id!, token: decifrar(fs.chave, cf.csc_cifrado!).toString("utf8") } }) : null;
+      const qr = nfce ? montarQrCode({ uf: endereco.uf, ambiente: dados.ambiente, chave: nota.chave, csc: { id: cf!.csc_id!, token: decifrar(fs.chave, cf!.csc_cifrado!).toString("utf8") } }) : null;
       const xml = qr ? inserirSupl(assinada, qr) : assinada;
-      void digestDaNota; // contingência off-line (tpEmis 9) usa o digest no QR: próxima etapa
 
       const ctl = a.controle();
       const linha = { serie, numero, chave: nota.chave, ambiente: dados.ambiente, tp_emis: 1, status: "pendente", cstat: null, motivo: null, protocolo: null, total: v.total, xml, usuario_id: s.usuarioId, momento: a.agora() };
@@ -464,6 +496,114 @@ export function registrarFiscal({ a, rota, corpo, idDaRota }: Contexto, f: Opcoe
     });
 
     return transmitir(c, fs, prep, { tela: nfce ? "pdv" : "notas", acao: nfce ? "emitir_nfce" : "emitir_nfe" });
+  }
+
+  // ================= contingência off-line da NFC-e (tpEmis 9) =================
+  // O caixa recebe uma cópia do certificado (kit), emite sem internet numa série só dele e transmite quando a rede volta.
+  const SERIE_CONTINGENCIA = 500;
+
+  /** A nuvem entrega o kit ao terminal ativado (só sessão de terminal, tela pdv). */
+  rota("POST", "/v1/fiscal/contingencia/kit", { tela: "pdv" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = exigirFiscal();
+    if (!s.terminalId) throw new ErroApi(403, "so_terminal", "O kit de contingência só vai para um computador de caixa ativado.");
+    const loja = lojaDe(s, c.req.query("loja"), "pdv");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const cf = await configDaLoja(tx, s.tenantId, loja);
+      if (!cf?.certificado_cifrado || !cf.senha_cifrada || !cf.csc_cifrado || !cf.csc_id) return null;
+      let sc = await tx.selectFrom("serie_contingencia").selectAll().where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("terminal_id", "=", s.terminalId!).executeTakeFirst();
+      if (!sc) {
+        const usadas = await tx.selectFrom("serie_contingencia").select("serie").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).execute();
+        const serie = SERIE_CONTINGENCIA + usadas.length + 1;
+        sc = { id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, terminal_id: s.terminalId!, serie, criado_em: a.agora() };
+        await tx.insertInto("serie_contingencia").values(sc).execute();
+        await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "pdv", acao: "kit_contingencia", entidade: "terminal", entidadeId: s.terminalId!, depois: { serie } });
+      }
+      // continua de onde parou (reinstalação não repete número)
+      const ult = await tx.selectFrom("nota_fiscal").select((e) => e.fn.max("numero").as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("modelo", "=", 65).where("serie", "=", sc.serie).executeTakeFirst();
+      return {
+        loja_id: loja,
+        serie: sc.serie,
+        proximo: Number(ult?.n ?? 0) + 1,
+        pfx: decifrar(fs.chave, cf.certificado_cifrado).toString("base64"),
+        senha: decifrar(fs.chave, cf.senha_cifrada).toString("utf8"),
+        csc_id: cf.csc_id,
+        csc: decifrar(fs.chave, cf.csc_cifrado).toString("utf8"),
+        validade: cf.certificado_validade,
+        config: { ambiente: cf.ambiente, razao_social: cf.razao_social, resp_tec_json: cf.resp_tec_json, reforma_json: cf.reforma_json, tp_regime_ibscbs: cf.tp_regime_ibscbs },
+      };
+    });
+    if (!r) return c.json({ erro: "sem_certificado", mensagem: "A loja ainda não tem certificado e CSC cadastrados." }, 422);
+    return c.json(r);
+  });
+
+  /** O caixa sobe a nota emitida em contingência: a nuvem grava e transmite com o próprio certificado. */
+  const EntradaContingencia = z.object({ id: z.uuid(), venda_id: z.uuid(), serie: z.number().int(), numero: z.number().int().min(1), chave: z.string().regex(/^\d{44}$/), xml: z.string().min(100).max(2_000_000), momento: z.number().int() });
+  rota("POST", "/v1/fiscal/contingencia/transmitir", { tela: "pdv" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = exigirFiscal();
+    if (!s.terminalId) throw new ErroApi(403, "so_terminal", "Só o computador de caixa sobe nota de contingência.");
+    const e = await corpo(c, EntradaContingencia);
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      const v = await tx.selectFrom("venda").select(["loja_id", "total"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.venda_id).executeTakeFirst();
+      if (!v) throw new ErroApi(409, "venda_nao_subiu", "A venda ainda não chegou na nuvem.");
+      const sc = await tx.selectFrom("serie_contingencia").select("serie").where("tenant_id", "=", s.tenantId).where("loja_id", "=", v.loja_id).where("terminal_id", "=", s.terminalId!).executeTakeFirst();
+      if (!sc || sc.serie !== e.serie) throw new ErroApi(403, "serie_de_outro", "Esta série de contingência não é deste computador.");
+      if (valorTag(e.xml, "chNFe") !== e.chave && !e.xml.includes(`Id="NFe${e.chave}"`)) throw new ErroApi(422, "xml_invalido", "A chave não bate com o XML.");
+      const cf = await configDaLoja(tx, s.tenantId, v.loja_id);
+      if (!cf?.certificado_cifrado || !cf.senha_cifrada) throw new ErroApi(422, "sem_certificado", "Envie o certificado digital da loja.");
+      const ja = await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", e.id).executeTakeFirst();
+      if (ja && ja.status !== "contingencia" && ja.status !== "pendente") return { pronta: ja };
+      if (!ja) {
+        const ctl = a.controle();
+        await tx
+          .insertInto("nota_fiscal")
+          .values({
+            id: e.id, tenant_id: s.tenantId, loja_id: v.loja_id, venda_id: e.venda_id, pedido_id: null, modelo: 65, serie: e.serie, numero: e.numero, chave: e.chave, ambiente: cf.ambiente === 1 ? 1 : 2, tp_emis: 9, status: "contingencia",
+            cstat: null, motivo: null, protocolo: null, total: v.total, xml: e.xml, usuario_id: s.usuarioId, momento: e.momento, autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
+          })
+          .execute();
+      }
+      const l = await tx.selectFrom("loja").select("endereco_json").where("tenant_id", "=", s.tenantId).where("id", "=", v.loja_id).executeTakeFirst();
+      const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
+      return { notaId: e.id, xml: e.xml, chave: e.chave, uf: (JSON.parse(l!.endereco_json!) as Endereco).uf, ambiente: (cf.ambiente === 1 ? 1 : 2) as 1 | 2, cert, qr: null, idLote: e.numero };
+    });
+    if ("pronta" in prep) return c.json({ id: prep.pronta.id, status: prep.pronta.status, linha: prep.pronta }, 200);
+    return transmitir(c, fs, prep, { tela: "pdv", acao: "transmitir_contingencia" });
+  });
+
+  /** No caixa (sem internet): emite a NFC-e em contingência com o kit, numa série só deste computador. */
+  if (contingencia) {
+    rota("POST", "/v1/vendas/:id/nfce-contingencia", { tela: "pdv" }, async (c) => {
+      const s = c.get("sessao");
+      const kit = contingencia.kit();
+      if (!kit) throw new ErroApi(409, "sem_kit", "Este computador ainda não recebeu o certificado para emitir sem internet.");
+      const vendaId = idDaRota(c);
+      const r = await a.emTenant(s.tenantId, async (tx) => {
+        const { v, endereco, base, totalEsperado } = await montarDaVenda(tx, s, vendaId, 65, kit.config);
+        if (v.loja_id !== kit.loja_id) throw new ErroApi(409, "loja_diferente", "O certificado deste computador é de outra loja.");
+        // continua do maior número já usado neste computador (ou do que a nuvem mandou no kit)
+        const ult = await tx.selectFrom("nota_fiscal").select((e) => e.fn.max("numero").as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", v.loja_id).where("modelo", "=", 65).where("serie", "=", kit.serie).executeTakeFirst();
+        const numero = Math.max(kit.proximo, Number(ult?.n ?? 0) + 1);
+        const dados: DadosNota = { ...base, serie: kit.serie, numero, cNF: sortearCNF(numero), tpEmis: 9, contingencia: { dhCont: base.dhEmi, xJust: "Sem conexao com a internet no momento da venda" } };
+        const nota = gerarConferida(dados, totalEsperado);
+        const cert = lerPfx(Buffer.from(kit.pfx, "base64"), kit.senha);
+        const assinada = assinarXml(nota.xml, "infNFe", cert);
+        const qr = montarQrCode({ uf: endereco.uf, ambiente: dados.ambiente, chave: nota.chave, csc: { id: kit.csc_id, token: kit.csc }, offline: { dhEmi: dados.dhEmi, vNF: nota.calculo.totais.vNF, digestValue: digestDaNota(assinada) } });
+        const xml = inserirSupl(assinada, qr);
+        const id = uuidv7();
+        const ctl = a.controle();
+        await tx
+          .insertInto("nota_fiscal")
+          .values({
+            id, tenant_id: s.tenantId, loja_id: v.loja_id, venda_id: vendaId, pedido_id: null, modelo: 65, serie: kit.serie, numero, chave: nota.chave, ambiente: dados.ambiente, tp_emis: 9, status: "contingencia",
+            cstat: null, motivo: "Emitida sem internet; transmite quando a rede voltar.", protocolo: null, total: v.total, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
+          })
+          .execute();
+        return { id, chave: nota.chave, qrcode: qr.qrCode, numero, serie: kit.serie };
+      });
+      return c.json({ ...r, status: "contingencia", motivo: "Sem internet: nota emitida em contingência. Ela será transmitida sozinha quando a rede voltar." }, 201);
+    });
   }
 
   /** Passos 2 e 3 de toda emissão: transmite fora da transação e grava o resultado. `aoAutorizar` roda na transação do resultado. */

@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { generateKeyPairSync } from "node:crypto";
 import { hostname, platform } from "node:os";
 import { z } from "zod";
-import type { GuardaConfig } from "./config.js";
+import { kitEmMemoria, type GuardaConfig, type GuardaKit } from "./config.js";
 import { Sincronizador } from "./sincronizador.js";
 
 export interface OpcoesServidorLocal {
@@ -21,7 +21,12 @@ export interface OpcoesServidorLocal {
   perifericos?: PerifericosLocais;
   /** Tempo máximo esperando a nuvem no login antes de cair para o verificador local. */
   tempoLoginNuvemMs?: number;
+  /** Onde fica o kit de contingência da NFC-e (cifrado em arquivo no app; memória nos testes). */
+  kit?: GuardaKit;
 }
+
+/** Renova o kit (certificado pode ter sido trocado na nuvem) a cada 12 h. */
+const RENOVA_KIT_MS = 12 * 3_600_000;
 
 const sistema = (): "windows" | "macos" | "linux" => (platform() === "win32" ? "windows" : platform() === "darwin" ? "macos" : "linux");
 
@@ -68,12 +73,15 @@ export interface ServidorLocal {
   app: Hono;
   api: AppCaixai;
   sincronizador: Sincronizador;
+  /** Sobe as NFC-e emitidas sem internet (o app chama de tempos em tempos). */
+  transmitirContingencias: () => Promise<number>;
 }
 
 export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   const a = o.armazem;
   const f = o.fetch ?? fetch;
   const sincronizador = new Sincronizador(a, o.config, o.fetch ? { fetch: o.fetch } : {});
+  const guardaKit = o.kit ?? kitEmMemoria();
 
   const nuvem = async (caminho: string, init: RequestInit & { token?: string; tempoMs?: number } = {}) => {
     const c = o.config.ler();
@@ -168,6 +176,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     terminalLocal: () => o.config.ler()?.terminal_id ?? null,
     imprimir: o.imprimir ?? imprimirPadrao,
     perifericos: o.perifericos ?? perifericosPadrao,
+    contingencia: { kit: () => guardaKit.ler()?.kit ?? null },
   });
   const local = new Hono();
 
@@ -323,6 +332,56 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
     return cfg;
   };
+  // ---------- contingência: o caixa guarda uma cópia do certificado e emite sem internet (tpEmis 9) ----------
+  const kitDaLoja = (lojaId: string) => {
+    const k = guardaKit.ler();
+    return k && k.kit.loja_id === lojaId ? k : null;
+  };
+  /** Busca (ou renova) o kit na nuvem. Falha em silêncio: sem kit o caixa só fica sem a contingência. */
+  const renovarKit = async (cfg: { loja_id: string; token_terminal: string }, forcar = false) => {
+    const k = kitDaLoja(cfg.loja_id);
+    if (k && !forcar && a.agora() - k.recebido_em < RENOVA_KIT_MS) return;
+    try {
+      const r = await nuvem(`/v1/fiscal/contingencia/kit?loja=${cfg.loja_id}`, { method: "POST", token: cfg.token_terminal, tempoMs: 15_000 });
+      if (r.status === 200) guardaKit.gravar({ kit: r.json as never, recebido_em: a.agora() });
+      else if (r.status === 422) guardaKit.gravar(null); // certificado tirado da loja: apaga a cópia
+    } catch {
+      /* sem rede: tenta na próxima */
+    }
+  };
+  /** Sobe as notas emitidas em contingência; a nuvem transmite com o certificado dela e a nota volta autorizada. */
+  let transmitindo: Promise<number> | null = null;
+  const transmitirContingencias = (cfg: { tenant_id: string; token_terminal: string }) =>
+    (transmitindo ??= (async () => {
+      let feitas = 0;
+      try {
+        const pend = await a.emTenant(cfg.tenant_id, (tx) => tx.selectFrom("nota_fiscal").selectAll().where("status", "=", "contingencia").where("apagado_em", "is", null).orderBy("momento").execute());
+        if (!pend.length) return 0;
+        await sincronizador.executar();
+        for (const n of pend) {
+          const r = await nuvem("/v1/fiscal/contingencia/transmitir", {
+            method: "POST",
+            token: cfg.token_terminal,
+            tempoMs: 45_000,
+            body: JSON.stringify({ id: n.id, venda_id: n.venda_id, serie: n.serie, numero: n.numero, chave: n.chave, xml: n.xml, momento: n.momento }),
+          });
+          const linha = (r.json as { linha?: Record<string, unknown> }).linha;
+          if (linha?.id && linha.status !== "contingencia") {
+            await a.emTenant(cfg.tenant_id, async (tx) => {
+              await tx.deleteFrom("nota_fiscal").where("id", "=", String(linha.id)).execute();
+              await tx.insertInto("nota_fiscal").values(linha as never).execute();
+            });
+            feitas++;
+          }
+        }
+      } catch {
+        /* sem rede no meio: o resto vai na próxima */
+      } finally {
+        transmitindo = null;
+      }
+      return feitas;
+    })());
+
   raiz.get("/v1/fiscal/pronto", async (c) => {
     const cfg = await exigirPdv(c.req.header("authorization"));
     try {
@@ -330,9 +389,14 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
         token: cfg.token_terminal,
         tempoMs: 3000,
       });
-      return c.json(r.status === 200 ? r.json : { nfce: false });
+      if (r.status === 200 && r.json.nfce) {
+        await renovarKit(cfg);
+        void transmitirContingencias(cfg);
+      }
+      return c.json(r.status === 200 ? { ...r.json, contingencia: !!kitDaLoja(cfg.loja_id) } : { nfce: false });
     } catch {
-      return c.json({ nfce: false, motivo: "sem_rede" });
+      // sem internet: com o kit, o caixa continua emitindo (em contingência)
+      return c.json(kitDaLoja(cfg.loja_id) ? { nfce: true, contingencia: true, ambiente: kitDaLoja(cfg.loja_id)!.kit.config.ambiente, motivo: "sem_rede" } : { nfce: false, motivo: "sem_rede" });
     }
   });
   raiz.post("/v1/vendas/:id/nfce", async (c) => {
@@ -347,6 +411,10 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
         tempoMs: 45_000,
       });
     } catch {
+      if (kitDaLoja(cfg.loja_id)) {
+        const off = await api.request(`/v1/vendas/${encodeURIComponent(id)}/nfce-contingencia`, { method: "POST", headers: { authorization: c.req.header("authorization") ?? "" } });
+        return new Response(off.body, { status: off.status, headers: { "content-type": "application/json" } });
+      }
       return c.json(
         {
           status: "pendente",
@@ -367,6 +435,11 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     }
     return c.json(resto, r.status as 200);
   });
+  local.post("/contingencia/transmitir", async (c) => {
+    const cfg = o.config.ler();
+    if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
+    return c.json({ transmitidas: await transmitirContingencias(cfg) });
+  });
   raiz.onError((err, c) => {
     if (err instanceof ErroApi) return c.json({ erro: err.codigo, mensagem: err.message }, err.status);
     console.error(err);
@@ -374,5 +447,5 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   });
   raiz.route("/local", local);
   raiz.route("/", api);
-  return { app: raiz, api, sincronizador };
+  return { app: raiz, api, sincronizador, transmitirContingencias: async () => { const cfg = o.config.ler(); return cfg ? transmitirContingencias(cfg) : 0; } };
 }

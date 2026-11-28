@@ -20,6 +20,8 @@ jobs:
             rust: x86_64-apple-darwin
           - os: ubuntu-22.04
             rust: x86_64-unknown-linux-gnu
+            # AppImage (linuxdeploy) falha no runner; o .deb basta para Ubuntu/Mint
+            extra: --bundles deb
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -58,7 +60,7 @@ jobs:
           # APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
         with:
           projectPath: apps/desktop
-          args: --target ${{ matrix.rust }}
+          args: --target ${{ matrix.rust }} ${{ matrix.extra }}
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: "Caixaí ${{ github.ref_name }}"
           releaseDraft: true

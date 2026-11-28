@@ -163,7 +163,8 @@ describe("servidor local do instalado", () => {
     const tk = (await noLocal("POST", "/v1/sessoes", { email: "joana@pao.com", senha: "senha-nova-22" })).json.token;
     expect((await noLocal("GET", "/v1/fiscal/pronto", undefined, tk)).json.nfce).toBe(true);
     online = false;
-    expect((await noLocal("GET", "/v1/fiscal/pronto", undefined, tk)).json).toMatchObject({ nfce: false, motivo: "sem_rede" });
+    // já com a cópia do certificado (recebida no pronto acima), segue emitindo sem internet
+    expect((await noLocal("GET", "/v1/fiscal/pronto", undefined, tk)).json).toMatchObject({ nfce: true, contingencia: true, motivo: "sem_rede" });
     online = true;
     expect((await noLocal("GET", "/v1/fiscal/pronto")).status).toBe(401);
 
@@ -189,14 +190,44 @@ describe("servidor local do instalado", () => {
     const notas = await localArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("nota_fiscal").select(["status", "protocolo"]).execute());
     expect(notas).toEqual([{ status: "autorizada", protocolo: "152260000000555" }]);
 
-    // sem internet a emissão fica para depois, com aviso
-    const v2 = uuidv7();
-    await noLocal("POST", "/v1/vendas", { id: v2, itens: [{ produto_id: prod }], pagamentos: [{ forma: "dinheiro", valor: 350 }] }, tk);
+    // o kit de contingência só vai para computador de caixa ativado, nunca para a sessão de uma pessoa
+    expect((await naNuvem("POST", `/v1/fiscal/contingencia/kit?loja=${dono.lojaId}`, undefined, dono.token)).status).toBe(403);
+    // o caixa já recebeu a cópia do certificado quando perguntou se emite (pronto, online)
+    expect((await noLocal("GET", "/v1/fiscal/pronto", undefined, tk)).json).toMatchObject({ nfce: true, contingencia: true });
+
+    // sem internet: emite em contingência (tpEmis 9) numa série só deste computador, imprime e segue vendendo
     online = false;
-    const off = await noLocal("POST", `/v1/vendas/${v2}/nfce`, undefined, tk);
+    expect((await noLocal("GET", "/v1/fiscal/pronto", undefined, tk)).json).toMatchObject({ nfce: true, contingencia: true, motivo: "sem_rede" });
+    const offs = [];
+    for (const qtd of [1000, 2000]) {
+      const v = uuidv7();
+      expect((await noLocal("POST", "/v1/vendas", { id: v, itens: [{ produto_id: prod, quantidade: qtd }], pagamentos: [{ forma: "dinheiro", valor: (350 * qtd) / 1000 }] }, tk)).status).toBe(201);
+      const off = await noLocal("POST", `/v1/vendas/${v}/nfce`, undefined, tk);
+      expect(off.status, JSON.stringify(off.json)).toBe(201);
+      offs.push({ venda: v, ...off.json });
+    }
+    expect(offs.map((x) => [x.status, x.serie, x.numero])).toEqual([["contingencia", 501, 1], ["contingencia", 501, 2]]);
+    expect(offs[0].chave.slice(34, 35)).toBe("9"); // tpEmis na chave
+    expect(offs[0].qrcode).toMatch(/p=\d{44}\|2\|2\|\d{2}\|10\.50|p=\d{44}\|2\|2\|\d{2}\|3\.50/);
+    const impOff = await noLocal("POST", `/v1/impressao/venda/${offs[0].venda}`, { segunda_via: true }, tk);
+    expect(impOff.json).toMatchObject({ documento: "danfce" });
+    expect(decodificar(impressos.at(-1)!).linhas.join(" ").toUpperCase()).toMatch(/CONTING[EÊ]NCIA/);
+    // a mesma venda não ganha segunda nota
+    expect((await noLocal("POST", `/v1/vendas/${offs[0].venda}/nfce`, undefined, tk)).status).toBe(409);
+
+    // a rede voltou: as notas sobem, a nuvem transmite com o certificado dela e a nota volta autorizada
     online = true;
-    expect(off.status).toBe(202);
-    expect(off.json.status).toBe("pendente");
+    expect(await local.transmitirContingencias()).toBe(2);
+    const locais = await localArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("nota_fiscal").select(["serie", "numero", "status", "tp_emis", "protocolo"]).where("serie", "=", 501).orderBy("numero").execute());
+    expect(locais).toEqual([
+      { serie: 501, numero: 1, status: "autorizada", tp_emis: 9, protocolo: "152260000000555" },
+      { serie: 501, numero: 2, status: "autorizada", tp_emis: 9, protocolo: "152260000000555" },
+    ]);
+    const naNuvemNotas = await nuvemArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("nota_fiscal").select(["status", "tp_emis"]).where("serie", "=", 501).execute());
+    expect(naNuvemNotas).toEqual([{ status: "autorizada", tp_emis: 9 }, { status: "autorizada", tp_emis: 9 }]);
+    expect(await local.transmitirContingencias()).toBe(0);
+    await sincronizar();
+    expect((await localArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("nota_fiscal").select("status").where("serie", "=", 501).execute())).map((x) => x.status)).toEqual(["autorizada", "autorizada"]);
   });
 
   it("comanda do garçom (nuvem) desce para o caixa, fecha lá e a venda sobe", async () => {
