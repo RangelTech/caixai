@@ -124,6 +124,8 @@ export const ESQUEMA = {
       embalagem_qtd: c.inteiroNulo,
       /** Atacado: a partir de atacado_min (milésimos) o preço é preco_atacado. */
       preco_atacado: c.inteiroNulo, atacado_min: c.inteiroNulo,
+      /** Serviço: código de tributação nacional (6) e NBS (9) da NFS-e; vazio = o padrão da loja. */
+      ctribnac: c.textoNulo, cnbs: c.textoNulo,
       busca: c.texto,
     },
     unicos: [["tenant_id", "codigo"]],

@@ -1038,6 +1038,16 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contex
       }),
     );
     const loja = lojaDe(s, e.loja, "notas");
+    // NFS-e da venda: o código do serviço vem do cadastro do serviço vendido (cada serviço pode ter o seu)
+    if (e.venda_id && (!e.ctribnac || !e.cnbs)) {
+      const cods = await a.emTenant(s.tenantId, (tx) =>
+        tx.selectFrom("venda_item").innerJoin("produto", "produto.id", "venda_item.produto_id").select(["produto.ctribnac", "produto.cnbs"]).where("venda_item.tenant_id", "=", s.tenantId).where("venda_item.venda_id", "=", e.venda_id!).where("produto.tipo", "=", "servico").orderBy("venda_item.ordem").execute(),
+      );
+      const distintos = [...new Set(cods.map((x) => x.ctribnac).filter(Boolean))];
+      if (distintos.length > 1 && !e.ctribnac) throw new ErroApi(422, "servicos_codigos_diferentes", "Esta venda tem serviços com códigos de tributação diferentes: emita uma NFS-e para cada um (informe o código).");
+      e.ctribnac ??= distintos[0] ?? undefined;
+      e.cnbs ??= cods.find((x) => x.cnbs)?.cnbs ?? undefined;
+    }
     // regime normal sem alíquota de ISS cadastrada: busca a oficial do município (parâmetros municipais do ADN)
     let aliqAuto: number | null = null;
     {

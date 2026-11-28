@@ -129,6 +129,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     embalagem_qtd: z.number().int().min(2).max(100000).nullable().default(null),
     preco_atacado: centavos.nullable().default(null),
     atacado_min: z.number().int().min(1).nullable().default(null),
+    ctribnac: z.string().regex(/^\d{6}$/, "Código de tributação nacional tem 6 números.").nullable().default(null),
+    cnbs: z.string().regex(/^\d{9}$/, "NBS tem 9 números.").nullable().default(null),
   });
   type EntradaP = z.infer<typeof EntradaProduto>;
 
@@ -266,6 +268,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
           id, tenant_id: s.tenantId, codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0,
           preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
           marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min,
+          ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
           categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
           busca: textoBusca(e.descricao, cod, e.marca, e.referencia), ...a.controle(),
         })
@@ -309,6 +312,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         embalagem_qtd: parcial.embalagem_qtd !== undefined ? parcial.embalagem_qtd : atual.embalagem_qtd,
         preco_atacado: parcial.preco_atacado !== undefined ? parcial.preco_atacado : atual.preco_atacado,
         atacado_min: parcial.atacado_min !== undefined ? parcial.atacado_min : atual.atacado_min,
+        ctribnac: parcial.ctribnac !== undefined ? parcial.ctribnac : atual.ctribnac,
+        cnbs: parcial.cnbs !== undefined ? parcial.cnbs : atual.cnbs,
         modelo_tributario_id: parcial.modelo_tributario_id !== undefined ? parcial.modelo_tributario_id : atual.modelo_tributario_id,
         codigos: parcial.codigos ?? codigosAtuais,
         ativo: parcial.ativo ?? atual.ativo === 1,
@@ -327,6 +332,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
           codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0, preco: e.preco, custo: e.custo,
           controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, categoria_id: e.categoria_id, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
           marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min,
+          ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
           ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod, e.marca, e.referencia),
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })

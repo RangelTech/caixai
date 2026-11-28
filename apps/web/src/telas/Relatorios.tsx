@@ -67,7 +67,8 @@ function Barras({ linhas }: { linhas: { nome: string; total: number; extra?: str
 }
 
 export function Relatorios() {
-  const [aba, setAba] = useState<"vendas" | "abc" | "parado" | "devem" | "comissao">("vendas");
+  const [aba, setAba] = useState<"vendas" | "abc" | "posicao" | "parado" | "devem" | "comissao">("vendas");
+  const [filtroPos, setFiltroPos] = useState<"todos" | "baixo" | "zerado" | "sem_custo">("todos");
   const [periodo, setPeriodo] = useState<Periodo>("30d");
   const [agrupar, setAgrupar] = useState<"dia" | "produto" | "forma" | "operador" | "hora">("dia");
   const [pct, setPct] = useState(3);
@@ -77,6 +78,9 @@ export function Relatorios() {
   const vendas = useQuery({ queryKey: ["rel-vendas", q, agrupar], queryFn: () => api<{ resumo: { total: number; vendas: number; ticket_medio: number; canceladas: number; descontos: number }; linhas: { chave: string; nome: string; quantidade?: number; vendas?: number; total: number }[] }>("GET", `/v1/relatorios/vendas?${q}&agrupar=${agrupar}`), enabled: aba === "vendas" });
   const abc = useQuery({ queryKey: ["rel-abc", q], queryFn: () => api<{ descricao: string; quantidade: number; faturamento: number; margem: number | null; percentual: number; acumulado: number; classe: string }[]>("GET", `/v1/relatorios/abc?${q}`), enabled: aba === "abc" });
   const parado = useQuery({ queryKey: ["rel-parado"], queryFn: () => api<{ dias: number; itens: { descricao: string; saldo: number; valor_custo: number | null; valor_venda: number; ultima_venda: number | null }[] }>("GET", "/v1/relatorios/estoque-parado?dias=60"), enabled: aba === "parado" });
+  type ItemPos = { produto_id: string; codigo: string; descricao: string; categoria: string | null; unidade: string; por_peso: boolean; localizacao: string | null; saldo: number; estoque_minimo: number | null; abaixo_minimo: boolean; custo: number | null; valor_custo: number | null; valor_venda: number };
+  const posicao = useQuery({ queryKey: ["rel-posicao"], queryFn: () => api<{ totais: { produtos: number; valor_custo: number; valor_venda: number; abaixo_minimo: number; zerados: number; sem_custo: number }; itens: ItemPos[] }>("GET", "/v1/relatorios/estoque-posicao"), enabled: aba === "posicao" });
+  const itensPos = (posicao.data?.itens ?? []).filter((l) => (filtroPos === "baixo" ? l.abaixo_minimo : filtroPos === "zerado" ? l.saldo <= 0 : filtroPos === "sem_custo" ? l.custo === null && l.saldo > 0 : true));
   const devem = useQuery({ queryKey: ["rel-devem"], queryFn: () => api<{ nome: string; telefone: string | null; titulos: number; devido: number; mais_antigo: string; dias_atraso: number }[]>("GET", "/v1/relatorios/inadimplencia"), enabled: aba === "devem" });
   const comissao = useQuery({ queryKey: ["rel-comissao", q, pct], queryFn: () => api<{ linhas: { nome: string; vendas: number; total: number; comissao: number }[] }>("GET", `/v1/relatorios/comissao?${q}&percentual_bp=${pct * 100}`), enabled: aba === "comissao" });
   useContextoIa({ tela: "relatorios", titulo: "Relatórios", dados: { aba, periodo, resumo: vendas.data?.resumo ?? null }, sugestoes: ["O que mais vendeu e o que dá mais margem?", "Quanto dinheiro está parado no estoque?", "Quem está me devendo há mais tempo?"] });
@@ -84,6 +88,7 @@ export function Relatorios() {
   const exportar = () => {
     if (aba === "vendas" && vendas.data) baixarCsv(`vendas-${agrupar}.csv`, paraCsv(["Item", "Quantidade/Vendas", "Total (R$)"], vendas.data.linhas.map((l) => [l.nome, l.quantidade !== undefined ? l.quantidade / 1000 : (l.vendas ?? ""), din(l.total)])));
     if (aba === "abc" && abc.data) baixarCsv("curva-abc.csv", paraCsv(["Produto", "Classe", "Quantidade", "Faturamento (R$)", "Margem (R$)", "% do total", "% acumulado"], abc.data.map((l) => [l.descricao, l.classe, l.quantidade / 1000, din(l.faturamento), din(l.margem), l.percentual, l.acumulado])));
+    if (aba === "posicao" && posicao.data) baixarCsv("posicao-estoque.csv", paraCsv(["Código", "Produto", "Categoria", "Onde fica", "Saldo", "Mínimo", "Custo unit. (R$)", "Valor de custo (R$)", "Valor de venda (R$)"], itensPos.map((l) => [l.codigo, l.descricao, l.categoria, l.localizacao, l.saldo / 1000, l.estoque_minimo === null ? "" : l.estoque_minimo / 1000, din(l.custo), din(l.valor_custo), din(l.valor_venda)])));
     if (aba === "parado" && parado.data) baixarCsv("estoque-parado.csv", paraCsv(["Produto", "Saldo", "Valor de custo (R$)", "Valor de venda (R$)"], parado.data.itens.map((l) => [l.descricao, l.saldo / 1000, din(l.valor_custo), din(l.valor_venda)])));
     if (aba === "devem" && devem.data) baixarCsv("quem-deve.csv", paraCsv(["Cliente", "Telefone", "Títulos", "Devido (R$)", "Vencido desde", "Dias de atraso"], devem.data.map((l) => [l.nome, l.telefone, l.titulos, din(l.devido), l.mais_antigo, l.dias_atraso])));
     if (aba === "comissao" && comissao.data) baixarCsv("comissao.csv", paraCsv(["Vendedor", "Vendas", "Vendido (R$)", "Comissão (R$)"], comissao.data.linhas.map((l) => [l.nome, l.vendas, din(l.total), din(l.comissao)])));
@@ -96,6 +101,7 @@ export function Relatorios() {
           [
             ["vendas", "Vendas"],
             ["abc", "Mais vendidos"],
+            ["posicao", "Estoque"],
             ["parado", "Estoque parado"],
             ["devem", "Quem deve"],
             ["comissao", "Comissão"],
@@ -163,6 +169,57 @@ export function Relatorios() {
             </div>
           ))}
           {abc.isSuccess && !abc.data.length && <Vazio>Sem vendas no período.</Vazio>}
+        </div>
+      )}
+
+      {aba === "posicao" && posicao.data && (
+        <div className="flex flex-col gap-3">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4">
+              <div className="text-sm text-zinc-500">Valor em estoque (custo)</div>
+              <div className="text-2xl font-bold tabular-nums">{reais(posicao.data.totais.valor_custo)}</div>
+            </div>
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4">
+              <div className="text-sm text-zinc-500">Se vender tudo (preço de venda)</div>
+              <div className="text-2xl font-bold tabular-nums">{reais(posicao.data.totais.valor_venda)}</div>
+            </div>
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4">
+              <div className="text-sm text-zinc-500">Produtos que controlam estoque</div>
+              <div className="text-2xl font-bold tabular-nums">{posicao.data.totais.produtos}</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ["todos", "Todos"],
+                ["baixo", `Abaixo do mínimo (${posicao.data.totais.abaixo_minimo})`],
+                ["zerado", `Zerados ou negativos (${posicao.data.totais.zerados})`],
+                ["sem_custo", `Sem custo cadastrado (${posicao.data.totais.sem_custo})`],
+              ] as const
+            ).map(([v, n]) => (
+              <button key={v} type="button" onClick={() => setFiltroPos(v)} className={cn("h-10 rounded-full border px-4 text-sm", filtroPos === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
+                {n}
+              </button>
+            ))}
+          </div>
+          {itensPos.map((l) => (
+            <div key={l.produto_id} className={cn("flex items-center justify-between gap-3 rounded-2xl border bg-white px-4 py-3", l.abaixo_minimo || l.saldo <= 0 ? "border-amber-200" : "border-zinc-200")}>
+              <div className="min-w-0">
+                <div className="truncate font-medium">{l.descricao}</div>
+                <div className="truncate text-sm text-zinc-500">
+                  {(l.saldo / 1000).toLocaleString("pt-BR")} {l.unidade.toLowerCase()}
+                  {l.estoque_minimo !== null ? ` · mínimo ${(l.estoque_minimo / 1000).toLocaleString("pt-BR")}` : ""}
+                  {l.categoria ? ` · ${l.categoria}` : ""}
+                  {l.localizacao ? ` · ${l.localizacao}` : ""}
+                </div>
+              </div>
+              <div className="text-right tabular-nums">
+                <div className="font-semibold">{l.valor_custo === null ? "sem custo" : reais(l.valor_custo)}</div>
+                <div className="text-sm text-zinc-500">vende por {reais(l.valor_venda)}</div>
+              </div>
+            </div>
+          ))}
+          {!itensPos.length && <Vazio>Nada nesta lista.</Vazio>}
         </div>
       )}
 

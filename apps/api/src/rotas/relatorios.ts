@@ -167,6 +167,43 @@ export function registrarRelatorios({ a, rota }: Contexto) {
     return c.json({ dias, itens: r });
   });
 
+  /** Posição do estoque: quanto tem de cada produto e quanto vale (custo e venda); abaixo do mínimo e sem custo à mostra. */
+  rota("GET", "/v1/relatorios/estoque-posicao", { tela: "relatorios" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const prods = await tx
+        .selectFrom("produto as p")
+        .leftJoin("categoria as k", "k.id", "p.categoria_id")
+        .select(["p.id", "p.codigo", "p.descricao", "p.custo", "p.preco", "p.estoque_minimo", "p.por_peso", "p.unidade", "p.localizacao", "k.nome as categoria"])
+        .where("p.tenant_id", "=", s.tenantId)
+        .where("p.apagado_em", "is", null)
+        .where("p.ativo", "=", 1)
+        .where("p.controla_estoque", "=", 1)
+        .orderBy("p.descricao")
+        .execute();
+      const sal = await saldos(tx, s.tenantId, loja);
+      return prods.map((p) => {
+        const saldo = sal.get(p.id) ?? 0;
+        const pos = Math.max(saldo, 0);
+        return {
+          produto_id: p.id, codigo: p.codigo, descricao: p.descricao, categoria: p.categoria ?? null, unidade: p.unidade, por_peso: p.por_peso === 1, localizacao: p.localizacao,
+          saldo, estoque_minimo: p.estoque_minimo, abaixo_minimo: p.estoque_minimo !== null && saldo < p.estoque_minimo,
+          custo: p.custo, valor_custo: p.custo === null ? null : Math.round((p.custo * pos) / 1000), valor_venda: Math.round((p.preco * pos) / 1000),
+        };
+      });
+    });
+    const totais = {
+      produtos: r.length,
+      valor_custo: r.reduce((t, x) => t + (x.valor_custo ?? 0), 0),
+      valor_venda: r.reduce((t, x) => t + x.valor_venda, 0),
+      abaixo_minimo: r.filter((x) => x.abaixo_minimo).length,
+      zerados: r.filter((x) => x.saldo <= 0).length,
+      sem_custo: r.filter((x) => x.custo === null && x.saldo > 0).length,
+    };
+    return c.json({ totais, itens: r });
+  });
+
   /** Inadimplência: títulos vencidos e não pagos, por cliente, com o atraso. */
   rota("GET", "/v1/relatorios/inadimplencia", { tela: "relatorios" }, async (c) => {
     const s = c.get("sessao");

@@ -45,13 +45,15 @@ export type Rascunho = {
   embalagem_qtd: string;
   preco_atacado: number | null;
   atacado_min: string;
+  ctribnac: string;
+  cnbs: string;
 };
 
 /** Produto em branco. `base` guarda as escolhas do anterior quando cadastra vários em sequência. */
 export const rascunhoNovo = (base: Partial<Rascunho> = {}): Rascunho => ({
   codigo: "", descricao: "", tipo: "produto", unidade: "UN", por_peso: false, preco: null, custo: null, controla_estoque: true, estoque_minimo: "",
   categoria_id: "", ncm: "", cest: "", modelo_tributario_id: "", codigos: [], ativo: true, setor: "", no_cardapio: true, saldo: null, foto: null, fotoMudou: false,
-  marca: "", referencia: "", localizacao: "", embalagem_qtd: "", preco_atacado: null, atacado_min: "",
+  marca: "", referencia: "", localizacao: "", embalagem_qtd: "", preco_atacado: null, atacado_min: "", ctribnac: "", cnbs: "",
   ...base,
 });
 
@@ -60,14 +62,14 @@ export async function carregarRascunho(id: string): Promise<Rascunho> {
     id: string; codigo: string; descricao: string; tipo: "produto" | "servico"; unidade: string; por_peso: boolean; preco: number; custo: number | null; controla_estoque: boolean;
     estoque_minimo: number | null; categoria_id: string | null; ncm: string | null; cest: string | null; modelo_tributario_id: string | null; codigos: string[]; ativo: boolean;
     setor: string | null; no_cardapio: boolean; saldo: number | null; foto: string | null;
-    marca: string | null; referencia: string | null; localizacao: string | null; embalagem_qtd: number | null; preco_atacado: number | null; atacado_min: number | null;
+    marca: string | null; referencia: string | null; localizacao: string | null; embalagem_qtd: number | null; preco_atacado: number | null; atacado_min: number | null; ctribnac: string | null; cnbs: string | null;
   }>("GET", `/v1/produtos/${id}`);
   return {
     id: p.id, codigo: p.codigo, descricao: p.descricao, tipo: p.tipo, unidade: p.unidade, por_peso: p.por_peso, preco: p.preco, custo: p.custo, controla_estoque: p.controla_estoque,
     estoque_minimo: p.estoque_minimo === null ? "" : qtd(p.estoque_minimo, p.por_peso), categoria_id: p.categoria_id ?? "", ncm: p.ncm ?? "", cest: p.cest ?? "",
     modelo_tributario_id: p.modelo_tributario_id ?? "", codigos: p.codigos, ativo: p.ativo, setor: p.setor ?? "", no_cardapio: p.no_cardapio, saldo: p.saldo, foto: p.foto, fotoMudou: false,
     marca: p.marca ?? "", referencia: p.referencia ?? "", localizacao: p.localizacao ?? "", embalagem_qtd: p.embalagem_qtd ? String(p.embalagem_qtd) : "",
-    preco_atacado: p.preco_atacado, atacado_min: p.atacado_min ? qtd(p.atacado_min, p.por_peso) : "",
+    preco_atacado: p.preco_atacado, atacado_min: p.atacado_min ? qtd(p.atacado_min, p.por_peso) : "", ctribnac: p.ctribnac ?? "", cnbs: p.cnbs ?? "",
   };
 }
 
@@ -167,6 +169,7 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
         setor: r.setor.trim() || null, no_cardapio: r.no_cardapio,
         marca: r.marca.trim() || null, referencia: r.referencia.trim() || null, localizacao: r.localizacao.trim() || null,
         embalagem_qtd: emb && emb >= 2 ? emb : null, preco_atacado: r.preco_atacado, atacado_min: atacadoMin,
+        ctribnac: r.tipo === "servico" && r.ctribnac.length === 6 ? r.ctribnac : null, cnbs: r.tipo === "servico" && r.cnbs.length === 9 ? r.cnbs : null,
       };
       const id = r.id ? (await api("PATCH", `/v1/produtos/${r.id}`, corpo), r.id) : (await api<{ id: string }>("POST", "/v1/produtos", corpo)).id;
       if (r.fotoMudou) await (r.foto ? api("PUT", `/v1/produtos/${id}/foto`, { imagem: r.foto }) : api("DELETE", `/v1/produtos/${id}/foto`));
@@ -431,6 +434,26 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
                     ncm={e.ncm}
                     cclassAtual={(modelos.data ?? []).find((m) => (e.modelo_tributario_id ? m.id === e.modelo_tributario_id : m.padrao))?.perfil?.cclass_trib ?? null}
                     aoUsar={(id) => (void qc.invalidateQueries({ queryKey: ["modelos-tributarios"] }), mudar({ modelo_tributario_id: id }))}
+                  />
+                </div>
+              )}
+              {e.tipo === "servico" && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Campo
+                    rotulo="Código de tributação nacional"
+                    inputMode="numeric"
+                    placeholder="6 números (vazio = padrão da loja)"
+                    explica={{ texto: "O código do serviço na NFS-e nacional (cTribNac, 6 números, ex.: 140101 para manutenção e conserto). Cada serviço pode ter o seu; em branco, a nota usa o código padrão da loja.", pergunta: `Qual código de tributação nacional (cTribNac) da NFS-e para "${e.descricao || "este serviço"}"?` }}
+                    value={e.ctribnac}
+                    onChange={(x) => mudar({ ctribnac: x.target.value.replace(/\D/g, "").slice(0, 6) })}
+                  />
+                  <Campo
+                    rotulo="NBS"
+                    inputMode="numeric"
+                    placeholder="9 números (opcional)"
+                    explica={{ texto: "Nomenclatura Brasileira de Serviços: usada pela reforma (IBS/CBS) no serviço. Em branco, vale a da loja." }}
+                    value={e.cnbs}
+                    onChange={(x) => mudar({ cnbs: x.target.value.replace(/\D/g, "").slice(0, 9) })}
                   />
                 </div>
               )}

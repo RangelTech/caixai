@@ -97,4 +97,13 @@ describe("ficha do produto: foto, cardápio, estoque na lista", () => {
     expect((await req("GET", "/v1/categorias")).json.map((c: { nome: string }) => c.nome)).not.toContain("Bebidas");
     expect((await req("POST", "/v1/categorias", { nome: "Bebidas" })).status).toBe(201);
   });
+
+  it("posição do estoque: valor a custo e a venda, abaixo do mínimo e sem custo", async () => {
+    const r = (await req("GET", "/v1/relatorios/estoque-posicao")).json;
+    const refri = r.itens.find((x: { descricao: string }) => x.descricao === "Refri lata");
+    expect(refri).toMatchObject({ saldo: 5000, abaixo_minimo: true, valor_venda: 3000, custo: 300, valor_custo: 1500 });
+    expect(r.totais.abaixo_minimo).toBeGreaterThanOrEqual(1);
+    expect(r.totais.valor_custo).toBeGreaterThanOrEqual(1500);
+    expect(r.totais.valor_venda).toBeGreaterThanOrEqual(3000);
+  });
 });

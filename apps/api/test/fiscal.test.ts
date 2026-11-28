@@ -439,6 +439,19 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("POST", "/v1/nfse", { venda_id: soProduto })).json.erro).toBe("venda_sem_servico");
     });
 
+    it("serviço com código próprio: a NFS-e da venda usa o cTribNac do cadastro do serviço; códigos diferentes pedem notas separadas", async () => {
+      const conserto = await req("POST", "/v1/produtos", { descricao: "Conserto de celular", preco: 12000, tipo: "servico", ctribnac: "140101" });
+      expect(conserto.status, JSON.stringify(conserto.json)).toBe(201);
+      expect((await req("GET", `/v1/produtos/${conserto.json.id}`)).json).toMatchObject({ ctribnac: "140101" });
+      const v = await vender([{ produto_id: conserto.json.id }], 12000);
+      const r = await req("POST", "/v1/nfse", { venda_id: v });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      expect(dpsEnviadas.at(-1)!).toContain("<cTribNac>140101</cTribNac>");
+      const outro = await req("POST", "/v1/produtos", { descricao: "Pelicula aplicada", preco: 3000, tipo: "servico", ctribnac: "140102" });
+      const v2 = await vender([{ produto_id: conserto.json.id }, { produto_id: outro.json.id }], 15000);
+      expect((await req("POST", "/v1/nfse", { venda_id: v2 })).json.erro).toBe("servicos_codigos_diferentes");
+    });
+
     it("NFS-e recebidas: lê a distribuição do ADN do último NSU em diante e marca o cancelamento", async () => {
       const r = await req("POST", "/v1/nfse/recebidas/sincronizar", {});
       expect(r.json, JSON.stringify(r.json)).toEqual({ novos: 2, ultimo_nsu: 2 });
