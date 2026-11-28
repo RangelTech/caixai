@@ -1,4 +1,5 @@
 import { exigirTela, hojeEm, normalizarCodigo, textoBusca, uuidv7 } from "@caixai/core";
+import { travarSequencia } from "../servicos/trava.js";
 import type { Tx } from "@caixai/db";
 import { ErroEntrada, custoUnitario, gerarDanfePdf, lerNotaCompra, type NotaCompra } from "@caixai/fiscal";
 import { z } from "zod";
@@ -356,6 +357,7 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
       if (!forn) throw naoEncontrado("Fornecedor");
       const prods = await tx.selectFrom("produto").select(["id", "descricao", "unidade"]).where("tenant_id", "=", s.tenantId).where("id", "in", e.itens.map((i) => i.produto_id)).where("apagado_em", "is", null).execute();
       if (prods.length !== new Set(e.itens.map((i) => i.produto_id)).size) throw new ErroApi(422, "produto_inexistente", "Algum produto não foi encontrado.");
+      await travarSequencia(tx, "pedido_compra", s.tenantId, loja);
       const numero = Number((await tx.selectFrom("pedido_compra").select((eb) => eb.fn.max("numero").as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst())?.n ?? 0) + 1;
       const total = e.itens.reduce((t, i) => t + Math.round((i.quantidade * i.custo_unitario) / 1000), 0);
       await tx.insertInto("pedido_compra").values({ id, tenant_id: s.tenantId, loja_id: loja, numero, fornecedor_id: e.fornecedor_id, status: "aberto", previsto_para: e.previsto_para ?? null, observacao: e.observacao ?? null, total, entrada_id: null, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() }).execute();

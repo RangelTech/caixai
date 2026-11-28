@@ -56,6 +56,7 @@ import { auditar } from "../servicos/empresa.js";
 import { filtroBusca, palavrasDe } from "../servicos/busca.js";
 import { buscarNcm, ncmPorCodigo, vigenciaNcm } from "../servicos/ncm.js";
 import { cestsDoNcm } from "../servicos/cest.js";
+import { travarSequencia } from "../servicos/trava.js";
 import { buscarCclass, cclassExiste, fonteReforma, sugestaoReforma } from "../servicos/reforma.js";
 
 
@@ -545,7 +546,10 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contex
         numero = anterior.numero;
         notaId = anterior.id;
       } else {
-        numero = nfce ? cf!.proximo_nfce : cf!.proximo_nfe;
+        // trava a série e relê o contador: duas vendas emitindo juntas não pegam o mesmo número
+        await travarSequencia(tx, "nota", s.tenantId, cf!.id, nfce ? 65 : 55);
+        const fresco = await tx.selectFrom("config_fiscal").select(["proximo_nfce", "proximo_nfe"]).where("id", "=", cf!.id).executeTakeFirstOrThrow();
+        numero = nfce ? fresco.proximo_nfce : fresco.proximo_nfe;
         notaId = uuidv7();
         const ctl = a.controle();
         await tx.updateTable("config_fiscal").set({ ...(nfce ? { proximo_nfce: numero + 1 } : { proximo_nfe: numero + 1 }), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", cf!.id).execute();

@@ -1,4 +1,5 @@
 import { filtroBusca, palavrasDe } from "../servicos/busca.js";
+import { travarSequencia } from "../servicos/trava.js";
 /**
  * Ordens de serviço (spec 67 §3): abertura (cliente, equipamento, defeito, fotos), orçamento com serviços e peças, aprovação do
  * cliente por link, execução, entrega com assinatura e faturamento (vira venda: serviço sai em NFS-e, peça em NFC-e/NF-e).
@@ -115,6 +116,7 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
         fone = fone ?? cli.telefone;
       }
       if (nome.trim().length < 2) throw new ErroApi(422, "sem_cliente", "Informe o cliente.");
+      await travarSequencia(tx, "ordem_servico", s.tenantId, loja);
       const ultimo = await tx.selectFrom("ordem_servico").select((eb) => eb.fn.max("numero").as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
       const id = uuidv7();
       const token = randomBytes(18).toString("base64url");

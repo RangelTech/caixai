@@ -1,4 +1,5 @@
 import { filtroBusca, palavrasDe } from "../servicos/busca.js";
+import { travarSequencia } from "../servicos/trava.js";
 import {
   FORMAS,
   ErroVenda,
@@ -64,6 +65,7 @@ async function precificar(tx: Tx, tenantId: string, itens: (z.infer<typeof Itens
 }
 
 async function proximoNumero(tx: Tx, tabela: "orcamento" | "pedido", tenantId: string, loja: string): Promise<number> {
+  await travarSequencia(tx, tabela, tenantId, loja);
   const r = await (tx as unknown as { selectFrom: (t: string) => any }).selectFrom(tabela).select(sql<string>`coalesce(max(numero), 0)`.as("n")).where("tenant_id", "=", tenantId).where("loja_id", "=", loja).executeTakeFirst();
   return Number(r?.n ?? 0) + 1;
 }
@@ -313,6 +315,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
 
   /** Produto de serviço da taxa de entrega (criado na primeira entrega cobrada). */
   async function produtoTaxaEntrega(tx: Tx, tenantId: string) {
+    await travarSequencia(tx, "produto-taxa", tenantId);
     const ja = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "controla_estoque"]).where("tenant_id", "=", tenantId).where("codigo", "=", "TAXA-ENTREGA").where("apagado_em", "is", null).executeTakeFirst();
     if (ja) return ja;
     const id = uuidv7();

@@ -1,4 +1,5 @@
 import { ErroVenda, calcularVenda, conferirCrediario, conferirPagamentos, parcelasCrediario, uuidv7, type Forma, type ItemEntrada, type Totais, parcelasPorPrazos } from "@caixai/core";
+import { travarSequencia } from "./trava.js";
 import type { Armazem, Tx } from "@caixai/db";
 import { sql } from "kysely";
 import { ErroApi } from "../erros.js";
@@ -107,6 +108,7 @@ export async function gravarVenda(a: Armazem, tx: Tx, n: NovaVenda) {
     if (!cli) throw new ErroApi(422, "cliente_inexistente", "Cliente não encontrado.");
   }
 
+  await travarSequencia(tx, "venda", n.tenantId, n.loja, n.terminal);
   let qNumero = tx.selectFrom("venda").select(sql<string>`coalesce(max(numero), 0)`.as("n")).where("tenant_id", "=", n.tenantId).where("loja_id", "=", n.loja);
   qNumero = n.terminal ? qNumero.where("terminal_id", "=", n.terminal) : qNumero.where("terminal_id", "is", null);
   const numero = Number((await qNumero.executeTakeFirst())?.n ?? 0) + 1;

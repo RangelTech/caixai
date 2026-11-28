@@ -4,6 +4,7 @@
  */
 import { FORMAS, exigirTela, uuidv7, type Forma, type ItemEntrada } from "@caixai/core";
 import type { Tx } from "@caixai/db";
+import { travarSequencia } from "../servicos/trava.js";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
@@ -97,6 +98,7 @@ async function lancar(
   if (!comandaId && o.mesaId) comandaId = (await tx.selectFrom("comanda").select("id").where("tenant_id", "=", o.tenantId).where("mesa_id", "=", o.mesaId).where("status", "in", ["aberta", "conta"]).where("apagado_em", "is", null).executeTakeFirst())?.id ?? null;
   const ctl: Ctl = a.controle();
   if (!comandaId) {
+    await travarSequencia(tx, "comanda", o.tenantId, o.loja);
     const ultimo = await tx.selectFrom("comanda").select((eb) => eb.fn.max("numero").as("n")).where("tenant_id", "=", o.tenantId).where("loja_id", "=", o.loja).executeTakeFirst();
     comandaId = uuidv7();
     await tx
@@ -420,6 +422,7 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
       if (itens.length !== new Set(e.itens).size || itens.some((i) => i.status === "cancelado")) throw new ErroApi(422, "itens_invalidos", "Algum item não é desta conta ou foi cancelado.");
       let alvo = (await tx.selectFrom("comanda").select("id").where("tenant_id", "=", s.tenantId).where("mesa_id", "=", e.mesa_id).where("status", "in", ["aberta", "conta"]).executeTakeFirst())?.id;
       if (!alvo) {
+        await travarSequencia(tx, "comanda", s.tenantId, cm.loja_id);
         const ultimo = await tx.selectFrom("comanda").select((eb) => eb.fn.max("numero").as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", cm.loja_id).executeTakeFirst();
         alvo = uuidv7();
         await tx
@@ -454,6 +457,7 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
     });
     if (e.taxa_servico && d.taxa_servico > 0) {
       // taxa de serviço como item de serviço (sem estoque, fora do ICMS); o produto é criado na primeira vez
+      await travarSequencia(tx, "produto-taxa", s.tenantId);
       let taxa = await tx.selectFrom("produto").select(["id", "codigo"]).where("tenant_id", "=", s.tenantId).where("codigo", "=", CODIGO_TAXA).where("apagado_em", "is", null).executeTakeFirst();
       if (!taxa) {
         taxa = { id: uuidv7(), codigo: CODIGO_TAXA };
