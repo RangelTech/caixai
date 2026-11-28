@@ -21,6 +21,7 @@ import { registrarBalanca } from "./rotas/balanca.js";
 import { registrarCanais, type OpcoesCanais } from "./rotas/canais.js";
 import { registrarDelivery } from "./rotas/delivery.js";
 import { registrarInicio } from "./rotas/inicio.js";
+import { registrarAssinaturas } from "./rotas/assinaturas.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
@@ -58,6 +59,8 @@ export interface OpcoesApp {
   fiscal?: OpcoesFiscal;
   /** Modelo de IA (Hermes dos produtos na nuvem). Sem ele, /v1/ia/perguntar responde 503. */
   ia?: ModeloIa;
+  /** Segredo do webhook da Cakto (assinatura do Caixaí). */
+  caktoSegredo?: string;
   /** Mercado Pago com a conta do cliente (sem isto: modo simulado). */
   pagamentos?: OpcoesPagamentos;
   /** WhatsApp/Instagram pelo gateway de canais da casa (sem isto: só o teste do atendimento). */
@@ -196,6 +199,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     if (!o.permiteCadastro) throw new ErroApi(403, "cadastro_fechado", "Cadastre a empresa pelo site e entre com a sua conta.");
     const e = await corpo(c, EntradaCadastro);
     const r = await criarEmpresa(a, e);
+    // quem já assinou na Cakto com este e-mail entra com o plano ativo
+    await assinaturas.aplicar(e.email.trim().toLowerCase());
     const token = await abrirSessao(r.tenantId, r.usuarioId, null);
     return c.json({ ...r, token }, 201);
   });
@@ -594,6 +599,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   // ---------------- módulos ----------------
   const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null };
+  const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null);
   registrarCadastros(ctx);
   registrarEstoque(ctx);
   registrarEntradas(ctx);

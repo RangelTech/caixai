@@ -1,0 +1,46 @@
+import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { criarApp, type AppCaixai } from "../src/index.js";
+
+const NEGOCIO = "c536ddb0-bd44-4acf-8d56-75303dc1a2c2";
+
+describe("assinatura pela Cakto", () => {
+  let a: Armazem;
+  let app: AppCaixai;
+  const aviso = (event: string, email: string, produto = NEGOCIO, secret = "seg-cakto", oferta = "Caixaí Negócio - Mensal") =>
+    app.request("/v1/webhooks/cakto", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret, event, data: { id: "ped-1", product: { id: produto }, offer: { name: oferta }, customer: { email, name: "Ana" } } }) });
+  const plano = async (email: string, senha = "senha-forte-1") => {
+    const tk = (await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, senha }) })).json()).token;
+    return (await (await app.request("/v1/eu", { headers: { authorization: `Bearer ${tk}` } })).json()).empresa.plano as string;
+  };
+  beforeAll(async () => {
+    a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem" });
+    app = criarApp(a, { permiteCadastro: true, caktoSegredo: "seg-cakto" });
+  });
+  afterAll(async () => a.fechar());
+
+  it("segredo errado é recusado", async () => {
+    expect((await aviso("purchase_approved", "x@y.com", NEGOCIO, "errado")).status).toBe(401);
+  });
+
+  it("comprou antes de criar a empresa: o plano vale quando a empresa é criada com o mesmo e-mail", async () => {
+    expect((await (await aviso("purchase_approved", "Ana@Loja.com")).json()).aplicados).toBe(1);
+    await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Loja da Ana", nome: "Ana", email: "ana@loja.com", senha: "senha-forte-1" }) });
+    expect(await plano("ana@loja.com")).toBe("negocio");
+  });
+
+  it("empresa já existe: compra ativa na hora; reembolso volta para teste", async () => {
+    await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Bar do Beto", nome: "Beto", email: "beto@bar.com", senha: "senha-forte-1" }) });
+    expect(await plano("beto@bar.com")).toBe("teste");
+    await aviso("purchase_approved", "beto@bar.com", "d834a0e7-6fe9-4956-97c6-1202739a07e7", "seg-cakto", "Caixaí Empresa - Anual");
+    expect(await plano("beto@bar.com")).toBe("empresa");
+    const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", "beto@bar.com").executeTakeFirstOrThrow());
+    expect(ass).toMatchObject({ plano: "empresa", periodo: "anual", status: "ativa" });
+    await aviso("refund", "beto@bar.com", "d834a0e7-6fe9-4956-97c6-1202739a07e7");
+    expect(await plano("beto@bar.com")).toBe("teste");
+  });
+
+  it("produto que não é do Caixaí é ignorado", async () => {
+    expect((await (await aviso("purchase_approved", "z@z.com", "outro-produto")).json()).aplicados).toBe(0);
+  });
+});

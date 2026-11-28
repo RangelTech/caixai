@@ -634,6 +634,16 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, loja_id: c.uuid, mesa_id: c.uuid, criado_em: c.momento },
     unicos: [["token"]],
   },
+  assinatura: {
+    // sem RLS: assinatura do Caixaí comprada na Cakto, por e-mail do dono (vale quando a empresa existir)
+    porTenant: false,
+    controle: false,
+    colunas: {
+      id: c.uuid, email: c.texto, nome: c.textoNulo, telefone: c.textoNulo, plano: c.texto, periodo: c.texto, status: c.texto, pedido: c.textoNulo,
+      evento: c.textoNulo, tenant_id: c.uuidNulo, criado_em: c.momento, atualizado_em: c.momento,
+    },
+    indices: [["email"]],
+  },
   login_indice: {
     // sem RLS: o login precisa achar a empresa pelo e-mail antes de saber o tenant
     porTenant: false,
