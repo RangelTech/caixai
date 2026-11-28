@@ -49,7 +49,7 @@ function EscolherAdicionais({ produto, aoConfirmar, aoFechar }: { produto: Produ
   const escolherNoGrupo = (g: string, id: string) => setSel([...sel.filter((x) => todos.find((a) => a.id === x)?.grupo !== g), id]);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-900/40 sm:items-center" onClick={aoFechar}>
-      <div role="dialog" aria-label={`Adicionais de ${produto.descricao}`} className="w-full max-w-lg rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-label={`Adicionais de ${produto.descricao}`} className="max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="text-xl font-semibold">{produto.descricao}</div>
         <div className="mb-4 text-sm text-zinc-500">{grupos.length ? "Escolha as opções do seu pedido." : "Quer acrescentar alguma coisa?"}</div>
         <div className="flex max-h-[55dvh] flex-col gap-2 overflow-y-auto">

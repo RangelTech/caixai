@@ -24,7 +24,7 @@ export function Modal({ titulo, aoFechar, children, largura = "md" }: { titulo: 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
       <div className="absolute inset-0 bg-zinc-900/30 backdrop-blur-[2px]" onClick={aoFechar} aria-hidden />
-      <section role="dialog" aria-modal="true" aria-label={titulo} className={cn("entrar relative w-full rounded-3xl bg-white p-8 shadow-2xl", largura === "lg" ? "max-w-2xl" : "max-w-md")}>
+      <section role="dialog" aria-modal="true" aria-label={titulo} className={cn("entrar relative max-h-[calc(100dvh-3rem)] w-full overflow-y-auto overscroll-contain rounded-3xl bg-white p-8 shadow-2xl", largura === "lg" ? "max-w-2xl" : "max-w-md")}>
         <h2 className="mb-6 text-xl font-semibold">{titulo}</h2>
         {children}
       </section>
