@@ -31,13 +31,15 @@ async function conferir(tx: Tx, tenantId: string, fornecedorId: string | null, n
     : [];
   const porProduto = eans.length ? await tx.selectFrom("produto").select(["codigo", "id"]).where("tenant_id", "=", tenantId).where("codigo", "in", eans).where("apagado_em", "is", null).execute() : [];
   const ids = new Set<string>([...lembrados.map((l) => l.produto_id), ...porCodigo.map((p) => p.produto_id), ...porProduto.map((p) => p.id)]);
-  const prods = ids.size ? await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "custo", "preco"]).where("tenant_id", "=", tenantId).where("id", "in", [...ids]).where("apagado_em", "is", null).execute() : [];
+  const prods = ids.size ? await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "custo", "preco", "embalagem_qtd"]).where("tenant_id", "=", tenantId).where("id", "in", [...ids]).where("apagado_em", "is", null).execute() : [];
   return n.itens.map((i) => {
     const lem = lembrados.find((l) => l.codigo === i.codigo);
     const idEan = i.ean ? (porCodigo.find((p) => p.codigo === i.ean)?.produto_id ?? porProduto.find((p) => p.codigo === i.ean)?.id) : undefined;
     const produtoId = lem?.produto_id ?? idEan ?? null;
     const produto = prods.find((p) => p.id === produtoId) ?? null;
-    return { ...i, produto, fator: lem?.fator ?? 1000, como: produto ? (lem ? "lembrado" : "codigo_barras") : null };
+    // fornecedor vende em caixa/fardo e o produto diz "caixa com N": já sugere N (senão 1 para 1)
+    const emCaixa = /^(CX|CXA|FD|FARDO|PCT|PC|PAC|DZ|DUZ|BD|EMB)/i.test(i.unidade) && (produto?.embalagem_qtd ?? 0) >= 2;
+    return { ...i, produto, fator: lem?.fator ?? (emCaixa ? produto!.embalagem_qtd! * 1000 : 1000), como: produto ? (lem ? "lembrado" : "codigo_barras") : null };
   });
 }
 
@@ -217,5 +219,69 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
       return { entradas, contas };
     });
     return c.json({ ok: true, itens_lancados: r.entradas, contas_a_pagar: r.contas.length });
+  });
+
+  /**
+   * Entrada de nota sem XML (nota de papel, fornecedor pequeno): fornecedor, número, itens com custo e as parcelas.
+   * Mesmo efeito da do XML: estoque, custo do produto, contas a pagar e o registro da nota para o fiscal.
+   */
+  rota("POST", "/v1/entradas/manual", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(
+      c,
+      z.object({
+        loja: z.uuid().optional(),
+        fornecedor_id: z.uuid(),
+        numero: z.number().int().min(1).max(999_999_999),
+        serie: z.number().int().min(0).max(999).default(1),
+        emissao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        /** chave de 44 números, se a nota tiver (sem XML em mãos) */
+        chave: z.string().regex(/^\d{44}$/).optional(),
+        itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1), custo_unitario: z.number().int().min(0) })).min(1).max(300),
+        /** outros valores da nota (frete, IPI, ST) que entram no total a pagar */
+        acrescimos: z.number().int().min(0).default(0),
+        parcelas: z.array(z.object({ vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), valor: z.number().int().min(1) })).max(24).default([]),
+      }),
+    );
+    const loja = lojaDe(s, e.loja);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const forn = await tx.selectFrom("fornecedor").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.fornecedor_id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!forn) throw naoEncontrado("Fornecedor");
+      const prods = await tx.selectFrom("produto").select(["id", "controla_estoque"]).where("tenant_id", "=", s.tenantId).where("id", "in", e.itens.map((i) => i.produto_id)).where("apagado_em", "is", null).execute();
+      if (prods.length !== new Set(e.itens.map((i) => i.produto_id)).size) throw new ErroApi(422, "produto_inexistente", "Algum produto não foi encontrado.");
+      const total = e.itens.reduce((t, i) => t + Math.round((i.quantidade * i.custo_unitario) / 1000), 0) + e.acrescimos;
+      if (e.parcelas.length && e.parcelas.reduce((t, p) => t + p.valor, 0) !== total) throw new ErroApi(422, "parcelas_diferentes", "A soma das parcelas precisa dar o total da nota.");
+      const chave = e.chave ?? `MANUAL-${forn.id.slice(-8)}-${e.serie}-${e.numero}`;
+      const dup = await tx.selectFrom("entrada_nota").select("id").where("tenant_id", "=", s.tenantId).where("chave", "=", chave).where("apagado_em", "is", null).executeTakeFirst();
+      if (dup) throw new ErroApi(409, "ja_lancada", "Essa nota desse fornecedor já foi lançada.");
+      const id = uuidv7();
+      await tx
+        .insertInto("entrada_nota")
+        .values({ id, tenant_id: s.tenantId, loja_id: loja, fornecedor_id: forn.id, chave, numero: e.numero, serie: e.serie, emissao: e.emissao, total, status: "lancada", xml: "", usuario_id: s.usuarioId, momento: a.agora(), lancada_em: a.agora(), ...a.controle() })
+        .execute();
+      const ctl = a.controle();
+      for (const it of e.itens) {
+        const p = prods.find((x) => x.id === it.produto_id)!;
+        if (p.controla_estoque === 1)
+          await tx
+            .insertInto("estoque_mov")
+            .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, produto_id: it.produto_id, tipo: "entrada", quantidade: it.quantidade, custo_unitario: it.custo_unitario, origem_tipo: "entrada_nota", origem_id: id, motivo: `Nota ${e.numero} ${forn.nome}`, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() })
+            .execute();
+        await tx.updateTable("produto").set({ custo: it.custo_unitario, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", it.produto_id).execute();
+      }
+      const grupo = uuidv7();
+      for (const [n, d] of e.parcelas.entries()) {
+        await tx
+          .insertInto("titulo_pagar")
+          .values({
+            id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, fornecedor_id: forn.id, categoria_id: null, descricao: `Compra nota ${e.numero} · ${forn.nome}`, documento: `NF ${e.numero}${e.parcelas.length > 1 ? `/${n + 1}` : ""}`,
+            vencimento: d.vencimento, valor: d.valor, status: "aberto", grupo_id: e.parcelas.length > 1 ? grupo : null, parcela: n + 1, parcelas: e.parcelas.length, origem_tipo: "entrada_nota", origem_id: id, momento: a.agora(), ...a.controle(),
+          })
+          .execute();
+      }
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "estoque", acao: "entrada_manual", entidade: "entrada_nota", entidadeId: id, depois: { numero: e.numero, itens: e.itens.length, total } });
+      return { id, total, contas: e.parcelas.length };
+    });
+    return c.json({ ok: true, ...r, itens_lancados: e.itens.length, contas_a_pagar: r.contas }, 201);
   });
 }
