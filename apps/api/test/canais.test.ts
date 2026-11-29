@@ -25,9 +25,9 @@ function gatewayFalso() {
     const qr = { step_id: "s1", kind: "qr", qr: { data: "2@QRDOWHATSAPP", expires_at: "2026-11-27T15:01:00Z", refresh_after_s: 20 } };
     if (u.pathname === "/internal/channels/connections" && init?.method === "POST") {
       expect(corpo).toMatchObject({ provider: "whatsapp", consent: { accepted: true }, login_flow: "qr" });
-      return resp(201, { connection: cx(), step: qr });
+      return resp(201, { ...cx(), step: qr });
     }
-    if (u.pathname === "/internal/channels/connections/cx-1" && (init?.method ?? "GET") === "GET") return resp(200, { connection: cx(), step: estado.state === "connected" ? null : qr });
+    if (u.pathname === "/internal/channels/connections/cx-1" && (init?.method ?? "GET") === "GET") return resp(200, { ...cx(), step: estado.state === "connected" ? null : qr });
     if (u.pathname === "/internal/channels/connections/cx-1/delivery") return (estado.entrega = corpo), resp(200, {});
     if (u.pathname === "/internal/channels/connections/cx-1/send") return estado.enviados.push(corpo), resp(200, { outbox_id: "o1", status: "sent", external_id: `out-${estado.enviados.length}` });
     if (u.pathname === "/internal/channels/connections/cx-1/conversations") {

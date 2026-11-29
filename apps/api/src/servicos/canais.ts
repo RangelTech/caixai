@@ -66,19 +66,23 @@ export function clienteGateway(o: OpcoesGateway) {
     if (r.status >= 400) throw new ErroGateway(r.status, String(j.error ?? j.error_code ?? j.detail ?? "erro"));
     return j as T;
   }
+  type Visao = { connection: ConexaoGateway; step: PassoGateway | null };
+  /** O gateway devolve a conexão achatada ({ id, state, ..., step }); aceita também o formato embrulhado. */
+  const visao = (j: Record<string, unknown>): Visao =>
+    j.connection ? { connection: j.connection as ConexaoGateway, step: (j.step as PassoGateway | null) ?? null } : { connection: j as unknown as ConexaoGateway, step: (j.step as PassoGateway | null) ?? null };
   return {
     conectar: (accountId: number, provider: string, actor: string) =>
-      chamar<{ connection: ConexaoGateway; step: PassoGateway | null }>("POST", "/connections", {
+      chamar<Record<string, unknown>>("POST", "/connections", {
         account_id: accountId,
         provider,
         actor_id: actor,
         consent: { accepted: true, version: "caixai-1" },
         ...(provider === "whatsapp" ? { login_flow: "qr" } : {}),
-      }),
+      }).then(visao),
     // o gateway confere a conta em toda chamada (GET por query, o resto no corpo)
-    ver: (accountId: number, id: string) => chamar<{ connection: ConexaoGateway; step: PassoGateway | null }>("GET", `/connections/${encodeURIComponent(id)}?account_id=${accountId}`),
+    ver: (accountId: number, id: string) => chamar<Record<string, unknown>>("GET", `/connections/${encodeURIComponent(id)}?account_id=${accountId}`).then(visao),
     passo: (accountId: number, id: string, p: { step_id: string; kind: string; data: Record<string, string> }) =>
-      chamar<{ connection: ConexaoGateway; step: PassoGateway | null }>("POST", `/connections/${encodeURIComponent(id)}/step`, { ...p, account_id: accountId }),
+      chamar<Record<string, unknown>>("POST", `/connections/${encodeURIComponent(id)}/step`, { ...p, account_id: accountId }).then(visao),
     entrega: (accountId: number, id: string, webhookUrl: string, segredo: string, ref: string) =>
       chamar<unknown>("PUT", `/connections/${encodeURIComponent(id)}/delivery`, { account_id: accountId, webhook_url: webhookUrl, webhook_secret: segredo, inbox_ref: ref }),
     desconectar: (accountId: number, id: string) => chamar<unknown>("POST", `/connections/${encodeURIComponent(id)}/disconnect`, { account_id: accountId }),
