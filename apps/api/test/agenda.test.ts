@@ -88,6 +88,8 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       const daAna = (await req("GET", `/v1/agenda?de=${SEG}&ate=${SEG}`, undefined, tk.ana)).json;
       expect(daAna.profissionais.map((p: { nome: string }) => p.nome)).toEqual(["Dra. Ana"]);
       expect(daAna.agendamentos.every((g: { profissional_id: string }) => g.profissional_id === drAna)).toBe(true);
+      // hora já formatada em Brasília (a IA lê daqui)
+      expect(daAna.agendamentos.find((g: { cliente_nome: string }) => g.cliente_nome === "João Lima")).toMatchObject({ dia: SEG, hora_inicio: "09:00", hora_fim: "09:30", profissional: "Dra. Ana" });
       expect((await req("POST", "/v1/agenda", { profissional_id: drBeto, servico_id: consulta, dia: SEG, hora: "15:00", cliente_nome: "X" }, tk.ana)).status).toBe(404);
       expect((await req("PUT", "/v1/agenda/config", { rotulo: "Médico" }, tk.ana)).status).toBe(403);
       const tudo = (await req("GET", `/v1/agenda?de=${SEG}&ate=${SEG}`, undefined, tk.recepcao)).json;

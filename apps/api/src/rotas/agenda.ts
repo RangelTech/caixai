@@ -259,7 +259,9 @@ export function registrarAgenda({ a, rota, corpo, idDaRota, whatsapp }: Contexto
       const ags = ids.length
         ? await tx.selectFrom("agendamento as g").leftJoin("produto as p", "p.id", "g.servico_id").select(["g.id", "g.profissional_id", "g.tipo", "g.status", "g.inicio", "g.fim", "g.cliente_id", "g.cliente_nome", "g.telefone", "g.titulo", "g.local_tipo", "g.endereco", "g.via", "g.observacao", "g.os_id", "g.servico_id", "p.preco as servico_preco"]).where("g.tenant_id", "=", s.tenantId).where("g.profissional_id", "in", ids).where("g.apagado_em", "is", null).where("g.inicio", ">=", inicioDoDiaBr(de)).where("g.inicio", "<", inicioDoDiaBr(ate) + 86_400_000).orderBy("g.inicio").execute()
         : [];
-      return { profissionais: profs.map(visaoProf), agendamentos: ags, config: await configDe(tx, s.tenantId, loja) };
+      // dia e hora já em Brasília: a IA não converte timestamp (errava o fuso)
+      const nomes = new Map(profs.map((p) => [p.id, p.nome]));
+      return { profissionais: profs.map(visaoProf), agendamentos: ags.map((g) => ({ ...g, dia: diaBrDe(g.inicio), hora_inicio: horaBrDe(g.inicio), hora_fim: horaBrDe(g.fim), profissional: nomes.get(g.profissional_id) ?? "" })), config: await configDe(tx, s.tenantId, loja) };
     });
     return c.json(r);
   });
