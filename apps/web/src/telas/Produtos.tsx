@@ -1,12 +1,13 @@
 import { normalizarCodigo } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Barcode, ImageIcon, Plus, Tags, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Barcode, Grid3x3, ImageIcon, Plus, Tags, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Selo, Titulo, cn } from "../ui/base";
 import { PainelLateral } from "../ui/painel";
 import { CaixaBusca, Linha, Vazio } from "../ui/busca";
 import { qtd, reais, useAtrasado } from "../ui/numeros";
+import { CadastroGrade } from "./Grade";
 import { carregarRascunho, FichaProduto, rascunhoNovo, textoMargem, type Categoria, type Rascunho } from "./FichaProduto";
 
 export { margemDoPreco, precoPelaMargem, textoMargem } from "./FichaProduto";
@@ -46,6 +47,7 @@ export function Produtos() {
   const [ficha, setFicha] = useState<Rascunho | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [gerirCategorias, setGerirCategorias] = useState(false);
+  const [grade, setGrade] = useState(false);
 
   const abrir = async (id: string) => setFicha(await carregarRascunho(id));
 
@@ -75,6 +77,9 @@ export function Produtos() {
           <div className="flex gap-2">
             <Botao variante="secundario" onClick={() => setGerirCategorias(true)}>
               <Tags className="size-4" aria-hidden /> Categorias
+            </Botao>
+            <Botao variante="secundario" onClick={() => (setAviso(null), setGrade(true))}>
+              <Grid3x3 className="size-4" aria-hidden /> Em grade
             </Botao>
             <Botao onClick={() => (setAviso(null), setFicha(rascunhoNovo()))}>
               <Plus className="size-4" aria-hidden /> Novo produto
@@ -150,6 +155,7 @@ export function Produtos() {
       </div>
 
       {gerirCategorias && <GerirCategorias aoFechar={() => setGerirCategorias(false)} />}
+      {grade && <CadastroGrade categorias={categorias.data ?? []} aoFechar={() => setGrade(false)} aoCriar={(n) => (setGrade(false), setAviso(`${n} ${n === 1 ? "produto cadastrado" : "produtos cadastrados"} na grade.`))} />}
       {ficha && <FichaProduto key={ficha.id ?? "novo"} inicial={ficha} aoFechar={() => setFicha(null)} />}
     </>
   );

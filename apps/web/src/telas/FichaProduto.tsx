@@ -702,7 +702,7 @@ const fmtNcm = (c: string) => (c.length === 8 ? `${c.slice(0, 4)}.${c.slice(4, 6
  * NCM pela tabela oficial da Receita: digite o nome do produto (ou o começo do código) e toque na sugestão.
  * Com o código completo, mostra a descrição oficial (ou avisa que não existe).
  */
-function CampoNcm({ valor, nomeProduto, aoMudar }: { valor: string; nomeProduto: string; aoMudar: (ncm: string) => void }) {
+export function CampoNcm({ valor, nomeProduto, aoMudar }: { valor: string; nomeProduto: string; aoMudar: (ncm: string) => void }) {
   const [texto, setTexto] = useState("");
   const [aberto, setAberto] = useState(false);
   const termo = useAtrasado(texto, 250);

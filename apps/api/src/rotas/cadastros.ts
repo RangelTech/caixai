@@ -2,7 +2,7 @@ import { UNIDADES, documentoValido, normalizarCodigo, soDigitos, textoBusca, uui
 import type { Tx } from "@caixai/db";
 import { sql } from "kysely";
 import { z } from "zod";
-import type { Contexto } from "../contexto.js";
+import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { saldos } from "./estoque.js";
@@ -252,6 +252,27 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     return new Response(Buffer.from(m[2]!, "base64"), { headers: { "content-type": m[1]!, "cache-control": "public, max-age=31536000, immutable" } });
   });
 
+  /** Grava um produto novo (código automático quando não vem). Usado no cadastro e na grade. */
+  async function inserirProduto(tx: Tx, s: Sessao, id: string, e: EntradaP): Promise<string> {
+    const cod = e.codigo ? normalizarCodigo(e.codigo) : await proximoCodigo(tx, s.tenantId, a.dialeto);
+    const repetido = await tx.selectFrom("produto").select("descricao").where("tenant_id", "=", s.tenantId).where("codigo", "=", cod).where("apagado_em", "is", null).executeTakeFirst();
+    if (repetido) throw new ErroApi(409, "codigo_em_uso", `O código ${cod} já é do produto "${repetido.descricao}".`);
+    await tx
+      .insertInto("produto")
+      .values({
+        id, tenant_id: s.tenantId, codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0,
+        preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
+        marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min,
+        ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
+        categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
+        busca: textoBusca(e.descricao, cod, e.marca, e.referencia), ...a.controle(),
+      })
+      .execute();
+    await gravarCodigos(tx, s.tenantId, id, e.codigos);
+    await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "produtos", acao: "criar", entidade: "produto", entidadeId: id, depois: { ...e, codigo: cod } });
+    return cod;
+  }
+
   rota("POST", "/v1/produtos", { tela: "produtos" }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, EntradaProduto);
@@ -259,25 +280,39 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     const id = uuidv7();
     const codigo = await a.emTenant(s.tenantId, async (tx) => {
       await categoriaExiste(tx, s.tenantId, e.categoria_id);
-      const cod = e.codigo ? normalizarCodigo(e.codigo) : await proximoCodigo(tx, s.tenantId, a.dialeto);
-      const repetido = await tx.selectFrom("produto").select("descricao").where("tenant_id", "=", s.tenantId).where("codigo", "=", cod).where("apagado_em", "is", null).executeTakeFirst();
-      if (repetido) throw new ErroApi(409, "codigo_em_uso", `O código ${cod} já é do produto "${repetido.descricao}".`);
-      await tx
-        .insertInto("produto")
-        .values({
-          id, tenant_id: s.tenantId, codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0,
-          preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
-          marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min,
-          ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
-          categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
-          busca: textoBusca(e.descricao, cod, e.marca, e.referencia), ...a.controle(),
-        })
-        .execute();
-      await gravarCodigos(tx, s.tenantId, id, e.codigos);
-      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "produtos", acao: "criar", entidade: "produto", entidadeId: id, depois: { ...e, codigo: cod } });
-      return cod;
+      return inserirProduto(tx, s, id, e);
     });
     return c.json({ id, codigo }, 201);
+  });
+
+  /**
+   * Grade (loja de roupa, calçado): um modelo vira um produto por cor e tamanho, cada um com estoque e código próprios.
+   * "Camiseta básica" + [Azul, Preta] x [P, M, G] = 6 produtos "Camiseta básica Azul P"...; a referência ganha o sufixo.
+   */
+  rota("POST", "/v1/produtos/grade", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const rotulo = z.string().trim().min(1).max(20);
+    const e = await corpo(c, z.object({ base: EntradaProduto.omit({ codigo: true, codigos: true }), tamanhos: z.array(rotulo).max(20).default([]), cores: z.array(rotulo).max(20).default([]) }));
+    const tamanhos = [...new Set(e.tamanhos)];
+    const cores = [...new Set(e.cores)];
+    if (!tamanhos.length && !cores.length) throw new ErroApi(422, "grade_vazia", "Informe os tamanhos ou as cores.");
+    const combos = (cores.length ? cores : [""]).flatMap((cor) => (tamanhos.length ? tamanhos : [""]).map((tam) => ({ cor, tam })));
+    if (combos.length > 100) throw new ErroApi(422, "grade_grande", "No máximo 100 combinações por vez.");
+    const criados = await a.emTenant(s.tenantId, async (tx) => {
+      await categoriaExiste(tx, s.tenantId, e.base.categoria_id ?? null);
+      const out: { id: string; codigo: string; descricao: string }[] = [];
+      for (const { cor, tam } of combos) {
+        const sufixo = [cor, tam].filter(Boolean).join(" ");
+        const descricao = `${e.base.descricao} ${sufixo}`.slice(0, 120);
+        const referencia = e.base.referencia ? `${e.base.referencia}-${[cor, tam].filter(Boolean).join("-")}`.toUpperCase().replace(/\s+/g, "").slice(0, 60) : null;
+        const item = { ...e.base, descricao, referencia, codigos: [] } as EntradaP;
+        conferir(item);
+        const id = uuidv7();
+        out.push({ id, codigo: await inserirProduto(tx, s, id, item), descricao });
+      }
+      return out;
+    });
+    return c.json({ criados }, 201);
   });
 
   rota("PATCH", "/v1/produtos/:id", { tela: "produtos" }, async (c) => {
