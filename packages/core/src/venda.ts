@@ -20,6 +20,8 @@ export const NOME_FORMA: Record<Forma, string> = {
 /** Prazos de boleto mais usados (dias depois da venda). O vendedor também digita os seus (ex.: 10/20/35). */
 export const PRAZOS_COMUNS: readonly { nome: string; dias: number[] }[] = [
   { nome: "À vista (7 dias)", dias: [7] },
+  { nome: "15 dias", dias: [15] },
+  { nome: "15/30", dias: [15, 30] },
   { nome: "28 dias", dias: [28] },
   { nome: "30 dias", dias: [30] },
   { nome: "30/60", dias: [30, 60] },

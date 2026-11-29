@@ -19,6 +19,7 @@ import {
   telasDoUsuario,
 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
+import { gerarDocumentoComercialPdf } from "@caixai/fiscal";
 import { sql } from "kysely";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
@@ -41,6 +42,41 @@ function lojaDe(s: Sessao, pedida: string | undefined): string {
   if (!l) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
   exigirTela(s.acesso, "pedidos", l);
   return l;
+}
+
+const pdfResposta = (c: { body: (b: ArrayBuffer, s: 200, h: Record<string, string>) => Response }, b: Uint8Array, nome: string) =>
+  c.body(b as unknown as ArrayBuffer, 200, { "content-type": "application/pdf", "content-disposition": `inline; filename="${nome}"` });
+const dataBr = (ms: number | string) => (typeof ms === "string" ? ms.split("-").reverse().join("/") : new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10).split("-").reverse().join("/"));
+const NOME_FORMA: Record<string, string> = { dinheiro: "Dinheiro", pix: "Pix", cartao_credito: "Cartão de crédito", cartao_debito: "Cartão de débito", crediario: "Crediário", boleto: "Boleto", outro: "Outro" };
+
+/** PDF do orçamento ou do pedido para o cliente (sem valor fiscal). */
+async function pdfDocumento(tx: Tx, tenantId: string, tipo: "orcamento" | "pedido", r: Record<string, any>): Promise<Uint8Array> {
+  const empresa = await tx.selectFrom("tenant").select(["nome", "documento"]).where("id", "=", tenantId).executeTakeFirst();
+  const loja = await tx.selectFrom("loja").select(["nome", "cnpj", "telefone", "endereco_json"]).where("tenant_id", "=", tenantId).where("id", "=", r.loja_id).executeTakeFirst();
+  const end = loja?.endereco_json ? (typeof loja.endereco_json === "string" ? JSON.parse(loja.endereco_json) : loja.endereco_json) : null;
+  const endTxt = end ? [end.logradouro && `${end.logradouro}, ${end.numero ?? "s/n"}`, end.bairro, end.municipio && `${end.municipio}/${end.uf ?? ""}`].filter(Boolean).join(" - ") : null;
+  const cli = r.cliente?.id ? await tx.selectFrom("cliente").select(["nome", "documento", "telefone", "endereco_json"]).where("tenant_id", "=", tenantId).where("id", "=", r.cliente.id).executeTakeFirst() : null;
+  const ce = cli?.endereco_json ? (typeof cli.endereco_json === "string" ? JSON.parse(cli.endereco_json) : cli.endereco_json) : null;
+  const pg = r.pagamento as { forma?: string; prazos?: number[] } | null | undefined;
+  const pagamento = pg?.forma ? `${NOME_FORMA[pg.forma] ?? pg.forma}${pg.prazos?.length ? ` em ${pg.prazos.join("/")} dias` : ""}` : null;
+  const entrega = tipo === "pedido" ? (r.transporte === "transportadora" ? `Transportadora${r.transportadora?.nome ? `: ${r.transportadora.nome}` : ""}` : r.transporte === "entrega" || r.entrega === true ? `Entrega${r.endereco ? `: ${r.endereco}` : ""}` : "Retira no balcão") : null;
+  return gerarDocumentoComercialPdf({
+    tipo: tipo === "orcamento" ? "Orçamento" : "Pedido",
+    numero: r.numero,
+    emitidoEm: dataBr(r.momento),
+    validade: tipo === "orcamento" && r.validade ? dataBr(String(r.validade)) : null,
+    empresa: { nome: loja?.nome || empresa?.nome || "Loja", documento: loja?.cnpj ?? empresa?.documento ?? null, endereco: endTxt, telefone: loja?.telefone ?? null },
+    cliente: cli ? { nome: cli.nome, documento: cli.documento, telefone: cli.telefone, endereco: ce ? [ce.logradouro && `${ce.logradouro}, ${ce.numero ?? "s/n"}`, ce.bairro, ce.municipio && `${ce.municipio}/${ce.uf ?? ""}`].filter(Boolean).join(" - ") : null } : null,
+    vendedor: r.vendedor ?? null,
+    itens: (r.itens ?? []).map((i: Record<string, any>) => ({ codigo: i.codigo, descricao: i.descricao, unidade: i.unidade, quantidade: i.quantidade, precoUnitario: i.preco_unitario, desconto: i.desconto ?? 0, total: i.total })),
+    subtotal: r.subtotal ?? r.total,
+    desconto: r.desconto ?? 0,
+    frete: tipo === "pedido" ? (r.taxa_entrega ?? 0) : 0,
+    total: r.total + (tipo === "pedido" ? (r.taxa_entrega ?? 0) : 0),
+    pagamento,
+    entrega,
+    observacao: r.observacao ?? null,
+  });
 }
 
 /**
@@ -166,6 +202,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const r = await a.emTenant(s.tenantId, (tx) => detalhe(tx, s.tenantId, "orcamento", idDaRota(c)));
     if (!r) throw naoEncontrado("Orçamento");
     conferirVendedor(s, r.vendedor_id, "Orçamento");
+    if (c.req.query("pdf") === "1") return pdfResposta(c, await a.emTenant(s.tenantId, (tx) => pdfDocumento(tx, s.tenantId, "orcamento", r)), `orcamento-${r.numero}.pdf`);
     return c.json(r);
   });
 
@@ -310,6 +347,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const r = await a.emTenant(s.tenantId, (tx) => detalhe(tx, s.tenantId, "pedido", idDaRota(c)));
     if (!r) throw naoEncontrado("Pedido");
     conferirVendedor(s, r.vendedor_id, "Pedido");
+    if (c.req.query("pdf") === "1") return pdfResposta(c, await a.emTenant(s.tenantId, (tx) => pdfDocumento(tx, s.tenantId, "pedido", r)), `pedido-${r.numero}.pdf`);
     return c.json(r);
   });
 

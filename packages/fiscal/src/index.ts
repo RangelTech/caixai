@@ -14,3 +14,4 @@ export * from "./reforma.js";
 export * from "./sintegra.js";
 export * from "./nfse.js";
 export * from "./danfse.js";
+export * from "./documento.js";

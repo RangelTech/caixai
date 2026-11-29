@@ -11,6 +11,7 @@ import { BuscaDaLista, Interruptor, Linha, Seletor, Vazio, useBusca } from "../u
 import { qtd, reais } from "../ui/numeros";
 import { TelaCheia } from "../ui/painel";
 import { dataBr } from "./Receber";
+import { baixarArquivo } from "./Notas";
 import { ReceberAgora } from "../ui/ReceberAgora";
 import { EditorPedido, nomeForma, type ClienteMini, type Editor } from "./PedidoEditor";
 
@@ -233,6 +234,9 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
             <a href={zap} target="_blank" rel="noreferrer" className="hidden h-11 items-center rounded-xl border border-zinc-200 bg-white px-4 text-sm font-medium hover:bg-zinc-50 sm:inline-flex">
               WhatsApp
             </a>
+            <Botao variante="secundario" onClick={() => void baixarArquivo(`/v1/${ehPedido ? "pedidos" : "orcamentos"}/${v.id}?pdf=1`, "", true).catch(() => undefined)}>
+              PDF
+            </Botao>
             {!ehPedido && v.status === "aberto" && (
               <>
                 <Botao variante="secundario" onClick={() => executar.mutate("recusar")}>
