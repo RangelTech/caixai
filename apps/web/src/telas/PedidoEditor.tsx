@@ -2,7 +2,7 @@ import { NOME_FORMA, PRAZOS_COMUNS, calcularVenda, lerPrazos, precoNaQuantidade,
 import { useQuery } from "@tanstack/react-query";
 import { Barcode, Minus, Plus, Search, Trash2, Truck, UserRound, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { api, ErroApi } from "../api";
+import { api, ErroApi, BASE } from "../api";
 import { guardar } from "../pedidos/fila";
 import { PinAutorizacao } from "../pdv/modais";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
@@ -22,6 +22,8 @@ export interface ProdutoCat {
   categoria_id?: string | null;
   marca?: string | null;
   referencia?: string | null;
+  /** Endereço público da foto (catálogo do pedido e da força de vendas). */
+  foto?: string | null;
 }
 export interface ClienteMini {
   id: string;
@@ -213,7 +215,12 @@ export function EditorPedido({ editor, setEditor, aoSalvar }: { editor: Editor; 
               onClick={() => adicionar(p)}
               className={cn("flex min-h-[76px] items-center justify-between gap-3 rounded-2xl border bg-white px-4 py-3 text-left transition-colors hover:border-zinc-300 active:scale-[.99]", naLista ? "border-zinc-900" : "border-zinc-200")}
             >
-              <div className="min-w-0">
+              {p.foto && (
+                <span className="size-14 shrink-0 overflow-hidden rounded-xl bg-zinc-100">
+                  <img src={`${BASE}${p.foto}`} alt="" loading="lazy" className="size-full object-cover" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
                 <div className="line-clamp-2 text-[15px] font-medium leading-snug">{p.descricao}</div>
                 <div className="truncate text-xs text-zinc-500">
                   {p.codigo}

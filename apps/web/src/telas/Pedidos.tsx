@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudOff, Plus, Send } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
+import { useSessao } from "../app";
 import { enviarPendentes, guardar, lerFila } from "../pedidos/fila";
 import { PinAutorizacao } from "../pdv/modais";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
@@ -165,6 +166,9 @@ export function Pedidos({ empresa }: { empresa: string }) {
 const NOME_TRANSPORTE = { retira: "Retira no balcão", entrega: "Entrega da loja", transportadora: "Transportadora" } as const;
 
 function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: { tipo: "orcamento" | "pedido"; id: string }; empresa: string; aoFechar: () => void; aoMudar: () => void; aoIrPara: (a: { tipo: "orcamento" | "pedido"; id: string }) => void }) {
+  const { eu } = useSessao();
+  // vendedor externo (força de vendas sem "Pedidos da equipe"): acompanha o pedido, mas faturar e andar com ele é do escritório
+  const soVendedor = !eu.usuario.dono && eu.telas.includes("forca_vendas") && !eu.telas.includes("pedidos_equipe");
   const caminho = alvo.tipo === "pedido" ? "/v1/pedidos" : "/v1/orcamentos";
   const d = useQuery({ queryKey: [alvo.tipo, alvo.id], queryFn: () => api<Detalhe>("GET", `${caminho}/${alvo.id}`) });
   const venda = useQuery({ queryKey: ["venda", d.data?.venda_id], queryFn: () => api<{ nota: { id: string; modelo: number; status: string; numero?: number } | null }>("GET", `/v1/vendas/${d.data!.venda_id}`), enabled: !!d.data?.venda_id });
@@ -237,7 +241,7 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
                 <Botao onClick={() => setAcao("aprovar")}>Aprovar → pedido</Botao>
               </>
             )}
-            {ehPedido && ["aberto", "em_separacao", "pronto", "em_rota"].includes(v.status) && !v.venda_id && <Botao onClick={() => setAcao("faturar")}>Faturar</Botao>}
+            {ehPedido && !soVendedor && ["aberto", "em_separacao", "pronto", "em_rota"].includes(v.status) && !v.venda_id && <Botao onClick={() => setAcao("faturar")}>Faturar</Botao>}
             {ehPedido && v.venda_id && !venda.data?.nota && (
               <Botao variante="secundario" carregando={executar.isPending && executar.variables === "nfe"} onClick={() => executar.mutate("nfe")}>
                 Emitir NF-e
@@ -389,7 +393,7 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
             )}
             {!acao && ehPedido && (
               <div className="flex flex-col gap-2">
-                {prox && prox !== "faturado" && (
+                {prox && prox !== "faturado" && !soVendedor && (
                   <Botao tamanho="lg" carregando={executar.isPending && executar.variables === prox} onClick={() => executar.mutate(prox)}>
                     {prox === "em_rota" ? "Saiu para entrega" : `→ ${NOME_STATUS_PEDIDO[prox]}`}
                   </Botao>

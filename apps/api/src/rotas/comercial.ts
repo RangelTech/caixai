@@ -16,6 +16,7 @@ import {
   type ItemEntrada,
   type StatusPedido,
   precoNaQuantidade,
+  telasDoUsuario,
 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { sql } from "kysely";
@@ -40,6 +41,19 @@ function lojaDe(s: Sessao, pedida: string | undefined): string {
   if (!l) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
   exigirTela(s.acesso, "pedidos", l);
   return l;
+}
+
+/**
+ * Vendedor externo: tem a força de vendas e não tem "Pedidos da equipe". Só vê e mexe nos pedidos e orçamentos
+ * que ele mesmo lançou, e não fatura (quem fatura é o escritório). Perfis sem força de vendas continuam vendo tudo.
+ */
+function soDoVendedor(s: Sessao): boolean {
+  if (s.acesso.dono) return false;
+  const t = telasDoUsuario(s.acesso);
+  return t.has("forca_vendas") && !t.has("pedidos_equipe");
+}
+function conferirVendedor(s: Sessao, vendedorId: string | null | undefined, oque: "Pedido" | "Orçamento"): void {
+  if (soDoVendedor(s) && vendedorId !== s.usuarioId) throw naoEncontrado(oque);
 }
 
 /** Monta os itens com o preço do cadastro e confere quantidades. */
@@ -139,6 +153,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const busca = filtroBusca(palavrasDe(c.req.query("q")), { alias: "o", clienteAlias: "cl", itens: { tabela: "orcamento_item", fk: "orcamento_id" } });
     const r = await a.emTenant(s.tenantId, (tx) => {
       let q = tx.selectFrom("orcamento as o").leftJoin("cliente as cl", "cl.id", "o.cliente_id").leftJoin("usuario as u", "u.id", "o.vendedor_id").select(["o.id", "o.numero", "o.status", "o.validade", "o.total", "o.momento", "o.pedido_id", "cl.nome as cliente", "u.nome as vendedor"]).where("o.tenant_id", "=", s.tenantId).where("o.loja_id", "=", loja).where("o.apagado_em", "is", null);
+      if (soDoVendedor(s)) q = q.where("o.vendedor_id", "=", s.usuarioId);
       if (busca) q = q.where(busca);
       return q.orderBy("o.momento", "desc").limit(300).execute();
     });
@@ -150,6 +165,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const s = c.get("sessao");
     const r = await a.emTenant(s.tenantId, (tx) => detalhe(tx, s.tenantId, "orcamento", idDaRota(c)));
     if (!r) throw naoEncontrado("Orçamento");
+    conferirVendedor(s, r.vendedor_id, "Orçamento");
     return c.json(r);
   });
 
@@ -157,8 +173,9 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const s = c.get("sessao");
     const id = idDaRota(c);
     await a.emTenant(s.tenantId, async (tx) => {
-      const o = await tx.selectFrom("orcamento").select(["status"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      const o = await tx.selectFrom("orcamento").select(["status", "vendedor_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
       if (!o) throw naoEncontrado("Orçamento");
+      conferirVendedor(s, o.vendedor_id, "Orçamento");
       if (o.status !== "aberto") throw new ErroApi(409, "orcamento_fechado", "Este orçamento já foi aprovado ou recusado.");
       const ctl = a.controle();
       await tx.updateTable("orcamento").set({ status: "recusado", atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
@@ -176,6 +193,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
       const o = await tx.selectFrom("orcamento").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!o) throw naoEncontrado("Orçamento");
       exigirTela(s.acesso, "pedidos", o.loja_id);
+      conferirVendedor(s, o.vendedor_id, "Orçamento");
       if (o.status !== "aberto") throw new ErroApi(409, "orcamento_fechado", "Este orçamento já foi aprovado ou recusado.");
       if (!orcamentoValido(o.validade, hoje())) throw new ErroApi(409, "orcamento_vencido", "Orçamento vencido. Faça um novo com os preços de hoje.");
       if (e.entrega && !e.endereco) throw new ErroApi(422, "endereco", "Informe o endereço da entrega.");
@@ -253,6 +271,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const r = await a.emTenant(s.tenantId, async (tx) => {
       let q = tx.selectFrom("pedido as p").leftJoin("cliente as cl", "cl.id", "p.cliente_id").leftJoin("usuario as u", "u.id", "p.vendedor_id").select(["p.id", "p.numero", "p.status", "p.total", "p.entrega", "p.previsto_para", "p.momento", "p.venda_id", "p.orcamento_id", "cl.nome as cliente", "u.nome as vendedor"]).where("p.tenant_id", "=", s.tenantId).where("p.loja_id", "=", loja).where("p.apagado_em", "is", null);
       if (status) q = q.where("p.status", "=", status);
+      if (soDoVendedor(s)) q = q.where("p.vendedor_id", "=", s.usuarioId);
       const busca = filtroBusca(palavrasDe(c.req.query("q")), { alias: "p", clienteAlias: "cl", itens: { tabela: "pedido_item", fk: "pedido_id" } });
       if (busca) q = q.where(busca);
       return q.orderBy("p.momento", "desc").limit(300).execute();
@@ -277,7 +296,11 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
       const ps = await q.orderBy("descricao").limit(ids.length ? 60 : palavras.length ? 40 : 300).execute();
       const sal = await saldos(tx, s.tenantId, loja, ps.map((p) => p.id));
       const res = await reservas(tx, s.tenantId, loja);
-      return ps.map((p) => ({ ...p, por_peso: p.por_peso === 1, disponivel: p.controla_estoque === 1 ? (sal.get(p.id) ?? 0) - (res.get(p.id) ?? 0) : null }));
+      // foto (endereço público e leve): o vendedor na rua mostra o produto ao cliente
+      const fotos = new Map(
+        ps.length ? (await tx.selectFrom("produto_foto").select(["id", "produto_id"]).where("tenant_id", "=", s.tenantId).where("produto_id", "in", ps.map((p) => p.id)).where("apagado_em", "is", null).execute()).map((f) => [f.produto_id, `/v1/publico/fotos/${s.tenantId}/${f.id}.jpg`]) : [],
+      );
+      return ps.map((p) => ({ ...p, por_peso: p.por_peso === 1, disponivel: p.controla_estoque === 1 ? (sal.get(p.id) ?? 0) - (res.get(p.id) ?? 0) : null, foto: fotos.get(p.id) ?? null }));
     });
     return c.json(r);
   });
@@ -286,6 +309,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const s = c.get("sessao");
     const r = await a.emTenant(s.tenantId, (tx) => detalhe(tx, s.tenantId, "pedido", idDaRota(c)));
     if (!r) throw naoEncontrado("Pedido");
+    conferirVendedor(s, r.vendedor_id, "Pedido");
     return c.json(r);
   });
 
@@ -294,9 +318,12 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ para: z.enum(["aberto", "em_separacao", "pronto", "em_rota", "entregue", "cancelado"]), motivo: z.string().max(200).optional() }));
     await a.emTenant(s.tenantId, async (tx) => {
-      const p = await tx.selectFrom("pedido").select(["status", "loja_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      const p = await tx.selectFrom("pedido").select(["status", "loja_id", "vendedor_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!p) throw naoEncontrado("Pedido");
       exigirTela(s.acesso, "pedidos", p.loja_id);
+      conferirVendedor(s, p.vendedor_id, "Pedido");
+      // o vendedor externo só cancela o dele; separar, despachar e entregar é com o escritório
+      if (soDoVendedor(s) && e.para !== "cancelado") throw new ErroApi(403, "sem_permissao", "Quem anda com o pedido (separação, entrega) é o escritório.");
       if (!transicaoValida(p.status, e.para)) throw new ErroApi(409, "transicao_invalida", `Um pedido ${p.status.replace("_", " ")} não pode ir para ${e.para.replace("_", " ")}.`);
       if (e.para === "cancelado" && !e.motivo?.trim()) throw new ErroApi(422, "motivo", "Diga o motivo do cancelamento.");
       const ctl = a.controle();
@@ -359,6 +386,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const s = c.get("sessao");
     const id = idDaRota(c);
     const e = await corpo(c, EntradaFaturar);
+    if (soDoVendedor(s)) throw new ErroApi(403, "sem_permissao", "Quem fatura o pedido é o escritório. O seu pedido já está na fila dele.");
     const r = await a.emTenant(s.tenantId, (tx) => faturarPedido(tx, s, id, e));
     return c.json(r, 201);
   });
