@@ -774,6 +774,7 @@ interface Perfil {
   icms: string;
   aliq_icms_bp?: number;
   reducao_bc_bp?: number;
+  cbenef?: string;
   credito_sn_bp?: number;
   mva_bp?: number;
   aliq_icms_st_bp?: number;
@@ -861,7 +862,10 @@ export function ModelosTributarios() {
   const [padrao, setPadrao] = useState(false);
   const [reforma, setReforma] = useState({ cst: "", cclass: "" });
   const [pcts, setPcts] = useState<Record<string, string>>({});
+  const [cbenef, setCbenef] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  // GO, PR, RJ, RS, SC e DF recusam a nota (rejeição 930) sem o cBenef quando o ICMS tem benefício
+  const pedeCbenef = ["reducao", "isento", "nao_tributado", "imune", "suspenso"].includes(icms);
 
   const abrir = (m: Modelo | "novo") => {
     setErro(null);
@@ -871,6 +875,7 @@ export function ModelosTributarios() {
     setIcms(p.icms);
     setPis(p.pis_cofins);
     setOrigem(p.origem ?? 0);
+    setCbenef(p.cbenef ?? "");
     setReforma({ cst: p.cst_ibscbs ?? "", cclass: p.cclass_trib ?? "" });
     setPadrao(m === "novo" ? (lista.data ?? []).length === 0 : m.padrao);
     setPcts(Object.fromEntries(PCT.map(([k]) => [k, bpParaPercentual(p[k] as number | undefined)])));
@@ -890,6 +895,7 @@ export function ModelosTributarios() {
   const salvar = useMutation({
     mutationFn: () => {
       const perfil: Record<string, unknown> = { icms, pis_cofins: pis, origem };
+      if (pedeCbenef && cbenef.trim()) perfil.cbenef = cbenef.trim().toUpperCase();
       if (reforma.cst.trim() && reforma.cst !== "0") perfil.cst_ibscbs = reforma.cst.trim();
       if (reforma.cclass.trim()) perfil.cclass_trib = reforma.cclass.trim();
       for (const [k, rot, quando] of PCT) {
@@ -953,6 +959,17 @@ export function ModelosTributarios() {
               <Campo key={k} rotulo={rot} inputMode="decimal" explica={EXPLICA[k] ? { texto: EXPLICA[k]!, pergunta: `Qual ${rot.replace(" (%)", "")} usar para "${nome || "este modelo"}" na minha empresa?` } : undefined} value={pcts[k] ?? ""} onChange={(e) => setPcts({ ...pcts, [k]: e.target.value })} />
             ))}
           </div>
+          {pedeCbenef && (
+            <Campo
+              rotulo="Código de benefício fiscal (cBenef)"
+              placeholder="Ex.: GO821005"
+              maxLength={10}
+              value={cbenef}
+              onChange={(e) => setCbenef(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ""))}
+              ajuda="Goiás, Paraná, Rio de Janeiro, Rio Grande do Sul, Santa Catarina e DF exigem na nota quando o ICMS tem redução, isenção ou não incidência. O contador passa o código da tabela da SEFAZ."
+              explica={{ texto: "Sem esse código, a SEFAZ desses estados recusa a nota (rejeição 930).", pergunta: `Qual cBenef usar para "${nome || "este modelo"}" com ICMS ${icms}?` }}
+            />
+          )}
           <Seletor rotulo="PIS e COFINS" valor={pis} opcoes={PIS} aoMudar={setPis} />
           <Seletor rotulo="Origem da mercadoria" valor={origem} opcoes={ORIGEM} aoMudar={setOrigem} />
           <div className="grid gap-4 sm:grid-cols-2">

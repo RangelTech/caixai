@@ -49,3 +49,15 @@ describe("IA sabe a reforma: ferramentas de NCM, CEST, cClassTrib e conferência
     expect(j.reforma_sugerida.sugestoes[0].cclass_trib).toBe("200034");
   });
 });
+
+describe("consultar_vendas agrupado (qual caixa vendeu mais)", () => {
+  it("com agrupar=operador usa o relatório de vendas por operador", async () => {
+    const vistos: string[] = [];
+    const chamar = async (c: string) => (vistos.push(c), { status: 200, json: { linhas: [] } });
+    const r = await executarFerramenta("consultar_vendas", JSON.stringify({ de: "2026-11-29", ate: "2026-11-29", agrupar: "operador" }), chamar as never);
+    expect(vistos[0]).toMatch(/^\/v1\/relatorios\/vendas\?de=\d+&ate=\d+&agrupar=operador$/);
+    expect(r.resumo).toBe("vendas de 29/11/2026 por operador");
+    await executarFerramenta("consultar_vendas", JSON.stringify({ de: "2026-11-29", ate: "2026-11-29", agrupar: "qualquer" }), chamar as never);
+    expect(vistos[1]).toMatch(/^\/v1\/vendas\/resumo/);
+  });
+});

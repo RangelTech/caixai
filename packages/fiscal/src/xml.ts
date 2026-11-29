@@ -239,6 +239,10 @@ export function ibscbsTotXml(itens: ItemCalculado[]): string {
   );
 }
 
+/** UFs que exigem o cBenef quando o CST do ICMS tem benefício (tabelas de cBenef de cada SEFAZ). */
+export const UF_EXIGE_CBENEF = new Set(["GO", "PR", "RJ", "RS", "SC", "DF"]);
+const CST_COM_BENEFICIO = new Set(["20", "30", "40", "41", "50", "51", "70", "90"]);
+
 export function gerarNota(d: DadosNota) {
   const tpEmis = d.tpEmis ?? 1;
   const operacao = d.operacao ?? "venda";
@@ -249,6 +253,14 @@ export function gerarNota(d: DadosNota) {
   const erroRegime = conferirTipoRegime(d.emitente.regime, d.emitente.tpRegimeIBSCBS);
   if (erroRegime) throw new ErroNota(erroRegime);
   const calc = calcularNota({ regime: d.emitente.regime, operacao, destino, reforma: d.reforma ?? null, tpRegimeIBSCBS: d.emitente.tpRegimeIBSCBS ?? null }, d.itens.map((i) => i.entrada));
+  // GO, PR, RJ, RS, SC e DF recusam (rejeição 930) CST com benefício sem o código cBenef: avisa antes de transmitir
+  if (UF_EXIGE_CBENEF.has(d.emitente.endereco.uf)) {
+    calc.itens.forEach((c, n) => {
+      const cst = c.icms.cst;
+      if (cst && CST_COM_BENEFICIO.has(cst) && !d.itens[n]!.entrada.perfil.cbenef)
+        throw new ErroNota(`"${d.itens[n]!.descricao}" sai com CST ${cst} (redução, isenção ou não incidência) e ${d.emitente.endereco.uf} exige o código de benefício fiscal (cBenef). Informe no modelo tributário do produto (Notas fiscais > Modelos tributários).`);
+    });
+  }
   const pago = d.pagamentos.reduce((s, p) => s + p.valor, 0);
   const semPagamento = d.pagamentos.length === 1 && d.pagamentos[0]!.tPag === "90";
   if (!semPagamento && pago < calc.totais.vNF) throw new ErroNota(`pagamentos (${v2(pago)}) não cobrem o total da nota (${v2(calc.totais.vNF)})`);
@@ -326,6 +338,7 @@ export function gerarNota(d: DadosNota) {
         tag("xProd", xProd),
         tag("NCM", it.entrada.ncm),
         tag("CEST", it.entrada.cest ?? null),
+        tag("cBenef", it.entrada.perfil.cbenef ?? null),
         tag("CFOP", c.cfop),
         tag("uCom", un),
         tag("qCom", q4(it.entrada.quantidade)),

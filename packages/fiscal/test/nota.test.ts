@@ -215,3 +215,18 @@ describe("XML com IBS/CBS", () => {
     expect(() => gerarNota(nfce({ emitente: { ...emitente, tpRegimeIBSCBS: 3 } }))).toThrow(/regime normal/);
   });
 });
+
+describe("cBenef (GO exige no CST com benefício)", () => {
+  const arroz = (cbenef?: string) => ({ codigo: "ARZ", descricao: "Arroz 5kg", unidade: "un", entrada: { ncm: "10063021", origem: 0, quantidade: 1000, valor_unitario: 2500, perfil: { icms: "reducao" as const, aliq_icms_bp: 1900, reducao_bc_bp: 6316, pis_cofins: "aliquota_zero" as const, ...(cbenef ? { cbenef } : {}) } } });
+  const real = { ...emitente, regime: "real" as const };
+  it("sem o código: recusa antes de transmitir, dizendo o produto e onde informar", () => {
+    expect(() => gerarNota(nfce({ emitente: real, itens: [arroz()], pagamentos: [{ tPag: "01", valor: 2500 }] }))).toThrow(/Arroz 5kg.*CST 20.*cBenef/);
+  });
+  it("com o código: vai no <prod> logo depois do CEST/NCM", () => {
+    const { xml } = gerarNota(nfce({ emitente: real, itens: [arroz("GO821005")], pagamentos: [{ tPag: "01", valor: 2500 }] }));
+    expect(xml).toContain("<NCM>10063021</NCM><cBenef>GO821005</cBenef><CFOP>");
+  });
+  it("Simples (CSOSN) não exige", () => {
+    expect(() => gerarNota(nfce({ itens: [arroz()], pagamentos: [{ tPag: "01", valor: 2500 }] }))).not.toThrow();
+  });
+});

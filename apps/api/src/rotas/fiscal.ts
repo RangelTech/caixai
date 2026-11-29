@@ -102,6 +102,7 @@ const EsquemaPerfil = z.object({
   aliq_icms_bp: z.number().int().min(0).max(10000).optional(),
   aliq_icms_inter_bp: z.number().int().min(0).max(10000).optional(),
   reducao_bc_bp: z.number().int().min(0).max(10000).optional(),
+  cbenef: z.string().trim().toUpperCase().regex(/^[A-Z]{2}[0-9A-Z]{6,8}$/, "cBenef tem a sigla da UF e 6 a 8 caracteres (ex.: GO821005).").optional(),
   credito_sn_bp: z.number().int().min(0).max(10000).optional(),
   mva_bp: z.number().int().min(0).max(100000).optional(),
   aliq_icms_st_bp: z.number().int().min(0).max(10000).optional(),

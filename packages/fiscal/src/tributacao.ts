@@ -34,6 +34,8 @@ export interface PerfilTributario {
   aliq_icms_inter_bp?: number;
   /** Percentual de redução da base (CST 20). */
   reducao_bc_bp?: number;
+  /** Código de benefício fiscal da UF (cBenef, ex.: GO821005). GO, PR, RJ, RS, SC e DF exigem quando o CST tem redução, isenção, não incidência ou diferimento. */
+  cbenef?: string;
   /** Simples com permissão de crédito (CSOSN 101/201). */
   credito_sn_bp?: number;
   /** Substituto: margem de valor agregado e alíquota interna do destino. */

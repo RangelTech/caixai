@@ -12,8 +12,8 @@ export const FERRAMENTAS_LEITURA: FerramentaModelo[] = [
     type: "function",
     function: {
       name: "consultar_vendas",
-      description: "Resumo das vendas num período: total vendido, quantidade de vendas, ticket médio, canceladas e total por forma de pagamento. Use para 'quanto vendi', comparações entre dias, semanas ou meses.",
-      parameters: obj({ de: data, ate: data }, ["de", "ate"]),
+      description: "Resumo das vendas num período: total vendido, quantidade de vendas, ticket médio, canceladas e total por forma de pagamento. Use para 'quanto vendi', comparações entre dias, semanas ou meses. Com 'agrupar' devolve o detalhe por operador de caixa/vendedor ('qual caixa vendeu mais'), por produto, por hora do dia ou por dia.",
+      parameters: obj({ de: data, ate: data, agrupar: { type: "string", enum: ["operador", "produto", "hora", "dia"], description: "Opcional: detalhar por operador, produto, hora ou dia." } }, ["de", "ate"]),
     },
   },
   {
@@ -131,8 +131,9 @@ export async function executarFerramenta(nome: string, argumentosJson: string, c
       const de = diaMs(s("de"), false);
       const ate = diaMs(s("ate"), true);
       if (de === null || ate === null || ate < de) return { resumo: "período inválido", conteudo: JSON.stringify({ erro: "Informe de e ate no formato AAAA-MM-DD." }) };
-      caminho = `/v1/vendas/resumo?de=${de}&ate=${ate}`;
-      resumo = s("de") === s("ate") ? `vendas de ${br(s("de"))}` : `vendas de ${br(s("de"))} a ${br(s("ate"))}`;
+      const agrupar = ["operador", "produto", "hora", "dia"].includes(s("agrupar")) ? s("agrupar") : "";
+      caminho = agrupar ? `/v1/relatorios/vendas?de=${de}&ate=${ate}&agrupar=${agrupar}` : `/v1/vendas/resumo?de=${de}&ate=${ate}`;
+      resumo = (s("de") === s("ate") ? `vendas de ${br(s("de"))}` : `vendas de ${br(s("de"))} a ${br(s("ate"))}`) + (agrupar ? ` por ${agrupar}` : "");
       break;
     }
     case "buscar_produto":
