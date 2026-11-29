@@ -133,7 +133,12 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
     const r = await a.emTenant(s.tenantId, async (tx) => {
       let q = tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "preco_atacado", "atacado_min"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null);
       for (const p of palavras) q = q.where("busca", "like", `%${p}%`);
-      return q.orderBy("descricao").limit(20).execute();
+      const ps = await q.orderBy("descricao").limit(20).execute();
+      // miniatura na busca (o caixa confere o produto); offline a busca local segue sem foto
+      const fotos = new Map(
+        ps.length ? (await tx.selectFrom("produto_foto").select(["id", "produto_id"]).where("tenant_id", "=", s.tenantId).where("produto_id", "in", ps.map((p) => p.id)).where("apagado_em", "is", null).execute()).map((f) => [f.produto_id, `/v1/publico/fotos/${s.tenantId}/${f.id}.jpg`]) : [],
+      );
+      return ps.map((p) => ({ ...p, foto: fotos.get(p.id) ?? null }));
     });
     return c.json(r.map((p) => ({ ...p, por_peso: p.por_peso === 1 })));
   });

@@ -11,6 +11,8 @@ export interface ProdutoCaixa {
   /** Atacado: a partir de atacado_min (milésimos) sai por preco_atacado. */
   preco_atacado?: number | null;
   atacado_min?: number | null;
+  /** Miniatura da busca (só online). */
+  foto?: string | null;
   adicionais?: { id: string; nome: string; preco: number; grupo?: string | null; grupo_min?: number | null; grupo_max?: number | null }[];
 }
 

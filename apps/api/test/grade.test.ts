@@ -40,4 +40,12 @@ describe("cadastro em grade", () => {
     const muitos = Array.from({ length: 11 }, (_, i) => `T${i}`);
     expect((await req("POST", "/v1/produtos/grade", { base: { descricao: "Meia", preco: 990 }, tamanhos: muitos, cores: muitos })).json.erro).toBe("grade_grande");
   });
+
+  it("a busca do PDV traz a miniatura da foto", async () => {
+    const JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==";
+    const id = (await req("POST", "/v1/produtos", { descricao: "Cerveja lata 350ml", preco: 429 })).json.id;
+    expect((await req("PUT", `/v1/produtos/${id}/foto`, { imagem: JPEG })).status).toBe(204);
+    const r = (await req("GET", "/v1/pdv/produtos?q=cerveja")).json as { id: string; foto: string | null }[];
+    expect(r.find((p) => p.id === id)!.foto).toMatch(/^\/v1\/publico\/fotos\/.+\.jpg$/);
+  });
 });

@@ -3,7 +3,7 @@ import { FORMAS, NOME_FORMA, type Forma } from "@caixai/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { api } from "../api";
+import { api, BASE } from "../api";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { CampoDinheiro, lerQuantidade, reais } from "../ui/numeros";
 import { CobrancaNaTela } from "../ui/Pix";
@@ -67,9 +67,16 @@ export function BuscaProduto({ aoEscolher, aoFechar }: { aoEscolher: (p: Produto
             onClick={() => aoEscolher(p)}
             className={cn("flex items-center justify-between rounded-xl px-4 py-3 text-left transition-colors", i === sel ? "bg-zinc-900 text-white" : "hover:bg-zinc-50")}
           >
-            <span>
-              {p.descricao}
-              <span className={cn("ml-2 text-sm", i === sel ? "text-zinc-300" : "text-zinc-400")}>cód. {p.codigo}</span>
+            <span className="flex min-w-0 items-center gap-3">
+              {p.foto && (
+                <span className="size-11 shrink-0 overflow-hidden rounded-lg bg-zinc-100">
+                  <img src={`${BASE}${p.foto}`} alt="" loading="lazy" className="size-full object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />
+                </span>
+              )}
+              <span>
+                {p.descricao}
+                <span className={cn("ml-2 text-sm", i === sel ? "text-zinc-300" : "text-zinc-400")}>cód. {p.codigo}</span>
+              </span>
             </span>
             <span className="font-semibold tabular-nums">
               {reais(p.preco)}
