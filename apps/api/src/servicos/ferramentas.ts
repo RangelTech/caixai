@@ -12,8 +12,8 @@ export const FERRAMENTAS_LEITURA: FerramentaModelo[] = [
     type: "function",
     function: {
       name: "consultar_vendas",
-      description: "Resumo das vendas num período: total vendido, quantidade de vendas, ticket médio, canceladas e total por forma de pagamento. Use para 'quanto vendi', comparações entre dias, semanas ou meses. Com 'agrupar' devolve o detalhe por operador de caixa/vendedor ('qual caixa vendeu mais'), por produto, por hora do dia ou por dia.",
-      parameters: obj({ de: data, ate: data, agrupar: { type: "string", enum: ["operador", "produto", "hora", "dia"], description: "Opcional: detalhar por operador, produto, hora ou dia." } }, ["de", "ate"]),
+      description: "Resumo das vendas num período: total vendido, quantidade de vendas, ticket médio, canceladas e total por forma de pagamento. Use para 'quanto vendi', comparações entre dias, semanas ou meses. Com 'agrupar' devolve o detalhe por operador de caixa/vendedor ('qual caixa vendeu mais'), por produto, por hora do dia, por dia ou por canal (mesas, totem, delivery, pedidos, balcão).",
+      parameters: obj({ de: data, ate: data, agrupar: { type: "string", enum: ["operador", "produto", "hora", "dia", "canal"], description: "Opcional: detalhar por operador, produto, hora, dia ou canal (mesas, totem, delivery, pedidos, balcão)." } }, ["de", "ate"]),
     },
   },
   {
@@ -46,6 +46,14 @@ export const FERRAMENTAS_LEITURA: FerramentaModelo[] = [
       name: "contas_a_pagar",
       description: "Contas a pagar da loja (fornecedores, despesas) por situação: aberto (a vencer e vencidas), vencido ou pago.",
       parameters: obj({ situacao: { type: "string", enum: ["aberto", "vencido", "pago"] } }),
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "acerto_entregadores",
+      description: "Acerto do dia com os entregadores do delivery: entregas de cada um, taxas de entrega, comissão a pagar e dinheiro que o entregador recebeu dos clientes (a devolver para a loja).",
+      parameters: obj({ dia: data }, ["dia"]),
     },
   },
   {
@@ -131,7 +139,7 @@ export async function executarFerramenta(nome: string, argumentosJson: string, c
       const de = diaMs(s("de"), false);
       const ate = diaMs(s("ate"), true);
       if (de === null || ate === null || ate < de) return { resumo: "período inválido", conteudo: JSON.stringify({ erro: "Informe de e ate no formato AAAA-MM-DD." }) };
-      const agrupar = ["operador", "produto", "hora", "dia"].includes(s("agrupar")) ? s("agrupar") : "";
+      const agrupar = ["operador", "produto", "hora", "dia", "canal"].includes(s("agrupar")) ? s("agrupar") : "";
       caminho = agrupar ? `/v1/relatorios/vendas?de=${de}&ate=${ate}&agrupar=${agrupar}` : `/v1/vendas/resumo?de=${de}&ate=${ate}`;
       resumo = (s("de") === s("ate") ? `vendas de ${br(s("de"))}` : `vendas de ${br(s("de"))} a ${br(s("ate"))}`) + (agrupar ? ` por ${agrupar}` : "");
       break;
@@ -152,6 +160,12 @@ export async function executarFerramenta(nome: string, argumentosJson: string, c
       const sit = ["aberto", "vencido", "pago"].includes(s("situacao")) ? s("situacao") : "aberto";
       caminho = `/v1/pagar?situacao=${sit}`;
       resumo = `contas a pagar (${sit})`;
+      break;
+    }
+    case "acerto_entregadores": {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s("dia"))) return { resumo: "dia inválido", conteudo: JSON.stringify({ erro: "Informe o dia no formato AAAA-MM-DD." }) };
+      caminho = `/v1/delivery/acerto?dia=${s("dia")}`;
+      resumo = `acerto dos entregadores de ${br(s("dia"))}`;
       break;
     }
     case "consultar_notas":

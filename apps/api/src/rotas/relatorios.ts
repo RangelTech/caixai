@@ -81,7 +81,7 @@ export function registrarRelatorios({ a, rota }: Contexto) {
     const s = c.get("sessao");
     const loja = lojaDe(s, c.req.query("loja"));
     const { de, ate } = periodo(c);
-    const agrupar = z.enum(["dia", "produto", "forma", "operador", "hora"]).catch("dia").parse(c.req.query("agrupar"));
+    const agrupar = z.enum(["dia", "produto", "forma", "operador", "hora", "canal"]).catch("dia").parse(c.req.query("agrupar"));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const vendas = await tx.selectFrom("venda").select(["id", "total", "desconto", "momento", "operador_id", "status"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("momento", ">=", de).where("momento", "<=", ate).execute();
       const ok = vendas.filter((v) => v.status === "concluida");
@@ -117,6 +117,23 @@ export function registrarRelatorios({ a, rota }: Contexto) {
       } else if (agrupar === "operador") {
         const us = ok.length ? await tx.selectFrom("usuario").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "in", [...new Set(ok.map((v) => v.operador_id))]).execute() : [];
         linhas = comissoes(ok.map((v) => ({ operador: v.operador_id, total: v.total })), 0).map((x) => ({ chave: x.operador, nome: us.find((u) => u.id === x.operador)?.nome ?? "?", vendas: x.vendas, total: x.total }));
+      } else if (agrupar === "canal" && ids.length) {
+        // a venda não guarda de onde veio: a comanda (mesa, QR, totem) e o pedido (delivery, pedido) apontam para ela
+        const coms = await tx.selectFrom("comanda").select(["venda_id", "canal", "mesa_id"]).where("tenant_id", "=", s.tenantId).where("venda_id", "in", ids).execute();
+        const peds = await tx.selectFrom("pedido").select(["venda_id", "entrega", "transporte"]).where("tenant_id", "=", s.tenantId).where("venda_id", "in", ids).execute();
+        const deOnde = new Map<string, string>();
+        for (const cm of coms) deOnde.set(cm.venda_id!, cm.canal === "totem" ? "totem" : "mesa");
+        for (const p of peds) deOnde.set(p.venda_id!, p.entrega === 1 || p.transporte === "entrega" ? "delivery" : "pedido");
+        const NOME: Record<string, string> = { mesa: "Mesas (garçom e QR)", totem: "Totem", delivery: "Delivery", pedido: "Pedidos", balcao: "Balcão / caixa" };
+        const m = new Map<string, { vendas: number; total: number }>();
+        for (const v of ok) {
+          const k = deOnde.get(v.id) ?? "balcao";
+          const x = m.get(k) ?? { vendas: 0, total: 0 };
+          x.vendas++;
+          x.total += v.total;
+          m.set(k, x);
+        }
+        linhas = [...m.entries()].map(([k, x]) => ({ chave: k, nome: NOME[k] ?? k, ...x })).sort((p, q) => q.total - p.total);
       }
       return { resumo, agrupar, linhas };
     });

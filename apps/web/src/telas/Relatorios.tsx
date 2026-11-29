@@ -70,7 +70,7 @@ export function Relatorios() {
   const [aba, setAba] = useState<"vendas" | "abc" | "posicao" | "parado" | "devem" | "comissao">("vendas");
   const [filtroPos, setFiltroPos] = useState<"todos" | "baixo" | "zerado" | "sem_custo">("todos");
   const [periodo, setPeriodo] = useState<Periodo>("30d");
-  const [agrupar, setAgrupar] = useState<"dia" | "produto" | "forma" | "operador" | "hora">("dia");
+  const [agrupar, setAgrupar] = useState<"dia" | "produto" | "forma" | "operador" | "hora" | "canal">("dia");
   const [pct, setPct] = useState(3);
   // congela o "agora" quando o período é escolhido: sem isso a chave da consulta muda a cada render e a tela nunca carrega
   const { de, ate } = useMemo(() => intervalo(periodo), [periodo]);
@@ -137,6 +137,7 @@ export function Relatorios() {
                 ["forma", "Por forma de pagamento"],
                 ["operador", "Por vendedor"],
                 ["hora", "Por hora do dia"],
+                ["canal", "Por canal"],
               ] as const
             ).map(([v, n]) => (
               <button key={v} type="button" onClick={() => setAgrupar(v)} className={chip(agrupar === v)}>{n}</button>
