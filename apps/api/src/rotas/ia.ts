@@ -241,6 +241,12 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
           return;
         }
       }
+      // o provedor fechou sem dizer nada (travou e caiu): avisa em vez de deixar a conversa muda
+      if (!texto.trim()) {
+        await sse.writeSSE({ data: JSON.stringify({ tipo: "erro", mensagem: "A IA não respondeu agora. Tente de novo em instantes." }) });
+        console.error("ia: resposta vazia do provedor");
+        return;
+      }
       await a.emTenant(s.tenantId, async (tx) => {
         await tx.insertInto("ia_mensagem").values({ id: uuidv7(), tenant_id: s.tenantId, conversa_id: prep.convId, papel: "ia", texto, contexto_json: consultas.length ? JSON.stringify({ consultas }) : null, momento: a.agora(), ...a.controle() }).execute();
         await tx.updateTable("ia_conversa").set({ atualizada_em: a.agora() }).where("id", "=", prep.convId).execute();

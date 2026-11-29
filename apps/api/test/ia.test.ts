@@ -15,11 +15,12 @@ const bancos: Record<string, () => Promise<Armazem>> = {
 
 /** Modelo falso: guarda o que recebeu e responde em 3 pedaços. */
 function modeloFalso() {
-  const m = { recebidas: [] as MensagemModelo[][], falhar: false };
+  const m = { recebidas: [] as MensagemModelo[][], falhar: false, vazio: false };
   const ia: ModeloIa = {
     async *responder(msgs) {
       m.recebidas.push(msgs);
       if (m.falhar) throw new Error("fora do ar");
+      if (m.vazio) return;
       yield "A nota foi ";
       yield "recusada porque ";
       yield "falta a IE.";
@@ -109,6 +110,11 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       const ev = eventos((await req("POST", "/v1/ia/perguntar", { mensagem: "oi" })).txt);
       f.m.falhar = false;
       expect(ev.at(-1)).toMatchObject({ tipo: "erro" });
+      // provedor que fecha sem dizer nada (travou): também avisa, não deixa a conversa muda
+      f.m.vazio = true;
+      const ev2 = eventos((await req("POST", "/v1/ia/perguntar", { mensagem: "oi de novo" })).txt);
+      f.m.vazio = false;
+      expect(ev2.at(-1)).toMatchObject({ tipo: "erro", mensagem: expect.stringContaining("não respondeu") });
       expect((await req("DELETE", `/v1/ia/conversas/${conv}`)).status).toBe(204);
       expect((await req("GET", `/v1/ia/conversas/${conv}`)).status).toBe(404);
     });
