@@ -48,13 +48,16 @@ export type Rascunho = {
   atacado_min: string;
   ctribnac: string;
   cnbs: string;
+  /** Agenda: duração do serviço (min) e se o cliente marca pelo link. */
+  duracao_min: string;
+  agenda_online: boolean;
 };
 
 /** Produto em branco. `base` guarda as escolhas do anterior quando cadastra vários em sequência. */
 export const rascunhoNovo = (base: Partial<Rascunho> = {}): Rascunho => ({
   codigo: "", descricao: "", tipo: "produto", unidade: "UN", por_peso: false, preco: null, custo: null, controla_estoque: true, estoque_minimo: "",
   categoria_id: "", ncm: "", cest: "", modelo_tributario_id: "", codigos: [], ativo: true, setor: "", no_cardapio: true, saldo: null, foto: null, fotoMudou: false,
-  marca: "", referencia: "", localizacao: "", embalagem_qtd: "", preco_atacado: null, atacado_min: "", ctribnac: "", cnbs: "",
+  marca: "", referencia: "", localizacao: "", embalagem_qtd: "", preco_atacado: null, atacado_min: "", ctribnac: "", cnbs: "", duracao_min: "", agenda_online: false,
   ...base,
 });
 
@@ -63,14 +66,14 @@ export async function carregarRascunho(id: string): Promise<Rascunho> {
     id: string; codigo: string; descricao: string; tipo: "produto" | "servico"; unidade: string; por_peso: boolean; preco: number; custo: number | null; controla_estoque: boolean;
     estoque_minimo: number | null; categoria_id: string | null; ncm: string | null; cest: string | null; modelo_tributario_id: string | null; codigos: string[]; ativo: boolean;
     setor: string | null; no_cardapio: boolean; saldo: number | null; foto: string | null;
-    marca: string | null; referencia: string | null; localizacao: string | null; embalagem_qtd: number | null; preco_atacado: number | null; atacado_min: number | null; ctribnac: string | null; cnbs: string | null;
+    marca: string | null; referencia: string | null; localizacao: string | null; embalagem_qtd: number | null; preco_atacado: number | null; atacado_min: number | null; ctribnac: string | null; cnbs: string | null; duracao_min?: number | null; agenda_online?: boolean;
   }>("GET", `/v1/produtos/${id}`);
   return {
     id: p.id, codigo: p.codigo, descricao: p.descricao, tipo: p.tipo, unidade: p.unidade, por_peso: p.por_peso, preco: p.preco, custo: p.custo, controla_estoque: p.controla_estoque,
     estoque_minimo: p.estoque_minimo === null ? "" : qtd(p.estoque_minimo, p.por_peso), categoria_id: p.categoria_id ?? "", ncm: p.ncm ?? "", cest: p.cest ?? "",
     modelo_tributario_id: p.modelo_tributario_id ?? "", codigos: p.codigos, ativo: p.ativo, setor: p.setor ?? "", no_cardapio: p.no_cardapio, saldo: p.saldo, foto: p.foto, fotoMudou: false,
     marca: p.marca ?? "", referencia: p.referencia ?? "", localizacao: p.localizacao ?? "", embalagem_qtd: p.embalagem_qtd ? String(p.embalagem_qtd) : "",
-    preco_atacado: p.preco_atacado, atacado_min: p.atacado_min ? qtd(p.atacado_min, p.por_peso) : "", ctribnac: p.ctribnac ?? "", cnbs: p.cnbs ?? "",
+    preco_atacado: p.preco_atacado, atacado_min: p.atacado_min ? qtd(p.atacado_min, p.por_peso) : "", ctribnac: p.ctribnac ?? "", cnbs: p.cnbs ?? "", duracao_min: p.duracao_min ? String(p.duracao_min) : "", agenda_online: !!p.agenda_online,
   };
 }
 
@@ -177,6 +180,7 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
         marca: r.marca.trim() || null, referencia: r.referencia.trim() || null, localizacao: r.localizacao.trim() || null,
         embalagem_qtd: emb && emb >= 2 ? emb : null, preco_atacado: r.preco_atacado, atacado_min: atacadoMin,
         ctribnac: r.tipo === "servico" && r.ctribnac.length === 6 ? r.ctribnac : null, cnbs: r.tipo === "servico" && r.cnbs.length === 9 ? r.cnbs : null,
+        duracao_min: r.tipo === "servico" && Number(r.duracao_min) >= 5 ? Math.min(1440, Math.round(Number(r.duracao_min))) : null, agenda_online: r.tipo === "servico" && r.agenda_online,
       };
       const id = r.id ? (await api("PATCH", `/v1/produtos/${r.id}`, corpo), r.id) : (await api<{ id: string }>("POST", "/v1/produtos", corpo)).id;
       if (r.fotoMudou) await (r.foto ? api("PUT", `/v1/produtos/${id}/foto`, { imagem: r.foto }) : api("DELETE", `/v1/produtos/${id}/foto`));
@@ -460,6 +464,18 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
                     value={e.cnbs}
                     onChange={(x) => mudar({ cnbs: x.target.value.replace(/\D/g, "").slice(0, 9) })}
                   />
+                  <Campo
+                    rotulo="Duração na agenda (min)"
+                    inputMode="numeric"
+                    placeholder="Ex.: 30"
+                    explica={{ texto: "Quanto tempo o serviço ocupa na agenda (consulta, corte, revisão). A agenda usa para achar os horários livres." }}
+                    value={e.duracao_min}
+                    onChange={(x) => mudar({ duracao_min: x.target.value.replace(/\D/g, "").slice(0, 4) })}
+                  />
+                  <label className="flex items-center gap-3 self-end rounded-xl border border-zinc-200 px-4 py-3 text-[15px]">
+                    <input type="checkbox" checked={e.agenda_online} onChange={(x) => mudar({ agenda_online: x.target.checked })} className="size-4" />
+                    O cliente marca pelo link de agendamento
+                  </label>
                 </div>
               )}
               <div className="flex flex-col gap-2">

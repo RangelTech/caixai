@@ -88,6 +88,33 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
     return c.json(r);
   });
 
+  /** Abre a OS (também usada pela agenda: o atendimento vira OS). Devolve id e token do link do cliente. */
+  async function criarOs(tx: Tx, s: Sessao, loja: string, e: { cliente_id?: string | undefined; cliente_nome?: string | undefined; telefone?: string | undefined; equipamento: string; marca_modelo?: string | undefined; serie?: string | undefined; defeito: string; observacoes?: string | undefined; previsao?: string | undefined }) {
+    let nome = e.cliente_nome ?? "";
+    let fone = e.telefone ?? null;
+    if (e.cliente_id) {
+      const cli = await tx.selectFrom("cliente").select(["nome", "telefone"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.cliente_id).executeTakeFirst();
+      if (!cli) throw naoEncontrado("Cliente");
+      nome = cli.nome;
+      fone = fone ?? cli.telefone;
+    }
+    if (nome.trim().length < 2) throw new ErroApi(422, "sem_cliente", "Informe o cliente.");
+    await travarSequencia(tx, "ordem_servico", s.tenantId, loja);
+    const ultimo = await tx.selectFrom("ordem_servico").select((eb) => eb.fn.max("numero").as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
+    const id = uuidv7();
+    const token = randomBytes(18).toString("base64url");
+    await tx
+      .insertInto("ordem_servico")
+      .values({
+        id, tenant_id: s.tenantId, loja_id: loja, numero: Number(ultimo?.n ?? 0) + 1, status: "aberta", cliente_id: e.cliente_id ?? null, cliente_nome: nome.trim(), telefone: fone,
+        equipamento: e.equipamento, marca_modelo: e.marca_modelo ?? null, serie: e.serie ?? null, defeito: e.defeito, observacoes: e.observacoes ?? null, laudo: null,
+        responsavel_id: s.usuarioId, previsao: e.previsao ?? null, token, aprovada_em: null, aprovado_por: null, recusa_motivo: null, entregue_em: null, recebido_por: null,
+        assinatura: null, venda_id: null, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle(),
+      })
+      .execute();
+    return { id, token };
+  }
+
   rota("POST", "/v1/os", { tela: "ordens_servico" }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(
@@ -106,31 +133,7 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
       }),
     );
     const loja = lojaDe(s, e.loja);
-    const r = await a.emTenant(s.tenantId, async (tx) => {
-      let nome = e.cliente_nome ?? "";
-      let fone = e.telefone ?? null;
-      if (e.cliente_id) {
-        const cli = await tx.selectFrom("cliente").select(["nome", "telefone"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.cliente_id).executeTakeFirst();
-        if (!cli) throw naoEncontrado("Cliente");
-        nome = cli.nome;
-        fone = fone ?? cli.telefone;
-      }
-      if (nome.trim().length < 2) throw new ErroApi(422, "sem_cliente", "Informe o cliente.");
-      await travarSequencia(tx, "ordem_servico", s.tenantId, loja);
-      const ultimo = await tx.selectFrom("ordem_servico").select((eb) => eb.fn.max("numero").as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
-      const id = uuidv7();
-      const token = randomBytes(18).toString("base64url");
-      await tx
-        .insertInto("ordem_servico")
-        .values({
-          id, tenant_id: s.tenantId, loja_id: loja, numero: Number(ultimo?.n ?? 0) + 1, status: "aberta", cliente_id: e.cliente_id ?? null, cliente_nome: nome.trim(), telefone: fone,
-          equipamento: e.equipamento, marca_modelo: e.marca_modelo ?? null, serie: e.serie ?? null, defeito: e.defeito, observacoes: e.observacoes ?? null, laudo: null,
-          responsavel_id: s.usuarioId, previsao: e.previsao ?? null, token, aprovada_em: null, aprovado_por: null, recusa_motivo: null, entregue_em: null, recebido_por: null,
-          assinatura: null, venda_id: null, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle(),
-        })
-        .execute();
-      return { id, token };
-    });
+    const r = await a.emTenant(s.tenantId, (tx) => criarOs(tx, s, loja, e));
     await a.semTenant((tx) => tx.insertInto("os_indice").values({ id: uuidv7(), token: r.token, tenant_id: s.tenantId, os_id: r.id, criado_em: a.agora() }).execute());
     return c.json(await a.emTenant(s.tenantId, (tx) => detalheOs(tx, s.tenantId, r.id)), 201);
   });
@@ -302,4 +305,12 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
     });
     return c.json({ ok: true, status: e.aprovado ? "aprovada" : "recusada" });
   });
+
+  /** Abre a OS fora da rota (agenda): grava e registra o link público. */
+  async function abrirOs(s: Sessao, loja: string, e: Parameters<typeof criarOs>[3]): Promise<string> {
+    const r = await a.emTenant(s.tenantId, (tx) => criarOs(tx, s, loja, e));
+    await a.semTenant((tx) => tx.insertInto("os_indice").values({ id: uuidv7(), token: r.token, tenant_id: s.tenantId, os_id: r.id, criado_em: a.agora() }).execute());
+    return r.id;
+  }
+  return { abrirOs };
 }

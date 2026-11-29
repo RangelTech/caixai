@@ -21,6 +21,8 @@ import { Fluxo } from "./telas/Fluxo";
 import { ArquivosFiscais, Compras, ConfigFiscal, ModelosTributarios, Notas } from "./telas/Notas";
 import { Pagar } from "./telas/Pagar";
 import { Pedidos } from "./telas/Pedidos";
+import { Agenda } from "./telas/Agenda";
+import { AgendaPublica, AgendamentoCliente } from "./telas/AgendaPublica";
 import { Perifericos } from "./telas/Perifericos";
 import { Receber } from "./telas/Receber";
 import { Vendas } from "./telas/Vendas";
@@ -120,6 +122,9 @@ function Raiz() {
   if (caminho.startsWith("/e/")) return <AcompanharEntrega token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   // cardápio de delivery: o cliente pede de casa, sem login
   if (caminho.startsWith("/d/")) return <CardapioDelivery token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
+  // agenda: o cliente marca horário pelo link e depois confirma ou cancela, sem login
+  if (caminho.startsWith("/ag/")) return <AgendaPublica token={caminho.slice(4).split(/[/?]/)[0] ?? ""} />;
+  if (caminho.startsWith("/h/")) return <AgendamentoCliente token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   if (local.isLoading) return null;
   // caixa travado pela nuvem (assinatura) ou desativado (fraude): nem entra
   // (trava por assinatura no caixa chega como 403 nas chamadas e no login, como na nuvem)
@@ -187,6 +192,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/mesas")) return <Garcom />;
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
   if (caminho.startsWith("/os")) return <OrdensServico />;
+  if (caminho.startsWith("/agenda")) return <Agenda />;
   if (caminho.startsWith("/relatorios")) return <Relatorios />;
   if (caminho.startsWith("/canais/conversas")) return <Conversas />;
   if (caminho.startsWith("/canais")) return <Canais />;

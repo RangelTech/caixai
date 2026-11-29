@@ -122,6 +122,8 @@ export const ESQUEMA = {
       marca: c.textoNulo, referencia: c.textoNulo, localizacao: c.textoNulo,
       /** Quantas unidades vêm na caixa/fardo do fornecedor (ex.: 12). Informativo e para a entrada por caixa. */
       embalagem_qtd: c.inteiroNulo,
+      /** agenda: duração do serviço (min) e se aparece no link público de agendamento */
+      duracao_min: c.inteiroNulo, agenda_online: { tipo: "booleano", nulo: true },
       /** Atacado: a partir de atacado_min (milésimos) o preço é preco_atacado. */
       preco_atacado: c.inteiroNulo, atacado_min: c.inteiroNulo,
       /** Serviço: código de tributação nacional (6) e NBS (9) da NFS-e; vazio = o padrão da loja. */
@@ -583,6 +585,40 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, telefone: c.textoNulo, comissao_tipo: c.texto, comissao_valor: c.inteiro, ativo: c.sim },
     indices: [["tenant_id", "loja_id"]],
   },
+  agenda_config: {
+    // agenda (spec 67 §25): como a loja chama quem atende, grade, antecedência e janela do link público
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, rotulo: c.texto, intervalo_min: { tipo: "inteiro", padrao: 15 },
+      antecedencia_min: { tipo: "inteiro", padrao: 120 }, janela_dias: { tipo: "inteiro", padrao: 30 }, avisar_whatsapp: c.nao,
+    },
+    unicos: [["tenant_id", "loja_id"]],
+  },
+  agenda_profissional: {
+    // quem atende: usuário do sistema (vendedor, técnico) ou só um nome (o médico que não usa o sistema)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, usuario_id: c.uuidNulo, cor: c.textoNulo, ativo: c.sim, online: c.sim,
+      /** {"1":[["08:00","12:00"],["14:00","18:00"]], ...} dia da semana 0=domingo */
+      jornada_json: c.texto, servicos_json: c.textoNulo,
+    },
+    indices: [["tenant_id", "loja_id"]],
+  },
+  agendamento: {
+    // atendimento, visita do vendedor ou bloqueio (folga, almoço) na agenda de um profissional
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, profissional_id: c.uuid, tipo: c.texto, status: c.texto, inicio: c.momento, fim: c.momento,
+      cliente_id: c.uuidNulo, cliente_nome: c.textoNulo, telefone: c.textoNulo, servico_id: c.uuidNulo, titulo: c.texto,
+      local_tipo: c.texto, endereco: c.textoNulo, via: c.texto, observacao: c.textoNulo, token: c.texto,
+      os_id: c.uuidNulo, venda_id: c.uuidNulo, pedido_id: c.uuidNulo, usuario_id: c.uuidNulo, momento: c.momento,
+    },
+    unicos: [["token"]],
+    indices: [["tenant_id", "profissional_id", "inicio"], ["tenant_id", "loja_id", "inicio"]],
+  },
   delivery_config: {
     // taxa de entrega: por bairro (bairro_taxa) ou por distância (faixas em km a partir da loja)
     porTenant: true,
@@ -613,6 +649,21 @@ export const ESQUEMA = {
     },
     unicos: [["pedido_id"], ["token"]],
     indices: [["tenant_id", "loja_id", "status"]],
+  },
+  agenda_link: {
+    // sem RLS: o link público de agendamento acha a empresa e a loja pelo token
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, loja_id: c.uuid, ativo: c.sim, criado_em: c.momento },
+    unicos: [["token"]],
+    indices: [["tenant_id", "loja_id"]],
+  },
+  agendamento_indice: {
+    // sem RLS: a página do agendamento (confirmar/cancelar) acha a empresa pelo token
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, agendamento_id: c.uuid, criado_em: c.momento },
+    unicos: [["token"]],
   },
   delivery_link: {
     // sem RLS: link público do cardápio de delivery da loja (o cliente pede de casa)

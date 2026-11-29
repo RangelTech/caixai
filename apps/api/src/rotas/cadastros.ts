@@ -131,6 +131,9 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     atacado_min: z.number().int().min(1).nullable().default(null),
     ctribnac: z.string().regex(/^\d{6}$/, "Código de tributação nacional tem 6 números.").nullable().default(null),
     cnbs: z.string().regex(/^\d{9}$/, "NBS tem 9 números.").nullable().default(null),
+    /** Agenda: duração do serviço em minutos e se o cliente pode marcar pelo link. */
+    duracao_min: z.number().int().min(5).max(1440).nullable().default(null),
+    agenda_online: z.boolean().default(false),
   });
   type EntradaP = z.infer<typeof EntradaProduto>;
 
@@ -175,7 +178,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     const r = await a.emTenant(s.tenantId, async (tx) => {
       let q = tx
         .selectFrom("produto as p")
-        .select(["p.id", "p.codigo", "p.descricao", "p.tipo", "p.unidade", "p.por_peso", "p.preco", "p.custo", "p.controla_estoque", "p.estoque_minimo", "p.categoria_id", "p.ativo", "p.setor", "p.marca", "p.referencia", "p.localizacao", "p.preco_atacado", "p.atacado_min"])
+        .select(["p.id", "p.codigo", "p.descricao", "p.tipo", "p.unidade", "p.por_peso", "p.preco", "p.custo", "p.controla_estoque", "p.estoque_minimo", "p.categoria_id", "p.ativo", "p.setor", "p.marca", "p.referencia", "p.localizacao", "p.preco_atacado", "p.atacado_min", "p.duracao_min", "p.agenda_online"])
         .where("p.tenant_id", "=", s.tenantId)
         .where("p.apagado_em", "is", null);
       if (!incluirInativos) q = q.where("p.ativo", "=", 1);
@@ -198,7 +201,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       const fotos = new Set(ids.length ? (await tx.selectFrom("produto_foto").select("produto_id").where("tenant_id", "=", s.tenantId).where("produto_id", "in", ids).where("apagado_em", "is", null).execute()).map((x) => x.produto_id) : []);
       return lista.map((p) => ({ ...p, saldo: loja && p.controla_estoque === 1 ? (sal.get(p.id) ?? 0) : null, tem_foto: fotos.has(p.id) }));
     });
-    return c.json(r.map((p) => ({ ...p, por_peso: p.por_peso === 1, controla_estoque: p.controla_estoque === 1, ativo: p.ativo === 1 })));
+    return c.json(r.map((p) => ({ ...p, por_peso: p.por_peso === 1, controla_estoque: p.controla_estoque === 1, ativo: p.ativo === 1, agenda_online: p.agenda_online === 1 })));
   });
 
   rota("GET", "/v1/produtos/:id", { tela: "produtos" }, async (c) => {
@@ -214,7 +217,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       return { ...p, codigos: codigos.map((x) => x.codigo), saldo, foto: foto?.imagem ?? null };
     });
     const { busca: _b, sinc: _s, versao: _v, origem: _o, apagado_em: _a, ...limpo } = r;
-    return c.json({ ...limpo, por_peso: r.por_peso === 1, controla_estoque: r.controla_estoque === 1, ativo: r.ativo === 1, no_cardapio: r.no_cardapio !== 0 });
+    return c.json({ ...limpo, por_peso: r.por_peso === 1, controla_estoque: r.controla_estoque === 1, ativo: r.ativo === 1, no_cardapio: r.no_cardapio !== 0, agenda_online: r.agenda_online === 1 });
   });
 
   /** Foto do produto (cardápio, totem, delivery). Vem reduzida do aparelho; uma por produto. */
@@ -262,7 +265,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       .values({
         id, tenant_id: s.tenantId, codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0,
         preco: e.preco, custo: e.custo, controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
-        marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min,
+        marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min, duracao_min: e.duracao_min, agenda_online: e.agenda_online ? 1 : 0,
         ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
         categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
         busca: textoBusca(e.descricao, cod, e.marca, e.referencia), ...a.controle(),
@@ -347,6 +350,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         embalagem_qtd: parcial.embalagem_qtd !== undefined ? parcial.embalagem_qtd : atual.embalagem_qtd,
         preco_atacado: parcial.preco_atacado !== undefined ? parcial.preco_atacado : atual.preco_atacado,
         atacado_min: parcial.atacado_min !== undefined ? parcial.atacado_min : atual.atacado_min,
+        duracao_min: parcial.duracao_min !== undefined ? parcial.duracao_min : atual.duracao_min,
+        agenda_online: parcial.agenda_online ?? atual.agenda_online === 1,
         ctribnac: parcial.ctribnac !== undefined ? parcial.ctribnac : atual.ctribnac,
         cnbs: parcial.cnbs !== undefined ? parcial.cnbs : atual.cnbs,
         modelo_tributario_id: parcial.modelo_tributario_id !== undefined ? parcial.modelo_tributario_id : atual.modelo_tributario_id,
@@ -366,7 +371,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         .set({
           codigo: cod, descricao: e.descricao, tipo: e.tipo, unidade: e.unidade, por_peso: e.por_peso ? 1 : 0, preco: e.preco, custo: e.custo,
           controla_estoque: e.tipo === "servico" ? 0 : e.controla_estoque ? 1 : 0, estoque_minimo: e.estoque_minimo, categoria_id: e.categoria_id, setor: e.setor || null, no_cardapio: e.no_cardapio ? 1 : 0,
-          marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min,
+          marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min, duracao_min: e.duracao_min, agenda_online: e.agenda_online ? 1 : 0,
           ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
           ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod, e.marca, e.referencia),
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,

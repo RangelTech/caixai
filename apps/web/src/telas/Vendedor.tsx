@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft, MessageCircle, Phone, Plus, RotateCcw, Search, Sparkles, Target } from "lucide-react";
 import { useState } from "react";
+import { diaBrDe, horaBrDe } from "@caixai/core";
+import { useSessao } from "../app";
+import { NovoAgendamento, type Agendamento as AgendamentoAg, type Profissional } from "./Agenda";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Cartao, Titulo, cn } from "../ui/base";
 import { reais, useAtrasado } from "../ui/numeros";
@@ -181,6 +184,70 @@ function PainelCliente({ id, aoVoltar, aoPedir }: { id: string; aoVoltar: () => 
 }
 
 /** Força de vendas: carteira à esquerda, cliente à direita (no celular, uma coisa de cada vez). */
+/** Visitas de hoje (agenda do vendedor, spec 67 §25): marcar visita e, da visita, fazer o pedido do cliente. */
+function VisitasDoDia({ aoPedir }: { aoPedir: (c: Editor["cliente"]) => void }) {
+  const { eu } = useSessao();
+  const qc = useQueryClient();
+  const tem = eu.telas.includes("agenda");
+  const hoje = diaBrDe(Date.now());
+  const [dia, setDia] = useState(hoje);
+  const ag = useQuery({ queryKey: ["agenda", dia, dia], queryFn: () => api<{ profissionais: Profissional[]; agendamentos: AgendamentoAg[]; config: { rotulo: string } }>("GET", `/v1/agenda?de=${dia}&ate=${dia}`), enabled: tem });
+  const eu1 = useMutation({ mutationFn: () => api<Profissional>("POST", "/v1/agenda/eu", {}), onSuccess: () => void qc.invalidateQueries({ queryKey: ["agenda"] }) });
+  const [marcar, setMarcar] = useState(false);
+  const meu = ag.data?.profissionais.find((p) => p.usuario_id === eu.usuario.id) ?? null;
+  const visitas = (ag.data?.agendamentos ?? []).filter((g) => g.status !== "cancelado" && (!meu || g.profissional_id === meu.id));
+  if (!tem) return null;
+  return (
+    <section className="mb-6 rounded-2xl border border-zinc-200 bg-white p-5">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-semibold">Visitas</h2>
+        <div className="flex rounded-xl bg-zinc-100 p-1">
+          {[hoje, diaBrDe(Date.now() + 86_400_000)].map((d, i) => (
+            <button key={d} type="button" onClick={() => setDia(d)} className={cn("rounded-lg px-3 py-1.5 text-sm font-medium", dia === d ? "bg-white shadow-sm" : "text-zinc-600")}>
+              {i === 0 ? "Hoje" : "Amanhã"}
+            </button>
+          ))}
+        </div>
+        <Botao className="ml-auto" variante="secundario" carregando={eu1.isPending} onClick={() => (meu ? setMarcar(true) : eu1.mutate(undefined, { onSuccess: () => setMarcar(true) }))}>
+          <Plus className="size-4" aria-hidden /> Marcar visita
+        </Botao>
+      </div>
+      {visitas.length === 0 && <p className="text-sm text-zinc-500">Nenhuma visita marcada.</p>}
+      <div className="flex flex-col gap-2">
+        {visitas.map((g) => (
+          <div key={g.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 p-3">
+            <span className="w-12 text-lg font-bold tabular-nums">{horaBrDe(g.inicio)}</span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium">{g.cliente_nome ?? g.titulo}</div>
+              {g.endereco && <div className="truncate text-sm text-zinc-500">{g.endereco}</div>}
+            </div>
+            {g.endereco && (
+              <a className="inline-flex h-10 items-center rounded-xl border border-zinc-200 px-3 text-sm font-medium" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(g.endereco)}`} target="_blank" rel="noreferrer">
+                Mapa
+              </a>
+            )}
+            {g.cliente_id && (
+              <Botao onClick={() => aoPedir({ id: g.cliente_id!, nome: g.cliente_nome ?? "", telefone: g.telefone, documento: null })}>
+                Fazer pedido
+              </Botao>
+            )}
+          </div>
+        ))}
+      </div>
+      {marcar && (meu || ag.data?.profissionais[0]) && (
+        <NovoAgendamento
+          inicial={{ tipo: "visita", dia, profissional_id: (meu ?? ag.data!.profissionais[0]!).id }}
+          profs={meu ? [meu] : (ag.data?.profissionais ?? [])}
+          rotulo={ag.data?.config.rotulo ?? "Vendedor"}
+          souVendedor
+          aoFechar={() => setMarcar(false)}
+          aoSalvar={() => (setMarcar(false), void qc.invalidateQueries({ queryKey: ["agenda"] }))}
+        />
+      )}
+    </section>
+  );
+}
+
 export function Vendedor() {
   const qc = useQueryClient();
   const [todos, setTodos] = useState(false);
@@ -202,6 +269,7 @@ export function Vendedor() {
         }
       />
       <MeuMesCartoes />
+      <VisitasDoDia aoPedir={(c) => setEditor(editorVazio(c))} />
       {msg && (
         <div className="mb-4">
           <Aviso tipo="ok">{msg}</Aviso>

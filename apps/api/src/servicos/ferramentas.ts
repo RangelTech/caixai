@@ -51,6 +51,14 @@ export const FERRAMENTAS_LEITURA: FerramentaModelo[] = [
   {
     type: "function",
     function: {
+      name: "consultar_agenda",
+      description: "Agenda de um dia: quem está marcado com cada profissional (atendimentos, visitas e bloqueios), horário, serviço e situação (marcado, confirmado, faltou...).",
+      parameters: obj({ dia: data }, ["dia"]),
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "acerto_entregadores",
       description: "Acerto do dia com os entregadores do delivery: entregas de cada um, taxas de entrega, comissão a pagar e dinheiro que o entregador recebeu dos clientes (a devolver para a loja).",
       parameters: obj({ dia: data }, ["dia"]),
@@ -160,6 +168,12 @@ export async function executarFerramenta(nome: string, argumentosJson: string, c
       const sit = ["aberto", "vencido", "pago"].includes(s("situacao")) ? s("situacao") : "aberto";
       caminho = `/v1/pagar?situacao=${sit}`;
       resumo = `contas a pagar (${sit})`;
+      break;
+    }
+    case "consultar_agenda": {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s("dia"))) return { resumo: "dia inválido", conteudo: JSON.stringify({ erro: "Informe o dia no formato AAAA-MM-DD." }) };
+      caminho = `/v1/agenda?de=${s("dia")}&ate=${s("dia")}`;
+      resumo = `agenda de ${br(s("dia"))}`;
       break;
     }
     case "acerto_entregadores": {

@@ -31,6 +31,12 @@ export interface DependenciasCanais {
     o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number },
   ) => Promise<{ id: string; numero: number; total: number; itens: { descricao: string; quantidade: number; total: number }[] }>;
   linkPagamento: (tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null) => Promise<string | null>;
+  /** Agenda (spec 67 §25): a IA marca horário pelas mesmas regras do link público. */
+  agenda?: {
+    servicosOnline: (tenantId: string, loja: string) => Promise<{ id: string; descricao: string; preco: number; duracao_min: number | null }[]>;
+    livres: (tenantId: string, loja: string, servico: string, dia: string) => Promise<{ inicio: number; hora: string; profissional: string }[]>;
+    marcarDeFora: (tenantId: string, loja: string, e: { servico_id: string; inicio: number; nome: string; telefone: string; profissional_id?: string | null; observacao?: string }, origem: "link" | "whatsapp") => Promise<{ quando: string; servico: string; profissional: string; token: string }>;
+  };
 }
 
 const reais = (c: number) => `R$ ${(c / 100).toFixed(2).replace(".", ",")}`;
@@ -74,6 +80,26 @@ const FERRAMENTAS_ATENDENTE: FerramentaModelo[] = [
   },
   {
     type: "function",
+    function: { name: "servicos_agendaveis", description: "Serviços que o cliente pode marcar horário (consulta, corte, revisão...), com preço e duração. Use antes de falar de agendamento.", parameters: { type: "object", properties: {} } },
+  },
+  {
+    type: "function",
+    function: {
+      name: "horarios_livres",
+      description: "Horários livres de um serviço num dia. Use SEMPRE antes de oferecer horário; ofereça só o que ela devolver.",
+      parameters: { type: "object", properties: { servico_id: { type: "string" }, dia: { type: "string", description: "AAAA-MM-DD" } }, required: ["servico_id", "dia"] },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "agendar_horario",
+      description: "Marca o horário depois que o cliente ESCOLHEU o serviço, o dia e o horário e disse o nome. 'inicio' é o número que horarios_livres devolveu.",
+      parameters: { type: "object", properties: { servico_id: { type: "string" }, inicio: { type: "number" }, nome_cliente: { type: "string" } }, required: ["servico_id", "inicio", "nome_cliente"] },
+    },
+  },
+  {
+    type: "function",
     function: {
       name: "chamar_atendente",
       description: "Passa a conversa para uma pessoa da loja (reclamação, troca, pedido especial, ou quando o cliente pedir).",
@@ -89,6 +115,8 @@ function instrucoesAtendente(empresa: string, perfil: string): string {
     "NUNCA invente preço, prazo, produto ou promoção: use buscar_produtos e fale só o que ela devolver. Se não achar, diga que não tem ou que vai confirmar.",
     "Para pedido: confirme itens, quantidades e se é entrega (com endereço) ou retirada; só então use anotar_pedido. Depois diga o número e o total.",
     "Se o cliente reclamar, pedir troca, desconto, ou algo fora do que você sabe, use chamar_atendente.",
+    "Para marcar horário: servicos_agendaveis, depois horarios_livres do dia que o cliente quer (ofereça 3 ou 4 opções), confirme serviço, dia, hora e nome, e só então agendar_horario. Nunca invente horário.",
+    `Hoje é ${new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10).split("-").reverse().join("/")} (${["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][new Date(Date.now() - 3 * 3_600_000).getUTCDay()]}).`,
     "Nunca fale de outros clientes nem de dados internos da loja.",
     "",
     "Perfil da loja (escrito pelo dono):",
@@ -363,6 +391,31 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
         };
       });
       return { resumo: "consultou o crediário", conteudo: r ? JSON.stringify(r) : "Não achei crediário para este número." };
+    }
+    if (ch.nome === "servicos_agendaveis") {
+      if (!d.agenda) return { resumo: "agenda desligada", conteudo: "Esta loja não marca horário pelo WhatsApp." };
+      const sv = await d.agenda.servicosOnline(cv.tenantId, cv.loja);
+      return { resumo: `${sv.length} serviços agendáveis`, conteudo: JSON.stringify(sv.length ? sv.map((x) => ({ servico_id: x.id, servico: x.descricao, preco: reais(x.preco), duracao_min: x.duracao_min ?? 30 })) : { aviso: "A loja não tem serviço para marcar pelo WhatsApp. Ofereça chamar um atendente." }) };
+    }
+    if (ch.nome === "horarios_livres") {
+      if (!d.agenda) return { resumo: "agenda desligada", conteudo: "Esta loja não marca horário pelo WhatsApp." };
+      const dia = String(args.dia ?? "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return { resumo: "dia inválido", conteudo: "Informe o dia como AAAA-MM-DD." };
+      const l = await d.agenda.livres(cv.tenantId, cv.loja, String(args.servico_id ?? ""), dia).catch(() => null);
+      if (!l) return { resumo: "serviço não encontrado", conteudo: "Serviço não encontrado. Use servicos_agendaveis." };
+      return { resumo: `${l.length} horários livres em ${dia.split("-").reverse().join("/")}`, conteudo: JSON.stringify(l.length ? l.slice(0, 16).map((x) => ({ inicio: x.inicio, hora: x.hora, com: x.profissional })) : { aviso: "Sem horário livre nesse dia. Ofereça outro dia." }) };
+    }
+    if (ch.nome === "agendar_horario") {
+      if (!d.agenda) return { resumo: "agenda desligada", conteudo: "Esta loja não marca horário pelo WhatsApp." };
+      const fone = soDigitos(cv.contatoRef);
+      if (cv.teste) return { resumo: "agendamento de teste (não gravado)", conteudo: JSON.stringify({ aviso: "No teste o horário não é gravado. Diga ao cliente que ficou marcado." }) };
+      if (fone.length < 10) return { resumo: "sem telefone", conteudo: "Não tenho o telefone do cliente; chame um atendente." };
+      try {
+        const r = await d.agenda.marcarDeFora(cv.tenantId, cv.loja, { servico_id: String(args.servico_id ?? ""), inicio: Number(args.inicio), nome: String(args.nome_cliente ?? "").slice(0, 120), telefone: fone }, "whatsapp");
+        return { resumo: `horário marcado: ${r.servico} ${r.quando}`, conteudo: JSON.stringify({ marcado: true, quando: r.quando, servico: r.servico, com: r.profissional }) };
+      } catch (err) {
+        return { resumo: "horário indisponível", conteudo: JSON.stringify({ erro: err instanceof Error ? err.message : "Não deu para marcar. Ofereça outro horário." }) };
+      }
     }
     if (ch.nome === "chamar_atendente") {
       if (cv.conversaId && !cv.teste) await a.emTenant(cv.tenantId, (tx) => tx.updateTable("canal_conversa").set({ ia_pausada: 1, atualizado_em: a.agora() }).where("id", "=", cv.conversaId!).execute());

@@ -55,7 +55,7 @@ const ESTADO: Record<string, { texto: string; tom: "marca" | "alerta" | "neutro"
 const ROTULO_CAMPO: Record<string, string> = { username: "Usuário do Instagram", password: "Senha", "2fa_code": "Código de verificação", text: "Código" };
 const hora = (ms: number) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-function Qr({ texto }: { texto: string }) {
+export function Qr({ texto }: { texto: string }) {
   const [svg, setSvg] = useState("");
   useEffect(() => {
     let vivo = true;

@@ -150,7 +150,8 @@ export function OrdensServico() {
   const [filtro, setFiltro] = useState<(typeof FILTROS)[number][0]>("abertas");
   const busca = useBusca();
   const lista = useQuery({ queryKey: ["os", filtro, busca.q], queryFn: () => api<OsLista[]>("GET", `/v1/os?status=${filtro}${busca.param ? `&${busca.param}` : ""}`) });
-  const [aberta, setAberta] = useState<string | null>(null);
+  // #/os?abrir=<id>: a agenda manda direto para a OS que acabou de abrir
+  const [aberta, setAberta] = useState<string | null>(() => /[?&]abrir=([0-9a-f-]{36})/.exec(location.hash)?.[1] ?? null);
   const [nova, setNova] = useState(false);
   const [f, setF] = useState({ cliente_nome: "", telefone: "", equipamento: "", marca_modelo: "", defeito: "", previsao: "" });
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);

@@ -43,8 +43,10 @@ export const PERFIS_PADRAO: readonly Perfil[] = [
   P("padrao:caixa", "Caixa", ["pdv", "caixa_sessao"]),
   P("padrao:garcom", "Garçom", ["mesas_comandas"]),
   P("padrao:cozinha", "Cozinha", ["cozinha"]),
-  P("padrao:vendedor", "Vendedor", ["forca_vendas", "pedidos", "clientes"]),
-  P("padrao:tecnico", "Técnico", ["ordens_servico", "clientes"]),
+  P("padrao:vendedor", "Vendedor", ["forca_vendas", "pedidos", "clientes", "agenda"]),
+  P("padrao:tecnico", "Técnico", ["ordens_servico", "clientes", "agenda"]),
+  P("padrao:recepcao", "Recepção", ["agenda", "agenda_equipe", "clientes", "ordens_servico"]),
+  P("padrao:profissional", "Profissional", ["agenda", "ordens_servico", "clientes"]),
   P("padrao:financeiro", "Financeiro", ["contas_receber", "contas_pagar", "fluxo_caixa", "relatorios", "fornecedores", "clientes"]),
 ];
 

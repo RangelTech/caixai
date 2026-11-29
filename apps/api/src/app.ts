@@ -18,6 +18,7 @@ import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFood } from "./rotas/food.js";
 import { registrarOs } from "./rotas/os.js";
+import { registrarAgenda } from "./rotas/agenda.js";
 import { registrarRelatorios } from "./rotas/relatorios.js";
 import { registrarPagamentos, type OpcoesPagamentos } from "./rotas/pagamentos.js";
 import { registrarBalanca } from "./rotas/balanca.js";
@@ -726,7 +727,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarDelivery(ctx, comercial, o.geo ?? geocodificadorPadrao());
   registrarInicio(ctx);
   registrarFood(ctx);
-  registrarOs(ctx);
+  const ordens = registrarOs(ctx);
+  const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);
   const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null);
   registrarBalanca(ctx);
@@ -735,7 +737,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
   const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
   registrarVendedor(ctx, ia.modeloDa);
-  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento });
+  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, agenda });
   ctx.whatsapp.avisar = canais.avisar;
   const regua = registrarRegua(ctx, (t, l, u, v, d, or, cl) => pagamentos.linkPagamento(t, l, u, v, d, or, cl, true));
   registrarPdv(ctx);
