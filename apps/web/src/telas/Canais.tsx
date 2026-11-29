@@ -87,15 +87,17 @@ function Conectar({ provedor, aoFechar }: { provedor: "whatsapp" | "instagram"; 
     onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não foi possível enviar."),
   });
   const conectado = canal?.estado === "connected";
+  // QR não lido a tempo (ou login recusado): o gateway encerra a tentativa; oferece começar de novo
+  const encerrado = !!canal && !conectado && ["disconnected", "failed", "error", "revoked"].includes(canal.estado);
   useEffect(() => {
-    if (!canal || conectado) return undefined;
+    if (!canal || conectado || encerrado) return undefined;
     const t = setInterval(() => {
       void api<{ canal: CanalApi; passo: Passo | null }>("GET", `/v1/canais/${canal.id}`)
         .then((r) => (setCanal(r.canal), setPasso((p) => (r.passo?.step_id === p?.step_id && p?.campos.length ? p : r.passo))))
         .catch(() => undefined);
     }, 3000);
     return () => clearInterval(t);
-  }, [canal, conectado]);
+  }, [canal, conectado, encerrado]);
   useEffect(() => {
     if (conectado) void qc.invalidateQueries({ queryKey: ["canais"] });
   }, [conectado, qc]);
@@ -124,7 +126,15 @@ function Conectar({ provedor, aoFechar }: { provedor: "whatsapp" | "instagram"; 
             </Botao>
           </>
         )}
-        {canal && !conectado && passo?.qr && (
+        {encerrado && (
+          <>
+            <Aviso>{!canal?.erro || canal.erro.startsWith("Demorou") ? "O QR expirou antes de ser lido. Gere outro e leia com o celular da loja." : "A conexão não foi concluída. Tente de novo."}</Aviso>
+            <Botao tamanho="lg" className="w-full" carregando={iniciar.isPending} onClick={() => (setErro(null), setPasso(null), setCanal(null), iniciar.mutate())}>
+              Gerar outro QR
+            </Botao>
+          </>
+        )}
+        {canal && !conectado && !encerrado && passo?.qr && (
           <>
             <Qr texto={passo.qr} />
             <ol className="list-decimal pl-5 text-left text-[15px] text-zinc-600">
