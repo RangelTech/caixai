@@ -687,6 +687,16 @@ export const ESQUEMA = {
     },
     unicos: [["tenant_id", "loja_id"]],
   },
+  boleto_remessa: {
+    // arquivo de remessa CNAB gerado para o lojista subir no banco (boleto por arquivo, spec 72 §6.5)
+    porTenant: true,
+    controle: false,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, conta_id: c.uuid, numero: c.inteiro, layout: c.inteiro, nome_arquivo: c.texto, arquivo: c.texto, pdf: c.textoNulo,
+      quantidade: c.inteiro, total: c.inteiro, titulos_json: { tipo: "json", nulo: true }, momento: c.momento,
+    },
+    indices: [["tenant_id", "momento"]],
+  },
   boleto_pdf: {
     // PDF do boleto devolvido pelo banco na emissão (base64), para reenviar e imprimir (spec 72 §6)
     porTenant: true,

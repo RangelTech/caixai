@@ -41,6 +41,7 @@ import { registrarLoja } from "./rotas/loja.js";
 import { registrarVeiculos } from "./rotas/veiculos.js";
 import { registrarEnvios } from "./rotas/envios.js";
 import { registrarBoletos } from "./rotas/boletos.js";
+import { registrarRemessa } from "./rotas/remessa.js";
 import { exigirPorte, medidores } from "./servicos/uso.js";
 export type { Guarda, PerifericosLocais, Sessao } from "./contexto.js";
 
@@ -798,6 +799,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarRelatorios(ctx);
   const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null);
   const boletos = registrarBoletos(ctx, o.banco ?? null);
+  registrarRemessa(ctx, o.banco ?? null);
   registrarBalanca(ctx);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null, o.contingencia ?? null);

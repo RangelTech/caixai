@@ -11,6 +11,7 @@ import { api, ErroApi } from "../api";
 import { Modal } from "../pdv/modais";
 import { Aviso, Botao, Campo, Cartao, cn } from "../ui/base";
 import { CobrancaNaTela, type Cobranca } from "../ui/Pix";
+import { ConfigurarCnab } from "./Remessa";
 
 interface BancoApi extends Banco {
   carta: string | null;
@@ -53,6 +54,7 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
   const [assistente, setAssistente] = useState(false);
   const [testando, setTestando] = useState<string | null>(null);
   const [boleto, setBoleto] = useState<ContaBanco | null>(null);
+  const [cnab, setCnab] = useState(false);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const desconectar = useMutation({
     mutationFn: (id: string) => api("DELETE", `/v1/bancos/${id}`),
@@ -70,9 +72,14 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
           <p className="text-sm text-zinc-500">Pix e boleto direto na conta do seu banco, sem taxa de intermediário. O Pix confirma sozinho.</p>
         </div>
         {dono && d.ligado && (
-          <Botao onClick={() => (setMsg(null), setAssistente(true))}>
-            <Building2 className="size-4" aria-hidden /> Conectar meu banco
-          </Botao>
+          <div className="flex flex-wrap gap-2">
+            <Botao onClick={() => (setMsg(null), setAssistente(true))}>
+              <Building2 className="size-4" aria-hidden /> Conectar meu banco
+            </Botao>
+            <Botao variante="secundario" onClick={() => (setMsg(null), setCnab(true))}>
+              Boleto por arquivo
+            </Botao>
+          </div>
         )}
       </div>
       {!d.ligado && <Aviso tipo="info">A conexão com bancos ainda não está ligada neste servidor.</Aviso>}
@@ -118,6 +125,7 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
           }}
         />
       )}
+      {cnab && <ConfigurarCnab aoFechar={() => setCnab(false)} aoSalvar={() => (setCnab(false), setMsg({ tipo: "ok", texto: "Boleto por arquivo configurado. Gere a remessa em Contas a receber." }))} />}
       {boleto && (
         <ConfigurarBoleto
           conta={boleto}

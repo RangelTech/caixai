@@ -63,7 +63,7 @@ async function porte(tx: Tx, tenantId: string, recurso: Exclude<Recurso, Recurso
   if (recurso === "caixas") return conta(tx.selectFrom("terminal").select((x) => x.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).where("ativo", "=", 1));
   if (recurso === "usuarios") return conta(tx.selectFrom("usuario").select((x) => x.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("apagado_em", "is", null));
   // contas bancárias conectadas (Mercado Pago não conta: é intermediador, não "banco")
-  const bancos = conta(tx.selectFrom("conta_pagamento").select((x) => x.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).where("provedor", "=", "next"));
+  const bancos = conta(tx.selectFrom("conta_pagamento").select((x) => x.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).where("provedor", "in", ["next", "cnab"]));
   return bancos;
 }
 

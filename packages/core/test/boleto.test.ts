@@ -34,3 +34,20 @@ describe("boleto pela API NeXT (spec 72 §6)", () => {
     expect(faltaParaBoleto({ nome: "X", documento: "123" })).toEqual(["CPF/CNPJ", "endereço", "número", "bairro", "cidade", "UF", "CEP"]);
   });
 });
+
+describe("boleto por arquivo (CNAB)", () => {
+  it("layout 240/400 no INI e leitura tolerante do retorno", async () => {
+    const { montarIniBoleto: m, lerIni: l, ocorrenciasDoRetorno, BANCOS_CNAB } = await import("../src/boleto.js");
+    const base = { cedente: { nome: "X", documento: "11222333000181" }, conta: { agencia: "1", conta: "2" }, titulos: [] };
+    expect(l(m({ ...base, banco: { numero: "756", tipoCobranca: 9, cnab: 240 } })).Banco!.CNAB).toBe("0");
+    expect(l(m({ ...base, banco: { numero: "237", tipoCobranca: 5, cnab: 400 } })).Banco!.CNAB).toBe("1");
+    expect(BANCOS_CNAB.find((b) => b.numero === "756")).toMatchObject({ tipoCobranca: 9, layout: 240 });
+    const oc = ocorrenciasDoRetorno({
+      Titulo1: { NossoNumero: "1", ValorRecebido: "15,30", DataCredito: "05/12/2026", "OcorrenciaOriginal.Descricao": "Liquidação Normal" },
+      Titulo2: { NossoNumero: "2", ValorRecebido: "0,00", "OcorrenciaOriginal.Descricao": "Entrada Confirmada" },
+      Titulo3: { NossoNumero: "3", "OcorrenciaOriginal.Descricao": "Entrada Rejeitada" },
+      Cedente: { Nome: "X" },
+    });
+    expect(oc.map((o) => [o.nossoNumero, o.tipo, o.valorPago])).toEqual([["1", "pago", 1530], ["2", "confirmado", 0], ["3", "rejeitado", 0]]);
+  });
+});

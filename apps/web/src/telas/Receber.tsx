@@ -1,5 +1,6 @@
 import { NOME_FORMA } from "@caixai/core";
 import { BoletoAcoes, EmitirBoletosLote } from "./BoletoAcoes";
+import { RemessaRetorno } from "./Remessa";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Phone } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -223,6 +224,7 @@ export function Receber() {
   return (
     <>
       <Titulo titulo="Contas a receber" descricao="Quem comprou no crediário e quanto falta receber." />
+      <RemessaRetorno />
       <AvisosAutomaticos />
       <div className="mb-8 grid gap-4 sm:grid-cols-2">
         <Cartao>

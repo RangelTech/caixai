@@ -89,7 +89,7 @@ function diaSeguinte(iso: string): string {
 }
 
 /** INI completo (cedente, conta, banco e títulos) no layout do ACBrBoleto. */
-export function montarIniBoleto(o: { cedente: CedenteBoleto; conta: ContaBoleto; banco: { numero: string; tipoCobranca: number }; titulos: TituloBoleto[] }): string {
+export function montarIniBoleto(o: { cedente: CedenteBoleto; conta: ContaBoleto; banco: { numero: string; tipoCobranca: number; /** layout do arquivo de remessa (medido na NeXT: CNAB=0 gera 240, CNAB=1 gera 400) */ cnab?: 240 | 400 }; titulos: TituloBoleto[] }): string {
   const c = o.cedente;
   const doc = so(c.documento);
   const linhas: string[] = [
@@ -123,7 +123,7 @@ export function montarIniBoleto(o: { cedente: CedenteBoleto; conta: ContaBoleto;
     "",
     "[Banco]",
     `Numero=${so(o.banco.numero)}`,
-    "CNAB=1",
+    `CNAB=${o.banco.cnab === 240 ? 0 : 1}`,
     `TipoCobranca=${o.banco.tipoCobranca}`,
     "",
   ];
@@ -250,4 +250,56 @@ export function faltaParaBoleto(s: Partial<SacadoBoleto>): string[] {
   if (!/^[A-Z]{2}$/i.test(s.uf ?? "")) falta.push("UF");
   if (so(s.cep).length !== 8) falta.push("CEP");
   return falta;
+}
+
+// ---------------- boleto por arquivo (CNAB): remessa e retorno ----------------
+
+/** Bancos para boleto por arquivo (remessa/retorno CNAB pela NeXT): código p_TipoCobranca do arquivo e layout padrão. */
+export const BANCOS_CNAB: readonly { numero: string; nome: string; tipoCobranca: number; layout: 240 | 400 }[] = [
+  { numero: "001", nome: "Banco do Brasil", tipoCobranca: 1, layout: 240 },
+  { numero: "033", nome: "Santander", tipoCobranca: 2, layout: 240 },
+  { numero: "104", nome: "Caixa Econômica Federal", tipoCobranca: 3, layout: 240 },
+  { numero: "237", nome: "Bradesco", tipoCobranca: 5, layout: 400 },
+  { numero: "341", nome: "Itaú", tipoCobranca: 6, layout: 400 },
+  { numero: "748", nome: "Sicredi", tipoCobranca: 8, layout: 240 },
+  { numero: "756", nome: "Sicoob", tipoCobranca: 9, layout: 240 },
+  { numero: "041", nome: "Banrisul", tipoCobranca: 10, layout: 240 },
+  { numero: "021", nome: "Banestes", tipoCobranca: 11, layout: 400 },
+  { numero: "004", nome: "Banco do Nordeste", tipoCobranca: 13, layout: 400 },
+  { numero: "070", nome: "BRB", tipoCobranca: 14, layout: 400 },
+  { numero: "422", nome: "Safra", tipoCobranca: 17, layout: 400 },
+  { numero: "085", nome: "Ailos (Cecred)", tipoCobranca: 19, layout: 240 },
+  { numero: "136", nome: "Unicred", tipoCobranca: 23, layout: 400 },
+  { numero: "133", nome: "Cresol", tipoCobranca: 38, layout: 240 },
+  { numero: "336", nome: "C6 Bank", tipoCobranca: 40, layout: 400 },
+  { numero: "077", nome: "Inter", tipoCobranca: 42, layout: 400 },
+];
+
+export interface OcorrenciaRetorno {
+  nossoNumero: string;
+  seuNumero: string;
+  valorPago: number;
+  dataCredito: string | null;
+  /** Texto da ocorrência do banco (ex.: "Liquidação normal", "Entrada confirmada", "Entrada rejeitada"). */
+  ocorrencia: string;
+  tipo: "pago" | "confirmado" | "rejeitado" | "baixado" | "outro";
+}
+
+/**
+ * Lê o retorno CNAB já convertido em INI pela NeXT (LerRetorno). Tolerante aos nomes: o título vem em [Titulo n] ou
+ * [TITULORETORNO n]; o valor em ValorPago/ValorRecebido; a data em DataCredito/DataBaixa/DataOcorrencia; a ocorrência em
+ * OcorrenciaOriginal.Descricao / OcorrenciaOriginal.TipoOcorrencia / EstadoTituloCobranca. Pago = valor > 0 com data.
+ */
+export function ocorrenciasDoRetorno(ini: Record<string, Record<string, string>>): OcorrenciaRetorno[] {
+  return Object.entries(ini)
+    .filter(([s, v]) => /^(TITULO|TITULORETORNO)\d*/i.test(s) && !!(v.NossoNumero ?? v.SeuNumero))
+    .map(([, v]) => {
+      const valorPago = centavosDoIni(v.ValorPago || v.ValorRecebido);
+      const dataCredito = dataDoIni(v.DataCredito) ?? dataDoIni(v.DataBaixa) ?? (valorPago > 0 ? dataDoIni(v.DataOcorrencia) : null);
+      const ocorrencia = (v["OcorrenciaOriginal.Descricao"] || v["OcorrenciaOriginal.TipoOcorrencia"] || v.EstadoTituloCobranca || v.DescricaoOcorrencia || "").trim();
+      const o = ocorrencia.toLowerCase();
+      const tipo: OcorrenciaRetorno["tipo"] =
+        valorPago > 0 && dataCredito ? "pago" : /rejeit/.test(o) ? "rejeitado" : /confirm|registrad|entrada/.test(o) ? "confirmado" : /baix/.test(o) ? "baixado" : "outro";
+      return { nossoNumero: (v.NossoNumero ?? "").trim(), seuNumero: (v.SeuNumero ?? "").trim(), valorPago, dataCredito, ocorrencia, tipo };
+    });
 }
