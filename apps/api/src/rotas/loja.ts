@@ -371,6 +371,23 @@ export function registrarLoja(
       disponivel: boolean;
       foto: string | null;
     }[];
+    /** Veículo (spec 67 §30): ficha técnica para a página do carro (sem placa nem chassi completos). */
+    veiculo: {
+      tipo: string;
+      marca: string;
+      modelo: string;
+      versao: string | null;
+      ano: string;
+      km: number | null;
+      cor: string | null;
+      combustivel: string | null;
+      cambio: string | null;
+      portas: number | null;
+      final_placa: string | null;
+      situacao: string;
+      opcionais: string[];
+      fipe: number | null;
+    } | null;
   };
   const cacheCatalogo = new Map<
     string,
@@ -418,6 +435,24 @@ export function registrarLoja(
             .execute()
         : [];
       const fotoDe = new Map(fotos.map((f) => [f.produto_id, f.id]));
+      // galeria (veículos e produtos com várias fotos) e a ficha do veículo
+      const galeria = ids.length
+        ? await tx
+            .selectFrom("produto_galeria")
+            .select(["id", "produto_id"])
+            .where("tenant_id", "=", tenantId)
+            .where("produto_id", "in", ids)
+            .where("apagado_em", "is", null)
+            .orderBy("ordem")
+            .orderBy("id")
+            .execute()
+        : [];
+      const galeriaDe = new Map<string, string[]>();
+      for (const f of galeria) galeriaDe.set(f.produto_id, [...(galeriaDe.get(f.produto_id) ?? []), f.id]);
+      const fichas = ids.length
+        ? await tx.selectFrom("veiculo").selectAll().where("tenant_id", "=", tenantId).where("produto_id", "in", ids).where("apagado_em", "is", null).execute()
+        : [];
+      const fichaDe = new Map(fichas.map((v) => [v.produto_id, v]));
       const saldo = await saldos(tx, tenantId, loja, ids);
       const reserva = await reservas(tx, tenantId, loja);
       const desde = a.agora() - 90 * DIA;
@@ -464,9 +499,12 @@ export function registrarLoja(
               : p0.descricao
             : p0.descricao;
         const precos = g.map((p) => p.preco);
-        const fs = g
-          .map((p) => fotoDe.get(p.id))
-          .filter((x): x is string => !!x);
+        const gal = galeriaDe.get(p0.id) ?? [];
+        const fs = [
+          ...gal,
+          ...g.map((p) => fotoDe.get(p.id)).filter((x): x is string => !!x),
+        ];
+        const v = g.length === 1 ? fichaDe.get(p0.id) : undefined;
         return {
           id,
           nome,
@@ -475,8 +513,8 @@ export function registrarLoja(
           categoria_id: p0.categoria_id,
           preco: Math.min(...precos),
           preco_ate: Math.max(...precos),
-          foto: fs[0] ?? null,
-          fotos: [...new Set(fs)].slice(0, 8),
+          foto: gal[0] ?? fs[0] ?? null,
+          fotos: [...new Set(gal.length ? gal : fs)].slice(0, v ? 30 : 8),
           destaque: g.some((p) => p.destaque_online === 1),
           disponivel: g.some(disponivel),
           vendidos: g.reduce((s, p) => s + (vendidos.get(p.id) ?? 0), 0),
@@ -491,6 +529,24 @@ export function registrarLoja(
                   foto: fotoDe.get(p.id) ?? null,
                 }))
               : [],
+          veiculo: v
+            ? {
+                tipo: v.tipo_veiculo,
+                marca: v.marca,
+                modelo: v.modelo,
+                versao: v.versao_modelo,
+                ano: v.ano_fabricacao === v.ano_modelo ? String(v.ano_modelo) : `${v.ano_fabricacao}/${v.ano_modelo}`,
+                km: v.km,
+                cor: v.cor,
+                combustivel: v.combustivel,
+                cambio: v.cambio,
+                portas: v.portas,
+                final_placa: v.placa ? v.placa.slice(-1) : null,
+                situacao: v.situacao,
+                opcionais: v.opcionais_json ? (JSON.parse(v.opcionais_json) as string[]) : [],
+                fipe: v.fipe_valor,
+              }
+            : null,
         };
       });
       itens.sort(
@@ -2064,13 +2120,17 @@ export function registrarLoja(
             preco: v.preco,
             disponivel: v.disponivel,
           });
-      else
+      else if (!i.veiculo)
         porId.set(i.id, {
           nome: i.nome,
           preco: i.preco,
           disponivel: i.disponivel,
         });
     }
+    // veículo não vai para o carrinho: a compra é combinada com a loja (proposta, financiamento, documentação)
+    const veiculos = new Set(cat.itens.filter((i) => i.veiculo).map((i) => i.id));
+    if (itens.some((i) => veiculos.has(i.produto_id)))
+      throw new ErroApi(422, "veiculo_online", "Veículo se compra falando com a loja: use o botão de interesse na página do veículo.");
     let subtotal = 0;
     const linhas = itens.map((i) => {
       const p = porId.get(i.produto_id);

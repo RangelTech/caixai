@@ -45,6 +45,7 @@ import { Abas } from "./ui/painel";
 import { Vitrine } from "./loja/Vitrine";
 import { apelidoDoHost } from "./loja/dados";
 import { LojaOnline } from "./telas/LojaOnline";
+import { Veiculos } from "./telas/Veiculos";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -200,6 +201,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/vendedor")) return <Vendedor />;
   if (caminho.startsWith("/pedidos")) return <Pedidos empresa={empresa} />;
   if (caminho.startsWith("/loja-online")) return <LojaOnline />;
+  if (caminho.startsWith("/veiculos")) return <Veiculos />;
   if (caminho.startsWith("/mesas")) return <Garcom />;
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
   if (caminho.startsWith("/os")) return <OrdensServico />;

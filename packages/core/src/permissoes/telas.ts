@@ -42,6 +42,7 @@ export const TELAS = {
   ordens_servico: { nome: "Ordens de serviço", grupo: "servicos", descricao: "Abrir, orçar, executar e entregar OS" },
 
   produtos: { nome: "Produtos", grupo: "cadastros", descricao: "Produtos, serviços, preços e tributação" },
+  veiculos: { nome: "Veículos", grupo: "cadastros", descricao: "Estoque de carros e motos: ficha, fotos, FIPE e anúncio na loja online" },
   estoque: { nome: "Estoque", grupo: "cadastros", descricao: "Entradas, ajustes e inventário" },
   etiquetas: { nome: "Etiquetas", grupo: "cadastros", descricao: "Impressão de etiquetas de preço e balança" },
   clientes: { nome: "Clientes", grupo: "cadastros", descricao: "Cadastro e limite de crédito" },

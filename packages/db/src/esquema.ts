@@ -150,6 +150,36 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, nome: c.texto, preco: c.inteiro, ordem: { tipo: "inteiro", padrao: 0 }, ativo: c.sim, grupo: c.textoNulo, grupo_min: c.inteiroNulo, grupo_max: c.inteiroNulo },
     indices: [["tenant_id", "produto_id"]],
   },
+  veiculo: {
+    // ficha do veículo (spec 67 §30): o veículo é um produto com estoque 1; aqui ficam placa, chassi, ano, km...
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, tipo_veiculo: c.texto, marca: c.texto, modelo: c.texto,
+      /** versão do carro (ex.: Highline 2.0). "versao" é coluna de controle da sincronização. */
+      versao_modelo: c.textoNulo,
+      ano_fabricacao: c.inteiro, ano_modelo: c.inteiro, cor: c.textoNulo, combustivel: c.textoNulo, cambio: c.textoNulo, km: c.inteiroNulo,
+      placa: c.textoNulo, chassi: c.textoNulo, renavam: c.textoNulo, portas: c.inteiroNulo,
+      /** lista de opcionais (texto JSON) */
+      opcionais_json: c.textoNulo,
+      /** seminovo | novo | consignado */
+      situacao: c.texto,
+      /** menor preço que o vendedor pode aceitar (centavos) */
+      preco_minimo: c.inteiroNulo,
+      /** tabela FIPE: código, valor (centavos) e mês de referência */
+      fipe_codigo: c.textoNulo, fipe_valor: c.inteiroNulo, fipe_referencia: c.textoNulo,
+      observacao: c.textoNulo, entrada_em: c.momento,
+    },
+    unicos: [["tenant_id", "produto_id"]],
+    indices: [["tenant_id", "placa"], ["tenant_id", "chassi"]],
+  },
+  produto_galeria: {
+    // várias fotos do produto (veículo, loja online); a primeira também vira a foto principal (produto_foto)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, imagem: c.texto, ordem: { tipo: "inteiro", padrao: 0 }, momento: c.momento },
+    indices: [["tenant_id", "produto_id"]],
+  },
   produto_codigo: {
     porTenant: true,
     controle: true,

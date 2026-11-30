@@ -527,7 +527,12 @@ function CartaoProduto({
           )}
           {reais(p.preco)}
         </span>
-        {!p.variacoes.length && p.disponivel && (
+        {p.veiculo && (
+          <span className="text-sm opacity-70">
+            {[p.veiculo.ano, p.veiculo.km !== null ? `${p.veiculo.km.toLocaleString("pt-BR")} km` : null, p.veiculo.cambio].filter(Boolean).join(" · ")}
+          </span>
+        )}
+        {!p.variacoes.length && !p.veiculo && p.disponivel && (
           <button
             type="button"
             onClick={() => adicionar(p.id)}
@@ -885,6 +890,7 @@ function PaginaProduto({
   const fotoDaCor = cor
     ? (p.variacoes.find((v) => v.cor === cor && v.foto)?.foto ?? null)
     : null;
+  if (p.veiculo) return <PaginaVeiculo d={d} p={p} irLoja={irLoja} />;
   const fotos = [
     ...new Set(
       [variacao?.foto, fotoDaCor, ...p.fotos].filter(
@@ -2271,6 +2277,90 @@ function PaginaConta({
           <p className="py-6 opacity-60">Você ainda não fez pedidos.</p>
         )}
       </ul>
+    </div>
+  );
+}
+
+// =============== página do veículo (concessionária / revenda) ===============
+function PaginaVeiculo({ d, p, irLoja }: { d: DadosVitrine; p: ProdutoLoja; irLoja: (s: string) => void }) {
+  const v = p.veiculo!;
+  const [foto, setFoto] = useState(0);
+  const fotos = p.fotos.length ? p.fotos : p.foto ? [p.foto] : [];
+  const atual = urlFoto(d.tenant, fotos[foto] ?? null);
+  const texto = `Olá! Tenho interesse no ${p.nome} (${reais(p.preco)}) que vi na loja online.`;
+  const w = zap(d.loja.whatsapp, texto);
+  const ficha: [string, string | null][] = [
+    ["Ano", v.ano],
+    ["Quilometragem", v.km !== null ? `${v.km.toLocaleString("pt-BR")} km` : null],
+    ["Câmbio", v.cambio],
+    ["Combustível", v.combustivel],
+    ["Cor", v.cor],
+    ["Portas", v.portas ? String(v.portas) : null],
+    ["Final da placa", v.final_placa],
+    ["Condição", v.situacao === "novo" ? "0 km" : v.situacao === "consignado" ? "Seminovo (consignado)" : "Seminovo"],
+  ];
+  return (
+    <div className="grid gap-8 py-6 sm:py-10 md:grid-cols-[3fr_2fr] [&>*]:min-w-0">
+      <div>
+        <button type="button" onClick={() => irLoja("/")} className="mb-4 inline-flex items-center gap-1 text-sm opacity-70 hover:opacity-100">
+          <ArrowLeft className="size-4" aria-hidden /> Voltar
+        </button>
+        <div className="aspect-[4/3] overflow-hidden rounded-[var(--r)] bg-black/[.04]">
+          {atual ? <img src={atual} alt={p.nome} className="size-full object-cover" /> : <Package className="m-auto mt-[30%] size-14 opacity-20" aria-hidden />}
+        </div>
+        {fotos.length > 1 && (
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+            {fotos.map((f, i) => (
+              <button key={f} type="button" onClick={() => setFoto(i)} className={cn("h-16 w-20 shrink-0 overflow-hidden rounded-[10px] border-2", i === foto ? "border-[var(--p)]" : "border-transparent")} aria-label={`Foto ${i + 1}`}>
+                <img src={urlFoto(d.tenant, f)!} alt="" className="size-full object-cover" />
+              </button>
+            ))}
+          </div>
+        )}
+        {p.descricao && <p className="mt-6 whitespace-pre-line text-[16px] leading-relaxed opacity-85">{p.descricao}</p>}
+        {v.opcionais.length > 0 && (
+          <div className="mt-6">
+            <h2 className="mb-3 font-semibold">Opcionais</h2>
+            <ul className="grid grid-cols-1 gap-2 text-[15px] sm:grid-cols-2">
+              {v.opcionais.map((o) => (
+                <li key={o} className="flex items-center gap-2">
+                  <Check className="size-4 shrink-0 text-[var(--p)]" aria-hidden /> {o}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-col gap-5 md:pt-10">
+        <div>
+          <p className="text-sm uppercase tracking-wide opacity-60">{v.marca}</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{[v.modelo, v.versao].filter(Boolean).join(" ")}</h1>
+          <p className="mt-3 text-3xl font-bold tabular-nums">{reais(p.preco)}</p>
+          {v.fipe && <p className="mt-1 text-sm opacity-70">Tabela FIPE: {reais(v.fipe)}</p>}
+        </div>
+        <dl className="grid grid-cols-2 gap-3 rounded-[var(--r)] border border-black/10 p-4 text-[15px]">
+          {ficha
+            .filter(([, x]) => x)
+            .map(([k, x]) => (
+              <div key={k}>
+                <dt className="text-xs uppercase tracking-wide opacity-60">{k}</dt>
+                <dd className="font-medium">{x}</dd>
+              </div>
+            ))}
+        </dl>
+        {p.disponivel ? (
+          w ? (
+            <a href={w} target="_blank" rel="noreferrer" className="inline-flex h-14 items-center justify-center gap-2 rounded-[var(--rb)] bg-[var(--p)] text-[16px] font-semibold text-[var(--pt)] shadow-sm">
+              <MessageCircle className="size-5" aria-hidden /> Tenho interesse
+            </a>
+          ) : (
+            <p className="text-sm opacity-70">Fale com a loja: {d.loja.telefone ?? d.loja.endereco}</p>
+          )
+        ) : (
+          <p className="rounded-[12px] bg-black/[.05] px-4 py-3 font-medium">Vendido</p>
+        )}
+        <p className="text-sm opacity-70">Proposta, troca e financiamento combinados direto com a loja.</p>
+      </div>
     </div>
   );
 }

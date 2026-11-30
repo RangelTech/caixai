@@ -38,6 +38,7 @@ import { registrarPdv } from "./rotas/pdv.js";
 import { registrarReceber } from "./rotas/receber.js";
 import { geocodificadorPadrao } from "./servicos/geo.js";
 import { registrarLoja } from "./rotas/loja.js";
+import { registrarVeiculos } from "./rotas/veiculos.js";
 export type { Guarda, PerifericosLocais, Sessao } from "./contexto.js";
 
 export interface RotaRegistrada {
@@ -745,6 +746,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false }, ganchos: { pedidoPago: () => undefined } };
   const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca);
   registrarCadastros(ctx);
+  registrarVeiculos(ctx);
   registrarEstoque(ctx);
   registrarEntradas(ctx);
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id

@@ -25,6 +25,23 @@ export interface ProdutoLoja {
   destaque: boolean;
   disponivel: boolean;
   variacoes: Variacao[];
+  /** Veículo (spec 67 §30): ficha técnica; não vai para o carrinho (a compra é combinada com a loja). */
+  veiculo?: {
+    tipo: string;
+    marca: string;
+    modelo: string;
+    versao: string | null;
+    ano: string;
+    km: number | null;
+    cor: string | null;
+    combustivel: string | null;
+    cambio: string | null;
+    portas: number | null;
+    final_placa: string | null;
+    situacao: string;
+    opcionais: string[];
+    fipe: number | null;
+  } | null;
 }
 export interface DadosVitrine {
   tenant: string;

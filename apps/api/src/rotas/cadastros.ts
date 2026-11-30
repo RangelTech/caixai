@@ -255,7 +255,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     if (!/^[0-9a-f-]{36}$/.test(tenant) || !/^[0-9a-f-]{36}$/.test(foto)) throw naoEncontrado("Foto");
     const f = await a.emTenant(tenant, async (tx) =>
       (await tx.selectFrom("produto_foto").select("imagem").where("tenant_id", "=", tenant).where("id", "=", foto).where("apagado_em", "is", null).executeTakeFirst()) ??
-      (await tx.selectFrom("loja_online_imagem").select("imagem").where("tenant_id", "=", tenant).where("id", "=", foto).where("apagado_em", "is", null).executeTakeFirst()),
+      (await tx.selectFrom("loja_online_imagem").select("imagem").where("tenant_id", "=", tenant).where("id", "=", foto).where("apagado_em", "is", null).executeTakeFirst()) ??
+      (await tx.selectFrom("produto_galeria").select("imagem").where("tenant_id", "=", tenant).where("id", "=", foto).where("apagado_em", "is", null).executeTakeFirst()),
     );
     if (!f) throw naoEncontrado("Foto");
     const m = /^data:(image\/[a-z]+);base64,(.*)$/.exec(f.imagem);
