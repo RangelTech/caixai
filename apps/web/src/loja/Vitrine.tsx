@@ -881,8 +881,16 @@ function PaginaProduto({
   const precisaEscolher = p.variacoes.length > 0 && !variacao;
   const disponivel = p.variacoes.length ? !!variacao?.disponivel : p.disponivel;
   const preco = variacao?.preco ?? p.preco;
+  // a foto da cor escolhida vem primeiro (mesmo antes de escolher o tamanho)
+  const fotoDaCor = cor
+    ? (p.variacoes.find((v) => v.cor === cor && v.foto)?.foto ?? null)
+    : null;
   const fotos = [
-    ...new Set([variacao?.foto, ...p.fotos].filter((x): x is string => !!x)),
+    ...new Set(
+      [variacao?.foto, fotoDaCor, ...p.fotos].filter(
+        (x): x is string => !!x,
+      ),
+    ),
   ];
   const atual = urlFoto(d.tenant, fotos[foto] ?? fotos[0] ?? null);
   const temTam = (t: string) =>
@@ -892,7 +900,7 @@ function PaginaProduto({
   const temCor = (c: string) =>
     p.variacoes.some((v) => v.cor === c && v.disponivel);
   return (
-    <div className="grid gap-8 py-6 sm:py-10 md:grid-cols-2">
+    <div className="grid gap-8 py-6 sm:py-10 md:grid-cols-2 [&>*]:min-w-0">
       <div>
         <button
           type="button"
@@ -1600,7 +1608,7 @@ function Finalizar({
   const subtotal = frete.data?.subtotal ?? 0;
   const prontoCadastro = !!eu.data?.cliente && !editando;
   return (
-    <div className="mx-auto grid max-w-5xl gap-6 py-8 lg:grid-cols-[1fr_340px]">
+    <div className="mx-auto grid max-w-5xl gap-6 py-8 lg:grid-cols-[1fr_340px] [&>*]:min-w-0">
       <div className="flex flex-col gap-4">
         <h1 className="text-2xl font-bold tracking-tight">Finalizar compra</h1>
         {!tem || eu.isError ? (

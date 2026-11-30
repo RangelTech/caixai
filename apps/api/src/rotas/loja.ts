@@ -312,7 +312,7 @@ export function registrarLoja(
 
   async function lojaPublica(c: Context<Env>) {
     const apelido = apelidoDoPedido(c);
-    if (!/^[a-z0-9-]{3,40}$/.test(apelido)) throw naoEncontrado("Loja");
+    if (!/^[a-z0-9-]{3,40}$/.test(apelido)) throw new ErroApi(404, "nao_encontrado", "Loja não encontrada.");
     const ix = await a.semTenant((tx) =>
       tx
         .selectFrom("loja_online_indice")
@@ -320,7 +320,7 @@ export function registrarLoja(
         .where("apelido", "=", apelido)
         .executeTakeFirst(),
     );
-    if (!ix) throw naoEncontrado("Loja");
+    if (!ix) throw new ErroApi(404, "nao_encontrado", "Loja não encontrada.");
     if (ix.ativo !== 1) {
       if (ix.novo_apelido)
         throw new ErroApi(
@@ -329,7 +329,7 @@ export function registrarLoja(
           "Esta loja mudou de endereço.",
           { novo: urlDa(ix.novo_apelido), apelido: ix.novo_apelido },
         );
-      throw naoEncontrado("Loja");
+      throw new ErroApi(404, "nao_encontrado", "Loja não encontrada.");
     }
     const cfg = await a.emTenant(ix.tenant_id, (tx) =>
       tx
@@ -1333,7 +1333,7 @@ export function registrarLoja(
         '{"cores":{"primaria":"#rrggbb","fundo":"#rrggbb","texto":"#rrggbb","destaque":"#rrggbb"},"fonte":"Inter|Poppins|Montserrat|Lora|Playfair Display|Nunito|Raleway|Merriweather|DM Sans|Space Grotesk",' +
         '"banners":[{"titulo":"","texto":"","imagem":"id de foto ou null","botao":"","destino":"id de categoria ou null"}],"secoes":[{"tipo":"banners|destaques|categorias|mais_vendidos|promocoes|sobre|contato","visivel":true}],' +
         '"textos":{"titulo":"","subtitulo":"","rodape":""},"cantos":"arredondado|reto","resposta":"uma frase dizendo o que mudou"}\n' +
-        "Regras: no máximo 3 banners; o texto precisa ler bem sobre o fundo; use só ids de foto e de categoria da lista; não invente preço, promoção ou dado da loja que o lojista não disse; português do Brasil, sem emojis.";
+        "Regras: mande SÓ as chaves que o lojista pediu para mudar (o resto fica como está); no máximo 3 banners; o texto precisa ler bem sobre o fundo; use só ids de foto e de categoria da lista; não invente preço, promoção ou dado da loja que o lojista não disse; português do Brasil, sem emojis.";
       const usuario = [
         `Pedido do lojista: ${e.pedido}`,
         `Tema atual: ${JSON.stringify(atual)}`,
@@ -1359,6 +1359,11 @@ export function registrarLoja(
         );
       }
       const { resposta, ...tema } = patch;
+      // a IA não apaga o que o lojista não pediu: texto vazio (ou título nulo) = não mexe
+      if (tema.textos) {
+        const t = tema.textos as Record<string, unknown>;
+        for (const k of Object.keys(t)) if (t[k] === "" || (k === "titulo" && t[k] === null)) delete t[k];
+      }
       const r = await salvarRascunho(s, l, tema, false);
       return c.json({
         ...r,
