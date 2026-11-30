@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ComoRecebePix } from "./PixConfig";
+import { MeuBanco } from "./MeuBanco";
 import { Plus, QrCode, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi, type LojaApi } from "../api";
@@ -168,6 +169,7 @@ export function Pagamentos() {
         {!eu.usuario.dono && <Aviso tipo="info">Só o dono da empresa escolhe a conta que recebe os pagamentos.</Aviso>}
         {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
       </Cartao>
+      {lojaAtual && <MeuBanco loja={lojaAtual} dono={!!eu.usuario.dono} />}
       {lojaAtual && <ComoRecebePix loja={lojaAtual} dono={!!eu.usuario.dono} />}
       {ligada && eu.usuario.dono && lojaAtual && <MaquininhaPoint loja={lojaAtual} />}
       <Cartao className="flex items-center justify-between gap-4 p-6">

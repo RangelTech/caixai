@@ -20,7 +20,7 @@ import { registrarFood } from "./rotas/food.js";
 import { registrarOs } from "./rotas/os.js";
 import { registrarAgenda } from "./rotas/agenda.js";
 import { registrarRelatorios } from "./rotas/relatorios.js";
-import { registrarPagamentos, type OpcoesPagamentos } from "./rotas/pagamentos.js";
+import { registrarPagamentos, type OpcoesBanco, type OpcoesPagamentos } from "./rotas/pagamentos.js";
 import { registrarBalanca } from "./rotas/balanca.js";
 import { registrarCanais, type OpcoesCanais } from "./rotas/canais.js";
 import { registrarRegua } from "./rotas/regua.js";
@@ -82,6 +82,8 @@ export interface OpcoesApp {
   caktoSegredo?: string;
   /** Mercado Pago com a conta do cliente (sem isto: modo simulado). */
   pagamentos?: OpcoesPagamentos;
+  /** Banco do lojista pela API NeXT (spec 72). */
+  banco?: OpcoesBanco | null;
   /** WhatsApp/Instagram pelo gateway de canais da casa (sem isto: só o teste do atendimento). */
   canais?: OpcoesCanais;
   /** Links dos instaladores do app desktop (publicados pelo CI). */
@@ -793,7 +795,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const ordens = registrarOs(ctx);
   const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);
-  const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null);
+  const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null);
   registrarBalanca(ctx);
   registrarFinanceiro(ctx);
   registrarFiscal(ctx, o.fiscal ?? null, o.contingencia ?? null);
@@ -821,7 +823,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const envios = registrarEnvios(ctx, { pdfComercial: comercial.pdf });
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos } });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

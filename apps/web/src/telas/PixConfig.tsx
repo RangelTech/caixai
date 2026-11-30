@@ -131,7 +131,7 @@ export function ComoRecebePix({ loja, dono }: { loja: string; dono: boolean }) {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-zinc-500">"Meu banco" fica disponível ao conectar a conta do seu banco (em breve nesta tela).</p>
+      <p className="text-xs text-zinc-500">"Meu banco" fica disponível depois de conectar o banco no quadro "Meu banco" acima.</p>
       {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
     </Cartao>
   );

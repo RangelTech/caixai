@@ -123,7 +123,12 @@ const canais =
         urlPublica: process.env.CAIXAI_URL_PUBLICA,
       }
     : undefined;
-const app = criarApp(armazem, { lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
+// banco do lojista pela API NeXT (spec 72): CNPJ e token da Rangel Tech; ambiente 1 = produção
+const banco =
+  process.env.CAIXAI_NEXT_CNPJ && process.env.CAIXAI_NEXT_TOKEN && chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre)
+    ? { next: { cnpjSh: process.env.CAIXAI_NEXT_CNPJ, tokenSh: process.env.CAIXAI_NEXT_TOKEN, ambiente: (Number(process.env.CAIXAI_NEXT_AMBIENTE ?? 1) || 1) as 1 | 2 | 3 }, chave: Buffer.from(chaveCofre, "hex") }
+    : null;
+const app = criarApp(armazem, { ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
 // régua de cobrança: de hora em hora entre 8h e 20h de Brasília (cada parcela recebe cada etapa uma vez só)
 setInterval(() => {
   const h = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }));
@@ -131,6 +136,8 @@ setInterval(() => {
 }, 60 * 60_000);
 
 // loja online: pedido não pago em 30 min cai e o estoque reservado volta (a vitrine também limpa ao abrir)
+// Pix "Meu banco" pendentes: confere no banco a cada minuto (delivery, loja online e links não têm ninguém olhando)
+setInterval(() => void app.bancos.conferirPix().catch((e) => console.error("pix banco:", e instanceof Error ? e.message : e)), 60_000);
 setInterval(() => void app.lojaOnline.expirar().catch((e) => console.error("loja-online:", e instanceof Error ? e.message : e)), 5 * 60_000);
 // delivery "pagar agora" sem pagamento em 30 min: cancela (nunca chegou ao quadro nem à cozinha)
 setInterval(() => void app.delivery.expirarPagamentos().catch((e) => console.error("delivery:", e instanceof Error ? e.message : e)), 5 * 60_000);

@@ -8,7 +8,7 @@ import { reais } from "./numeros";
 
 export interface Cobranca {
   id: string;
-  modo: "mercadopago" | "simulado" | "chave";
+  modo: "mercadopago" | "simulado" | "chave" | "banco";
   tipo: "pix" | "link" | "point";
   valor: number;
   status: "pendente" | "pago" | "cancelado" | "expirado";
@@ -56,7 +56,7 @@ function QrDoTexto({ texto, base64 }: { texto: string | null; base64: string | n
  * Cobra por Pix (QR na tela) ou link. Pergunta a situação a cada 3 s e avisa quando o dinheiro caiu.
  * No modo de teste (sem conta Mercado Pago ligada) aparece o botão para confirmar à mão.
  */
-export function CobrancaNaTela({ pedido, aoPago, aoVoltar }: { pedido: PedidoCobranca; aoPago: (c: Cobranca) => void; aoVoltar: () => void }) {
+export function CobrancaNaTela({ pedido, aoPago, aoVoltar, criar }: { pedido: PedidoCobranca; aoPago: (c: Cobranca) => void; aoVoltar: () => void; /** Cria a cobrança por outra rota (ex.: teste do banco). */ criar?: () => Promise<Cobranca> }) {
   const [cob, setCob] = useState<Cobranca | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
@@ -66,7 +66,7 @@ export function CobrancaNaTela({ pedido, aoPago, aoVoltar }: { pedido: PedidoCob
   useEffect(() => {
     if (criou.current) return;
     criou.current = true;
-    api<Cobranca>("POST", "/v1/cobrancas", pedido)
+    (criar ? criar() : api<Cobranca>("POST", "/v1/cobrancas", pedido))
       .then(setCob)
       .catch((e: unknown) => setErro(e instanceof ErroApi ? e.message : "Não foi possível gerar a cobrança."));
   }, [pedido]);
@@ -138,6 +138,7 @@ Só confirme se o dinheiro já está na conta.`)) return;
         <span className="text-3xl font-semibold tabular-nums">{reais(cob.valor)}</span>
         {cob.modo === "simulado" && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">Modo teste</span>}
         {cob.modo === "chave" && <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-800">Pix pela chave</span>}
+        {cob.modo === "banco" && <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">Pix pelo banco</span>}
       </div>
       <div className={cn("relative rounded-2xl border border-zinc-200 bg-white p-4 transition-opacity", pago && "opacity-30")}>
         {cob.tipo === "pix" ? <QrDoTexto texto={cob.qr_code} base64={cob.qr_base64} /> : cob.tipo === "point" ? <CreditCard className="m-16 h-20 w-20 text-zinc-400" aria-hidden /> : <Link2 className="m-16 h-20 w-20 text-zinc-300" aria-hidden />}

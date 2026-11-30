@@ -2,6 +2,7 @@
  * Pagamentos online (spec 67 §21.5): Pix na tela e link de pagamento pela conta Mercado Pago do próprio cliente.
  * Sem conta ligada, o modo é SIMULADO (para treinar e testar): o QR é marcado como teste e o pagamento é confirmado à mão.
  */
+import { BANCOS, bancoDe, cartaGerente, TIPO_CHAVE_NEXT, type BancoId } from "@caixai/core";
 import { brCodePix, CANAIS_PIX, canalDaOrigem, escolherModoPix, exigirTela, modosPermitidos, normalizarChavePix, podeAcessar, temOperador, uuidv7, type CanalPix, type EscolhaCanal, type ModoPix } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { randomBytes } from "node:crypto";
@@ -10,12 +11,16 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
+import { cancelarPixBanco, configurarPix, consultarPixBanco, criarPixBanco, incluirCliente, type OpcoesNext } from "../servicos/next.js";
+import { disponivel, exigirPorte, registrarUso } from "../servicos/uso.js";
 import { receberPorCobranca } from "./receber.js";
 import { cancelarOrdem, cobrarCartao, cobrarNaPoint, comissao, motivoRecusa, consultarOrdem, consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, listarTerminais, pixSimulado, trocarCodigo, urlAutorizacao, type Marketplace } from "../servicos/mercadopago.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { emailValido, enviarEmSegundoPlano } from "../servicos/email.js";
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+const NOME_CAMPO_BANCO: Record<string, string> = { client_id: "Client ID", client_secret: "Client Secret", dev_app_key: "Developer Application Key", cert_key: "arquivo .key do certificado", cert_cer: "arquivo .crt/.cer do certificado", cert_pfx: "certificado .pfx", senha_pfx: "senha do .pfx" };
 
 export interface OpcoesPagamentos {
   /** Chave (32 bytes) que cifra o token do Mercado Pago no banco. */
@@ -29,7 +34,13 @@ export interface OpcoesPagamentos {
 
 const centavos = z.number().int().min(1).max(100_000_000);
 
-export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsapp, ganchos }: Contexto, o: OpcoesPagamentos | null) {
+/** Banco do lojista via API NeXT (spec 72): cliente NeXT + chave que cifra o token NeXT de cada lojista. */
+export interface OpcoesBanco {
+  next: OpcoesNext;
+  chave: Uint8Array;
+}
+
+export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsapp, ganchos }: Contexto, o: OpcoesPagamentos | null, bancoOp: OpcoesBanco | null = null) {
   /** WhatsApp da loja para o cliente (telefone do cadastro), sem travar quem chamou. */
   const whats = (tenantId: string, clienteId: string | null, texto: string) => {
     if (!clienteId) return;
@@ -73,6 +84,17 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     return padrao;
   };
   const tokenDa = async (tx: Tx, tenantId: string, loja: string) => (await contaDa(tx, tenantId, loja))?.token ?? null;
+  /** Conta do banco (NeXT) escolhida para o Pix "Meu banco" da loja, já com o token NeXT do lojista. */
+  const contaBancoDa = async (tx: Tx, tenantId: string, loja: string) => {
+    if (!bancoOp) return null;
+    const cfg = await tx.selectFrom("pix_config").select("conta_banco_id").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
+    if (!cfg?.conta_banco_id) return null;
+    const ct = await tx.selectFrom("conta_pagamento").select(["id", "token_cifrado", "banco_json", "conta"]).where("tenant_id", "=", tenantId).where("id", "=", cfg.conta_banco_id).where("provedor", "=", "next").where("apagado_em", "is", null).executeTakeFirst();
+    if (!ct) return null;
+    const meta = (typeof ct.banco_json === "string" ? JSON.parse(ct.banco_json) : (ct.banco_json ?? {})) as { banco: string; psp: number; chave: string };
+    const doc = (await tx.selectFrom("tenant").select("documento").where("id", "=", tenantId).executeTakeFirst())?.documento ?? "";
+    return { id: ct.id, nome: ct.conta, psp: meta.psp, chave: meta.chave, banco: meta.banco, cliente: { cnpj: doc, token: decifrar(bancoOp.chave, ct.token_cifrado).toString("utf8") } };
+  };
   /** Configuração de Pix da loja (chave e modo por canal), ou null. */
   const pixConfigDa = async (tx: Tx, tenantId: string, loja: string) => {
     const r = await tx.selectFrom("pix_config").select(["chave", "chave_tipo", "nome_recebedor", "cidade", "canais_json"]).where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
@@ -401,7 +423,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     tenantId: string,
     loja: string,
     usuarioId: string,
-    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean; point_id?: string | undefined; terminal_sessao?: string | null; expiraEm?: number; canal?: CanalPix | undefined },
+    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean; point_id?: string | undefined; terminal_sessao?: string | null; expiraEm?: number; canal?: CanalPix | undefined; forcarBanco?: boolean },
   ) {
     const id = uuidv7();
     const tokenCob = randomBytes(18).toString("base64url");
@@ -412,12 +434,35 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     // Pix: o modo vem da configuração do canal; a chave NUNCA em canal sem operador (spec 72 §5)
     let modoPix: ModoPix | null = null;
     let pixCfg: Awaited<ReturnType<typeof pixConfigDa>> = null;
+    let contaBanco: Awaited<ReturnType<typeof contaBancoDa>> = null;
+    let r: { id: string; qr_code: string | null; qr_base64: string | null; link: string | null } | undefined;
     if (e.tipo === "pix") {
-      pixCfg = await a.emTenant(tenantId, (tx) => pixConfigDa(tx, tenantId, loja));
-      modoPix = escolherModoPix(canal, pixCfg?.canais?.[canal], { banco: false, mercadopago: !!token, chave: !!pixCfg?.chave });
+      const lido = await a.emTenant(tenantId, async (tx) => ({ cfg: await pixConfigDa(tx, tenantId, loja), banco: await contaBancoDa(tx, tenantId, loja), cota: await disponivel(a, tx, tenantId, "pix_banco") }));
+      pixCfg = lido.cfg;
+      contaBanco = lido.banco;
+      // "Meu banco" só com conta conectada e cota do plano (ou pacote); sem cota, cai no reserva até o dia 1
+      const disp = { banco: !!contaBanco && lido.cota >= 1, mercadopago: !!token, chave: !!pixCfg?.chave };
+      if (e.forcarBanco) {
+        if (!contaBanco) throw new ErroApi(409, "sem_banco", "Nenhum banco conectado nesta loja.");
+        modoPix = "banco";
+      } else modoPix = escolherModoPix(canal, pixCfg?.canais?.[canal], disp);
+      if (modoPix === "banco" && contaBanco && bancoOp) {
+        const txid = id.replace(/-/g, "");
+        try {
+          const pb = await criarPixBanco(bancoOp.next, contaBanco.cliente, { psp: contaBanco.psp, chave: contaBanco.chave, txid, valor: e.valor, descricao: e.descricao, expiracaoSeg: e.expiraEm ? (e.expiraEm - a.agora()) / 1000 : 3600 });
+          r = { id: txid, qr_code: pb.copiaECola, qr_base64: pb.qrBase64, link: null };
+          await a.emTenant(tenantId, (tx) => registrarUso(a, tx, tenantId, "pix_banco"));
+        } catch (err) {
+          if (e.forcarBanco) throw new ErroApi(422, "banco_recusou", `O banco não gerou o Pix: ${err instanceof Error ? err.message : "erro"}`);
+          console.error("pix banco:", err instanceof Error ? err.message : err);
+          // o banco falhou: usa o reserva do canal (nunca trava a venda)
+          modoPix = escolherModoPix(canal, { principal: pixCfg?.canais?.[canal]?.reserva ?? null }, { ...disp, banco: false });
+        }
+      }
     }
-    let r;
-    if (modoPix === "chave" && pixCfg?.chave) {
+    if (r) {
+      // já gerado pelo banco
+    } else if (modoPix === "chave" && pixCfg?.chave) {
       // Pix pela chave do lojista: QR gerado aqui, sem banco; o operador confirma à mão
       r = { id: `chave-${id}`, qr_code: brCodePix({ chave: pixCfg.chave, nome: pixCfg.nome ?? "", cidade: pixCfg.cidade ?? "", valor: e.valor, txid: `CX${id.replace(/-/g, "").slice(-20)}` }), qr_base64: null, link: null };
     } else if (e.tipo === "point") {
@@ -457,7 +502,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
             })
       ).catch(erroMp);
     }
-    const modo = modoPix === "chave" ? "chave" : token ? "mercadopago" : "simulado";
+    const modo = r && modoPix === "banco" ? "banco" : modoPix === "chave" ? "chave" : token ? "mercadopago" : "simulado";
     await a.emTenant(tenantId, (tx) =>
       tx
         .insertInto("cobranca")
@@ -481,7 +526,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
           pago_em: null,
           usuario_id: usuarioId,
           momento: a.agora(),
-          conta_pagamento_id: modo === "chave" ? null : (conta?.contaPagamentoId ?? null),
+          conta_pagamento_id: modo === "chave" ? null : modo === "banco" ? (contaBanco?.id ?? null) : (conta?.contaPagamentoId ?? null),
           canal,
           confirmado_por: null,
           ...a.controle(),
@@ -662,6 +707,10 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const cb = await tx.selectFrom("cobranca").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
       if (!cb) throw naoEncontrado("Cobrança");
+      if (cb.status === "pendente" && cb.modo === "banco" && cb.provedor_id) {
+        const st = await conferirPixBanco(tx, s.tenantId, cb);
+        if (st !== "pendente") return { ...cb, status: st };
+      }
       if (cb.status === "pendente" && cb.modo === "mercadopago" && cb.tipo === "point" && cb.provedor_id) {
         const token = await tokenDa(tx, s.tenantId, cb.loja_id);
         const o2 = token ? await consultarOrdem({ token, id: cb.provedor_id, ...(f ? { fetch: f } : {}) }).catch(() => null) : null;
@@ -745,6 +794,10 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         const token = await tokenDa(tx, s.tenantId, cb.loja_id);
         if (token) await cancelarOrdem({ token, id: cb.provedor_id, ...(f ? { fetch: f } : {}) }).catch(() => undefined);
       }
+      if (cb.modo === "banco" && cb.provedor_id && bancoOp) {
+        const cbn = await contaBancoDa(tx, s.tenantId, cb.loja_id);
+        if (cbn) await cancelarPixBanco(bancoOp.next, cbn.cliente, { psp: cbn.psp, txid: cb.provedor_id }).catch(() => undefined);
+      }
     });
     return c.body(null, 204);
   });
@@ -774,13 +827,14 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
   rota("GET", "/v1/pix/config", { tela: "config_pagamentos" }, async (c) => {
     const s = c.get("sessao");
     const loja = lojaPara(s, c.req.query("loja"));
-    const r = await a.emTenant(s.tenantId, async (tx) => ({ cfg: await pixConfigDa(tx, s.tenantId, loja), mp: !!(await tokenDa(tx, s.tenantId, loja)) }));
-    const disponivel = { banco: false, mercadopago: r.mp, chave: !!r.cfg?.chave };
+    const r = await a.emTenant(s.tenantId, async (tx) => ({ cfg: await pixConfigDa(tx, s.tenantId, loja), mp: !!(await tokenDa(tx, s.tenantId, loja)), banco: await contaBancoDa(tx, s.tenantId, loja) }));
+    const disponivel = { banco: !!r.banco, mercadopago: r.mp, chave: !!r.cfg?.chave };
     return c.json({
       chave: r.cfg?.chave ?? null,
       chave_tipo: r.cfg?.chave_tipo ?? null,
       nome_recebedor: r.cfg?.nome ?? null,
       cidade: r.cfg?.cidade ?? null,
+      banco: r.banco ? { id: r.banco.id, nome: r.banco.nome, banco: r.banco.banco } : null,
       disponivel,
       canais: CANAIS_PIX.map((k) => ({ ...k, permitidos: modosPermitidos(k.id), escolha: r.cfg?.canais?.[k.id] ?? null, em_uso: escolherModoPix(k.id, r.cfg?.canais?.[k.id], disponivel) })),
     });
@@ -824,6 +878,129 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       if (atual) await tx.updateTable("pix_config").set({ ...dados, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", atual.id).execute();
       else await tx.insertInto("pix_config").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, chave: null, chave_tipo: null, nome_recebedor: null, cidade: null, canais_json: null, ...dados, ...ctl }).execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "config_pagamentos", acao: "pix_config", entidade: "pix_config", entidadeId: loja, depois: { chave_tipo: chave?.tipo, canais: e.canais ?? null } });
+    });
+    return c.body(null, 204);
+  });
+
+  /** Consulta a cobrança no banco: paga -> baixa (com o valor pago); removida -> cancela. Devolve a situação. */
+  async function conferirPixBanco(tx: Tx, tenantId: string, cb: { id: string; loja_id: string; provedor_id: string | null; valor: number }): Promise<"pendente" | "pago" | "cancelado"> {
+    if (!bancoOp || !cb.provedor_id) return "pendente";
+    const ct = await contaBancoDa(tx, tenantId, cb.loja_id);
+    if (!ct) return "pendente";
+    const q = await consultarPixBanco(bancoOp.next, ct.cliente, { psp: ct.psp, txid: cb.provedor_id }).catch(() => null);
+    if (!q) return "pendente";
+    if (q.status === 2) {
+      await marcarPago(tx, tenantId, cb.id, { forma: "pix", valor: q.valorPago ?? cb.valor, provedorId: q.e2e ?? cb.provedor_id });
+      return "pago";
+    }
+    if (q.status === 3 || q.status === 4) {
+      await tx.updateTable("cobranca").set({ status: "cancelado", atualizado_em: a.agora() }).where("id", "=", cb.id).where("status", "=", "pendente").execute();
+      return "cancelado";
+    }
+    return "pendente";
+  }
+
+  // ---------------- Meu banco (spec 72 §8-§9): conectar o banco do lojista pela API NeXT ----------------
+  const soDonoBanco = (s: Sessao) => {
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono da empresa conecta ou desconecta o banco.");
+  };
+  rota("GET", "/v1/bancos", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    const contas = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("conta_pagamento").select(["id", "conta", "banco_json", "criado_em"]).where("tenant_id", "=", s.tenantId).where("provedor", "=", "next").where("apagado_em", "is", null).orderBy("criado_em").execute());
+    const empresa = await a.semTenant((tx) => tx.selectFrom("tenant").select(["nome", "documento"]).where("id", "=", s.tenantId).executeTakeFirst());
+    return c.json({
+      ligado: !!bancoOp,
+      catalogo: BANCOS.map((b) => ({ ...b, carta: b.gerente ? cartaGerente(b, { nome: empresa?.nome ?? "", documento: empresa?.documento ?? null }) : null })),
+      contas: contas.map((x) => ({ id: x.id, nome: x.conta, ...((typeof x.banco_json === "string" ? JSON.parse(x.banco_json) : x.banco_json) ?? {}) })),
+    });
+  });
+
+  const b64 = z.string().max(400_000).regex(/^[A-Za-z0-9+/=\s]*$/, "Arquivo inválido.").optional();
+  rota("POST", "/v1/bancos/conectar", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    soDonoBanco(s);
+    if (!bancoOp) throw new ErroApi(503, "sem_next", "A conexão com bancos ainda não está ligada neste servidor.");
+    const e = await corpo(
+      c,
+      z.object({
+        loja: z.uuid().optional(),
+        banco: z.enum(BANCOS.map((b) => b.id) as [BancoId, ...BancoId[]]),
+        chave_pix: z.string().trim().min(3).max(77),
+        client_id: z.string().trim().max(300).optional(),
+        client_secret: z.string().trim().max(500).optional(),
+        dev_app_key: z.string().trim().max(300).optional(),
+        cert_key: b64,
+        cert_cer: b64,
+        cert_pfx: b64,
+        senha_pfx: z.string().max(200).optional(),
+      }),
+    );
+    const loja = lojaPara(s, e.loja);
+    const banco = bancoDe(e.banco)!;
+    const chave = normalizarChavePix(e.chave_pix);
+    if (!chave) throw new ErroApi(422, "chave_invalida", "Essa chave Pix não parece válida.");
+    for (const campo of banco.campos) {
+      const v = (e as Record<string, unknown>)[campo];
+      if (!v) throw new ErroApi(422, "campo_faltando", `Falta preencher: ${NOME_CAMPO_BANCO[campo]}.`);
+    }
+    const dados = await a.emTenant(s.tenantId, async (tx) => {
+      await exigirPorte(tx, s.tenantId, "contas_banco");
+      const t = await tx.selectFrom("tenant").select(["nome", "documento"]).where("id", "=", s.tenantId).executeTakeFirstOrThrow();
+      const l = await tx.selectFrom("loja").select(["nome", "endereco_json"]).where("id", "=", loja).executeTakeFirstOrThrow();
+      return { t, l, end: (l.endereco_json ? (typeof l.endereco_json === "string" ? JSON.parse(l.endereco_json) : l.endereco_json) : {}) as { municipio?: string; uf?: string; cep?: string } };
+    });
+    if (!dados.t.documento) throw new ErroApi(422, "sem_documento", "Cadastre o CNPJ/CPF da empresa antes de conectar o banco.");
+    const o2 = bancoOp;
+    let tokenNext: string;
+    try {
+      tokenNext = await incluirCliente(o2.next, dados.t.documento, dados.t.nome);
+      await configurarPix(
+        o2.next,
+        { cnpj: dados.t.documento, token: tokenNext },
+        { psp: banco.psp, metodo: banco.metodo },
+        { tipoChave: TIPO_CHAVE_NEXT[chave.tipo] ?? 0, nome: dados.l.nome || dados.t.nome, cidade: dados.end.municipio ?? "", uf: dados.end.uf ?? "", cep: dados.end.cep ?? "" },
+        { chavePix: chave.chave, clientId: e.client_id, clientSecret: e.client_secret, devAppKey: e.dev_app_key, certKey: e.cert_key?.replace(/\s/g, ""), certCer: e.cert_cer?.replace(/\s/g, ""), certPfx: e.cert_pfx?.replace(/\s/g, ""), senhaPfx: e.senha_pfx },
+      );
+    } catch (err) {
+      throw new ErroApi(422, "banco_recusou", `O banco não aceitou os dados: ${err instanceof Error ? err.message : "erro"}. Confira as credenciais e o certificado.`);
+    }
+    const id = uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      await tx
+        .insertInto("conta_pagamento")
+        .values({ id, tenant_id: s.tenantId, provedor: "next", conexao: "api", conta: banco.nome, conta_id: banco.codigo, token_cifrado: cifrar(o2.chave, tokenNext), refresh_cifrado: null, expira_em: null, public_key: null, banco_json: JSON.stringify({ banco: banco.id, psp: banco.psp, chave: chave.chave, chave_tipo: chave.tipo, situacao: "nao_testado", testado_em: null }), ...a.controle() })
+        .execute();
+      // a loja passa a usar esta conta no "Meu banco"
+      const cfg = await tx.selectFrom("pix_config").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
+      const ctl = a.controle();
+      if (cfg) await tx.updateTable("pix_config").set({ conta_banco_id: id, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", cfg.id).execute();
+      else await tx.insertInto("pix_config").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, chave: null, chave_tipo: null, nome_recebedor: null, cidade: null, canais_json: null, conta_banco_id: id, ...ctl }).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "config_pagamentos", acao: "conectar_banco", entidade: "conta_pagamento", entidadeId: id, depois: { banco: banco.id } });
+    });
+    return c.json({ id, banco: banco.id, nome: banco.nome }, 201);
+  });
+
+  /** Pix de R$ 1,00 pelo banco para o dono pagar e ver funcionando (spec 72 §9.2 passo 4). */
+  rota("POST", "/v1/bancos/:id/testar", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    soDonoBanco(s);
+    const contaId = idDaRota(c);
+    const loja = lojaPara(s, c.req.query("loja"));
+    const usa = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("pix_config").select("conta_banco_id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst());
+    if (usa?.conta_banco_id !== contaId) throw new ErroApi(409, "outra_conta", "Esta loja usa outra conta de banco.");
+    const { id, modo, r } = await criarCobranca(s.tenantId, loja, s.usuarioId, { tipo: "pix", valor: 100, descricao: "Teste do Caixaí (Pix pelo banco)", origem_tipo: "avulsa", canal: "caixa", forcarBanco: true });
+    return c.json({ id, modo, tipo: "pix", valor: 100, status: "pendente", qr_code: r.qr_code, qr_base64: r.qr_base64, link: null }, 201);
+  });
+
+  rota("DELETE", "/v1/bancos/:id", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    soDonoBanco(s);
+    const id = idDaRota(c);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const n = await tx.updateTable("conta_pagamento").set({ apagado_em: a.agora(), atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("provedor", "=", "next").where("apagado_em", "is", null).executeTakeFirst();
+      if (!Number(n.numUpdatedRows)) throw naoEncontrado("Conta do banco");
+      await tx.updateTable("pix_config").set({ conta_banco_id: null, atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("conta_banco_id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "config_pagamentos", acao: "desconectar_banco", entidade: "conta_pagamento", entidadeId: id, depois: null });
     });
     return c.body(null, 204);
   });
@@ -971,6 +1148,27 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         if (cb.modo !== "simulado") throw new ErroApi(409, "nao_simulado", "Esta cobrança é real: quem confirma é o Mercado Pago.");
         await marcarPago(tx, tenantId, cb.id, { forma: "pix" });
       });
+    },
+    /**
+     * Roda a cada minuto: confere no banco os Pix "Meu banco" pendentes das últimas 3 horas (o caixa consulta sozinho,
+     * mas o delivery, a loja online e as cobranças sem ninguém olhando dependem disto). spec 72 §4.
+     */
+    async conferirPixBancoPendentes() {
+      if (!bancoOp) return 0;
+      const desde = a.agora() - 3 * 3_600_000;
+      const ts = await a.semTenant((tx) => tx.selectFrom("cobranca_indice").select("tenant_id").where("criado_em", ">=", desde).groupBy("tenant_id").execute());
+      let n = 0;
+      for (const t of ts) {
+        n += await a
+          .emTenant(t.tenant_id, async (tx) => {
+            const pend = await tx.selectFrom("cobranca").select(["id", "loja_id", "provedor_id", "valor"]).where("tenant_id", "=", t.tenant_id).where("modo", "=", "banco").where("status", "=", "pendente").where("momento", ">=", desde).limit(200).execute();
+            let k = 0;
+            for (const cb of pend) if ((await conferirPixBanco(tx, t.tenant_id, cb)) === "pago") k++;
+            return k;
+          })
+          .catch(() => 0);
+      }
+      return n;
     },
     /** Pedido online não pago no prazo: cancela o Pix pendente (o estoque reservado volta quando o pedido cai). */
     async cancelarCobrancasDoPedido(tx: Tx, tenantId: string, pedidoId: string) {

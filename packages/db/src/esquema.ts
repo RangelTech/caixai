@@ -680,6 +680,8 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, chave: c.textoNulo, chave_tipo: c.textoNulo, nome_recebedor: c.textoNulo, cidade: c.textoNulo,
       /** { canal: { principal, reserva } } */
       canais_json: { tipo: "json", nulo: true },
+      /** Conta do banco (conta_pagamento, provedor "next") que recebe o Pix "Meu banco" desta loja. */
+      conta_banco_id: c.uuidNulo,
     },
     unicos: [["tenant_id", "loja_id"]],
   },
@@ -931,6 +933,8 @@ export const ESQUEMA = {
       token_cifrado: c.texto, refresh_cifrado: c.textoNulo, expira_em: c.momentoNulo,
       /** Chave pública da conta (cartão digitado: o formulário do Mercado Pago cifra o cartão no navegador). */
       public_key: c.textoNulo,
+      /** Banco do lojista via API NeXT (provedor "next"): { banco, psp, chave, chave_tipo, testado_em, situacao }. spec 72 §8 */
+      banco_json: { tipo: "json", nulo: true },
     },
     indices: [["tenant_id"]],
   },
