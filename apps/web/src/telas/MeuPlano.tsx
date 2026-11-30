@@ -1,0 +1,114 @@
+/**
+ * Meu plano e uso (spec 72 §9.7): medidores do mês (Pix pelo banco, boletos) e de porte (lojas, caixas, usuários,
+ * contas bancárias), com aviso a 80%/100% e os caminhos: pacote extra ou mudar de plano. IA sem limite.
+ */
+import { PLANOS, type PlanoId } from "@caixai/core";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpRight, Sparkles } from "lucide-react";
+import { api, ErroApi } from "../api";
+import { Aviso, Cartao, Titulo, cn } from "../ui/base";
+import { PLANOS as PLANOS_SITE } from "./Landing";
+
+interface Medidor {
+  recurso: string;
+  nome: string;
+  usado: number;
+  limite: number | null;
+  pacote: number;
+  situacao: "livre" | "aviso" | "esgotado";
+}
+interface Uso {
+  plano: { id: PlanoId; nome: string; mensal: number } | null;
+  acima: PlanoId | null;
+  mes: string;
+  itens: Medidor[];
+}
+
+const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Texto do medidor: "320 de 550" / "2 de 3" / "12 (sem limite)". */
+export function textoMedidor(m: Pick<Medidor, "usado" | "limite" | "pacote">): string {
+  if (m.limite === null) return `${m.usado.toLocaleString("pt-BR")} (sem limite)`;
+  return `${m.usado.toLocaleString("pt-BR")} de ${(m.limite + m.pacote).toLocaleString("pt-BR")}${m.pacote ? ` (${m.pacote.toLocaleString("pt-BR")} do pacote)` : ""}`;
+}
+
+export function MeuPlano() {
+  const q = useQuery({ queryKey: ["plano-uso"], queryFn: () => api<Uso>("GET", "/v1/plano/uso") });
+  const d = q.data;
+  const acima = d?.acima ? PLANOS_SITE.find((p) => p.id === d.acima) : null;
+  const mesNome = d ? new Date(`${d.mes}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) : "";
+  return (
+    <>
+      <Titulo titulo="Meu plano e uso" descricao="Quanto a empresa usou do plano neste mês. Os números do mês zeram todo dia 1." />
+      <div className="mb-6 text-sm">
+        <a href="#/empresa" className="font-medium text-zinc-900 underline-offset-4 hover:underline">
+          Voltar para Empresa
+        </a>
+      </div>
+      {q.isError && <Aviso>{q.error instanceof ErroApi ? q.error.message : "Falha ao carregar."}</Aviso>}
+      {d && (
+        <div className="flex flex-col gap-6">
+          <Cartao className="flex flex-wrap items-center justify-between gap-4 [&>*]:min-w-0">
+            <div>
+              <div className="text-sm text-zinc-500">Seu plano</div>
+              <div className="text-2xl font-bold">{d.plano ? d.plano.nome : "Sem plano (teste)"}</div>
+              {d.plano && <div className="text-sm text-zinc-500">{reais(d.plano.mensal)}/mês · uso de {mesNome}</div>}
+            </div>
+            {acima && (
+              <a href={acima.checkout.mensal} target="_blank" rel="noreferrer" className="flex h-11 items-center gap-2 rounded-xl bg-zinc-900 px-5 text-sm font-semibold text-white hover:bg-zinc-800">
+                Mudar para o {acima.nome} <ArrowUpRight className="size-4" aria-hidden />
+              </a>
+            )}
+          </Cartao>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
+            {d.itens.map((m) => {
+              const total = m.limite === null ? null : m.limite + m.pacote;
+              const pct = total ? Math.min(100, Math.round((m.usado / total) * 100)) : 0;
+              return (
+                <Cartao key={m.recurso} className="flex flex-col gap-3" >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium capitalize">{m.nome}</span>
+                    {m.situacao !== "livre" && (
+                      <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", m.situacao === "esgotado" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800")}>
+                        {m.situacao === "esgotado" ? "Esgotado" : "Perto do limite"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xl font-semibold tabular-nums" data-medidor={m.recurso}>
+                    {textoMedidor(m)}
+                  </div>
+                  {total !== null && (
+                    <div className="h-2 overflow-hidden rounded-full bg-zinc-100" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={m.nome}>
+                      <div className={cn("h-full rounded-full", m.situacao === "esgotado" ? "bg-red-500" : m.situacao === "aviso" ? "bg-amber-500" : "bg-zinc-900")} style={{ width: `${pct}%` }} />
+                    </div>
+                  )}
+                </Cartao>
+              );
+            })}
+            <Cartao className="flex flex-col gap-3">
+              <span className="text-sm font-medium">Perguntas à IA</span>
+              <div className="flex items-center gap-2 text-xl font-semibold">
+                <Sparkles className="size-5 text-violet-500" aria-hidden /> Sem limite
+              </div>
+            </Cartao>
+          </div>
+          <p className="text-sm text-zinc-500">
+            Pix pelo Mercado Pago e Pix pela sua chave não contam e não têm limite. Passou da cota de Pix ou boletos pelo banco? Compre um pacote extra (fale com a Rangel Tech) ou
+            mude de plano; enquanto isso, o Pix segue pelo Mercado Pago ou pela sua chave.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0">
+            {PLANOS.map((p) => (
+              <div key={p.id} className={cn("rounded-2xl border p-4 text-sm", d.plano?.id === p.id ? "border-zinc-900 bg-zinc-50" : "border-zinc-200 bg-white")}>
+                <div className="font-semibold">{p.nome}</div>
+                <div className="text-zinc-500">{reais(p.mensal)}/mês</div>
+                <div className="mt-2 text-zinc-600">
+                  {p.limites.pix_banco.toLocaleString("pt-BR")} Pix · {p.limites.boletos.toLocaleString("pt-BR")} boletos
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

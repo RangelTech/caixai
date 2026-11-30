@@ -671,6 +671,20 @@ export const ESQUEMA = {
     unicos: [["token"]],
     indices: [["tenant_id", "profissional_id", "inicio"], ["tenant_id", "loja_id", "inicio"]],
   },
+  uso_mensal: {
+    // quanto a empresa usou no mês de cada recurso medido do plano (Pix pelo banco, boletos, perguntas à IA) — spec 72 §2
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, mes: c.texto, recurso: c.texto, quantidade: c.inteiro, momento: c.momento },
+    unicos: [["tenant_id", "mes", "recurso"]],
+  },
+  pacote_extra: {
+    // pacote pré-pago comprado além da cota do plano (Cakto); consome depois da cota; validade de 12 meses — spec 72 §2.3
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, recurso: c.texto, quantidade: c.inteiro, saldo: c.inteiro, comprado_em: c.momento, validade: c.momento, fonte: c.texto, ref: c.textoNulo },
+    indices: [["tenant_id", "recurso"]],
+  },
   envio_doc: {
     // cada envio de documento ao cliente (nota, comprovante, orçamento, pedido): canal, destino e se saiu (spec 67 §27.5)
     porTenant: true,

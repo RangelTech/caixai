@@ -16,7 +16,8 @@ export { CHECKOUT } from "../servicos/assinatura.js";
 /** Produto da Cakto (UUID) -> plano. */
 export const PRODUTOS_CAKTO: Record<string, string> = {
   "80a4af66-d213-41e9-89c8-abe58fa59fb1": "essencial",
-  "c536ddb0-bd44-4acf-8d56-75303dc1a2c2": "negocio",
+  "c536ddb0-bd44-4acf-8d56-75303dc1a2c2": "pro", // era "Negócio" (spec 72 §2.4)
+  "09ce8866-dbc9-4b48-a345-9e4f2a5752ff": "avancado",
   "d834a0e7-6fe9-4956-97c6-1202739a07e7": "empresa",
 };
 

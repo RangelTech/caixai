@@ -12,7 +12,7 @@ import type { Armazem } from "@caixai/db";
 import { ErroApi } from "../erros.js";
 
 /** Links de checkout da Cakto (oferta mensal, sem teste). Primeira compra e renovação usam a mesma oferta. */
-const MENSAL = { essencial: "https://pay.cakto.com.br/copquj9", negocio: "https://pay.cakto.com.br/32xg2tb", empresa: "https://pay.cakto.com.br/3d95npf" } as const;
+const MENSAL = { essencial: "https://pay.cakto.com.br/copquj9", pro: "https://pay.cakto.com.br/32xg2tb", avancado: "https://pay.cakto.com.br/cntjwbv", empresa: "https://pay.cakto.com.br/3d95npf" } as const;
 export const CHECKOUT = { primeira: MENSAL, renovar: MENSAL } as const;
 
 export const DIAS_TESTE = 7;
@@ -40,7 +40,7 @@ export interface SituacaoAssinatura {
 /** Faixa de aviso em todas as telas enquanto o pagamento não é identificado (ainda dentro da folga). */
 export function avisoPagamento(s: SituacaoAssinatura) {
   if (s.situacao !== "pagamento_pendente") return null;
-  const plano = (s.plano ?? "essencial") as keyof typeof CHECKOUT.renovar;
+  const plano = (s.plano === "negocio" ? "pro" : (s.plano ?? "essencial")) as keyof typeof CHECKOUT.renovar;
   return { mensagem: "Pagamento não identificado. Por favor, tente novamente.", pagar: CHECKOUT.renovar[plano] ?? CHECKOUT.renovar.essencial, dias_para_travar: s.dias_restantes };
 }
 

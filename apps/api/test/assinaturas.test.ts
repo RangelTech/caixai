@@ -153,7 +153,7 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
     const e = await entrar("ana@loja.com");
     expect(e.status).toBe(201);
     const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", "ana@loja.com").executeTakeFirstOrThrow());
-    expect(ass).toMatchObject({ plano: "negocio", periodo: "anual", status: "ativa" });
+    expect(ass).toMatchObject({ plano: "pro", periodo: "anual", status: "ativa" }); // o produto "Negócio" virou Pro (spec 72 §2.4)
     await aviso("refund", "ana@loja.com", { produto: NEGOCIO });
     expect((await entrar("ana@loja.com")).json.mensagem).toContain("cancelada");
 

@@ -36,7 +36,7 @@ export function TelaAssinatura({ bloqueio, aoTentarDeNovo, aoSair }: { bloqueio:
     <Entrada titulo={bloqueio.primeira ? "Escolha seu plano" : "Assinatura pendente"} descricao={bloqueio.mensagem}>
       <div className="flex flex-col gap-3">
         {PLANOS.map((p) => {
-          const atual = bloqueio.plano === p.id;
+          const atual = bloqueio.plano === p.id || (bloqueio.plano === "negocio" && p.id === "pro");
           return (
             <a
               key={p.id}
@@ -50,7 +50,7 @@ export function TelaAssinatura({ bloqueio, aoTentarDeNovo, aoSair }: { bloqueio:
                 <span className="block text-sm text-zinc-500">{p.para}</span>
               </span>
               <span className="flex items-center gap-2 text-right">
-                <span className="text-[15px] font-semibold tabular-nums">R$ {p.mensal}/mês</span>
+                <span className="text-[15px] font-semibold tabular-nums">{(p.mensal / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/mês</span>
                 {atual && <Check className="size-4" aria-label="seu plano" />}
               </span>
             </a>

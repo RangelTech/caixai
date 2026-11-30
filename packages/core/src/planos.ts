@@ -1,0 +1,114 @@
+/**
+ * Planos do Caixaí (spec 72 §2). Todo plano tem TODAS as funções; o plano limita porte e volume.
+ * IA da casa: SEM limite em todos os planos (decisão do Lucas, 30/11).
+ * A "verba do banco" (R$) é só repasse do custo da API NeXT (Pix, boleto, conciliação), sem lucro.
+ * Fonte única: API (limites), landing (preços) e a tela "Meu plano e uso".
+ */
+
+export type PlanoId = "essencial" | "pro" | "avancado" | "empresa";
+
+/** Recursos medidos por mês (zeram todo dia 1). */
+export type RecursoMensal = "pix_banco" | "boletos";
+/** Recursos de porte (contados agora). */
+export type RecursoPorte = "lojas" | "caixas" | "usuarios" | "contas_banco" | "contas_conciliadas";
+export type Recurso = RecursoMensal | RecursoPorte;
+
+export interface Plano {
+  id: PlanoId;
+  nome: string;
+  para: string;
+  /** Centavos. */
+  mensal: number;
+  /** Centavos, à vista no ano (2 meses grátis). */
+  anual: number;
+  /** Verba embutida para o banco (centavos), só repasse. */
+  verbaBanco: number;
+  destaque: boolean;
+  /** Infinity = sem limite. */
+  limites: Record<Recurso, number>;
+}
+
+const SEM = Number.POSITIVE_INFINITY;
+
+export const PLANOS: readonly Plano[] = [
+  {
+    id: "essencial",
+    nome: "Essencial",
+    para: "MEI e quem toca o negócio sozinho",
+    mensal: 12990,
+    anual: 129900,
+    verbaBanco: 1000,
+    destaque: false,
+    limites: { lojas: 1, caixas: 1, usuarios: 3, contas_banco: 1, contas_conciliadas: 1, pix_banco: 550, boletos: 150 },
+  },
+  {
+    id: "pro",
+    nome: "Pro",
+    para: "Loja com movimento e equipe",
+    mensal: 34990,
+    anual: 349900,
+    verbaBanco: 2000,
+    destaque: true,
+    limites: { lojas: 1, caixas: 3, usuarios: 10, contas_banco: 2, contas_conciliadas: 2, pix_banco: 1100, boletos: 300 },
+  },
+  {
+    id: "avancado",
+    nome: "Avançado",
+    para: "Loja grande ou até 3 lojas",
+    mensal: 84990,
+    anual: 849900,
+    verbaBanco: 5000,
+    destaque: false,
+    limites: { lojas: 3, caixas: 10, usuarios: 30, contas_banco: 4, contas_conciliadas: 4, pix_banco: 2800, boletos: 750 },
+  },
+  {
+    id: "empresa",
+    nome: "Empresa",
+    para: "Rede, atacado e alto volume",
+    mensal: 129990,
+    anual: 1299900,
+    verbaBanco: 10000,
+    destaque: false,
+    limites: { lojas: SEM, caixas: SEM, usuarios: SEM, contas_banco: 8, contas_conciliadas: 8, pix_banco: 5600, boletos: 1500 },
+  },
+];
+
+/** Planos antigos que ainda podem estar gravados em `tenant.plano`. */
+const APELIDOS: Record<string, PlanoId> = { negocio: "pro" };
+
+/** Plano pelo id gravado (aceita os antigos). null = sem plano/teste (sem limite: o caixa instalado e os testes). */
+export function planoDe(id: string | null | undefined): Plano | null {
+  if (!id) return null;
+  const real = APELIDOS[id] ?? id;
+  return PLANOS.find((p) => p.id === real) ?? null;
+}
+
+export const NOME_RECURSO: Record<Recurso, string> = {
+  lojas: "lojas",
+  caixas: "caixas",
+  usuarios: "usuários",
+  contas_banco: "contas bancárias",
+  contas_conciliadas: "contas conciliadas",
+  pix_banco: "Pix pelo banco no mês",
+  boletos: "boletos no mês",
+};
+
+/** O plano de cima (para o botão "mudar de plano"). */
+export function planoAcima(id: PlanoId | null): Plano | null {
+  const i = PLANOS.findIndex((p) => p.id === id);
+  return i >= 0 && i < PLANOS.length - 1 ? PLANOS[i + 1]! : null;
+}
+
+/** Mês de referência (AAAA-MM) no fuso de Brasília. */
+export function mesReferencia(agoraMs: number): string {
+  const d = new Date(agoraMs - 3 * 3_600_000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** Situação de um medidor: livre, aviso (≥ 80%) ou esgotado (≥ 100%). */
+export function situacaoUso(usado: number, limite: number): "livre" | "aviso" | "esgotado" {
+  if (!Number.isFinite(limite)) return "livre";
+  if (usado >= limite) return "esgotado";
+  if (usado >= limite * 0.8) return "aviso";
+  return "livre";
+}

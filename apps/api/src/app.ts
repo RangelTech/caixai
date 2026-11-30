@@ -40,6 +40,7 @@ import { geocodificadorPadrao } from "./servicos/geo.js";
 import { registrarLoja } from "./rotas/loja.js";
 import { registrarVeiculos } from "./rotas/veiculos.js";
 import { registrarEnvios } from "./rotas/envios.js";
+import { exigirPorte, medidores } from "./servicos/uso.js";
 export type { Guarda, PerifericosLocais, Sessao } from "./contexto.js";
 
 export interface RotaRegistrada {
@@ -503,6 +504,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     await a.emTenant(s.tenantId, async (tx) => {
       exigirSubconjunto(s, await telasDosPerfis(tx, s.tenantId, e.perfis), "Essa pessoa");
       const existe = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", s.tenantId).where("email", "=", e.email).executeTakeFirst();
+      if (!existe) await conferirLimite(tx, s.tenantId, "usuarios");
       if (existe) throw new ErroApi(409, "email_existe", "Já existe um usuário com esse e-mail nesta empresa.");
       await tx
         .insertInto("usuario")
@@ -635,28 +637,14 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json({ id });
   });
 
-  /**
-   * Limite do plano assinado na Cakto (spec 67 §23.3): SÓ porte (lojas e caixas). Todo plano tem todas as funções, nota inclusa;
-   * o Caixaí não vende módulo. Empresa, teste e sem plano: sem limite.
-   */
-  const LIMITES_PLANO: Record<string, { lojas: number; caixas: number; nome: string }> = {
-    essencial: { lojas: 1, caixas: 1, nome: "Essencial" },
-    negocio: { lojas: 1, caixas: Number.POSITIVE_INFINITY, nome: "Negócio" },
-  };
-  const conferirLimite = async (tx: Tx, tenantId: string, tipo: "lojas" | "caixas") => {
-    const plano = (await tx.selectFrom("tenant").select("plano").where("id", "=", tenantId).executeTakeFirst())?.plano ?? "";
-    const lim = LIMITES_PLANO[plano];
-    if (!lim) return;
-    const r =
-      tipo === "lojas"
-        ? await tx.selectFrom("loja").select((x) => x.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).executeTakeFirst()
-        : await tx.selectFrom("terminal").select((x) => x.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).where("ativo", "=", 1).executeTakeFirst();
-    const n = Number(r?.n ?? 0);
-    if (n >= lim[tipo]) {
-      const qtd = tipo === "lojas" ? `${lim.lojas} loja${lim.lojas > 1 ? "s" : ""}` : `${lim.caixas} caixa${lim.caixas > 1 ? "s" : ""}`;
-      throw new ErroApi(403, "limite_do_plano", `O plano ${lim.nome} vale para ${qtd}. Mude de plano para ${tipo === "lojas" ? "abrir outra loja" : "ativar mais um computador"} (ou desative um caixa antigo).`);
-    }
-  };
+  /** Limite de porte do plano (spec 72 §2): lojas, caixas, usuários. Sem plano gravado (teste): sem limite. */
+  const conferirLimite = (tx: Tx, tenantId: string, tipo: "lojas" | "caixas" | "usuarios") => exigirPorte(tx, tenantId, tipo);
+
+  /** Meu plano e uso: medidores do mês (spec 72 §9.7). */
+  rota("GET", "/v1/plano/uso", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    return c.json(await a.emTenant(s.tenantId, (tx) => medidores(a, tx, s.tenantId)));
+  });
 
   rota("POST", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");

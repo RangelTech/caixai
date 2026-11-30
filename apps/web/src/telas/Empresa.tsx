@@ -42,7 +42,15 @@ export function Empresa() {
 
   return (
     <>
-      <Titulo titulo="Empresa e lojas" descricao="Dados que aparecem no cupom e nas notas." />
+      <Titulo
+        titulo="Empresa e lojas"
+        descricao="Dados que aparecem no cupom e nas notas."
+        acao={
+          <a href="#/empresa/plano" className="flex h-10 items-center rounded-xl border border-zinc-200 bg-white px-4 text-sm font-medium shadow-sm hover:bg-zinc-50">
+            Meu plano e uso
+          </a>
+        }
+      />
       <Cartao className="mb-8">
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-[280px] flex-1">

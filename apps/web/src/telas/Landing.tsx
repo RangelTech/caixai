@@ -1,43 +1,36 @@
 import { Bike, Check, ChefHat, FileCheck2, MessageCircle, QrCode, ScanBarcode, ShieldCheck, Smartphone, Sparkles, Store, WifiOff } from "lucide-react";
 import { useState } from "react";
+import { PLANOS as PLANOS_CORE, type PlanoId } from "@caixai/core";
 import { cn } from "../ui/base";
 
-/** Links de checkout na Cakto (oferta mensal e anual de cada plano). */
-export const PLANOS = [
-  {
-    id: "essencial",
-    nome: "Essencial",
-    para: "MEI e quem toca o negócio sozinho",
-    mensal: 129,
-    anual: 1290,
-    checkout: { mensal: "https://pay.cakto.com.br/copquj9", anual: "https://pay.cakto.com.br/is27evt" },
-    itens: ["1 loja e 1 caixa", "Todas as funções, sem módulo extra", "NFC-e, NF-e e NFS-e sem custo a mais", "Estoque, crediário e financeiro", "Mesas, delivery e força de vendas", "IA e WhatsApp da loja", "Funciona sem internet"],
-    destaque: false,
-  },
-  {
-    id: "negocio",
-    nome: "Negócio",
-    para: "Loja com equipe e vários caixas",
-    mensal: 397,
-    anual: 3970,
-    checkout: { mensal: "https://pay.cakto.com.br/32xg2tb", anual: "https://pay.cakto.com.br/hatkgov" },
-    itens: ["1 loja e caixas ilimitados", "Todas as funções, sem módulo extra", "Equipe com permissões por tela", "Mesas, QR na mesa, garçom e cozinha", "Delivery e força de vendas no tablet", "Notas fiscais completas incluídas", "IA e WhatsApp da loja"],
-    destaque: true,
-  },
-  {
-    id: "empresa",
-    nome: "Empresa",
-    para: "Média e grande empresa, várias lojas",
-    mensal: 1197,
-    anual: 11970,
-    checkout: { mensal: "https://pay.cakto.com.br/3d95npf", anual: "https://pay.cakto.com.br/bjnw5kg" },
-    itens: ["Lojas e caixas ilimitados", "Todas as funções, sem módulo extra", "Totem e maquininha no caixa", "WhatsApp e Instagram com IA atendendo", "SPED, Sintegra e NFS-e incluídos", "Estoque entre lojas", "Suporte prioritário"],
-    destaque: false,
-  },
-] as const;
+/** Links de checkout na Cakto (oferta mensal e anual de cada plano). Preços e limites vêm de @caixai/core (spec 72 §2). */
+const CHECKOUT_PLANO: Record<PlanoId, { mensal: string; anual: string }> = {
+  essencial: { mensal: "https://pay.cakto.com.br/copquj9", anual: "https://pay.cakto.com.br/is27evt" },
+  pro: { mensal: "https://pay.cakto.com.br/32xg2tb", anual: "https://pay.cakto.com.br/hatkgov" },
+  avancado: { mensal: "https://pay.cakto.com.br/cntjwbv", anual: "https://pay.cakto.com.br/9j4j6ub" },
+  empresa: { mensal: "https://pay.cakto.com.br/3d95npf", anual: "https://pay.cakto.com.br/bjnw5kg" },
+};
+
+const qtd = (n: number, um: string, varios: string) => (Number.isFinite(n) ? `${n.toLocaleString("pt-BR")} ${n === 1 ? um : varios}` : `${varios[0]!.toUpperCase()}${varios.slice(1)} ilimitados`);
+
+/** O que cada plano mostra na landing (todos têm todas as funções; muda o porte). */
+export const PLANOS = PLANOS_CORE.map((p) => ({
+  ...p,
+  checkout: CHECKOUT_PLANO[p.id],
+  itens: [
+    `${Number.isFinite(p.limites.lojas) ? qtd(p.limites.lojas, "loja", "lojas") : "Lojas ilimitadas"} e ${Number.isFinite(p.limites.caixas) ? qtd(p.limites.caixas, "caixa", "caixas") : "caixas ilimitados"}`,
+    Number.isFinite(p.limites.usuarios) ? `Até ${p.limites.usuarios} usuários` : "Usuários ilimitados",
+    "Todas as funções, sem módulo extra",
+    "NFC-e, NF-e e NFS-e sem custo a mais",
+    `Pix e boleto direto no seu banco: ${p.limites.pix_banco.toLocaleString("pt-BR")} Pix e ${p.limites.boletos.toLocaleString("pt-BR")} boletos/mês`,
+    `Conciliação bancária: ${qtd(p.limites.contas_conciliadas, "conta", "contas")}`,
+    "IA sem limite e WhatsApp da loja",
+  ],
+}));
 
 const WHATS = "https://wa.me/5562985613482?text=" + encodeURIComponent("Olá! Quero conhecer o Caixaí.");
-const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+/** Centavos -> "R$ 129,90". */
+const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 function Moldura({ src, alt, celular = false, className }: { src: string; alt: string; celular?: boolean; className?: string }) {
   return (
@@ -187,17 +180,17 @@ export function Landing() {
               ))}
             </div>
           </div>
-          <div className="mt-12 grid gap-6 lg:grid-cols-3">
+          <div className="mt-12 grid gap-6 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0">
             {PLANOS.map((p) => (
               <div key={p.id} className={cn("flex flex-col rounded-3xl border p-8", p.destaque ? "border-emerald-400/50 bg-emerald-400/[0.06] shadow-xl shadow-emerald-500/10" : "border-white/10 bg-white/[0.03]")}>
                 {p.destaque && <span className="mb-4 w-fit rounded-full bg-emerald-400 px-3 py-1 text-xs font-bold text-zinc-950">Mais escolhido</span>}
                 <div className="text-xl font-bold">{p.nome}</div>
                 <div className="text-sm text-zinc-400">{p.para}</div>
                 <div className="mt-6 flex items-baseline gap-1">
-                  <span className="text-4xl font-bold tracking-tight">{brl(anual ? Math.round(p.anual / 12) : p.mensal)}</span>
+                  <span className="text-4xl font-bold tracking-tight">{reais(anual ? Math.round(p.anual / 12) : p.mensal)}</span>
                   <span className="text-zinc-400">/mês</span>
                 </div>
-                <div className="mt-1 h-5 text-sm text-zinc-500">{anual ? `${brl(p.anual)} por ano` : ""}</div>
+                <div className="mt-1 h-5 text-sm text-zinc-500">{anual ? `${reais(p.anual)} por ano` : ""}</div>
                 <a
                   href={anual ? p.checkout.anual : p.checkout.mensal}
                   target="_blank"
