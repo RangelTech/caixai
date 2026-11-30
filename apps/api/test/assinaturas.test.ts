@@ -130,7 +130,14 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
     // cartão recusado na renovação: vale até a data da cobrança + 5 dias, depois trava
     agora += 30 * DIA;
     await aviso("subscription_renewal_refused", "boa@l.com", { pagas: 1, proxima: agora });
-    expect((await entrar("boa@l.com")).status).toBe(201);
+    const rec = await entrar("boa@l.com");
+    expect(rec.status).toBe(201);
+    // na folga: segue funcionando, com a faixa "Pagamento não identificado" e o link de pagar (spec 67 §27.3)
+    const eu = (await (await app.request("/v1/eu", { headers: com(rec.json.token) })).json()).assinatura;
+    expect(eu).toMatchObject({ situacao: "pagamento_pendente", liberado: true, completo: true });
+    expect(eu.aviso.mensagem).toBe("Pagamento não identificado. Por favor, tente novamente.");
+    expect(eu.aviso.pagar).toMatch(/^https:\/\/pay\.cakto\.com\.br\//);
+    expect(eu.aviso.dias_para_travar).toBeGreaterThanOrEqual(4);
     agora += 6 * DIA;
     const t = await entrar("boa@l.com");
     expect(t.status).toBe(403);

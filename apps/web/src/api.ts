@@ -81,7 +81,17 @@ export interface Eu {
   telas: string[];
   lojas: string[];
   /** Só a nuvem informa (no caixa instalado vem null). */
-  assinatura?: { situacao: "ativa" | "teste" | "sem_assinatura" | "vencida"; plano: string | null; ate: number; dias_restantes: number; liberado: boolean; completo: boolean; bloqueio: import("./telas/Assinar").Bloqueio | null } | null;
+  assinatura?: {
+    situacao: "ativa" | "teste" | "sem_assinatura" | "vencida" | "pagamento_pendente";
+    plano: string | null;
+    ate: number;
+    dias_restantes: number;
+    liberado: boolean;
+    completo: boolean;
+    bloqueio: import("./telas/Assinar").Bloqueio | null;
+    /** Cobrança não identificada (ainda na folga): faixa em todas as telas (spec 67 §27.3). */
+    aviso?: { mensagem: string; pagar: string; dias_para_travar: number } | null;
+  } | null;
 }
 export interface PerfilApi {
   id: string;

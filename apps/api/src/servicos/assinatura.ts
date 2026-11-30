@@ -21,7 +21,7 @@ export const DIA = 86_400_000;
 /** Folga depois do vencimento (cartão recusado, renovação atrasada) antes de travar. */
 export const FOLGA_DIAS = 5;
 
-export type Situacao = "ativa" | "teste" | "sem_assinatura" | "vencida";
+export type Situacao = "ativa" | "teste" | "sem_assinatura" | "vencida" | "pagamento_pendente";
 
 export interface SituacaoAssinatura {
   situacao: Situacao;
@@ -38,6 +38,13 @@ export interface SituacaoAssinatura {
 }
 
 /** Motivo do bloqueio, em português de quem usa, e o checkout para voltar (com o plano que a empresa tinha em destaque). */
+/** Faixa de aviso em todas as telas enquanto o pagamento não é identificado (ainda dentro da folga). */
+export function avisoPagamento(s: SituacaoAssinatura) {
+  if (s.situacao !== "pagamento_pendente") return null;
+  const plano = (s.plano ?? "essencial") as keyof typeof CHECKOUT.renovar;
+  return { mensagem: "Pagamento não identificado. Por favor, tente novamente.", pagar: CHECKOUT.renovar[plano] ?? CHECKOUT.renovar.essencial, dias_para_travar: s.dias_restantes };
+}
+
 export function bloqueio(s: SituacaoAssinatura) {
   if (s.liberado) return null;
   const primeira = s.situacao === "sem_assinatura";
@@ -74,6 +81,9 @@ export function criarControleAssinatura(a: Armazem, ligado: boolean): ControleAs
     const status = ass.status;
     if (ate <= agora || ass.status === "cancelada") return { situacao: "vencida", plano: ass.plano, ate, dias_restantes: 0, liberado: false, completo: false, status };
     if (ass.status === "teste") return { situacao: "teste", plano: ass.plano, ate, dias_restantes: dias, liberado: true, completo: false, status };
+    // cobrança recusada, ou a renovação não chegou e já está na folga: continua funcionando, com a faixa de aviso (spec 67 §27.3)
+    if (ass.status === "recusada" || ate - FOLGA_DIAS * DIA < agora)
+      return { situacao: "pagamento_pendente", plano: ass.plano, ate, dias_restantes: dias, liberado: true, completo: true, status };
     return { situacao: "ativa", plano: ass.plano, ate, dias_restantes: dias, liberado: true, completo: true, status };
   }
 

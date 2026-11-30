@@ -155,6 +155,9 @@ function Raiz() {
   }
   if (!ctx) return null;
 
+  // pagamento da assinatura não identificado: faixa no topo de toda tela da equipe (o totem, que o cliente usa, fica sem)
+  const faixa = <FaixaPagamento aviso={ctx.eu.assinatura?.aviso ?? null} />;
+
   // totem de autoatendimento: tela inteira, modo quiosque (o dono entra uma vez com um usuário da loja)
   if (caminho.startsWith("/totem") && ctx.eu.telas.includes("mesas_comandas")) {
     return (
@@ -169,6 +172,7 @@ function Raiz() {
     return (
       <Sessao.Provider value={ctx}>
         <ProvedorIa>
+          {faixa}
           <Pdv status={local.data ?? null} />
         </ProvedorIa>
       </Sessao.Provider>
@@ -178,6 +182,7 @@ function Raiz() {
   return (
     <Sessao.Provider value={ctx}>
       <ProvedorIa>
+        {faixa}
         <Layout status={local.data ?? null}>
           <Pagina caminho={caminho} telas={ctx.eu.telas} empresa={ctx.eu.empresa.nome} />
         </Layout>
@@ -236,4 +241,19 @@ const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, ref
 
 export function App({ children }: { children?: ReactNode }) {
   return <QueryClientProvider client={qc}>{children ?? <Raiz />}</QueryClientProvider>;
+}
+
+/** Faixa fixa no topo: o sistema segue funcionando, mas avisa que a cobrança não passou e leva ao pagamento. Não fecha. */
+export function FaixaPagamento({ aviso }: { aviso: { mensagem: string; pagar: string; dias_para_travar: number } | null }) {
+  if (!aviso) return null;
+  const dias = aviso.dias_para_travar;
+  return (
+    <div role="alert" className="sticky top-0 z-[60] flex flex-wrap items-center justify-center gap-x-4 gap-y-2 bg-red-600 px-4 py-2.5 text-center text-sm font-medium text-white shadow-sm">
+      <span>{aviso.mensagem}</span>
+      <span className="opacity-90">{dias <= 0 ? "O sistema trava hoje." : dias === 1 ? "Falta 1 dia para travar." : `Faltam ${dias} dias para travar.`}</span>
+      <a href={aviso.pagar} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center rounded-full bg-white px-4 font-semibold text-red-700 hover:bg-red-50">
+        Pagar agora
+      </a>
+    </div>
+  );
 }

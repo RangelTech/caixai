@@ -4,7 +4,7 @@ import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { carregarAcesso } from "./acesso.js";
-import { bloqueio, criarControleAssinatura } from "./servicos/assinatura.js";
+import { avisoPagamento, bloqueio, criarControleAssinatura } from "./servicos/assinatura.js";
 import { conferirDocumento, type ConsultaCnpj } from "./servicos/documento.js";
 import { ErroApi, naoEncontrado, tratarErro } from "./erros.js";
 import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/empresa.js";
@@ -325,7 +325,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     });
     // situação da assinatura: só a nuvem sabe (no caixa instalado a tela pergunta à nuvem pelo mesmo /v1/eu quando online)
     const sit = o.terminalLocal || !cobranca.ligado ? null : await cobranca.situacao(s.tenantId);
-    const assinatura = sit ? { ...sit, bloqueio: bloqueio(sit) } : null;
+    const assinatura = sit ? { ...sit, bloqueio: bloqueio(sit), aviso: avisoPagamento(sit) } : null;
     return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), lojas: s.acesso.lojas, assinatura });
   });
 
