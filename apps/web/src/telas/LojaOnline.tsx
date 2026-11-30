@@ -24,7 +24,7 @@ import {
   Undo2,
 } from "lucide-react";
 import QRCode from "qrcode";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { useContextoIa } from "../ia/contexto";
 import { VitrineVisual } from "../loja/Vitrine";
@@ -419,26 +419,35 @@ function Aparencia({ p }: { p: Painel }) {
   useEffect(() => {
     if (!sujo) setT(p.rascunho);
   }, [p.rascunho, sujo]);
-  const mudar = (x: Partial<TemaLoja>) => (setT({ ...t, ...x }), setSujo(true));
+  // cada mudança conta uma edição: a resposta de um salvamento antigo não pode apagar o que foi digitado depois
+  const edicao = useRef(0);
+  const mudar = (x: Partial<TemaLoja>) => (
+    (edicao.current += 1), setT({ ...t, ...x }), setSujo(true)
+  );
   const gravar = useMutation({
-    mutationFn: (tema: TemaLoja) =>
+    mutationFn: (x: { tema: TemaLoja; edicao: number }) =>
       api<{ tema: TemaLoja; ajustes: string[] }>(
         "PUT",
         "/v1/loja-online/tema",
-        tema,
+        x.tema,
       ),
-    onSuccess: (r) => (
-      setT(r.tema),
-      setAjustes(r.ajustes),
-      setSujo(false),
-      void qc.invalidateQueries({ queryKey: ["loja-online"] }),
-      void qc.invalidateQueries({ queryKey: ["loja-previa"] })
-    ),
+    onSuccess: (r, x) => {
+      setAjustes(r.ajustes);
+      if (x.edicao === edicao.current) {
+        setT(r.tema);
+        setSujo(false);
+      }
+      void qc.invalidateQueries({ queryKey: ["loja-online"] });
+      void qc.invalidateQueries({ queryKey: ["loja-previa"] });
+    },
   });
   // salva o rascunho meio segundo depois da última mudança (a prévia acompanha)
   useEffect(() => {
     if (!sujo) return;
-    const h = setTimeout(() => gravar.mutate(t), 600);
+    const h = setTimeout(
+      () => gravar.mutate({ tema: t, edicao: edicao.current }),
+      600,
+    );
     return () => clearTimeout(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t, sujo]);
