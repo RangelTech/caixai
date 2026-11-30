@@ -44,6 +44,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     let tk: string;
     let xburguer: string;
     let refri: string;
+    let lanche: string;
     let motoboy: string;
     const req = async (m: string, c: string, corpo?: unknown, t: string | null = tk) => {
       const r = await app.request(c, { method: m, headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
@@ -58,6 +59,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Lanchonete do Zé", nome: "Zé", email: "ze@l.com", senha: "senha-forte-1" }) })).json()).token;
       xburguer = (await req("POST", "/v1/produtos", { descricao: "X-Burguer", preco: 2500, controla_estoque: false })).json.id;
       refri = (await req("POST", "/v1/produtos", { descricao: "Refrigerante", preco: 700, controla_estoque: false })).json.id;
+      lanche = (await req("POST", "/v1/produtos", { descricao: "X-Salada", preco: 3000, controla_estoque: false, setor: "cozinha" })).json.id;
       await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
     });
     afterAll(async () => a.fechar());
@@ -155,28 +157,67 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(r.entregadores).toEqual([{ entregador_id: motoboy, nome: "Carlos Moto", entregas: 1, taxas: 800, comissao: 400, recebido_dinheiro: 6500 }]);
     });
 
-    it("cliente paga pelo celular (Pix): mesmo Pix ao recarregar, quadro mostra pago, entregue sem escolher forma", async () => {
+    it("cliente paga pelo celular (Pix): só entra no quadro e na cozinha depois de pagar; mesmo Pix ao recarregar", async () => {
       const tok = (await req("POST", "/v1/delivery/link", { ligado: true })).json.token as string;
-      const r = await req("POST", `/v1/publico/delivery/${tok}/pedido`, { nome: "Rui", telefone: "(62) 99777-1122", endereco: "Rua 9, 1", bairro: "Centro", itens: [{ produto_id: refri, quantidade: 1000 }], forma_prevista: "online" }, null);
+      const r = await req("POST", `/v1/publico/delivery/${tok}/pedido`, { nome: "Rui", telefone: "(62) 99777-1122", endereco: "Rua 9, 1", bairro: "Centro", itens: [{ produto_id: refri, quantidade: 1000 }, { produto_id: lanche, quantidade: 1000 }], forma_prevista: "online" }, null);
       expect(r.status, JSON.stringify(r.json)).toBe(201);
       const ac = r.json.acompanhar as string;
-      expect((await req("GET", `/v1/publico/entregas/${ac}/pagamento`, undefined, null)).json).toMatchObject({ pago: false, valor: 700 + 500 });
+      expect((await req("GET", `/v1/publico/entregas/${ac}`, undefined, null)).json.etapa).toBe("aguardando_pagamento");
+      expect((await req("GET", `/v1/publico/entregas/${ac}/pagamento`, undefined, null)).json).toMatchObject({ pago: false, valor: 700 + 3000 + 500 });
       const pix = await req("POST", `/v1/publico/entregas/${ac}/pix`, undefined, null);
       expect(pix.status, JSON.stringify(pix.json)).toBe(201);
       expect((await req("POST", `/v1/publico/entregas/${ac}/pix`, undefined, null)).json.id).toBe(pix.json.id);
       const card = () => req("GET", "/v1/delivery").then((x) => x.json.find((c: { numero: number }) => c.numero === r.json.numero));
-      expect((await card()).pago_online).toBe(false);
-      const id = (await card()).pedido_id;
-      await req("POST", `/v1/delivery/${id}/avancar`);
-      await req("POST", `/v1/delivery/${id}/avancar`);
-      await req("POST", `/v1/delivery/${id}/saiu`, { entregador_id: motoboy });
-      expect((await req("POST", `/v1/delivery/${id}/entregue`, { forma: "pago" })).json.erro).toBe("nao_pago");
+      const naCozinha = () => req("GET", "/v1/producao").then((x) => x.json.filter((i: { comanda_numero: number; canal: string }) => i.canal === "delivery" && i.comanda_numero === r.json.numero));
+      // NÃO pagou: fora do quadro e da cozinha
+      expect(await card()).toBeUndefined();
+      expect(await naCozinha()).toEqual([]);
       expect((await req("POST", `/v1/cobrancas/${pix.json.id}/simular-pago`)).status).toBe(204);
       expect((await req("GET", `/v1/publico/entregas/${ac}/pagamento`, undefined, null)).json.pago).toBe(true);
       expect((await req("POST", `/v1/publico/entregas/${ac}/pix`, undefined, null)).json.erro).toBe("ja_pago");
-      expect((await card()).pago_online).toBe(true);
+      expect((await req("GET", `/v1/publico/entregas/${ac}`, undefined, null)).json.etapa).toBe("recebido");
+      // pagou: aparece no quadro (pago) e o lanche (área cozinha) vai para a cozinha; o refrigerante sai pronto
+      expect(await card()).toMatchObject({ coluna: "novo", pago_online: true });
+      const fila = await naCozinha();
+      expect(fila).toEqual([expect.objectContaining({ descricao: "X-Salada", setor: "cozinha", status: "pendente", cliente_nome: "Rui" })]);
+      // a cozinha anda com o item e leva o pedido junto
+      expect((await req("POST", `/v1/producao/${fila[0].id}/status`, { status: "preparo" })).status).toBe(204);
+      expect((await card()).coluna).toBe("preparando");
+      expect((await req("POST", `/v1/producao/${fila[0].id}/status`, { status: "pronto" })).status).toBe(204);
+      expect((await card()).coluna).toBe("pronto");
+      const id = (await card()).pedido_id;
+      await req("POST", `/v1/delivery/${id}/saiu`, { entregador_id: motoboy });
+      expect(await naCozinha()).toEqual([]);
       const ent = await req("POST", `/v1/delivery/${id}/entregue`, {});
-      expect(ent.json, JSON.stringify(ent.json)).toMatchObject({ etapa: "entregue", total: 1200 });
+      expect(ent.json, JSON.stringify(ent.json)).toMatchObject({ etapa: "entregue", total: 4200 });
+      await req("POST", "/v1/delivery/link", { ligado: false });
+    });
+
+    it("pagar agora sem pagar em 30 min: cancela sozinho, sem nunca ir para o quadro ou a cozinha", async () => {
+      const tok = (await req("POST", "/v1/delivery/link", { ligado: true })).json.token as string;
+      const r = await req("POST", `/v1/publico/delivery/${tok}/pedido`, { nome: "Teo", telefone: "(62) 99777-3344", endereco: "Rua 3, 3", bairro: "Centro", itens: [{ produto_id: lanche, quantidade: 1000 }], forma_prevista: "online" }, null);
+      const ac = r.json.acompanhar as string;
+      expect(await app.delivery.expirarPagamentos()).toBe(0);
+      // o pedido ficou para trás 33 minutos
+      const tid = (await a.semTenant((tx) => tx.selectFrom("entrega_indice").select("tenant_id").where("token", "=", ac).executeTakeFirstOrThrow())).tenant_id;
+      await a.emTenant(tid, (tx) => tx.updateTable("entrega").set({ momento: AGORA - 33 * 60_000 }).where("token", "=", ac).execute());
+      expect((await req("POST", `/v1/publico/entregas/${ac}/pix`, undefined, null)).json.erro).toBe("prazo_pagamento");
+      expect(await app.delivery.expirarPagamentos()).toBe(1);
+      expect((await req("GET", `/v1/publico/entregas/${ac}`, undefined, null)).json.etapa).toBe("cancelado");
+      const pedido = (await req("GET", "/v1/pedidos")).json;
+      expect(JSON.stringify(pedido)).toContain("cancelado");
+      expect((await req("GET", "/v1/delivery")).json.find((c: { numero: number }) => c.numero === r.json.numero)).toBeUndefined();
+      // pagamento na entrega (Pix na entrega) entra direto, como antes, e já vai para a cozinha
+      const r2 = await req("POST", `/v1/publico/delivery/${tok}/pedido`, { nome: "Ivo", telefone: "(62) 99777-5566", endereco: "Rua 4, 4", bairro: "Centro", itens: [{ produto_id: lanche, quantidade: 2000 }], forma_prevista: "pix" }, null);
+      expect((await req("GET", "/v1/delivery")).json.find((c: { numero: number }) => c.numero === r2.json.numero)).toMatchObject({ coluna: "novo" });
+      const fila = (await req("GET", "/v1/producao")).json.filter((i: { comanda_numero: number; canal: string }) => i.canal === "delivery" && i.comanda_numero === r2.json.numero);
+      expect(fila).toHaveLength(1);
+      // pronto pelo quadro do delivery também tira da cozinha
+      const id = (await req("GET", "/v1/delivery")).json.find((c: { numero: number }) => c.numero === r2.json.numero).pedido_id;
+      await req("POST", `/v1/delivery/${id}/avancar`);
+      await req("POST", `/v1/delivery/${id}/avancar`);
+      expect((await req("GET", "/v1/producao")).json.filter((i: { comanda_numero: number; canal: string; status: string }) => i.canal === "delivery" && i.comanda_numero === r2.json.numero).map((i: { status: string }) => i.status)).toEqual(["pronto"]);
+      await req("POST", `/v1/delivery/${id}/cancelar`, { motivo: "fim do teste" });
       await req("POST", "/v1/delivery/link", { ligado: false });
     });
 

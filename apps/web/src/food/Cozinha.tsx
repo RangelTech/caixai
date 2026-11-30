@@ -115,7 +115,7 @@ export function Cozinha() {
                     className={cn("flex flex-col gap-1 rounded-2xl border-2 p-4 text-left shadow-xs transition-transform active:scale-[.98] disabled:active:scale-100", cor, atrasado && "border-red-400 bg-red-50")}
                   >
                     <div className="flex items-center justify-between gap-2 text-sm text-zinc-600">
-                      <span className="font-semibold text-zinc-900">{i.mesa ? `Mesa ${i.mesa}` : `Comanda ${i.comanda_numero}`}</span>
+                      <span className="font-semibold text-zinc-900">{i.mesa ? `Mesa ${i.mesa}` : i.canal === "delivery" ? `Delivery nº ${i.comanda_numero}` : `Comanda ${i.comanda_numero}`}</span>
                       <span className={cn(atrasado && "font-semibold text-red-700")}>{haQuanto(i.momento)}</span>
                     </div>
                     <div className="text-xl font-bold leading-snug">
@@ -126,7 +126,7 @@ export function Cozinha() {
                       {nomeArea(areas.data, i.setor)}
                       {i.canal === "qr" ? " · pedido pelo QR" : ""}
                       {i.cliente_nome ? ` · ${i.cliente_nome}` : ""}
-                      {prox ? ` · toque: ${prox === "preparo" ? "começar" : "pronto"}` : " · aguardando o garçom"}
+                      {prox ? ` · toque: ${prox === "preparo" ? "começar" : "pronto"}` : i.canal === "delivery" ? " · aguardando o entregador" : " · aguardando o garçom"}
                     </div>
                   </button>
                 );

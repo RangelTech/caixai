@@ -599,7 +599,38 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
         .where("i.status", "in", ["pendente", "preparo", "pronto"])
         .where("i.setor", "is not", null);
       if (setor) q = q.where("i.setor", "=", setor);
-      return q.orderBy("i.momento").execute();
+      const comandas = await q.orderBy("i.momento").execute();
+      // delivery: itens com área de produção dos pedidos que já podem ser feitos (pagos ou pagamento na entrega)
+      let qd = tx
+        .selectFrom("pedido_item as i")
+        .innerJoin("pedido as p", "p.id", "i.pedido_id")
+        .innerJoin("entrega as e", "e.pedido_id", "p.id")
+        .innerJoin("produto as pr", "pr.id", "i.produto_id")
+        .select(["i.id", "i.pedido_id", "i.descricao", "i.quantidade", "i.unidade", "pr.setor", "i.producao", "p.momento", "p.numero", "e.nome"])
+        .where("i.tenant_id", "=", s.tenantId)
+        .where("p.loja_id", "=", loja)
+        .where("e.status", "=", "aguardando")
+        .where("p.status", "in", ["aberto", "em_separacao", "pronto"])
+        .where("pr.setor", "is not", null)
+        .where((w) => w.or([w("i.producao", "is", null), w("i.producao", "in", ["pendente", "preparo", "pronto"])]));
+      if (setor) qd = qd.where("pr.setor", "=", setor);
+      const entregas = (await qd.orderBy("p.momento").orderBy("i.ordem").execute()).map((i) => ({
+        id: i.id,
+        comanda_id: i.pedido_id,
+        descricao: i.descricao,
+        quantidade: i.quantidade,
+        unidade: i.unidade,
+        obs: null,
+        setor: i.setor,
+        status: i.producao ?? "pendente",
+        canal: "delivery",
+        momento: i.momento,
+        comanda_numero: i.numero,
+        comanda_canal: "delivery",
+        cliente_nome: i.nome,
+        mesa: null,
+      }));
+      return [...comandas, ...entregas].sort((x, y) => x.momento - y.momento);
     });
     return c.json(r);
   });
@@ -610,7 +641,25 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
     const e = await corpo(c, z.object({ status: z.enum(["preparo", "pronto", "pendente"]) }));
     await a.emTenant(s.tenantId, async (tx) => {
       const it = await tx.selectFrom("comanda_item as i").innerJoin("comanda as c", "c.id", "i.comanda_id").select(["c.loja_id", "i.status"]).where("i.tenant_id", "=", s.tenantId).where("i.id", "=", id).executeTakeFirst();
-      if (!it) throw naoEncontrado("Item");
+      if (!it) {
+        // item do delivery: anda na cozinha e leva o pedido junto (começou -> preparando; tudo pronto -> pronto)
+        const pi = await tx.selectFrom("pedido_item as i").innerJoin("pedido as p", "p.id", "i.pedido_id").innerJoin("entrega as e", "e.pedido_id", "p.id").select(["i.pedido_id", "p.loja_id", "p.status", "e.status as etapa"]).where("i.tenant_id", "=", s.tenantId).where("i.id", "=", id).executeTakeFirst();
+        if (!pi) throw naoEncontrado("Item");
+        exigirTela(s.acesso, "cozinha", pi.loja_id);
+        if (pi.etapa !== "aguardando" || !["aberto", "em_separacao", "pronto"].includes(pi.status)) throw new ErroApi(409, "item_encerrado", "Este pedido já saiu da produção.");
+        await tx.updateTable("pedido_item").set({ producao: e.status, pronto_em: e.status === "pronto" ? a.agora() : null, atualizado_em: a.agora() }).where("id", "=", id).execute();
+        const itens = await tx.selectFrom("pedido_item as i").innerJoin("produto as pr", "pr.id", "i.produto_id").select(["i.producao"]).where("i.pedido_id", "=", pi.pedido_id).where("pr.setor", "is not", null).execute();
+        const todosProntos = itens.length > 0 && itens.every((x) => x.producao === "pronto");
+        const para = todosProntos ? "pronto" : e.status !== "pendente" || itens.some((x) => x.producao === "preparo" || x.producao === "pronto") ? "em_separacao" : "aberto";
+        if (para !== pi.status) {
+          await tx.updateTable("pedido").set({ status: para, atualizado_em: a.agora() }).where("id", "=", pi.pedido_id).execute();
+          await tx
+            .insertInto("pedido_status_hist")
+            .values({ id: uuidv7(), tenant_id: s.tenantId, pedido_id: pi.pedido_id, de: pi.status, para, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() })
+            .execute();
+        }
+        return;
+      }
       exigirTela(s.acesso, "cozinha", it.loja_id);
       if (it.status === "cancelado" || it.status === "entregue") throw new ErroApi(409, "item_encerrado", "Este item já saiu da produção.");
       await tx.updateTable("comanda_item").set({ status: e.status, pronto_em: e.status === "pronto" ? a.agora() : null, atualizado_em: a.agora() }).where("id", "=", id).execute();

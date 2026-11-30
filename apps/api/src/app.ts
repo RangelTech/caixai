@@ -833,7 +833,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const envios = registrarEnvios(ctx, { pdfComercial: comercial.pdf });
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta } });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

@@ -132,6 +132,8 @@ setInterval(() => {
 
 // loja online: pedido não pago em 30 min cai e o estoque reservado volta (a vitrine também limpa ao abrir)
 setInterval(() => void app.lojaOnline.expirar().catch((e) => console.error("loja-online:", e instanceof Error ? e.message : e)), 5 * 60_000);
+// delivery "pagar agora" sem pagamento em 30 min: cancela (nunca chegou ao quadro nem à cozinha)
+setInterval(() => void app.delivery.expirarPagamentos().catch((e) => console.error("delivery:", e instanceof Error ? e.message : e)), 5 * 60_000);
 
 const pastaWeb = resolve(process.env.CAIXAI_WEB ?? "../web/dist");
 const estaticos = servirEstaticos(pastaWeb);

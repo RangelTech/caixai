@@ -508,6 +508,8 @@ export function AcompanharEntrega({ token }: { token: string }) {
       </div>
       {d.etapa === "cancelado" ? (
         <Aviso>Este pedido foi cancelado. Fale com a loja{d.telefone_loja ? ` pelo ${d.telefone_loja}` : ""}.</Aviso>
+      ) : d.etapa === "aguardando_pagamento" ? (
+        <Aviso tipo="info">Falta pagar: o pedido vai para a cozinha assim que o pagamento cair. Pague abaixo em até 30 minutos; depois disso ele é cancelado.</Aviso>
       ) : (
         <ol className="flex flex-col gap-0" aria-label="Andamento do pedido">
           {PASSOS.map(([p, nome], i) => (

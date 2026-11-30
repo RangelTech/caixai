@@ -234,7 +234,11 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
     forma_prevista: (typeof FORMAS_ENTREGA)[number];
     troco_para?: number | undefined;
     observacao?: string | undefined;
+    /** Cliente vai pagar agora pelo celular: o pedido só entra no quadro e na cozinha quando o pagamento cair. */
+    aguardaPagamento?: boolean;
   };
+  /** Prazo para pagar o pedido "pagar agora" do delivery; depois disso ele é cancelado sozinho. */
+  const PRAZO_PAGAMENTO = 30 * 60_000;
   /** Cria o pedido com entrega (taxa do bairro) e o link de acompanhamento. Usado pelo balcão e pelo cardápio de delivery. */
   async function criarDelivery(tenantId: string, l: string, usuarioId: string, e: NovoDelivery) {
     const token = randomBytes(15).toString("base64url");
@@ -249,7 +253,7 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       const id = uuidv7();
       await tx
         .insertInto("entrega")
-        .values({ id, tenant_id: tenantId, loja_id: l, pedido_id: p.id, nome: e.nome, telefone: e.telefone?.replace(/\D/g, "") || null, bairro: e.bairro, forma_prevista: e.forma_prevista, troco_para: e.troco_para ?? null, entregador_id: null, status: "aguardando", token, saiu_em: null, entregue_em: null, momento: a.agora(), cep: e.cep?.replace(/\D/g, "") || null, metros: cot.metros, ...a.controle() })
+        .values({ id, tenant_id: tenantId, loja_id: l, pedido_id: p.id, nome: e.nome, telefone: e.telefone?.replace(/\D/g, "") || null, bairro: e.bairro, forma_prevista: e.forma_prevista, troco_para: e.troco_para ?? null, entregador_id: null, status: e.aguardaPagamento ? "pagamento" : "aguardando", token, saiu_em: null, entregue_em: null, momento: a.agora(), cep: e.cep?.replace(/\D/g, "") || null, metros: cot.metros, ...a.controle() })
         .execute();
       return { ...p, entrega_id: id, taxa: taxa?.taxa ?? 0, taxa_conhecida: !!taxa };
     });
@@ -349,6 +353,7 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       forma_prevista: e.forma_prevista,
       ...(e.troco_para ? { troco_para: e.troco_para } : {}),
       observacao: ["Pedido pelo site", e.observacao, ...obsItens].filter(Boolean).join(" · ").slice(0, 300),
+      aguardaPagamento: e.forma_prevista === "online",
     });
     return c.json({ numero: r.numero, total: r.total + r.taxa, taxa: r.taxa, acompanhar: r.token }, 201);
   });
@@ -392,6 +397,7 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
         .select(["e.id", "e.pedido_id", "e.nome", "e.telefone", "e.bairro", "e.forma_prevista", "e.troco_para", "e.status as etapa", "e.token", "e.saiu_em", "e.entregue_em", "e.momento", "p.numero", "p.status", "p.total", "p.taxa_entrega", "p.endereco", "p.observacao", "g.nome as entregador"])
         .where("e.tenant_id", "=", s.tenantId)
         .where("e.loja_id", "=", l)
+        .where("e.status", "not in", ["pagamento", "expirada"])
         .where((w) => w.or([w("e.status", "in", ["aguardando", "em_rota"]), w("e.momento", ">=", desde), w("e.entregue_em", ">=", desde)]))
         .orderBy("e.momento")
         .limit(300)
@@ -427,6 +433,8 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       const para = p.status === "aberto" ? "em_separacao" : p.status === "em_separacao" ? "pronto" : null;
       if (!para) throw new ErroApi(409, "transicao_invalida", "Este pedido já está pronto.");
       await tx.updateTable("pedido").set({ status: para, atualizado_em: a.agora() }).where("id", "=", id).execute();
+      // pronto no quadro: a cozinha também tira os itens da fila
+      if (para === "pronto") await tx.updateTable("pedido_item").set({ producao: "pronto", pronto_em: a.agora(), atualizado_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("pedido_id", "=", id).where((w) => w.or([w("producao", "is", null), w("producao", "!=", "pronto")])).execute();
       await d.historico(tx, s.tenantId, id, p.status, para, s.usuarioId);
       return para;
     });
@@ -577,13 +585,46 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       const e = await tx.selectFrom("entrega as e").innerJoin("pedido as p", "p.id", "e.pedido_id").leftJoin("entregador as g", "g.id", "e.entregador_id").select(["e.status as etapa", "e.nome", "e.saiu_em", "e.entregue_em", "p.numero", "p.status", "p.total", "p.taxa_entrega", "p.momento", "p.id as pedido_id", "p.loja_id", "g.nome as entregador"]).where("e.id", "=", ix.entrega_id).executeTakeFirstOrThrow();
       const loja = await tx.selectFrom("loja").select(["nome", "telefone"]).where("id", "=", e.loja_id).executeTakeFirst();
       const itens = await tx.selectFrom("pedido_item").select(["descricao", "quantidade", "unidade"]).where("pedido_id", "=", e.pedido_id).orderBy("ordem").execute();
-      const etapa = e.etapa === "cancelada" || e.status === "cancelado" ? "cancelado" : e.etapa === "entregue" ? "entregue" : e.etapa === "em_rota" ? "a_caminho" : e.status === "pronto" ? "pronto" : e.status === "em_separacao" ? "preparando" : "recebido";
+      const etapa = e.etapa === "cancelada" || e.etapa === "expirada" || e.status === "cancelado" ? "cancelado" : e.etapa === "pagamento" ? "aguardando_pagamento" : e.etapa === "entregue" ? "entregue" : e.etapa === "em_rota" ? "a_caminho" : e.status === "pronto" ? "pronto" : e.status === "em_separacao" ? "preparando" : "recebido";
       return { loja: loja?.nome ?? "", telefone_loja: loja?.telefone ?? null, numero: e.numero, cliente: (e.nome ?? "").split(" ")[0], etapa, entregador: etapa === "a_caminho" ? (e.entregador ?? "").split(" ")[0] : null, total: e.total + e.taxa_entrega, pedido_em: e.momento, saiu_em: e.saiu_em, entregue_em: e.entregue_em, itens };
     });
     return c.json(r);
   });
 
+  /** Pedidos "pagar agora" que não foram pagos no prazo: cancela (sem nunca ter ido para a cozinha). */
+  async function expirarPagamentos(tenantId: string) {
+    const limite = a.agora() - PRAZO_PAGAMENTO - 2 * 60_000;
+    return a.emTenant(tenantId, async (tx) => {
+      const velhas = await tx.selectFrom("entrega").select(["id", "pedido_id"]).where("tenant_id", "=", tenantId).where("status", "=", "pagamento").where("momento", "<", limite).execute();
+      const dono = velhas.length ? (await tx.selectFrom("usuario").select("id").where("tenant_id", "=", tenantId).where("dono", "=", 1).where("apagado_em", "is", null).executeTakeFirst())?.id : undefined;
+      for (const en of velhas) {
+        const pago = await tx.selectFrom("cobranca").select("id").where("tenant_id", "=", tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", en.pedido_id).where("status", "=", "pago").executeTakeFirst();
+        if (pago) {
+          await tx.updateTable("entrega").set({ status: "aguardando", atualizado_em: a.agora() }).where("id", "=", en.id).execute();
+          continue;
+        }
+        const p = await tx.selectFrom("pedido").select(["status", "vendedor_id"]).where("id", "=", en.pedido_id).executeTakeFirst();
+        await tx.updateTable("cobranca").set({ status: "expirado", atualizado_em: a.agora() }).where("tenant_id", "=", tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", en.pedido_id).where("status", "=", "pendente").execute();
+        await tx.updateTable("pedido").set({ status: "cancelado", observacao: "Pagamento não feito no prazo (30 min)", atualizado_em: a.agora() }).where("id", "=", en.pedido_id).execute();
+        const quem = p?.vendedor_id ?? dono;
+        if (p && quem) await d.historico(tx, tenantId, en.pedido_id, p.status, "cancelado", quem);
+        // "expirada": nunca entrou no quadro, então nem aparece nos cancelados do dia
+        await tx.updateTable("entrega").set({ status: "expirada", atualizado_em: a.agora() }).where("id", "=", en.id).execute();
+      }
+      return velhas.length;
+    });
+  }
+
   return {
+    /** Roda a cada 5 min: cancela os pedidos de delivery "pagar agora" sem pagamento no prazo. */
+    async expirarPagamentos() {
+      const ts = await a.semTenant((tx) => tx.selectFrom("entrega_indice").select("tenant_id").where("criado_em", ">=", a.agora() - 86_400_000).groupBy("tenant_id").execute());
+      let n = 0;
+      for (const t of ts) n += await expirarPagamentos(t.tenant_id).catch(() => 0);
+      return n;
+    },
+    /** Prazo do Pix do pedido "pagar agora" (vence junto com o pedido). */
+    prazoPagamento: PRAZO_PAGAMENTO,
     /**
      * Taxa da entrega própria da loja para um endereço (a loja online usa no checkout): por distância quando a loja mede
      * assim e achou o endereço no mapa; senão pela tabela de bairros. null = não entrega lá.

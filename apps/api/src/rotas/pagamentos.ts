@@ -131,6 +131,9 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       .executeTakeFirst();
     if (!Number(n.numUpdatedRows)) return;
     const cb = await tx.selectFrom("cobranca").select(["origem_tipo", "origem_id", "cliente_id", "valor", "usuario_id", "loja_id", "descricao"]).where("id", "=", id).executeTakeFirstOrThrow();
+    // delivery "pagar agora": só agora o pedido entra no quadro do delivery e na cozinha
+    if (cb.origem_tipo === "pedido" && cb.origem_id)
+      await tx.updateTable("entrega").set({ status: "aguardando", atualizado_em: a.agora() }).where("tenant_id", "=", tenantId).where("pedido_id", "=", cb.origem_id).where("status", "=", "pagamento").execute();
     // pedido da loja online: quem avisa o cliente (pedido confirmado, com o acompanhamento) é a loja online
     const online =
       cb.origem_tipo === "pedido" && cb.origem_id
@@ -552,7 +555,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const ix = await a.semTenant((tx) => tx.selectFrom("entrega_indice").select(["tenant_id", "entrega_id"]).where("token", "=", token).executeTakeFirst());
     if (!ix) throw naoEncontrado("Entrega");
     return a.emTenant(ix.tenant_id, async (tx) => {
-      const e = await tx.selectFrom("entrega as e").innerJoin("pedido as p", "p.id", "e.pedido_id").select(["e.status as etapa", "p.id", "p.numero", "p.total", "p.taxa_entrega", "p.loja_id", "p.cliente_id", "p.status"]).where("e.id", "=", ix.entrega_id).executeTakeFirstOrThrow();
+      const e = await tx.selectFrom("entrega as e").innerJoin("pedido as p", "p.id", "e.pedido_id").select(["e.status as etapa", "e.momento as pedido_em", "p.id", "p.numero", "p.total", "p.taxa_entrega", "p.loja_id", "p.cliente_id", "p.status"]).where("e.id", "=", ix.entrega_id).executeTakeFirstOrThrow();
       const dono = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", ix.tenant_id).where("dono", "=", 1).where("apagado_em", "is", null).executeTakeFirstOrThrow();
       const pago = await tx.selectFrom("cobranca").select(["id", "tipo"]).where("tenant_id", "=", ix.tenant_id).where("origem_tipo", "=", "pedido").where("origem_id", "=", e.id).where("status", "=", "pago").executeTakeFirst();
       return { tenantId: ix.tenant_id, dono: dono.id, pedido: e, pago: !!pago };
@@ -560,7 +563,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
   }
   const podePagarOnline = (x: Awaited<ReturnType<typeof pedidoDaEntrega>>) => {
     if (x.pago) throw new ErroApi(409, "ja_pago", "Este pedido já está pago.");
-    if (x.pedido.status === "cancelado" || x.pedido.etapa === "entregue" || x.pedido.etapa === "cancelada") throw new ErroApi(409, "encerrado", "Este pedido não aceita mais pagamento online.");
+    if (x.pedido.status === "cancelado" || x.pedido.etapa === "entregue" || x.pedido.etapa === "cancelada" || x.pedido.etapa === "expirada") throw new ErroApi(409, "encerrado", "Este pedido não aceita mais pagamento online.");
   };
 
   /** O que a página do cliente mostra: se dá para pagar agora (loja com Mercado Pago) e se já pagou. */
@@ -579,7 +582,10 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     );
     if (pend) return c.json({ id: pend.id, qr_code: pend.qr_code, qr_base64: pend.qr_base64, modo: pend.modo });
     const valor = x.pedido.total + x.pedido.taxa_entrega;
-    const { id, modo, r } = await criarCobranca(x.tenantId, x.pedido.loja_id, x.dono, { tipo: "pix", valor, descricao: `Pedido ${x.pedido.numero}`, origem_tipo: "pedido", origem_id: x.pedido.id, ...(x.pedido.cliente_id ? { cliente_id: x.pedido.cliente_id } : {}), semAviso: true });
+    // pedido "pagar agora": o Pix vence junto com o pedido (30 min depois de feito)
+    const expiraEm = x.pedido.etapa === "pagamento" ? x.pedido.pedido_em + 30 * 60_000 : undefined;
+    if (expiraEm && expiraEm <= a.agora()) throw new ErroApi(409, "prazo_pagamento", "O prazo para pagar este pedido acabou. Faça o pedido de novo.");
+    const { id, modo, r } = await criarCobranca(x.tenantId, x.pedido.loja_id, x.dono, { tipo: "pix", valor, descricao: `Pedido ${x.pedido.numero}`, origem_tipo: "pedido", origem_id: x.pedido.id, ...(x.pedido.cliente_id ? { cliente_id: x.pedido.cliente_id } : {}), semAviso: true, ...(expiraEm ? { expiraEm } : {}) });
     return c.json({ id, qr_code: r.qr_code, qr_base64: r.qr_base64, modo }, 201);
   });
 

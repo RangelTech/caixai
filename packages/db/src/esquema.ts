@@ -337,6 +337,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, pedido_id: c.uuid, ordem: c.inteiro, produto_id: c.uuid, codigo: c.texto, descricao: c.texto,
       unidade: c.texto, quantidade: c.inteiro, preco_unitario: c.inteiro, desconto: c.inteiro, total: c.inteiro,
+      /** Produção do item do delivery na cozinha (só itens com área de produção): pendente -> preparo -> pronto. */
+      producao: c.textoNulo, impresso_em: c.momentoNulo, pronto_em: c.momentoNulo,
     },
     indices: [["pedido_id"], ["tenant_id", "produto_id"]],
   },
@@ -757,7 +759,8 @@ export const ESQUEMA = {
     unicos: [["tenant_id", "loja_id", "chave"]],
   },
   entrega: {
-    // o lado logístico do pedido com entrega: aguardando -> em_rota -> entregue | cancelada
+    // o lado logístico do pedido com entrega: [pagamento ->] aguardando -> em_rota -> entregue | cancelada (pagamento -> expirada)
+    // "pagamento": o cliente escolheu pagar agora pelo celular e ainda não pagou; não aparece no quadro nem na cozinha
     porTenant: true,
     controle: true,
     colunas: {

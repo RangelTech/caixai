@@ -184,17 +184,38 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
         .orderBy("i.momento")
         .limit(200)
         .execute();
+      // delivery: itens com área de produção de pedidos que já podem ser feitos (pagos ou pagamento na entrega)
+      const doDelivery = await tx
+        .selectFrom("pedido_item as i")
+        .innerJoin("pedido as p", "p.id", "i.pedido_id")
+        .innerJoin("entrega as e", "e.pedido_id", "p.id")
+        .innerJoin("produto as pr", "pr.id", "i.produto_id")
+        .select(["i.id", "i.pedido_id", "i.descricao", "i.quantidade", "i.unidade", "pr.setor", "p.momento", "p.numero", "e.nome"])
+        .where("i.tenant_id", "=", s.tenantId)
+        .where("p.loja_id", "=", loja)
+        .where("e.status", "=", "aguardando")
+        .where("p.status", "in", ["aberto", "em_separacao"])
+        .where("i.impresso_em", "is", null)
+        .where("pr.setor", "in", setores)
+        .orderBy("p.momento")
+        .limit(200)
+        .execute();
       // marca antes de mandar: dois caixas olhando não imprimem duas vezes
       if (itens.length) await tx.updateTable("comanda_item").set({ impresso_em: a.agora(), atualizado_em: a.agora() }).where("id", "in", itens.map((i) => i.id)).execute();
-      const grupos = new Map<string, typeof itens>();
-      for (const i of itens) grupos.set(`${i.setor}|${i.comanda_id}`, [...(grupos.get(`${i.setor}|${i.comanda_id}`) ?? []), i]);
+      if (doDelivery.length) await tx.updateTable("pedido_item").set({ impresso_em: a.agora(), atualizado_em: a.agora() }).where("id", "in", doDelivery.map((i) => i.id)).execute();
+      const todos = [
+        ...itens.map((i) => ({ ...i, delivery: false })),
+        ...doDelivery.map((i) => ({ id: i.id, comanda_id: i.pedido_id, descricao: i.descricao, quantidade: i.quantidade, unidade: i.unidade, obs: null as string | null, setor: i.setor, momento: i.momento, numero: i.numero, cliente_nome: i.nome as string | null, canal_comanda: "delivery", mesa: null as number | null, delivery: true })),
+      ];
+      const grupos = new Map<string, typeof todos>();
+      for (const i of todos) grupos.set(`${i.setor}|${i.comanda_id}`, [...(grupos.get(`${i.setor}|${i.comanda_id}`) ?? []), i]);
       return [...grupos.values()].map((g) => ({ imp: imps.find((x) => x.setor === g[0]!.setor)!, itens: g }));
     });
     let impressos = 0;
     const falhas: string[] = [];
     for (const l of lotes) {
       const p = l.itens[0]!;
-      const destino = p.mesa ? `Mesa ${p.mesa}` : p.canal_comanda === "totem" ? `Senha ${p.numero}` : `Comanda ${p.numero}`;
+      const destino = p.mesa ? `Mesa ${p.mesa}` : p.delivery ? `Delivery nº ${p.numero}` : p.canal_comanda === "totem" ? `Senha ${p.numero}` : `Comanda ${p.numero}`;
       const hora = new Date(p.momento).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
       const qtd = (q: number, u: string) => (u === "KG" ? `${(q / 1000).toFixed(3).replace(".", ",")}kg` : `${q / 1000}x`);
       try {
@@ -202,7 +223,8 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
         impressos += l.itens.length;
       } catch (e) {
         // não saiu: volta para a fila e tenta de novo na próxima
-        await a.emTenant(s.tenantId, (tx) => tx.updateTable("comanda_item").set({ impresso_em: null }).where("id", "in", l.itens.map((i) => i.id)).execute());
+        const ids = l.itens.map((i) => i.id);
+        await a.emTenant(s.tenantId, (tx) => (p.delivery ? tx.updateTable("pedido_item").set({ impresso_em: null }).where("id", "in", ids).execute() : tx.updateTable("comanda_item").set({ impresso_em: null }).where("id", "in", ids).execute()));
         falhas.push(e instanceof Error ? e.message : String(e));
       }
     }
