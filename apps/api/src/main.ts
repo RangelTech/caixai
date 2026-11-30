@@ -47,7 +47,8 @@ const roteador =
         url: process.env.CAIXAI_ROTEADOR_URL,
         adminToken: tokenRoteador,
         casa: { url: process.env.CAIXAI_IA_CASA_URL, chave: process.env.CAIXAI_IA_CASA_CHAVE, modelo: process.env.CAIXAI_IA_CASA_MODELO ?? "hermes-produtos" },
-        ...(process.env.CAIXAI_IA_URL ? { urlModelo: process.env.CAIXAI_IA_URL } : {}),
+        // as perguntas vão ao /v1 do próprio 9Router com a chave do tenant (o combo decide o provedor); outro endereço só se pedido
+        ...(process.env.CAIXAI_ROTEADOR_MODELO_URL ? { urlModelo: process.env.CAIXAI_ROTEADOR_MODELO_URL } : {}),
         chaveCofre: Buffer.from(chaveCofre, "hex"),
       }
     : undefined;
