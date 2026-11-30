@@ -261,47 +261,90 @@ export function registrarVeiculos({ a, rota, corpo, idDaRota }: Contexto) {
     return c.body(null, 204);
   });
 
-  // ---------------- tabela FIPE (API pública, com cache de 1 dia) ----------------
+  // ---------------- tabela FIPE: API pública (parallelum) e, se ela falhar ou bater no limite, a da própria FIPE ----------------
   const cacheFipe = new Map<string, { em: number; dados: unknown }>();
-  async function fipe(caminho: string): Promise<unknown> {
-    const ja = cacheFipe.get(caminho);
-    if (ja && Date.now() - ja.em < 86_400_000) return ja.dados;
-    let r: Response;
-    try {
-      r = await fetch(`${FIPE}${caminho}`, { headers: { "user-agent": "Caixai/1.0" }, signal: AbortSignal.timeout(15_000) });
-    } catch {
-      throw new ErroApi(503, "fipe_fora", "A tabela FIPE não respondeu agora. Preencha à mão ou tente de novo.");
-    }
-    if (r.status === 429) throw new ErroApi(429, "fipe_limite", "A tabela FIPE pediu um tempo. Tente de novo em alguns minutos.");
-    if (!r.ok) throw new ErroApi(404, "fipe_nao_achou", "Não achei isso na tabela FIPE.");
-    const dados = (await r.json()) as unknown;
+  const guardar = <T,>(k: string, d: T) => {
     if (cacheFipe.size > 5000) cacheFipe.clear();
-    cacheFipe.set(caminho, { em: Date.now(), dados });
-    return dados;
+    cacheFipe.set(k, { em: Date.now(), dados: d });
+    return d;
+  };
+  const doCache = <T,>(k: string): T | undefined => {
+    const x = cacheFipe.get(k);
+    return x && Date.now() - x.em < 86_400_000 ? (x.dados as T) : undefined;
+  };
+  async function parallelum<T>(caminho: string): Promise<T> {
+    const r = await fetch(`${FIPE}${caminho}`, { headers: { "user-agent": "Caixai/1.0" }, signal: AbortSignal.timeout(12_000) });
+    if (!r.ok) throw new Error(`parallelum ${r.status}`);
+    return (await r.json()) as T;
   }
+  const TIPO_FIPE: Record<string, number> = { carros: 1, motos: 2, caminhoes: 3 };
+  async function oficial<T>(metodo: string, corpoFipe: Record<string, unknown>): Promise<T> {
+    const r = await fetch(`https://veiculos.fipe.org.br/api/veiculos/${metodo}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", referer: "https://veiculos.fipe.org.br/", "user-agent": "Mozilla/5.0 (Caixai)" },
+      body: JSON.stringify(corpoFipe),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!r.ok) throw new Error(`fipe ${r.status}`);
+    const j = (await r.json()) as T & { erro?: string };
+    if (j && typeof j === "object" && "erro" in j && j.erro) throw new Error(`fipe ${j.erro}`);
+    return j;
+  }
+  async function referencia(): Promise<number> {
+    const ja = doCache<number>("ref");
+    if (ja) return ja;
+    const r = await oficial<{ Codigo: number }[]>("ConsultarTabelaDeReferencia", {});
+    return guardar("ref", r[0]!.Codigo);
+  }
+  /** Tenta a pública e cai para a oficial; as duas fora: mensagem clara (o lojista preenche à mão). */
+  async function comReserva<T>(k: string, a1: () => Promise<T>, a2: () => Promise<T>): Promise<T> {
+    const ja = doCache<T>(k);
+    if (ja) return ja;
+    try {
+      return guardar(k, await a1());
+    } catch {
+      try {
+        return guardar(k, await a2());
+      } catch {
+        throw new ErroApi(503, "fipe_fora", "A tabela FIPE não respondeu agora. Preencha à mão ou tente de novo em instantes.");
+      }
+    }
+  }
+  const fipeMarcas = (t: string) =>
+    comReserva(
+      `m:${t}`,
+      async () => (await parallelum<{ codigo: string; nome: string }[]>(`/${t}/marcas`)).map((m) => ({ codigo: String(m.codigo), nome: m.nome })),
+      async () => (await oficial<{ Label: string; Value: string }[]>("ConsultarMarcas", { codigoTabelaReferencia: await referencia(), codigoTipoVeiculo: TIPO_FIPE[t] })).map((m) => ({ codigo: String(m.Value), nome: m.Label })),
+    );
+  const fipeModelos = (t: string, m: string) =>
+    comReserva(
+      `mo:${t}:${m}`,
+      async () => (await parallelum<{ modelos: { codigo: number; nome: string }[] }>(`/${t}/marcas/${m}/modelos`)).modelos.map((x) => ({ codigo: String(x.codigo), nome: x.nome })),
+      async () => (await oficial<{ Modelos: { Label: string; Value: number }[] }>("ConsultarModelos", { codigoTabelaReferencia: await referencia(), codigoTipoVeiculo: TIPO_FIPE[t], codigoMarca: Number(m) })).Modelos.map((x) => ({ codigo: String(x.Value), nome: x.Label })),
+    );
+  const fipeAnos = (t: string, m: string, mo: string) =>
+    comReserva(
+      `a:${t}:${m}:${mo}`,
+      async () => (await parallelum<{ codigo: string; nome: string }[]>(`/${t}/marcas/${m}/modelos/${mo}/anos`)).map((x) => ({ codigo: x.codigo, nome: x.nome })),
+      async () => (await oficial<{ Label: string; Value: string }[]>("ConsultarAnoModelo", { codigoTabelaReferencia: await referencia(), codigoTipoVeiculo: TIPO_FIPE[t], codigoMarca: Number(m), codigoModelo: Number(mo) })).map((x) => ({ codigo: x.Value, nome: x.Label })),
+    );
+  type ValorFipe = { Valor: string; Marca: string; Modelo: string; AnoModelo: number; Combustivel: string; CodigoFipe: string; MesReferencia: string };
+  const fipeValor = (t: string, m: string, mo: string, an: string) =>
+    comReserva(
+      `v:${t}:${m}:${mo}:${an}`,
+      () => parallelum<ValorFipe>(`/${t}/marcas/${m}/modelos/${mo}/anos/${an}`),
+      async () => {
+        const [ano, comb] = an.split("-");
+        return oficial<ValorFipe>("ConsultarValorComTodosParametros", { codigoTabelaReferencia: await referencia(), codigoTipoVeiculo: TIPO_FIPE[t], codigoMarca: Number(m), codigoModelo: Number(mo), anoModelo: Number(ano), codigoTipoCombustivel: Number(comb), tipoConsulta: "tradicional" });
+      },
+    );
   const Tipo = z.enum(TIPOS_VEICULO).default("carros");
   const cod = z.string().regex(/^[0-9A-Za-z-]{1,20}$/);
-  rota("GET", "/v1/veiculos/fipe/marcas", { tela: "veiculos" }, async (c) => {
-    const t = Tipo.parse(c.req.query("tipo") ?? undefined);
-    return c.json(((await fipe(`/${t}/marcas`)) as { codigo: string; nome: string }[]).map((m) => ({ codigo: m.codigo, nome: m.nome })));
-  });
-  rota("GET", "/v1/veiculos/fipe/modelos", { tela: "veiculos" }, async (c) => {
-    const t = Tipo.parse(c.req.query("tipo") ?? undefined);
-    const m = cod.parse(c.req.query("marca"));
-    return c.json(((await fipe(`/${t}/marcas/${m}/modelos`)) as { modelos: { codigo: number; nome: string }[] }).modelos.map((x) => ({ codigo: String(x.codigo), nome: x.nome })));
-  });
-  rota("GET", "/v1/veiculos/fipe/anos", { tela: "veiculos" }, async (c) => {
-    const t = Tipo.parse(c.req.query("tipo") ?? undefined);
-    const m = cod.parse(c.req.query("marca"));
-    const mo = cod.parse(c.req.query("modelo"));
-    return c.json(await fipe(`/${t}/marcas/${m}/modelos/${mo}/anos`));
-  });
+  rota("GET", "/v1/veiculos/fipe/marcas", { tela: "veiculos" }, async (c) => c.json(await fipeMarcas(Tipo.parse(c.req.query("tipo") ?? undefined))));
+  rota("GET", "/v1/veiculos/fipe/modelos", { tela: "veiculos" }, async (c) => c.json(await fipeModelos(Tipo.parse(c.req.query("tipo") ?? undefined), cod.parse(c.req.query("marca")))));
+  rota("GET", "/v1/veiculos/fipe/anos", { tela: "veiculos" }, async (c) => c.json(await fipeAnos(Tipo.parse(c.req.query("tipo") ?? undefined), cod.parse(c.req.query("marca")), cod.parse(c.req.query("modelo")))));
   rota("GET", "/v1/veiculos/fipe/valor", { tela: "veiculos" }, async (c) => {
-    const t = Tipo.parse(c.req.query("tipo") ?? undefined);
-    const m = cod.parse(c.req.query("marca"));
-    const mo = cod.parse(c.req.query("modelo"));
-    const an = cod.parse(c.req.query("ano"));
-    const r = (await fipe(`/${t}/marcas/${m}/modelos/${mo}/anos/${an}`)) as { Valor: string; Marca: string; Modelo: string; AnoModelo: number; Combustivel: string; CodigoFipe: string; MesReferencia: string };
-    return c.json({ valor: valorFipe(r.Valor), marca: r.Marca, modelo: r.Modelo, ano_modelo: r.AnoModelo === 32000 ? anoAtual() + 1 : r.AnoModelo, zero_km: r.AnoModelo === 32000, combustivel: r.Combustivel, codigo: r.CodigoFipe, referencia: r.MesReferencia });
+    const r = await fipeValor(Tipo.parse(c.req.query("tipo") ?? undefined), cod.parse(c.req.query("marca")), cod.parse(c.req.query("modelo")), cod.parse(c.req.query("ano")));
+    return c.json({ valor: valorFipe(r.Valor), marca: r.Marca, modelo: r.Modelo, ano_modelo: r.AnoModelo === 32000 ? anoAtual() + 1 : r.AnoModelo, zero_km: r.AnoModelo === 32000, combustivel: r.Combustivel, codigo: r.CodigoFipe, referencia: String(r.MesReferencia).trim() });
   });
 }

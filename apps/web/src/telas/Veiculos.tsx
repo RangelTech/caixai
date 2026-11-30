@@ -183,7 +183,7 @@ function AssistenteFipe({ tipo, aoUsar }: { tipo: TipoVeiculo; aoUsar: (x: { mar
           ))}
         </select>
         <select aria-label="Ano (FIPE)" className={sel} disabled={!modelo} value={ano} onChange={(e) => setAno(e.target.value)}>
-          <option value="">Ano</option>
+          <option value="">{anos.isLoading ? "Carregando anos…" : "Ano"}</option>
           {(anos.data ?? []).map((m) => (
             <option key={m.codigo} value={m.codigo}>
               {m.nome.replace(/^32000/, "0 km")}
@@ -191,7 +191,7 @@ function AssistenteFipe({ tipo, aoUsar }: { tipo: TipoVeiculo; aoUsar: (x: { mar
           ))}
         </select>
       </div>
-      {(marcas.error || valor.error) && <Aviso>{msgErro(marcas.error ?? valor.error)}</Aviso>}
+      {(marcas.error || modelos.error || anos.error || valor.error) && <Aviso>{msgErro(marcas.error ?? modelos.error ?? anos.error ?? valor.error)}</Aviso>}
       <Botao variante="secundario" className="w-fit" disabled={!ano} carregando={valor.isPending} onClick={() => valor.mutate()}>
         Usar os dados da FIPE
       </Botao>

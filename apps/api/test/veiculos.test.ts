@@ -97,6 +97,31 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       vi.unstubAllGlobals();
     });
 
+    it("FIPE: pública no limite (429) cai para a oficial; as duas fora dá mensagem clara", async () => {
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes("parallelum")) return new Response("{}", { status: 429 });
+        const corpo = JSON.parse(String(init?.body ?? "{}")) as Record<string, number>;
+        const j = u.endsWith("ConsultarTabelaDeReferencia")
+          ? [{ Codigo: 339, Mes: "novembro/2026" }]
+          : u.endsWith("ConsultarMarcas")
+            ? [{ Label: "Fiat", Value: "21" }]
+            : u.endsWith("ConsultarModelos")
+              ? { Modelos: [{ Label: "Strada", Value: 4000 + corpo.codigoTipoVeiculo! }] }
+              : u.endsWith("ConsultarAnoModelo")
+                ? [{ Label: "2020 Flex", Value: "2020-1" }]
+                : { Valor: "R$ 70.000,00", Marca: "Fiat", Modelo: "Strada", AnoModelo: corpo.anoModelo, Combustivel: "Flex", CodigoFipe: "001-1", MesReferencia: "novembro de 2026 " };
+        return new Response(JSON.stringify(j), { status: 200 });
+      });
+      expect((await req("GET", "/v1/veiculos/fipe/marcas?tipo=motos")).json).toEqual([{ codigo: "21", nome: "Fiat" }]);
+      expect((await req("GET", "/v1/veiculos/fipe/modelos?tipo=motos&marca=21")).json[0].codigo).toBe("4002");
+      expect((await req("GET", "/v1/veiculos/fipe/anos?tipo=motos&marca=21&modelo=4002")).json[0]).toEqual({ codigo: "2020-1", nome: "2020 Flex" });
+      expect((await req("GET", "/v1/veiculos/fipe/valor?tipo=motos&marca=21&modelo=4002&ano=2020-1")).json).toMatchObject({ valor: 7000000, ano_modelo: 2020, referencia: "novembro de 2026" });
+      vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+      expect((await req("GET", "/v1/veiculos/fipe/marcas?tipo=caminhoes")).json.erro).toBe("fipe_fora");
+      vi.unstubAllGlobals();
+    });
+
     it("loja online: ficha técnica sem placa inteira; veículo não entra no carrinho", async () => {
       const lj = (await req("GET", "/v1/lojas")).json[0];
       await req("PATCH", `/v1/lojas/${lj.id}`, { cnpj: "11222333000181", endereco: { cep: "74230-010", logradouro: "Av. T-9", numero: "1", bairro: "Bueno", municipio: "Goiânia", uf: "GO" } });
