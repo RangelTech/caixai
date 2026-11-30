@@ -12,6 +12,7 @@ import { Modal } from "../pdv/modais";
 import { Aviso, Botao, Campo, Cartao, cn } from "../ui/base";
 import { CobrancaNaTela, type Cobranca } from "../ui/Pix";
 import { ConfigurarCnab } from "./Remessa";
+import { AtivarConciliacao } from "./Conciliacao";
 
 interface BancoApi extends Banco {
   carta: string | null;
@@ -23,6 +24,7 @@ interface ContaBanco {
   chave: string;
   situacao?: string;
   boleto?: { agencia: string; conta: string; carteira?: string; multa_pct: number; juros_mes_pct: number; envio_auto: boolean } | null;
+  extrato?: { ativo: boolean } | null;
 }
 
 const NOME_CAMPO: Record<CampoBanco, string> = {
@@ -55,6 +57,7 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
   const [testando, setTestando] = useState<string | null>(null);
   const [boleto, setBoleto] = useState<ContaBanco | null>(null);
   const [cnab, setCnab] = useState(false);
+  const [conc, setConc] = useState<ContaBanco | null>(null);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const desconectar = useMutation({
     mutationFn: (id: string) => api("DELETE", `/v1/bancos/${id}`),
@@ -101,6 +104,11 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
                   <Botao variante="secundario" onClick={() => setBoleto(c)}>
                     {c.boleto ? "Boleto" : "Configurar boleto"}
                   </Botao>
+                  {d.catalogo.find((b) => b.id === c.banco)?.extrato && (
+                    <Botao variante="secundario" onClick={() => setConc(c)}>
+                      {c.extrato?.ativo ? "Conciliação ativa" : "Ativar conciliação"}
+                    </Botao>
+                  )}
                   <Botao variante="perigo" carregando={desconectar.isPending} onClick={() => window.confirm(`Desconectar ${c.nome}?`) && desconectar.mutate(c.id)}>
                     Desconectar
                   </Botao>
@@ -125,6 +133,7 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
           }}
         />
       )}
+      {conc && <AtivarConciliacao contaId={conc.id} nome={conc.nome} aoFechar={() => setConc(null)} aoSalvar={(aviso) => (setConc(null), setMsg({ tipo: "ok", texto: `Conciliação ativada. O extrato aparece no Fluxo de caixa.${aviso ? ` ${aviso}` : ""}` }), void qc.invalidateQueries({ queryKey: ["bancos"] }))} />}
       {cnab && <ConfigurarCnab aoFechar={() => setCnab(false)} aoSalvar={() => (setCnab(false), setMsg({ tipo: "ok", texto: "Boleto por arquivo configurado. Gere a remessa em Contas a receber." }))} />}
       {boleto && (
         <ConfigurarBoleto

@@ -67,7 +67,7 @@ export function MeuPlano() {
               return (
                 <Cartao key={m.recurso} className="flex flex-col gap-3" >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium capitalize">{m.nome}</span>
+                    <span className="text-sm font-medium">{m.nome.charAt(0).toUpperCase() + m.nome.slice(1)}</span>
                     {m.situacao !== "livre" && (
                       <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", m.situacao === "esgotado" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800")}>
                         {m.situacao === "esgotado" ? "Esgotado" : "Perto do limite"}

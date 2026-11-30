@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ConciliacaoBancaria } from "./Conciliacao";
 import { useState } from "react";
 import { api } from "../api";
 import { Cartao, Titulo, cn } from "../ui/base";
@@ -46,6 +47,9 @@ export function Fluxo() {
   return (
     <>
       <Titulo titulo="Fluxo de caixa" descricao="O que entrou, o que saiu e o que está para vencer." />
+      <div className="mb-6">
+        <ConciliacaoBancaria />
+      </div>
       <div className="mb-6 flex gap-1 rounded-xl bg-zinc-100 p-1 sm:w-fit">
         {(
           [

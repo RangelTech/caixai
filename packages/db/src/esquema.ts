@@ -687,6 +687,16 @@ export const ESQUEMA = {
     },
     unicos: [["tenant_id", "loja_id"]],
   },
+  extrato_lancamento: {
+    // lançamento do extrato do banco importado para conciliar (spec 72 §7); identificador do banco evita duplicar
+    porTenant: true,
+    controle: false,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, conta_id: c.uuid, identificador: c.texto, data: c.texto, valor: c.inteiro, credito: c.nao, descricao: c.texto,
+      contraparte: c.textoNulo, casado_tipo: c.textoNulo, casado_id: c.uuidNulo, situacao: c.texto, momento: c.momento,
+    },
+    indices: [["tenant_id", "conta_id", "identificador"], ["tenant_id", "situacao"]],
+  },
   boleto_remessa: {
     // arquivo de remessa CNAB gerado para o lojista subir no banco (boleto por arquivo, spec 72 §6.5)
     porTenant: true,

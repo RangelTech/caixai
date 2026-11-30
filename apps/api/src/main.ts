@@ -146,6 +146,11 @@ setInterval(() => {
     ultimaBaixaBoleto = h;
     void app.bancos.baixarBoletos().catch((e) => console.error("boleto baixa:", e instanceof Error ? e.message : e));
   }
+  // conciliação: extrato de manhã, no almoço e no fim do dia
+  if ([8, 13, 19].includes(h) && h !== ultimaBaixaBoleto) {
+    ultimaBaixaBoleto = h;
+    void app.bancos.importarExtratos().catch((e) => console.error("extrato:", e instanceof Error ? e.message : e));
+  }
 }, 5 * 60_000);
 setInterval(() => void app.bancos.conferirPix().catch((e) => console.error("pix banco:", e instanceof Error ? e.message : e)), 60_000);
 setInterval(() => void app.lojaOnline.expirar().catch((e) => console.error("loja-online:", e instanceof Error ? e.message : e)), 5 * 60_000);
