@@ -300,11 +300,11 @@ const CampoLoja = ({
   rotulo: string;
   erro?: string | undefined;
 }) => (
-  <label className={cn("flex flex-col gap-1.5", className)}>
+  <label className={cn("flex min-w-0 flex-col gap-1.5", className)}>
     <span className="text-sm font-medium opacity-80">{rotulo}</span>
     <input
       {...p}
-      className="h-12 rounded-[12px] border border-black/15 bg-white px-4 text-[16px] text-zinc-900 outline-none transition focus:border-[var(--p)] focus:ring-2 focus:ring-[var(--p)]/20"
+      className="h-12 w-full min-w-0 rounded-[12px] border border-black/15 bg-white px-4 text-[16px] text-zinc-900 outline-none transition focus:border-[var(--p)] focus:ring-2 focus:ring-[var(--p)]/20"
     />
     {erro && <span className="text-sm text-red-600">{erro}</span>}
   </label>
@@ -1605,7 +1605,10 @@ function Finalizar({
     </section>
   );
   const op = frete.data?.opcoes.find((o) => o.tipo === freteTipo) ?? null;
-  const subtotal = frete.data?.subtotal ?? 0;
+  // antes do frete chegar, o subtotal sai do catálogo (o servidor confere de novo no pedido)
+  const subtotal =
+    frete.data?.subtotal ??
+    carrinho.reduce((s, i) => s + (itemDoCatalogo(d, i.produto_id)?.preco ?? 0) * i.quantidade, 0);
   const prontoCadastro = !!eu.data?.cliente && !editando;
   return (
     <div className="mx-auto grid max-w-5xl gap-6 py-8 lg:grid-cols-[1fr_340px] [&>*]:min-w-0">
