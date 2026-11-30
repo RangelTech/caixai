@@ -42,6 +42,9 @@ import { Aparelhos } from "./telas/Aparelhos";
 import { OrcamentoOs, OrdensServico } from "./telas/Os";
 import { Relatorios } from "./telas/Relatorios";
 import { Abas } from "./ui/painel";
+import { Vitrine } from "./loja/Vitrine";
+import { apelidoDoHost } from "./loja/dados";
+import { LojaOnline } from "./telas/LojaOnline";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -114,6 +117,13 @@ function Raiz() {
   const eu = useQuery({ queryKey: ["eu"], queryFn: () => api<Eu>("GET", "/v1/eu"), enabled: tem, retry: false });
   const ctx = useMemo(() => (eu.data ? { eu: eu.data, sair, instalado } : null), [eu.data, sair, instalado]);
 
+  // loja online do cliente: no endereço próprio (<apelido>.loja.rangeltech.net) ou em /#/loja/<apelido>, sem login
+  const hostLoja = typeof window !== "undefined" ? apelidoDoHost(window.location.hostname) : null;
+  if (hostLoja) return <Vitrine apelido={hostLoja} prefixo="" caminho={caminho} />;
+  if (caminho.startsWith("/loja/")) {
+    const ap = caminho.slice(6).split(/[/?]/)[0] ?? "";
+    return <Vitrine apelido={ap} prefixo={`/loja/${ap}`} caminho={caminho} />;
+  }
   // cardápio do QR da mesa: público, sem login (o cliente do restaurante)
   if (caminho.startsWith("/m/")) return <CardapioMesa token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   // orçamento da OS: o cliente aprova pelo celular, sem login
@@ -189,6 +199,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/vendas")) return <Vendas />;
   if (caminho.startsWith("/vendedor")) return <Vendedor />;
   if (caminho.startsWith("/pedidos")) return <Pedidos empresa={empresa} />;
+  if (caminho.startsWith("/loja-online")) return <LojaOnline />;
   if (caminho.startsWith("/mesas")) return <Garcom />;
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
   if (caminho.startsWith("/os")) return <OrdensServico />;

@@ -35,6 +35,7 @@ export const TELAS = {
   mesas_comandas: { nome: "Mesas e comandas", grupo: "pedidos_food", descricao: "Abrir mesa, lançar e fechar comanda" },
   cozinha: { nome: "Cozinha", grupo: "pedidos_food", descricao: "Tela de produção por setor" },
   delivery: { nome: "Delivery", grupo: "pedidos_food", descricao: "Entregas e retiradas" },
+  loja_online: { nome: "Loja online", grupo: "pedidos_food", descricao: "O site de venda da loja: endereço, aparência, frete e produtos à venda" },
 
   agenda: { nome: "Agenda", grupo: "servicos", descricao: "Horários marcados, visitas e o link para o cliente agendar" },
   agenda_equipe: { nome: "Agenda da equipe", grupo: "servicos", descricao: "Ver e marcar na agenda de todos e configurar a agenda (sem ela, cada um vê só a sua)" },

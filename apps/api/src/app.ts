@@ -1,4 +1,4 @@
-import { createPublicKey, verify as verificarAssinatura } from "node:crypto";
+import { createPublicKey, randomBytes, verify as verificarAssinatura } from "node:crypto";
 import { PERFIS_PADRAO, TELAS, TODAS_TELAS, exigirTela, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
@@ -37,6 +37,7 @@ import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
 import { registrarReceber } from "./rotas/receber.js";
 import { geocodificadorPadrao } from "./servicos/geo.js";
+import { registrarLoja } from "./rotas/loja.js";
 export type { Guarda, PerifericosLocais, Sessao } from "./contexto.js";
 
 export interface RotaRegistrada {
@@ -90,6 +91,8 @@ export interface OpcoesApp {
   geo?: import("./servicos/geo.js").Geocodificador;
   duracaoSessaoMs?: number;
   duracaoTerminalMs?: number;
+  /** Loja online (spec 67 §29): base dos endereços e Pix simulado (só testes: loja sem Mercado Pago "recebe" de mentira). */
+  lojaOnline?: { base?: string; url?: string; pixSimulado?: boolean };
 }
 
 const SETE_DIAS = 7 * 24 * 60 * 60 * 1000;
@@ -519,6 +522,20 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     /** Caixa: emitir cupom fiscal (NFC-e) e/ou comprovante automaticamente ao finalizar a venda. */
     nfce_auto: z.boolean().optional(),
     comprovante_auto: z.boolean().optional(),
+    /** Endereço da loja (rodapé da loja online, retirada e entrega). A configuração fiscal completa o código do município. */
+    endereco: z
+      .object({
+        cep: z.string().regex(/^\d{5}-?\d{3}$/, "CEP inválido."),
+        logradouro: z.string().trim().min(2).max(60),
+        numero: z.string().trim().min(1).max(60),
+        complemento: z.string().trim().max(60).nullable().optional(),
+        bairro: z.string().trim().min(2).max(60),
+        municipio: z.string().trim().min(2).max(60),
+        uf: z.string().regex(/^[A-Z]{2}$/, "UF com 2 letras maiúsculas."),
+        cMun: z.string().regex(/^\d{7}$/).nullable().optional(),
+      })
+      .nullable()
+      .optional(),
   });
 
   rota("PATCH", "/v1/empresa", { tela: "empresa_lojas" }, async (c) => {
@@ -531,8 +548,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   rota("GET", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
-    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa", "nfce_auto", "comprovante_auto"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
-    return c.json(r.map((l) => ({ ...l, ativa: l.ativa === 1, nfce_auto: l.nfce_auto === 1, comprovante_auto: l.comprovante_auto === 1 })));
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa", "nfce_auto", "comprovante_auto", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
+    return c.json(r.map(({ endereco_json, ...l }) => ({ ...l, ativa: l.ativa === 1, nfce_auto: l.nfce_auto === 1, comprovante_auto: l.comprovante_auto === 1, endereco: endereco_json ? JSON.parse(endereco_json) : null })));
   });
 
   rota("PATCH", "/v1/lojas/:id", { tela: "empresa_lojas" }, async (c) => {
@@ -540,8 +557,11 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const id = idDaRota(c);
     const e = await corpo(c, EntradaLoja.partial().extend({ ativa: z.boolean().optional() }));
     await a.emTenant(s.tenantId, async (tx) => {
-      const l = await tx.selectFrom("loja").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      const l = await tx.selectFrom("loja").select(["id", "nome", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!l) throw naoEncontrado("Loja");
+      // endereço: guarda o que veio sem perder o código do município e o telefone que a configuração fiscal já gravou
+      const antes = l.endereco_json ? (JSON.parse(l.endereco_json) as Record<string, unknown>) : {};
+      const endereco = e.endereco === undefined ? undefined : e.endereco === null ? null : JSON.stringify({ ...antes, ...e.endereco, cep: e.endereco.cep.replace(/\D/g, ""), cMun: e.endereco.cMun ?? antes.cMun ?? null });
       if (e.ativa === false) {
         const ativas = await tx.selectFrom("loja").select("id").where("tenant_id", "=", s.tenantId).where("ativa", "=", 1).where("apagado_em", "is", null).execute();
         if (ativas.length <= 1) throw new ErroApi(409, "ultima_loja", "A empresa precisa de pelo menos uma loja ativa.");
@@ -556,6 +576,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
           ...(e.ativa !== undefined ? { ativa: e.ativa ? 1 : 0 } : {}),
           ...(e.nfce_auto !== undefined ? { nfce_auto: e.nfce_auto ? 1 : 0 } : {}),
           ...(e.comprovante_auto !== undefined ? { comprovante_auto: e.comprovante_auto ? 1 : 0 } : {}),
+          ...(endereco !== undefined ? { endereco_json: endereco } : {}),
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })
         .where("tenant_id", "=", s.tenantId)
@@ -721,7 +742,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   });
 
   // ---------------- módulos ----------------
-  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false } };
+  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false }, ganchos: { pedidoPago: () => undefined } };
   const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca);
   registrarCadastros(ctx);
   registrarEstoque(ctx);
@@ -729,7 +750,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id
   registrarReceber(ctx);
   const comercial = registrarComercial(ctx);
-  registrarDelivery(ctx, comercial, o.geo ?? geocodificadorPadrao());
+  const delivery = registrarDelivery(ctx, comercial, o.geo ?? geocodificadorPadrao());
   registrarInicio(ctx);
   registrarFood(ctx);
   const ordens = registrarOs(ctx);
@@ -747,8 +768,21 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const regua = registrarRegua(ctx, (t, l, u, v, d, or, cl) => pagamentos.linkPagamento(t, l, u, v, d, or, cl, true));
   registrarPdv(ctx);
   registrarImpressao(ctx);
+  const loja = registrarLoja(ctx, {
+    chave: o.pagamentos?.chave ?? o.canais?.chave ?? randomBytes(32),
+    base: o.lojaOnline?.base ?? "loja.rangeltech.net",
+    url: o.lojaOnline?.url,
+    pixSimulado: o.lojaOnline?.pixSimulado ?? false,
+    criarPedidoCanal: comercial.criarPedidoCanal,
+    faturarPedido: (tx, s, id, e) => comercial.faturarPedido(tx, s, id, e),
+    historico: comercial.historico,
+    taxaEntregaPropria: delivery.taxaEntregaPropria,
+    pagamentos: pagamentos as never,
+    modeloDa: ia.modeloDa,
+  });
+  ctx.ganchos.pedidoPago = loja.pedidoPago;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

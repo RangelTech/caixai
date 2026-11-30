@@ -101,14 +101,19 @@ const canais =
         urlPublica: process.env.CAIXAI_URL_PUBLICA,
       }
     : undefined;
-const app = criarApp(armazem, { ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
+const app = criarApp(armazem, { lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
 // régua de cobrança: de hora em hora entre 8h e 20h de Brasília (cada parcela recebe cada etapa uma vez só)
 setInterval(() => {
   const h = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }));
   if (h >= 8 && h < 20) void app.regua().catch((e) => console.error("regua:", e instanceof Error ? e.message : e));
 }, 60 * 60_000);
 
-const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? "../web/dist"));
+// loja online: pedido não pago em 30 min cai e o estoque reservado volta (a vitrine também limpa ao abrir)
+setInterval(() => void app.lojaOnline.expirar().catch((e) => console.error("loja-online:", e instanceof Error ? e.message : e)), 5 * 60_000);
+
+const pastaWeb = resolve(process.env.CAIXAI_WEB ?? "../web/dist");
+const estaticos = servirEstaticos(pastaWeb);
+const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 // download dos instaladores (nome conferido: só arquivo da pasta, sem subir de diretório)
 app.get("/baixar/:arquivo", (c) => {
   const nome = c.req.param("arquivo");
@@ -123,6 +128,25 @@ app.get("/baixar/:arquivo", (c) => {
 app.get("*", async (c, next) => {
   // caminho de API nunca vira tela: senão o navegador recebe o index.html no lugar de um 404
   if (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/")) return next();
+  // página inicial da loja online: título, descrição e imagem da loja (prévia bonita do link no WhatsApp e no Instagram)
+  if ((c.req.path === "/" || c.req.path === "/index.html") && existsSync(join(pastaWeb, "index.html"))) {
+    const host = c.req.header("x-forwarded-host") ?? c.req.header("host") ?? "";
+    const meta = await app.lojaOnline.meta(host).catch(() => null);
+    if (meta) {
+      const url = `https://${host.split(":")[0]}`;
+      const tags = [
+        `<title>${escHtml(meta.titulo)}</title>`,
+        `<meta name="description" content="${escHtml(meta.descricao)}">`,
+        `<meta property="og:type" content="website">`,
+        `<meta property="og:title" content="${escHtml(meta.titulo)}">`,
+        `<meta property="og:description" content="${escHtml(meta.descricao)}">`,
+        `<meta property="og:url" content="${url}">`,
+        ...(meta.imagem ? [`<meta property="og:image" content="${url}${meta.imagem}">`] : []),
+      ].join("");
+      const html = readFileSync(join(pastaWeb, "index.html"), "utf8").replace(/<title>[\s\S]*?<\/title>/, "").replace("</head>", `${tags}</head>`);
+      return c.html(html, 200, { "cache-control": "no-cache" });
+    }
+  }
   return estaticos(c.req.path) ?? next();
 });
 

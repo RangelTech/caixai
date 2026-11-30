@@ -33,7 +33,12 @@ async function chamar<T>(f: typeof fetch, token: string, metodo: string, caminho
 }
 
 /** Pix: cria o pagamento e devolve o copia-e-cola e a imagem do QR. */
-export async function criarPix(o: { token: string; valor: number; descricao: string; referencia: string; aviso: string; email?: string | null; fetch?: typeof fetch; taxa?: number }): Promise<ResultadoCobranca> {
+/** Data no formato que o Mercado Pago aceita, no horário de Brasília (ex.: 2026-11-30T12:30:00.000-03:00). */
+export function dataMp(ms: number): string {
+  return `${new Date(ms - 3 * 3_600_000).toISOString().slice(0, 23)}-03:00`;
+}
+
+export async function criarPix(o: { token: string; valor: number; descricao: string; referencia: string; aviso: string; email?: string | null; fetch?: typeof fetch; taxa?: number; expiraEm?: number }): Promise<ResultadoCobranca> {
   const j = await chamar<{ id: number; point_of_interaction?: { transaction_data?: { qr_code?: string; qr_code_base64?: string; ticket_url?: string } } }>(
     o.fetch ?? fetch,
     o.token,
@@ -46,6 +51,8 @@ export async function criarPix(o: { token: string; valor: number; descricao: str
       external_reference: o.referencia,
       notification_url: o.aviso,
       payer: { email: o.email || "cliente@caixai.app" },
+      // loja online: o Pix vence junto com a reserva do pedido (ninguém paga um pedido que já caiu)
+      ...(o.expiraEm ? { date_of_expiration: dataMp(o.expiraEm) } : {}),
       // conta conectada pelo Caixaí (marketplace): a comissão da Rangel Tech sai do pagamento
       ...(o.taxa ? { application_fee: o.taxa / 100 } : {}),
     },

@@ -29,7 +29,7 @@ export interface OpcoesPagamentos {
 
 const centavos = z.number().int().min(1).max(100_000_000);
 
-export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsapp }: Contexto, o: OpcoesPagamentos | null) {
+export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsapp, ganchos }: Contexto, o: OpcoesPagamentos | null) {
   /** WhatsApp da loja para o cliente (telefone do cadastro), sem travar quem chamou. */
   const whats = (tenantId: string, clienteId: string | null, texto: string) => {
     if (!clienteId) return;
@@ -130,9 +130,19 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       .where("status", "=", "pendente")
       .executeTakeFirst();
     if (!Number(n.numUpdatedRows)) return;
-    const cb = await tx.selectFrom("cobranca").select(["origem_tipo", "cliente_id", "valor", "usuario_id", "loja_id", "descricao"]).where("id", "=", id).executeTakeFirstOrThrow();
+    const cb = await tx.selectFrom("cobranca").select(["origem_tipo", "origem_id", "cliente_id", "valor", "usuario_id", "loja_id", "descricao"]).where("id", "=", id).executeTakeFirstOrThrow();
+    // pedido da loja online: quem avisa o cliente (pedido confirmado, com o acompanhamento) é a loja online
+    const online =
+      cb.origem_tipo === "pedido" && cb.origem_id
+        ? (await tx.selectFrom("pedido").select("via").where("tenant_id", "=", tenantId).where("id", "=", cb.origem_id).executeTakeFirst())?.via === "online"
+        : false;
+    if (online) {
+      const pedidoId = cb.origem_id!;
+      // depois de gravar (a transação fecha antes do aviso ler o pedido)
+      setTimeout(() => ganchos.pedidoPago(tenantId, pedidoId), 200);
+    }
     // comprovante por e-mail (só quem tem e-mail no cadastro)
-    const av = await paraAviso(tx, tenantId, cb.cliente_id, cb.loja_id);
+    const av = online ? null : await paraAviso(tx, tenantId, cb.cliente_id, cb.loja_id);
     if (av)
       enviarEmSegundoPlano(correio, {
         para: av.email,
@@ -141,7 +151,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         titulo: "Recebemos o seu pagamento",
         linhas: [`Olá, ${av.nome.split(" ")[0]}!`, `Confirmamos o pagamento de ${reais(extra.valor ?? cb.valor)}${cb.descricao ? ` (${cb.descricao})` : ""}.`, "Obrigado pela preferência."],
       });
-    whats(tenantId, cb.cliente_id, `Recebemos o seu pagamento de ${reais(extra.valor ?? cb.valor)}${cb.descricao ? ` (${cb.descricao})` : ""}. Obrigado!`);
+    if (!online) whats(tenantId, cb.cliente_id, `Recebemos o seu pagamento de ${reais(extra.valor ?? cb.valor)}${cb.descricao ? ` (${cb.descricao})` : ""}. Obrigado!`);
     let baixa = null;
     if (cb.origem_tipo === "titulo" && cb.cliente_id)
       baixa = await receberPorCobranca(a, tx, {
@@ -381,7 +391,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     tenantId: string,
     loja: string,
     usuarioId: string,
-    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean; point_id?: string | undefined; terminal_sessao?: string | null },
+    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean; point_id?: string | undefined; terminal_sessao?: string | null; expiraEm?: number },
   ) {
     const id = uuidv7();
     const tokenCob = randomBytes(18).toString("base64url");
@@ -411,6 +421,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
               referencia: id,
               aviso,
               email: email ?? null,
+              ...(e.expiraEm ? { expiraEm: e.expiraEm } : {}),
               ...(taxa ? { taxa } : {}),
               ...(f ? { fetch: f } : {}),
             })
@@ -808,7 +819,56 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     return c.body(null, 200);
   });
 
+  // ---------------- loja online: pagar o pedido pela página pública (sem login de equipe) ----------------
+  async function pedidoParaPagar(tenantId: string, pedidoId: string) {
+    return a.emTenant(tenantId, async (tx) => {
+      const p = await tx.selectFrom("pedido").select(["id", "numero", "total", "taxa_entrega", "loja_id", "cliente_id", "status", "vendedor_id"]).where("tenant_id", "=", tenantId).where("id", "=", pedidoId).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Pedido");
+      const pago = await tx.selectFrom("cobranca").select("id").where("tenant_id", "=", tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", pedidoId).where("status", "=", "pago").executeTakeFirst();
+      return { ...p, valor: p.total + p.taxa_entrega, pago: !!pago };
+    });
+  }
+  const conferirPagavel = (p: Awaited<ReturnType<typeof pedidoParaPagar>>) => {
+    if (p.pago) throw new ErroApi(409, "ja_pago", "Este pedido já está pago.");
+    if (p.status !== "aberto") throw new ErroApi(409, "encerrado", "Este pedido não aceita mais pagamento online.");
+  };
+
   return {
+    /** Loja online: dá para pagar pelo site? (conta Mercado Pago escolhida; public_key = cartão) */
+    async pagamentoDaLoja(tenantId: string, loja: string) {
+      const conta = await a.emTenant(tenantId, (tx) => contaDa(tx, tenantId, loja));
+      return { online: !!conta?.token, cartao: !!conta?.publicKey, public_key: conta?.publicKey ?? null };
+    },
+    /** Pix do pedido online (um pendente por pedido: recarregar a página não gera outro). Valor sempre do pedido. */
+    async pixDoPedido(tenantId: string, pedidoId: string, expiraEm?: number) {
+      const p = await pedidoParaPagar(tenantId, pedidoId);
+      conferirPagavel(p);
+      const pend = await a.emTenant(tenantId, (tx) =>
+        tx.selectFrom("cobranca").select(["id", "qr_code", "qr_base64", "modo", "momento"]).where("tenant_id", "=", tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", pedidoId).where("tipo", "=", "pix").where("status", "=", "pendente").executeTakeFirst(),
+      );
+      if (pend) return { id: pend.id, qr_code: pend.qr_code, qr_base64: pend.qr_base64, modo: pend.modo, criado_em: pend.momento };
+      const { id, modo, r } = await criarCobranca(tenantId, p.loja_id, p.vendedor_id, { tipo: "pix", valor: p.valor, descricao: `Pedido ${p.numero}`, origem_tipo: "pedido", origem_id: p.id, ...(p.cliente_id ? { cliente_id: p.cliente_id } : {}), semAviso: true, ...(expiraEm ? { expiraEm } : {}) });
+      return { id, qr_code: r.qr_code, qr_base64: r.qr_base64, modo, criado_em: a.agora() };
+    },
+    /** Cartão do pedido online (token do formulário do Mercado Pago). */
+    async cartaoDoPedido(tenantId: string, pedidoId: string, cartao: z.infer<typeof EntradaCartao>["cartao"]) {
+      const p = await pedidoParaPagar(tenantId, pedidoId);
+      conferirPagavel(p);
+      return cobrarComCartao(tenantId, p.loja_id, p.vendedor_id, { cartao, valor: p.valor, descricao: `Pedido ${p.numero}`, origem_tipo: "pedido", origem_id: p.id, ...(p.cliente_id ? { cliente_id: p.cliente_id } : {}) });
+    },
+    /** Só no modo simulado (loja sem conta, testes): confirma o Pix do pedido como se o banco tivesse avisado. */
+    async simularPagoPedido(tenantId: string, pedidoId: string) {
+      await a.emTenant(tenantId, async (tx) => {
+        const cb = await tx.selectFrom("cobranca").select(["id", "modo"]).where("tenant_id", "=", tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", pedidoId).where("status", "=", "pendente").executeTakeFirst();
+        if (!cb) throw naoEncontrado("Cobrança");
+        if (cb.modo !== "simulado") throw new ErroApi(409, "nao_simulado", "Esta cobrança é real: quem confirma é o Mercado Pago.");
+        await marcarPago(tx, tenantId, cb.id, { forma: "pix" });
+      });
+    },
+    /** Pedido online não pago no prazo: cancela o Pix pendente (o estoque reservado volta quando o pedido cai). */
+    async cancelarCobrancasDoPedido(tx: Tx, tenantId: string, pedidoId: string) {
+      await tx.updateTable("cobranca").set({ status: "expirado", atualizado_em: a.agora() }).where("tenant_id", "=", tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", pedidoId).where("status", "=", "pendente").execute();
+    },
     /** Link de pagamento para o atendente (null no modo teste: lá não sai link de verdade). */
     async linkPagamento(tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null, semAviso = false) {
       // sem conta escolhida não gera cobrança de teste (a loja só registra): devolve null

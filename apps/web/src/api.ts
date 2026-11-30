@@ -107,6 +107,18 @@ export interface LojaApi {
   /** Caixa: ao finalizar a venda, emitir cupom fiscal e/ou comprovante sozinho (spec 67 §26). */
   nfce_auto?: boolean;
   comprovante_auto?: boolean;
+  /** Endereço da loja (rodapé da loja online, retirada). */
+  endereco?: EnderecoLoja | null;
+}
+export interface EnderecoLoja {
+  cep: string;
+  logradouro: string;
+  numero: string;
+  complemento?: string | null;
+  bairro: string;
+  municipio: string;
+  uf: string;
+  cMun?: string | null;
 }
 export interface StatusLocal {
   ativado: boolean;

@@ -134,8 +134,13 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     /** Agenda: duração do serviço em minutos e se o cliente pode marcar pelo link. */
     duracao_min: z.number().int().min(5).max(1440).nullable().default(null),
     agenda_online: z.boolean().default(false),
+    /** Loja online (spec 67 §29): vende no site, texto do site, destaque na página inicial e peso (frete). */
+    online: z.boolean().default(false),
+    descricao_online: z.string().trim().max(2000).nullable().default(null),
+    destaque_online: z.boolean().default(false),
+    peso_g: z.number().int().min(1).max(1_000_000).nullable().default(null),
   });
-  type EntradaP = z.infer<typeof EntradaProduto>;
+  type EntradaP = z.infer<typeof EntradaProduto> & { grupo_grade?: string | null; cor?: string | null; tamanho?: string | null };
 
   async function gravarCodigos(tx: Tx, tenantId: string, produtoId: string, codigos: readonly string[]) {
     const lista = [...new Set(codigos.map(normalizarCodigo).filter(Boolean))];
@@ -217,7 +222,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       return { ...p, codigos: codigos.map((x) => x.codigo), saldo, foto: foto?.imagem ?? null };
     });
     const { busca: _b, sinc: _s, versao: _v, origem: _o, apagado_em: _a, ...limpo } = r;
-    return c.json({ ...limpo, por_peso: r.por_peso === 1, controla_estoque: r.controla_estoque === 1, ativo: r.ativo === 1, no_cardapio: r.no_cardapio !== 0, agenda_online: r.agenda_online === 1 });
+    return c.json({ ...limpo, por_peso: r.por_peso === 1, controla_estoque: r.controla_estoque === 1, ativo: r.ativo === 1, no_cardapio: r.no_cardapio !== 0, agenda_online: r.agenda_online === 1, online: r.online === 1, destaque_online: r.destaque_online === 1 });
   });
 
   /** Foto do produto (cardápio, totem, delivery). Vem reduzida do aparelho; uma por produto. */
@@ -248,7 +253,10 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     const tenant = c.req.param("tenant") ?? "";
     const foto = (c.req.param("foto") ?? "").replace(/\.jpg$/, "");
     if (!/^[0-9a-f-]{36}$/.test(tenant) || !/^[0-9a-f-]{36}$/.test(foto)) throw naoEncontrado("Foto");
-    const f = await a.emTenant(tenant, (tx) => tx.selectFrom("produto_foto").select("imagem").where("tenant_id", "=", tenant).where("id", "=", foto).where("apagado_em", "is", null).executeTakeFirst());
+    const f = await a.emTenant(tenant, async (tx) =>
+      (await tx.selectFrom("produto_foto").select("imagem").where("tenant_id", "=", tenant).where("id", "=", foto).where("apagado_em", "is", null).executeTakeFirst()) ??
+      (await tx.selectFrom("loja_online_imagem").select("imagem").where("tenant_id", "=", tenant).where("id", "=", foto).where("apagado_em", "is", null).executeTakeFirst()),
+    );
     if (!f) throw naoEncontrado("Foto");
     const m = /^data:(image\/[a-z]+);base64,(.*)$/.exec(f.imagem);
     if (!m) throw naoEncontrado("Foto");
@@ -268,6 +276,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min, duracao_min: e.duracao_min, agenda_online: e.agenda_online ? 1 : 0,
         ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
         categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
+        online: e.online ? 1 : 0, descricao_online: e.descricao_online || null, destaque_online: e.destaque_online ? 1 : 0, peso_g: e.peso_g,
+        grupo_grade: e.grupo_grade ?? null, cor: e.cor ?? null, tamanho: e.tamanho ?? null,
         busca: textoBusca(e.descricao, cod, e.marca, e.referencia), ...a.controle(),
       })
       .execute();
@@ -301,6 +311,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     if (!tamanhos.length && !cores.length) throw new ErroApi(422, "grade_vazia", "Informe os tamanhos ou as cores.");
     const combos = (cores.length ? cores : [""]).flatMap((cor) => (tamanhos.length ? tamanhos : [""]).map((tam) => ({ cor, tam })));
     if (combos.length > 100) throw new ErroApi(422, "grade_grande", "No máximo 100 combinações por vez.");
+    const grupo = uuidv7();
     const criados = await a.emTenant(s.tenantId, async (tx) => {
       await categoriaExiste(tx, s.tenantId, e.base.categoria_id ?? null);
       const out: { id: string; codigo: string; descricao: string }[] = [];
@@ -308,7 +319,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         const sufixo = [cor, tam].filter(Boolean).join(" ");
         const descricao = `${e.base.descricao} ${sufixo}`.slice(0, 120);
         const referencia = e.base.referencia ? `${e.base.referencia}-${[cor, tam].filter(Boolean).join("-")}`.toUpperCase().replace(/\s+/g, "").slice(0, 60) : null;
-        const item = { ...e.base, descricao, referencia, codigos: [] } as EntradaP;
+        const item = { ...e.base, descricao, referencia, codigos: [], grupo_grade: grupo, cor: cor || null, tamanho: tam || null } as EntradaP;
         conferir(item);
         const id = uuidv7();
         out.push({ id, codigo: await inserirProduto(tx, s, id, item), descricao });
@@ -352,6 +363,10 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         atacado_min: parcial.atacado_min !== undefined ? parcial.atacado_min : atual.atacado_min,
         duracao_min: parcial.duracao_min !== undefined ? parcial.duracao_min : atual.duracao_min,
         agenda_online: parcial.agenda_online ?? atual.agenda_online === 1,
+        online: parcial.online ?? atual.online === 1,
+        descricao_online: parcial.descricao_online !== undefined ? parcial.descricao_online : atual.descricao_online,
+        destaque_online: parcial.destaque_online ?? atual.destaque_online === 1,
+        peso_g: parcial.peso_g !== undefined ? parcial.peso_g : atual.peso_g,
         ctribnac: parcial.ctribnac !== undefined ? parcial.ctribnac : atual.ctribnac,
         cnbs: parcial.cnbs !== undefined ? parcial.cnbs : atual.cnbs,
         modelo_tributario_id: parcial.modelo_tributario_id !== undefined ? parcial.modelo_tributario_id : atual.modelo_tributario_id,
@@ -374,6 +389,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
           marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min, duracao_min: e.duracao_min, agenda_online: e.agenda_online ? 1 : 0,
           ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
           ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod, e.marca, e.referencia),
+          online: e.online ? 1 : 0, descricao_online: e.descricao_online || null, destaque_online: e.destaque_online ? 1 : 0, peso_g: e.peso_g,
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })
         .where("tenant_id", "=", s.tenantId)

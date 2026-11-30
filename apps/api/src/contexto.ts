@@ -37,6 +37,8 @@ export interface Contexto {
   correio: import("./servicos/email.js").Correio | null;
   /** Aviso pelo WhatsApp da loja (só com o WhatsApp conectado e conversa com o cliente). Preenchido pelos canais. */
   whatsapp: { avisar(tenantId: string, clienteId: string | null, telefone: string | null, texto: string): Promise<boolean> };
+  /** Avisos entre módulos (preenchidos por quem trata): pagamento de pedido confirmado (a loja online avisa o cliente). */
+  ganchos: { pedidoPago(tenantId: string, pedidoId: string): void };
 }
 
 export interface PerifericosLocais {

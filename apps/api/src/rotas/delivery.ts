@@ -582,4 +582,18 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
     });
     return c.json(r);
   });
+
+  return {
+    /**
+     * Taxa da entrega própria da loja para um endereço (a loja online usa no checkout): por distância quando a loja mede
+     * assim e achou o endereço no mapa; senão pela tabela de bairros. null = não entrega lá.
+     */
+    async taxaEntregaPropria(tenantId: string, loja: string, q: { cep: string | null; endereco: string | null; cidade: string | null; uf: string | null; bairro: string | null }): Promise<number | null> {
+      const cot = await cotar(tenantId, loja, q);
+      if (cot.modo === "distancia" && cot.achou) return cot.fora_area ? null : cot.taxa;
+      if (!q.bairro?.trim()) return null;
+      const b = await a.emTenant(tenantId, (tx) => tx.selectFrom("bairro_taxa").select("taxa").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("chave", "=", textoBusca(q.bairro!)).where("ativo", "=", 1).where("apagado_em", "is", null).executeTakeFirst());
+      return b ? b.taxa : null;
+    },
+  };
 }

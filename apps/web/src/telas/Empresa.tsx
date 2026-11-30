@@ -1,14 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Store } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, ErroApi, type LojaApi } from "../api";
+import { api, ErroApi, type EnderecoLoja, type LojaApi } from "../api";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo } from "../ui/base";
 import { Interruptor, Linha } from "../ui/busca";
 import { PainelLateral } from "../ui/painel";
-import { formatarDocumento, formatarTelefone } from "./Pessoas";
+import { buscarCep, formatarDocumento, formatarTelefone } from "./Pessoas";
 
-type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string; nfce_auto: boolean; comprovante_auto: boolean };
+type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string; nfce_auto: boolean; comprovante_auto: boolean; endereco: EnderecoLoja };
+const SEM_ENDERECO: EnderecoLoja = { cep: "", logradouro: "", numero: "", complemento: null, bairro: "", municipio: "", uf: "", cMun: null };
+const enderecoPronto = (e: EnderecoLoja) => e.cep.replace(/\D/g, "").length === 8 && e.logradouro.trim().length >= 2 && e.numero.trim() && e.bairro.trim().length >= 2 && e.municipio.trim().length >= 2 && /^[A-Z]{2}$/.test(e.uf);
 
 export function Empresa() {
   const { eu } = useSessao();
@@ -29,7 +31,9 @@ export function Empresa() {
   });
   const salvarLoja = useMutation({
     mutationFn: (r: Rascunho) => {
-      const corpo = { nome: r.nome, cnpj: r.cnpj.replace(/\D/g, "") || null, telefone: r.telefone.replace(/\D/g, "") || null, nfce_auto: r.nfce_auto, comprovante_auto: r.comprovante_auto };
+      const end = r.endereco;
+      if (end.cep && !enderecoPronto(end)) throw new ErroApi(422, "endereco", "Endereço incompleto: CEP, rua, número, bairro, cidade e UF.");
+      const corpo = { nome: r.nome, cnpj: r.cnpj.replace(/\D/g, "") || null, telefone: r.telefone.replace(/\D/g, "") || null, nfce_auto: r.nfce_auto, comprovante_auto: r.comprovante_auto, ...(end.cep ? { endereco: { ...end, complemento: end.complemento || null } } : {}) };
       return r.id ? api("PATCH", `/v1/lojas/${r.id}`, corpo) : api("POST", "/v1/lojas", corpo);
     },
     onSuccess: () => (setEdicao(null), void qc.invalidateQueries({ queryKey: ["lojas"] })),
@@ -56,13 +60,13 @@ export function Empresa() {
       </Cartao>
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold">Lojas</h2>
-        <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "", nfce_auto: false, comprovante_auto: false }))}>
+        <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "", nfce_auto: false, comprovante_auto: false, endereco: SEM_ENDERECO }))}>
           <Plus className="size-4" aria-hidden /> Nova loja
         </Botao>
       </div>
       <div className="flex flex-col gap-3">
         {(lojas.data ?? []).map((l) => (
-          <Linha key={l.id} aoClicar={() => (setErro(null), setEdicao({ id: l.id, nome: l.nome, cnpj: formatarDocumento(l.cnpj), telefone: formatarTelefone(l.telefone), nfce_auto: !!l.nfce_auto, comprovante_auto: !!l.comprovante_auto }))}>
+          <Linha key={l.id} aoClicar={() => (setErro(null), setEdicao({ id: l.id, nome: l.nome, cnpj: formatarDocumento(l.cnpj), telefone: formatarTelefone(l.telefone), nfce_auto: !!l.nfce_auto, comprovante_auto: !!l.comprovante_auto, endereco: l.endereco ? { ...SEM_ENDERECO, ...l.endereco } : SEM_ENDERECO }))}>
             <div className="flex min-w-0 items-center gap-4">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600">
                 <Store className="size-5" aria-hidden />
@@ -96,6 +100,7 @@ export function Empresa() {
             <Campo rotulo="Nome da loja" autoFocus value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} />
             <Campo rotulo="CNPJ" inputMode="numeric" ajuda="Necessário para emitir nota fiscal." value={edicao.cnpj} onChange={(e) => setEdicao({ ...edicao, cnpj: e.target.value })} />
             <Campo rotulo="Telefone" inputMode="tel" value={edicao.telefone} onChange={(e) => setEdicao({ ...edicao, telefone: e.target.value })} />
+            <EnderecoDaLoja valor={edicao.endereco} aoMudar={(endereco) => setEdicao({ ...edicao, endereco })} />
             <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-5">
               <div>
                 <p className="font-semibold">Caixa: ao finalizar a venda</p>
@@ -109,5 +114,38 @@ export function Empresa() {
         )}
       </PainelLateral>
     </>
+  );
+}
+
+/** Endereço da loja: aparece no rodapé da loja online e na retirada; o CEP preenche o resto. */
+function EnderecoDaLoja({ valor, aoMudar }: { valor: EnderecoLoja; aoMudar: (e: EnderecoLoja) => void }) {
+  const [buscando, setBuscando] = useState(false);
+  const mudar = (k: keyof EnderecoLoja) => (e: React.ChangeEvent<HTMLInputElement>) => aoMudar({ ...valor, [k]: k === "uf" ? e.target.value.toUpperCase() : e.target.value });
+  const cep = async (v: string) => {
+    aoMudar({ ...valor, cep: v });
+    if (v.replace(/\D/g, "").length !== 8) return;
+    setBuscando(true);
+    const r = await buscarCep(v);
+    setBuscando(false);
+    if (r) aoMudar({ ...valor, cep: r.cep ?? v, logradouro: r.logradouro || valor.logradouro, bairro: r.bairro || valor.bairro, municipio: r.municipio || valor.municipio, uf: r.uf || valor.uf, cMun: r.cMun || valor.cMun || null });
+  };
+  return (
+    <fieldset className="flex flex-col gap-4 rounded-2xl border border-zinc-200 p-5">
+      <legend className="px-1 font-semibold">Endereço da loja</legend>
+      <p className="-mt-2 text-sm text-zinc-500">Aparece no rodapé da loja online (a lei exige) e para quem vai retirar.</p>
+      <div className="grid grid-cols-[1fr_2fr] gap-3">
+        <Campo rotulo={buscando ? "CEP (buscando…)" : "CEP"} inputMode="numeric" value={valor.cep} onChange={(e) => void cep(e.target.value)} />
+        <Campo rotulo="Rua" value={valor.logradouro} onChange={mudar("logradouro")} />
+      </div>
+      <div className="grid grid-cols-[1fr_2fr] gap-3">
+        <Campo rotulo="Número" value={valor.numero} onChange={mudar("numero")} />
+        <Campo rotulo="Complemento" value={valor.complemento ?? ""} onChange={mudar("complemento")} />
+      </div>
+      <div className="grid grid-cols-[2fr_2fr_1fr] gap-3">
+        <Campo rotulo="Bairro" value={valor.bairro} onChange={mudar("bairro")} />
+        <Campo rotulo="Cidade" value={valor.municipio} onChange={mudar("municipio")} />
+        <Campo rotulo="UF" maxLength={2} value={valor.uf} onChange={mudar("uf")} />
+      </div>
+    </fieldset>
   );
 }

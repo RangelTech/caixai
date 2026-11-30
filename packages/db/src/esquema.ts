@@ -130,6 +130,12 @@ export const ESQUEMA = {
       preco_atacado: c.inteiroNulo, atacado_min: c.inteiroNulo,
       /** Serviço: código de tributação nacional (6) e NBS (9) da NFS-e; vazio = o padrão da loja. */
       ctribnac: c.textoNulo, cnbs: c.textoNulo,
+      /** Loja online (spec 67 §29): vende no site da loja, texto próprio do site e destaque na página inicial. */
+      online: { tipo: "booleano", nulo: true }, descricao_online: c.textoNulo, destaque_online: { tipo: "booleano", nulo: true },
+      /** Grade: produtos da mesma grade dividem o grupo (o site mostra um produto com as opções de cor e tamanho). */
+      grupo_grade: c.uuidNulo, cor: c.textoNulo, tamanho: c.textoNulo,
+      /** Peso em gramas (frete por peso e envio, fase 2). */
+      peso_g: c.inteiroNulo,
       busca: c.texto,
     },
     unicos: [["tenant_id", "codigo"]],
@@ -270,8 +276,18 @@ export const ESQUEMA = {
       mod_frete: c.inteiroNulo, volumes: c.inteiroNulo, peso_bruto_g: c.inteiroNulo,
       /** Como o cliente combinou pagar: {"forma":"boleto","prazos":[30,60]} (vem preenchido ao faturar). */
       pagamento_json: c.textoNulo,
+      /** Por onde chegou: null = balcão/equipe; "online" = loja online (spec 67 §29). Nunca usar "origem" (é coluna de controle). */
+      via: c.textoNulo,
+      /** Loja online: forma de entrega escolhida (retirada | entrega_propria | tabela), nome mostrado e prazo em dias úteis. */
+      frete_tipo: c.textoNulo, frete_nome: c.textoNulo, frete_prazo: c.inteiroNulo,
+      /** Envio pela transportadora: quem leva e o código de rastreio (o cliente recebe o link). */
+      rastreio_transportadora: c.textoNulo, rastreio_codigo: c.textoNulo, enviado_em: c.momentoNulo, entregue_em: c.momentoNulo,
+      /** Página pública do pedido (acompanhar, pagar, desistir). */
+      token_publico: c.textoNulo,
+      /** Cliente pediu para desistir (CDC art. 49) e o motivo. */
+      desistencia_em: c.momentoNulo, desistencia_motivo: c.textoNulo,
     },
-    indices: [["tenant_id", "loja_id", "status"]],
+    indices: [["tenant_id", "loja_id", "status"], ["tenant_id", "via"]],
   },
   transportadora: {
     porTenant: true,
@@ -620,6 +636,62 @@ export const ESQUEMA = {
     },
     unicos: [["token"]],
     indices: [["tenant_id", "profissional_id", "inicio"], ["tenant_id", "loja_id", "inicio"]],
+  },
+  loja_online: {
+    // site de venda de cada loja (spec 67 §29): <apelido>.loja.rangeltech.net, tema do modelo fechado, frete e textos legais
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, apelido: c.texto, ativa: c.nao,
+      /** loja (varejo: variações e frete) | cardapio (food: adicionais e combos) */
+      modo: c.texto,
+      /** tema publicado (o site mostra) e o rascunho (a prévia; a IA e o editor mexem aqui) */
+      tema_json: c.textoNulo, tema_rascunho_json: c.textoNulo,
+      sobre: c.textoNulo, politica_troca: c.textoNulo, whatsapp: c.textoNulo,
+      retirada: { tipo: "booleano", nulo: true }, retirada_info: c.textoNulo, entrega_propria: { tipo: "booleano", nulo: true },
+      /** tabela própria de frete: [{nome, ufs?, cep_de?, cep_ate?, valor, prazo_dias}] */
+      frete_tabela_json: c.textoNulo, frete_gratis_acima: c.inteiroNulo, pedido_minimo: c.inteiroNulo,
+      publicada_em: c.momentoNulo,
+    },
+    unicos: [["tenant_id", "loja_id"]],
+  },
+  loja_online_tema_hist: {
+    // cada publicação do tema (para desfazer)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_online_id: c.uuid, tema_json: c.texto, usuario_id: c.uuidNulo, momento: c.momento },
+    indices: [["tenant_id", "loja_online_id"]],
+  },
+  loja_online_imagem: {
+    // logo e banners enviados pelo lojista (JPEG reduzido no aparelho); servidos pelo mesmo endereço público das fotos
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, imagem: c.texto, momento: c.momento },
+  },
+  loja_online_indice: {
+    // sem RLS: o site acha a loja pelo endereço (Host). Apelido antigo fica inativo apontando para o novo (redireciona 90 dias).
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, apelido: c.texto, tenant_id: c.uuid, loja_id: c.uuid, ativo: c.sim, novo_apelido: c.textoNulo, criado_em: c.momento },
+    unicos: [["apelido"]],
+    indices: [["tenant_id", "loja_id"]],
+  },
+  cliente_acesso: {
+    // código de 6 dígitos para o cliente da loja online entrar (sem senha), pelo e-mail ou WhatsApp
+    porTenant: true,
+    controle: false,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, contato: c.texto, canal: c.texto, codigo_hash: c.texto, expira_em: c.momento,
+      tentativas: { tipo: "inteiro", padrao: 0 }, usado_em: c.momentoNulo, criado_em: c.momento,
+    },
+    indices: [["tenant_id", "contato"]],
+  },
+  pedido_indice: {
+    // sem RLS: página pública do pedido online (acompanhar, pagar, desistir) acha a empresa pelo token
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, pedido_id: c.uuid, criado_em: c.momento },
+    unicos: [["token"]],
   },
   delivery_config: {
     // taxa de entrega: por bairro (bairro_taxa) ou por distância (faixas em km a partir da loja)

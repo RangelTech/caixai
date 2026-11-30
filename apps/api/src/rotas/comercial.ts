@@ -17,6 +17,7 @@ import {
   type StatusPedido,
   precoNaQuantidade,
   telasDoUsuario,
+  linkRastreio,
 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { gerarDocumentoComercialPdf } from "@caixai/fiscal";
@@ -152,7 +153,15 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const transportadora = tipo === "pedido" && cab.transportadora_id ? ((await tx.selectFrom("transportadora").select(["id", "nome", "documento"]).where("id", "=", cab.transportadora_id).executeTakeFirst()) ?? null) : null;
     const pedidoExtra =
       tipo === "pedido"
-        ? { entrega: cab.entrega === 1, transporte: cab.transporte ?? (cab.entrega === 1 ? "entrega" : "retira"), transportadora, pagamento: cab.pagamento_json ? JSON.parse(cab.pagamento_json) : null }
+        ? {
+            entrega: cab.entrega === 1,
+            transporte: cab.transporte ?? (cab.entrega === 1 ? "entrega" : "retira"),
+            transportadora,
+            pagamento: cab.pagamento_json ? JSON.parse(cab.pagamento_json) : null,
+            // loja online: pago pelo site (cobrança paga) e o link de rastreio para o lojista conferir
+            pago_online: cab.via === "online" ? !!(await tx.selectFrom("cobranca").select("id").where("tenant_id", "=", tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", id).where("status", "=", "pago").executeTakeFirst()) : false,
+            link_rastreio: linkRastreio(cab.rastreio_transportadora ?? null, cab.rastreio_codigo ?? null),
+          }
         : {};
     return { ...limpo, ...pedidoExtra, itens, cliente, vendedor: vendedor?.nome ?? null, ...extra };
   }
@@ -306,12 +315,17 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const loja = lojaDe(s, c.req.query("loja"));
     const status = c.req.query("status");
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      let q = tx.selectFrom("pedido as p").leftJoin("cliente as cl", "cl.id", "p.cliente_id").leftJoin("usuario as u", "u.id", "p.vendedor_id").select(["p.id", "p.numero", "p.status", "p.total", "p.entrega", "p.previsto_para", "p.momento", "p.venda_id", "p.orcamento_id", "cl.nome as cliente", "u.nome as vendedor"]).where("p.tenant_id", "=", s.tenantId).where("p.loja_id", "=", loja).where("p.apagado_em", "is", null);
+      let q = tx.selectFrom("pedido as p").leftJoin("cliente as cl", "cl.id", "p.cliente_id").leftJoin("usuario as u", "u.id", "p.vendedor_id").select(["p.id", "p.numero", "p.status", "p.total", "p.taxa_entrega", "p.entrega", "p.previsto_para", "p.momento", "p.venda_id", "p.orcamento_id", "p.via", "p.frete_tipo", "p.frete_nome", "p.pagamento_json", "p.desistencia_em", "p.rastreio_codigo", "cl.nome as cliente", "u.nome as vendedor"]).where("p.tenant_id", "=", s.tenantId).where("p.loja_id", "=", loja).where("p.apagado_em", "is", null);
       if (status) q = q.where("p.status", "=", status);
+      // loja online: só os pedidos do site (filtro "Online")
+      if (c.req.query("via") === "online") q = q.where("p.via", "=", "online");
       if (soDoVendedor(s)) q = q.where("p.vendedor_id", "=", s.usuarioId);
       const busca = filtroBusca(palavrasDe(c.req.query("q")), { alias: "p", clienteAlias: "cl", itens: { tabela: "pedido_item", fk: "pedido_id" } });
       if (busca) q = q.where(busca);
-      return q.orderBy("p.momento", "desc").limit(300).execute();
+      const ps = await q.orderBy("p.momento", "desc").limit(300).execute();
+      const online = ps.filter((p) => p.via === "online").map((p) => p.id);
+      const pagos = new Set(online.length ? (await tx.selectFrom("cobranca").select("origem_id").where("tenant_id", "=", s.tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "in", online).where("status", "=", "pago").execute()).map((x) => x.origem_id) : []);
+      return ps.map(({ pagamento_json, ...p }) => ({ ...p, pago_online: pagos.has(p.id), pagar_na_entrega: p.via === "online" && !!pagamento_json && (JSON.parse(pagamento_json) as { forma?: string }).forma === "na_entrega" }));
     });
     return c.json(r.map((p) => ({ ...p, entrega: p.entrega === 1 })));
   });
@@ -356,10 +370,12 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ para: z.enum(["aberto", "em_separacao", "pronto", "em_rota", "entregue", "cancelado"]), motivo: z.string().max(200).optional() }));
     await a.emTenant(s.tenantId, async (tx) => {
-      const p = await tx.selectFrom("pedido").select(["status", "loja_id", "vendedor_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      const p = await tx.selectFrom("pedido").select(["status", "loja_id", "vendedor_id", "via"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!p) throw naoEncontrado("Pedido");
       exigirTela(s.acesso, "pedidos", p.loja_id);
       conferirVendedor(s, p.vendedor_id, "Pedido");
+      // pedido da loja online anda pelos botões dele (confere o pagamento e avisa o cliente)
+      if (p.via === "online") throw new ErroApi(409, "pedido_online", "Pedido da loja online: use os botões do pedido online (separar, pronto, enviar, entregue).");
       // o vendedor externo só cancela o dele; separar, despachar e entregar é com o escritório
       if (soDoVendedor(s) && e.para !== "cancelado") throw new ErroApi(403, "sem_permissao", "Quem anda com o pedido (separação, entrega) é o escritório.");
       if (!transicaoValida(p.status, e.para)) throw new ErroApi(409, "transicao_invalida", `Um pedido ${p.status.replace("_", " ")} não pode ir para ${e.para.replace("_", " ")}.`);
@@ -408,7 +424,8 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
       quantidade: i.quantidade,
       desconto: i.desconto,
     }));
-    if (p.entrega === 1 && p.taxa_entrega > 0 && (p.transporte ?? "entrega") === "entrega") entrada.push({ produto: await produtoTaxaEntrega(tx, s.tenantId), precoUnitario: p.taxa_entrega, quantidade: 1000, desconto: 0 });
+    // frete cobrado do cliente (entrega da loja ou envio por transportadora, ex.: loja online) entra na venda
+    if (p.entrega === 1 && p.taxa_entrega > 0 && (p.transporte ?? "entrega") !== "retira") entrada.push({ produto: await produtoTaxaEntrega(tx, s.tenantId), precoUnitario: p.taxa_entrega, quantidade: 1000, desconto: 0 });
     const vendaId = uuidv7();
     const venda = await gravarVenda(a, tx, {
       tenantId: s.tenantId, usuarioId: s.usuarioId, loja: p.loja_id, terminal, sessaoId: sessao?.id ?? null, id: vendaId, itens: entrada, desconto: 0,
@@ -425,7 +442,12 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const id = idDaRota(c);
     const e = await corpo(c, EntradaFaturar);
     if (soDoVendedor(s)) throw new ErroApi(403, "sem_permissao", "Quem fatura o pedido é o escritório. O seu pedido já está na fila dele.");
-    const r = await a.emTenant(s.tenantId, (tx) => faturarPedido(tx, s, id, e));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const p = await tx.selectFrom("pedido").select(["via", "pagamento_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      // pago pelo site: fatura sozinho ao enviar/entregar (com a forma do pagamento); faturar à mão cobraria de novo
+      if (p?.via === "online" && (JSON.parse(p.pagamento_json ?? "{}") as { forma?: string }).forma === "online") throw new ErroApi(409, "pedido_online", "Pedido pago pela loja online: ele fatura sozinho quando você marcar o envio ou a entrega.");
+      return faturarPedido(tx, s, id, e);
+    });
     return c.json(r, 201);
   });
 

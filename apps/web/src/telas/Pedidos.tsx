@@ -1,6 +1,6 @@
 import { NOME_STATUS_PEDIDO, lerPrazos, proximoStatus, type StatusPedido } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CloudOff, Plus, Send } from "lucide-react";
+import { CloudOff, Globe, Plus, Send } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { useSessao } from "../app";
@@ -31,6 +31,13 @@ interface Resumo {
   orcamento_id?: string | null;
   entrega?: boolean;
   previsto_para?: string | null;
+  /** Loja online (spec 67 §29). */
+  via?: string | null;
+  pago_online?: boolean;
+  pagar_na_entrega?: boolean;
+  desistencia_em?: number | null;
+  frete_nome?: string | null;
+  taxa_entrega?: number;
 }
 interface Detalhe extends Omit<Resumo, "cliente"> {
   subtotal: number;
@@ -45,6 +52,13 @@ interface Detalhe extends Omit<Resumo, "cliente"> {
   itens: { produto_id: string; descricao: string; unidade: string; quantidade: number; preco_unitario: number; desconto: number; total: number }[];
   cliente: ClienteMini | null;
   historico?: { para: string; momento: number; usuario: string | null }[];
+  frete_tipo?: string | null;
+  frete_prazo?: number | null;
+  rastreio_transportadora?: string | null;
+  rastreio_codigo?: string | null;
+  link_rastreio?: string | null;
+  desistencia_motivo?: string | null;
+  token_publico?: string | null;
 }
 
 
@@ -91,8 +105,11 @@ export function Pedidos({ empresa }: { empresa: string }) {
     for (const x of lista) m.set(x.status, (m.get(x.status) ?? 0) + 1);
     return m;
   }, [lista]);
-  const visiveis = lista.filter((x) => x.status === filtro);
-  const opcoes = aba === "pedidos" ? STATUS_PED.map((s) => [s, NOME_STATUS_PEDIDO[s]] as const) : STATUS_ORC;
+  // "Online": todos os pedidos da loja online que ainda pedem ação (não entregues nem cancelados) e as desistências
+  const ehOnlinePendente = (x: Resumo) => x.via === "online" && (!["entregue", "cancelado"].includes(x.status) || (!!x.desistencia_em && x.status === "entregue"));
+  const visiveis = filtro === "online" ? lista.filter(ehOnlinePendente) : lista.filter((x) => x.status === filtro);
+  const nOnline = aba === "pedidos" ? lista.filter(ehOnlinePendente).length : 0;
+  const opcoes = aba === "pedidos" ? [["online", "Online"] as const, ...STATUS_PED.map((s) => [s, NOME_STATUS_PEDIDO[s]] as const)] : STATUS_ORC;
 
   const novo = (tipo: "orcamento" | "pedido") => setEditor({ tipo, cliente: null, linhas: [], desconto: null, entrega: false, endereco: "", observacao: "" });
 
@@ -133,7 +150,8 @@ export function Pedidos({ empresa }: { empresa: string }) {
       <div className="mb-6 flex gap-2 overflow-x-auto pb-1">
         {opcoes.map(([s, nome]) => (
           <button key={s} onClick={() => setFiltro(s)} className={cn("h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-all", filtro === s ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
-            {nome} <span className={cn("ml-1 tabular-nums", filtro === s ? "text-zinc-300" : "text-zinc-400")}>{contagem.get(s) ?? 0}</span>
+            {s === "online" && <Globe className="mr-1 inline size-4 align-[-3px]" aria-hidden />}
+            {nome} <span className={cn("ml-1 tabular-nums", filtro === s ? "text-zinc-300" : s === "online" && nOnline > 0 ? "font-semibold text-emerald-600" : "text-zinc-400")}>{s === "online" ? nOnline : (contagem.get(s) ?? 0)}</span>
           </button>
         ))}
       </div>
@@ -152,7 +170,8 @@ export function Pedidos({ empresa }: { empresa: string }) {
                 {x.entrega ? " · entrega" : ""}
               </div>
             </div>
-            <span className="shrink-0 font-semibold tabular-nums">{reais(x.total)}</span>
+            {x.via === "online" && <SeloOnline x={x} />}
+            <span className="shrink-0 font-semibold tabular-nums">{reais(x.total + (x.via === "online" ? (x.taxa_entrega ?? 0) : 0))}</span>
           </Linha>
         ))}
         {visiveis.length === 0 && <Vazio>Nada aqui.</Vazio>}
@@ -165,6 +184,154 @@ export function Pedidos({ empresa }: { empresa: string }) {
 }
 
 const NOME_TRANSPORTE = { retira: "Retira no balcão", entrega: "Entrega da loja", transportadora: "Transportadora" } as const;
+
+/** Etiqueta do pedido da loja online na lista: pago, esperando o Pix, paga na entrega ou desistência. */
+function SeloOnline({ x }: { x: Pick<Resumo, "pago_online" | "pagar_na_entrega" | "desistencia_em" | "status"> }) {
+  if (x.desistencia_em) return <Selo tom="alerta">Online · desistência</Selo>;
+  if (x.pago_online) return <Selo tom="marca">Online · pago</Selo>;
+  if (x.pagar_na_entrega) return <Selo>Online · paga na entrega</Selo>;
+  if (x.status === "cancelado") return <Selo>Online</Selo>;
+  return <Selo tom="alerta">Online · aguardando Pix</Selo>;
+}
+
+const TRANSPORTADORAS = [
+  ["correios", "Correios"],
+  ["jadlog", "Jadlog"],
+  ["loggi", "Loggi"],
+  ["outra", "Outra"],
+] as const;
+
+/** Botões do pedido da loja online: andam com o pedido, faturam no envio/entrega e avisam o cliente. */
+function AcoesOnline({ v, aoMudar }: { v: Detalhe & { pago_online?: boolean }; aoMudar: () => void }) {
+  const [enviar, setEnviar] = useState(false);
+  const [cancelar, setCancelar] = useState(false);
+  const [transp, setTransp] = useState<string>("correios");
+  const [codigo, setCodigo] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [forma, setForma] = useState<string>("pix");
+  const naEntrega = v.pagamento?.forma === "na_entrega";
+  const retirada = v.frete_tipo === "retirada";
+  const tabela = v.frete_tipo === "tabela";
+  const acao = useMutation({
+    mutationFn: (c: Record<string, unknown>) => api("POST", `/v1/pedidos/${v.id}/online`, c),
+    onSuccess: () => (setEnviar(false), setCancelar(false), aoMudar()),
+  });
+  const ir = (a: string, extra: Record<string, unknown> = {}) => acao.mutate({ acao: a, ...extra });
+  const esperandoPix = !naEntrega && !v.pago_online && v.status === "aberto";
+  const pedeForma = naEntrega && !v.venda_id;
+  const seletorForma = pedeForma && (
+    <Seletor<string>
+      rotulo="Como o cliente pagou"
+      valor={forma}
+      opcoes={[
+        { valor: "pix", nome: "Pix" },
+        { valor: "dinheiro", nome: "Dinheiro" },
+        { valor: "cartao_credito", nome: "Crédito" },
+        { valor: "cartao_debito", nome: "Débito" },
+      ]}
+      aoMudar={setForma}
+    />
+  );
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+      <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900">
+        <Globe className="size-4" aria-hidden /> Pedido da loja online
+      </p>
+      <p className="text-sm text-emerald-950">
+        {naEntrega ? "Paga na entrega ou na retirada." : v.pago_online ? "Pago pelo site." : "Esperando o Pix (o pedido cai sozinho em 30 min sem pagamento)."}
+        {v.frete_nome ? ` Entrega: ${v.frete_nome}.` : ""}
+      </p>
+      {acao.error && <Aviso>{acao.error instanceof ErroApi ? acao.error.message : "Não deu certo."}</Aviso>}
+      {v.desistencia_em && (
+        <div className="rounded-xl bg-amber-100 p-3 text-sm text-amber-950">
+          <p className="font-semibold">O cliente pediu para desistir</p>
+          {v.desistencia_motivo && <p>Motivo: {v.desistencia_motivo}</p>}
+          <p className="mt-1">Combine a devolução do produto, faça a devolução da venda e estorne pelo Mercado Pago.</p>
+          {!(v.observacao ?? "").includes("Desistência resolvida") && (
+            <Botao variante="secundario" className="mt-2" carregando={acao.isPending} onClick={() => ir("desistencia_resolvida")}>
+              Marcar como resolvida
+            </Botao>
+          )}
+        </div>
+      )}
+      {!esperandoPix && v.status === "aberto" && (
+        <Botao tamanho="lg" carregando={acao.isPending} onClick={() => ir("separar")}>
+          Separar
+        </Botao>
+      )}
+      {v.status === "em_separacao" && (
+        <Botao tamanho="lg" carregando={acao.isPending} onClick={() => ir("pronto")}>
+          {retirada ? "Pronto para retirar (avisa o cliente)" : "Pronto para enviar"}
+        </Botao>
+      )}
+      {v.status === "pronto" && retirada && (
+        <div className="flex flex-col gap-2">
+          {seletorForma}
+          <Botao tamanho="lg" carregando={acao.isPending} onClick={() => ir("entregue", pedeForma ? { forma } : {})}>
+            Cliente retirou
+          </Botao>
+        </div>
+      )}
+      {v.status === "pronto" && !retirada && !enviar && (
+        <Botao tamanho="lg" onClick={() => setEnviar(true)}>
+          {tabela ? "Enviar (código de rastreio)" : "Saiu para entrega"}
+        </Botao>
+      )}
+      {enviar && (
+        <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4">
+          {tabela && (
+            <>
+              <Seletor<string> rotulo="Transportadora" valor={transp} opcoes={TRANSPORTADORAS.map(([valor, nome]) => ({ valor, nome }))} aoMudar={setTransp} />
+              <Campo rotulo="Código de rastreio" autoFocus value={codigo} onChange={(e) => setCodigo(e.target.value.trim())} />
+            </>
+          )}
+          {seletorForma}
+          <p className="text-sm text-zinc-500">O pedido é faturado agora (a nota acompanha a mercadoria) e o cliente recebe o aviso{tabela ? " com o rastreio" : ""}.</p>
+          <div className="flex justify-end gap-2">
+            <Botao variante="secundario" onClick={() => setEnviar(false)}>
+              Voltar
+            </Botao>
+            <Botao disabled={tabela && codigo.length < 4} carregando={acao.isPending} onClick={() => ir("enviar", { ...(tabela ? { transportadora: transp, codigo } : {}), ...(pedeForma ? { forma } : {}) })}>
+              Confirmar envio
+            </Botao>
+          </div>
+        </div>
+      )}
+      {v.status === "em_rota" && (
+        <div className="flex flex-col gap-2">
+          {v.link_rastreio && (
+            <a href={v.link_rastreio} target="_blank" rel="noreferrer" className="text-sm text-zinc-700 underline underline-offset-4">
+              Rastreio {v.rastreio_codigo}
+            </a>
+          )}
+          {seletorForma}
+          <Botao tamanho="lg" carregando={acao.isPending} onClick={() => ir("entregue", pedeForma ? { forma } : {})}>
+            Entregue
+          </Botao>
+        </div>
+      )}
+      {["aberto", "em_separacao", "pronto"].includes(v.status) && !v.venda_id && !cancelar && (
+        <Botao variante="perigo" onClick={() => setCancelar(true)}>
+          Cancelar pedido
+        </Botao>
+      )}
+      {cancelar && (
+        <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
+          <Campo rotulo="Motivo (vai para o cliente)" autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+          {v.pago_online && <p className="text-sm text-red-900">Já foi pago: devolva o valor pelo Mercado Pago.</p>}
+          <div className="flex justify-end gap-2">
+            <Botao variante="secundario" onClick={() => setCancelar(false)}>
+              Voltar
+            </Botao>
+            <Botao variante="perigo" disabled={motivo.trim().length < 3} carregando={acao.isPending} onClick={() => ir("cancelar", { motivo })}>
+              Cancelar pedido
+            </Botao>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: { tipo: "orcamento" | "pedido"; id: string }; empresa: string; aoFechar: () => void; aoMudar: () => void; aoIrPara: (a: { tipo: "orcamento" | "pedido"; id: string }) => void }) {
   const { eu } = useSessao();
@@ -218,7 +385,7 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
   const ehPedido = alvo.tipo === "pedido";
   const prox = v && ehPedido ? proximoStatus(v.status as StatusPedido, v.transporte ? v.transporte !== "retira" : !!v.entrega) : null;
   const zap = v ? `https://wa.me/${v.cliente?.telefone ? `55${v.cliente.telefone}` : ""}?text=${encodeURIComponent(textoWhatsApp({ numero: v.numero, tipo: alvo.tipo, itens: v.itens, total: v.total, ...(v.validade ? { validade: v.validade } : {}), empresa }))}` : "#";
-  const taxa = v?.transporte === "entrega" ? (v.taxa_entrega ?? 0) : 0;
+  const taxa = v?.transporte === "entrega" || v?.via === "online" ? (v?.taxa_entrega ?? 0) : 0;
   const prazosPadrao = v?.pagamento?.prazos?.join("/") ?? "30";
   const passos: StatusPedido[] = v?.transporte === "retira" || (!v?.transporte && !v?.entrega) ? ["aberto", "em_separacao", "pronto", "faturado", "entregue"] : ["aberto", "em_separacao", "pronto", "faturado", "em_rota", "entregue"];
   const atual = v ? passos.indexOf(v.status as StatusPedido) : -1;
@@ -245,7 +412,7 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
                 <Botao onClick={() => setAcao("aprovar")}>Aprovar → pedido</Botao>
               </>
             )}
-            {ehPedido && !soVendedor && ["aberto", "em_separacao", "pronto", "em_rota"].includes(v.status) && !v.venda_id && <Botao onClick={() => setAcao("faturar")}>Faturar</Botao>}
+            {ehPedido && !soVendedor && v.via !== "online" && ["aberto", "em_separacao", "pronto", "em_rota"].includes(v.status) && !v.venda_id && <Botao onClick={() => setAcao("faturar")}>Faturar</Botao>}
             {ehPedido && v.venda_id && !venda.data?.nota && (
               <Botao variante="secundario" carregando={executar.isPending && executar.variables === "nfe"} onClick={() => executar.mutate("nfe")}>
                 Emitir NF-e
@@ -308,7 +475,7 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
                 )}
                 {taxa > 0 && (
                   <div className="flex justify-between text-zinc-600">
-                    <span>Taxa de entrega</span>
+                    <span>{v.via === "online" ? (v.frete_nome ?? "Frete") : "Taxa de entrega"}</span>
                     <span className="tabular-nums">{reais(taxa)}</span>
                   </div>
                 )}
@@ -395,7 +562,8 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
                 </div>
               </div>
             )}
-            {!acao && ehPedido && (
+            {ehPedido && v.via === "online" && <AcoesOnline v={v} aoMudar={() => (aoMudar(), void d.refetch(), void venda.refetch())} />}
+            {!acao && ehPedido && v.via !== "online" && (
               <div className="flex flex-col gap-2">
                 {prox && prox !== "faturado" && !soVendedor && (
                   <Botao tamanho="lg" carregando={executar.isPending && executar.variables === prox} onClick={() => executar.mutate(prox)}>

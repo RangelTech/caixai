@@ -51,6 +51,11 @@ export type Rascunho = {
   /** Agenda: duração do serviço (min) e se o cliente marca pelo link. */
   duracao_min: string;
   agenda_online: boolean;
+  /** Loja online (spec 67 §29): vende no site, destaque na página inicial, texto do site e peso. */
+  online: boolean;
+  destaque_online: boolean;
+  descricao_online: string;
+  peso_g: string;
 };
 
 /** Produto em branco. `base` guarda as escolhas do anterior quando cadastra vários em sequência. */
@@ -58,6 +63,7 @@ export const rascunhoNovo = (base: Partial<Rascunho> = {}): Rascunho => ({
   codigo: "", descricao: "", tipo: "produto", unidade: "UN", por_peso: false, preco: null, custo: null, controla_estoque: true, estoque_minimo: "",
   categoria_id: "", ncm: "", cest: "", modelo_tributario_id: "", codigos: [], ativo: true, setor: "", no_cardapio: true, saldo: null, foto: null, fotoMudou: false,
   marca: "", referencia: "", localizacao: "", embalagem_qtd: "", preco_atacado: null, atacado_min: "", ctribnac: "", cnbs: "", duracao_min: "", agenda_online: false,
+  online: false, destaque_online: false, descricao_online: "", peso_g: "",
   ...base,
 });
 
@@ -67,6 +73,7 @@ export async function carregarRascunho(id: string): Promise<Rascunho> {
     estoque_minimo: number | null; categoria_id: string | null; ncm: string | null; cest: string | null; modelo_tributario_id: string | null; codigos: string[]; ativo: boolean;
     setor: string | null; no_cardapio: boolean; saldo: number | null; foto: string | null;
     marca: string | null; referencia: string | null; localizacao: string | null; embalagem_qtd: number | null; preco_atacado: number | null; atacado_min: number | null; ctribnac: string | null; cnbs: string | null; duracao_min?: number | null; agenda_online?: boolean;
+    online?: boolean; destaque_online?: boolean; descricao_online?: string | null; peso_g?: number | null;
   }>("GET", `/v1/produtos/${id}`);
   return {
     id: p.id, codigo: p.codigo, descricao: p.descricao, tipo: p.tipo, unidade: p.unidade, por_peso: p.por_peso, preco: p.preco, custo: p.custo, controla_estoque: p.controla_estoque,
@@ -74,6 +81,7 @@ export async function carregarRascunho(id: string): Promise<Rascunho> {
     modelo_tributario_id: p.modelo_tributario_id ?? "", codigos: p.codigos, ativo: p.ativo, setor: p.setor ?? "", no_cardapio: p.no_cardapio, saldo: p.saldo, foto: p.foto, fotoMudou: false,
     marca: p.marca ?? "", referencia: p.referencia ?? "", localizacao: p.localizacao ?? "", embalagem_qtd: p.embalagem_qtd ? String(p.embalagem_qtd) : "",
     preco_atacado: p.preco_atacado, atacado_min: p.atacado_min ? qtd(p.atacado_min, p.por_peso) : "", ctribnac: p.ctribnac ?? "", cnbs: p.cnbs ?? "", duracao_min: p.duracao_min ? String(p.duracao_min) : "", agenda_online: !!p.agenda_online,
+    online: !!p.online, destaque_online: !!p.destaque_online, descricao_online: p.descricao_online ?? "", peso_g: p.peso_g ? String(p.peso_g) : "",
   };
 }
 
@@ -181,6 +189,8 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
         embalagem_qtd: emb && emb >= 2 ? emb : null, preco_atacado: r.preco_atacado, atacado_min: atacadoMin,
         ctribnac: r.tipo === "servico" && r.ctribnac.length === 6 ? r.ctribnac : null, cnbs: r.tipo === "servico" && r.cnbs.length === 9 ? r.cnbs : null,
         duracao_min: r.tipo === "servico" && Number(r.duracao_min) >= 5 ? Math.min(1440, Math.round(Number(r.duracao_min))) : null, agenda_online: r.tipo === "servico" && r.agenda_online,
+        online: r.tipo === "produto" && !r.por_peso && r.online, destaque_online: r.destaque_online, descricao_online: r.descricao_online.trim() || null,
+        peso_g: Number(r.peso_g) >= 1 ? Math.round(Number(r.peso_g)) : null,
       };
       const id = r.id ? (await api("PATCH", `/v1/produtos/${r.id}`, corpo), r.id) : (await api<{ id: string }>("POST", "/v1/produtos", corpo)).id;
       if (r.fotoMudou) await (r.foto ? api("PUT", `/v1/produtos/${id}/foto`, { imagem: r.foto }) : api("DELETE", `/v1/produtos/${id}/foto`));
@@ -575,6 +585,29 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
                 </Botao>
               </div>
             </Bloco>
+
+            {e.tipo === "produto" && !e.por_peso && (
+              <Bloco titulo="Loja online" explica={<Explica texto="O site de venda da loja (Pedidos e food > Loja online). Marque para o produto aparecer lá com a foto, o preço e o estoque daqui." />}>
+                <Interruptor rotulo="Vender na loja online" ajuda="Aparece no site da loja com a foto e o preço. Sem estoque, aparece como esgotado." marcado={e.online} aoMudar={(v) => mudar({ online: v })} />
+                {e.online && (
+                  <>
+                    <Interruptor rotulo="Destaque na página inicial" marcado={e.destaque_online} aoMudar={(v) => mudar({ destaque_online: v })} />
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-sm font-medium text-zinc-800">Descrição no site</span>
+                      <textarea
+                        value={e.descricao_online}
+                        onChange={(x) => mudar({ descricao_online: x.target.value })}
+                        rows={3}
+                        maxLength={2000}
+                        placeholder="Material, medidas, como usar. O cliente lê antes de comprar."
+                        className="rounded-xl border border-zinc-200 bg-white px-3.5 py-3 text-[15px] focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+                      />
+                    </label>
+                    <Campo rotulo="Peso (gramas)" inputMode="numeric" placeholder="Opcional, para o frete" value={e.peso_g} onChange={(x) => mudar({ peso_g: x.target.value.replace(/\D/g, "").slice(0, 7) })} />
+                  </>
+                )}
+              </Bloco>
+            )}
 
             <Bloco titulo="Cardápio e preparo" explica={<Explica texto="Para restaurante, lanchonete, bar e delivery. Quem não usa cardápio pode deixar como está." />}>
               <Interruptor rotulo="Aparece no cardápio" ajuda="QR da mesa, totem, garçom e delivery. Desligue o que só vende no balcão (ex.: sacola)." marcado={e.no_cardapio} aoMudar={(v) => mudar({ no_cardapio: v })} />

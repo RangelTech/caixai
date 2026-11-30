@@ -9,3 +9,4 @@ export * from "./venda.js";
 export * from "./receber.js";
 export * from "./pedido.js";
 export * from "./agenda.js";
+export * from "./loja.js";
