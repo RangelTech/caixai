@@ -8,7 +8,7 @@ import { Interruptor, Linha } from "../ui/busca";
 import { PainelLateral } from "../ui/painel";
 import { buscarCep, formatarDocumento, formatarTelefone } from "./Pessoas";
 
-type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string; nfce_auto: boolean; comprovante_auto: boolean; endereco: EnderecoLoja };
+type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string; nfce_auto: boolean; comprovante_auto: boolean; endereco: EnderecoLoja; aviso_email: boolean; aviso_whatsapp: boolean };
 const SEM_ENDERECO: EnderecoLoja = { cep: "", logradouro: "", numero: "", complemento: null, bairro: "", municipio: "", uf: "", cMun: null };
 const enderecoPronto = (e: EnderecoLoja) => e.cep.replace(/\D/g, "").length === 8 && e.logradouro.trim().length >= 2 && e.numero.trim() && e.bairro.trim().length >= 2 && e.municipio.trim().length >= 2 && /^[A-Z]{2}$/.test(e.uf);
 
@@ -33,7 +33,7 @@ export function Empresa() {
     mutationFn: (r: Rascunho) => {
       const end = r.endereco;
       if (end.cep && !enderecoPronto(end)) throw new ErroApi(422, "endereco", "Endereço incompleto: CEP, rua, número, bairro, cidade e UF.");
-      const corpo = { nome: r.nome, cnpj: r.cnpj.replace(/\D/g, "") || null, telefone: r.telefone.replace(/\D/g, "") || null, nfce_auto: r.nfce_auto, comprovante_auto: r.comprovante_auto, ...(end.cep ? { endereco: { ...end, complemento: end.complemento || null } } : {}) };
+      const corpo = { nome: r.nome, cnpj: r.cnpj.replace(/\D/g, "") || null, telefone: r.telefone.replace(/\D/g, "") || null, nfce_auto: r.nfce_auto, comprovante_auto: r.comprovante_auto, aviso_email: r.aviso_email, aviso_whatsapp: r.aviso_whatsapp, ...(end.cep ? { endereco: { ...end, complemento: end.complemento || null } } : {}) };
       return r.id ? api("PATCH", `/v1/lojas/${r.id}`, corpo) : api("POST", "/v1/lojas", corpo);
     },
     onSuccess: () => (setEdicao(null), void qc.invalidateQueries({ queryKey: ["lojas"] })),
@@ -60,13 +60,13 @@ export function Empresa() {
       </Cartao>
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold">Lojas</h2>
-        <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "", nfce_auto: false, comprovante_auto: false, endereco: SEM_ENDERECO }))}>
+        <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "", nfce_auto: false, comprovante_auto: false, endereco: SEM_ENDERECO, aviso_email: true, aviso_whatsapp: true }))}>
           <Plus className="size-4" aria-hidden /> Nova loja
         </Botao>
       </div>
       <div className="flex flex-col gap-3">
         {(lojas.data ?? []).map((l) => (
-          <Linha key={l.id} aoClicar={() => (setErro(null), setEdicao({ id: l.id, nome: l.nome, cnpj: formatarDocumento(l.cnpj), telefone: formatarTelefone(l.telefone), nfce_auto: !!l.nfce_auto, comprovante_auto: !!l.comprovante_auto, endereco: l.endereco ? { ...SEM_ENDERECO, ...l.endereco } : SEM_ENDERECO }))}>
+          <Linha key={l.id} aoClicar={() => (setErro(null), setEdicao({ id: l.id, nome: l.nome, cnpj: formatarDocumento(l.cnpj), telefone: formatarTelefone(l.telefone), nfce_auto: !!l.nfce_auto, comprovante_auto: !!l.comprovante_auto, endereco: l.endereco ? { ...SEM_ENDERECO, ...l.endereco } : SEM_ENDERECO, aviso_email: l.aviso_email !== false, aviso_whatsapp: l.aviso_whatsapp !== false }))}>
             <div className="flex min-w-0 items-center gap-4">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600">
                 <Store className="size-5" aria-hidden />
@@ -108,6 +108,14 @@ export function Empresa() {
               </div>
               <Interruptor rotulo="Emitir cupom fiscal (NFC-e) automaticamente" marcado={edicao.nfce_auto} aoMudar={(v) => setEdicao({ ...edicao, nfce_auto: v })} />
               <Interruptor rotulo="Imprimir comprovante de venda automaticamente" ajuda="Comprovante é o detalhe da venda, sem valor fiscal." marcado={edicao.comprovante_auto} aoMudar={(v) => setEdicao({ ...edicao, comprovante_auto: v })} />
+            </div>
+            <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-5">
+              <div>
+                <p className="font-semibold">Nota para o cliente</p>
+                <p className="text-sm text-zinc-500">Nota autorizada vai sozinha para o cliente da venda que tiver e-mail ou WhatsApp. Dá para mandar de novo pela venda.</p>
+              </div>
+              <Interruptor rotulo="Enviar por e-mail (XML e DANFE)" marcado={edicao.aviso_email} aoMudar={(v) => setEdicao({ ...edicao, aviso_email: v })} />
+              <Interruptor rotulo="Enviar no WhatsApp da loja" ajuda="Com o WhatsApp conectado em Canais." marcado={edicao.aviso_whatsapp} aoMudar={(v) => setEdicao({ ...edicao, aviso_whatsapp: v })} />
             </div>
             {erro && <Aviso>{erro}</Aviso>}
           </div>

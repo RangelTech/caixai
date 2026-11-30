@@ -39,6 +39,7 @@ import { registrarReceber } from "./rotas/receber.js";
 import { geocodificadorPadrao } from "./servicos/geo.js";
 import { registrarLoja } from "./rotas/loja.js";
 import { registrarVeiculos } from "./rotas/veiculos.js";
+import { registrarEnvios } from "./rotas/envios.js";
 export type { Guarda, PerifericosLocais, Sessao } from "./contexto.js";
 
 export interface RotaRegistrada {
@@ -564,6 +565,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     /** Caixa: emitir cupom fiscal (NFC-e) e/ou comprovante automaticamente ao finalizar a venda. */
     nfce_auto: z.boolean().optional(),
     comprovante_auto: z.boolean().optional(),
+    /** Envio automático da nota ao cliente por e-mail e WhatsApp (spec 67 §27.5). */
+    aviso_email: z.boolean().optional(),
+    aviso_whatsapp: z.boolean().optional(),
     /** Endereço da loja (rodapé da loja online, retirada e entrega). A configuração fiscal completa o código do município. */
     endereco: z
       .object({
@@ -590,8 +594,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   rota("GET", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
-    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa", "nfce_auto", "comprovante_auto", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
-    return c.json(r.map(({ endereco_json, ...l }) => ({ ...l, ativa: l.ativa === 1, nfce_auto: l.nfce_auto === 1, comprovante_auto: l.comprovante_auto === 1, endereco: endereco_json ? JSON.parse(endereco_json) : null })));
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa", "nfce_auto", "comprovante_auto", "endereco_json", "aviso_email", "aviso_whatsapp"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
+    return c.json(r.map(({ endereco_json, ...l }) => ({ ...l, ativa: l.ativa === 1, nfce_auto: l.nfce_auto === 1, comprovante_auto: l.comprovante_auto === 1, aviso_email: l.aviso_email !== 0, aviso_whatsapp: l.aviso_whatsapp !== 0, endereco: endereco_json ? JSON.parse(endereco_json) : null })));
   });
 
   rota("PATCH", "/v1/lojas/:id", { tela: "empresa_lojas" }, async (c) => {
@@ -619,6 +623,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
           ...(e.nfce_auto !== undefined ? { nfce_auto: e.nfce_auto ? 1 : 0 } : {}),
           ...(e.comprovante_auto !== undefined ? { comprovante_auto: e.comprovante_auto ? 1 : 0 } : {}),
           ...(endereco !== undefined ? { endereco_json: endereco } : {}),
+          ...(e.aviso_email !== undefined ? { aviso_email: e.aviso_email ? 1 : 0 } : {}),
+          ...(e.aviso_whatsapp !== undefined ? { aviso_whatsapp: e.aviso_whatsapp ? 1 : 0 } : {}),
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })
         .where("tenant_id", "=", s.tenantId)
@@ -784,7 +790,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   });
 
   // ---------------- módulos ----------------
-  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false }, ganchos: { pedidoPago: () => undefined } };
+  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false }, ganchos: { pedidoPago: () => undefined, notaAutorizada: () => undefined } };
   const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca, linkConvite);
   registrarCadastros(ctx);
   registrarVeiculos(ctx);
@@ -824,6 +830,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     modeloDa: ia.modeloDa,
   });
   ctx.ganchos.pedidoPago = loja.pedidoPago;
+  const envios = registrarEnvios(ctx, { pdfComercial: comercial.pdf });
+  ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
   return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta } });
 }

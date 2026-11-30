@@ -1,3 +1,4 @@
+import { EnviarDocumento } from "../ui/EnviarDoc";
 import { NOME_STATUS_PEDIDO, lerPrazos, proximoStatus, type StatusPedido } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudOff, Globe, Plus, Send } from "lucide-react";
@@ -607,6 +608,7 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
                   </div>
                 </div>
               )}
+              <EnviarDocumento url={`/v1/${ehPedido ? "pedidos" : "orcamentos"}/${v.id}/enviar`} email={(v.cliente as unknown as { email?: string | null } | null)?.email ?? null} telefone={v.cliente?.telefone ?? null} />
               {v.observacao && (
                 <div>
                   <div className="text-xs font-medium uppercase tracking-wide text-zinc-400">Observação</div>

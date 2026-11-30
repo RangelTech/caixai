@@ -57,6 +57,8 @@ export const ESQUEMA = {
       regime: c.textoNulo, endereco_json: { tipo: "json", nulo: true }, telefone: c.textoNulo, ativa: c.sim,
       /** Caixa (spec 67 §26): ao finalizar, emitir NFC-e e/ou imprimir comprovante sozinho. Nulo = perguntar na hora. */
       nfce_auto: { tipo: "booleano", nulo: true }, comprovante_auto: { tipo: "booleano", nulo: true },
+      /** Envio automático da nota ao cliente (spec 67 §27.5): nulo = ligado. */
+      aviso_email: { tipo: "booleano", nulo: true }, aviso_whatsapp: { tipo: "booleano", nulo: true },
     },
     indices: [["tenant_id"]],
   },
@@ -666,6 +668,13 @@ export const ESQUEMA = {
     },
     unicos: [["token"]],
     indices: [["tenant_id", "profissional_id", "inicio"], ["tenant_id", "loja_id", "inicio"]],
+  },
+  envio_doc: {
+    // cada envio de documento ao cliente (nota, comprovante, orçamento, pedido): canal, destino e se saiu (spec 67 §27.5)
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, alvo_tipo: c.texto, alvo_id: c.uuid, canal: c.texto, destino: c.texto, assunto: c.texto, ok: c.nao, erro: c.textoNulo, momento: c.momento },
+    indices: [["tenant_id", "alvo_tipo", "alvo_id"]],
   },
   termos_aceite: {
     // quem aceitou os termos de uso e a política de privacidade do Caixaí, qual versão, quando e de onde (spec 67 §27.6)

@@ -1,3 +1,4 @@
+import { EnviarDocumento } from "../ui/EnviarDoc";
 import { NOME_FORMA, type Forma } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -250,6 +251,9 @@ export function Vendas() {
               {new Date(v.momento).toLocaleString("pt-BR")} · {v.operador}
               {v.cliente ? ` · ${(v.cliente as unknown as { nome: string }).nome ?? v.cliente}` : ""}
             </div>
+            {v.status !== "cancelada" && (
+              <EnviarDocumento url={`/v1/vendas/${v.id}/enviar`} email={(v.cliente as unknown as { email?: string | null } | null)?.email ?? null} telefone={(v.cliente as unknown as { telefone?: string | null } | null)?.telefone ?? null} />
+            )}
             <div className="flex flex-col gap-2">
               {v.itens.map((i) => (
                 <div key={i.id} className="flex justify-between gap-4 text-[15px]">

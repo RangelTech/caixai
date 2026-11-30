@@ -117,6 +117,8 @@ export interface LojaApi {
   /** Caixa: ao finalizar a venda, emitir cupom fiscal e/ou comprovante sozinho (spec 67 §26). */
   nfce_auto?: boolean;
   comprovante_auto?: boolean;
+  aviso_email?: boolean;
+  aviso_whatsapp?: boolean;
   /** Endereço da loja (rodapé da loja online, retirada). */
   endereco?: EnderecoLoja | null;
 }

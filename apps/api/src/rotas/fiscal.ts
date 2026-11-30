@@ -141,7 +141,7 @@ function lojaDe(s: Sessao, pedida: string | undefined, tela: "notas" | "pdv"): s
   return l;
 }
 
-export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contexto, f: OpcoesFiscal | null, contingencia: OpcoesContingencia | null = null) {
+export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos }: Contexto, f: OpcoesFiscal | null, contingencia: OpcoesContingencia | null = null) {
   const exigirFiscal = () => {
     if (!f) throw new ErroApi(503, "fiscal_desligado", "Emissão de nota não está ligada neste servidor.");
     return f;
@@ -711,6 +711,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura }: Contex
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: o.tela, acao: o.acao, entidade: "nota_fiscal", entidadeId: prep.notaId, depois: { chave: prep.chave, status, cstat: r.cStat } });
       return s.terminalId ? tx.selectFrom("nota_fiscal").selectAll().where("id", "=", prep.notaId).executeTakeFirst() : undefined;
     });
+    // nota autorizada: vai sozinha para o cliente (e-mail com XML/DANFE, WhatsApp com a consulta), sem segurar a resposta
+    if (r.autorizada) ganchos.notaAutorizada(s.tenantId, prep.notaId);
     return c.json({ id: prep.notaId, chave: prep.chave, status, cstat: r.cStat, motivo: r.xMotivo, protocolo: r.protocolo, ...(prep.qr ? { qrcode: prep.qr } : {}), ...(linhaNota ? { linha: linhaNota } : {}) }, r.autorizada ? 201 : 422);
   }
   // ================= devolução (NF-e finalidade 4 referenciando a nota original) =================

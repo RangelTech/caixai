@@ -14,7 +14,7 @@ export async function detalheVenda(tx: Tx, tenantId: string, id: string) {
   const pagamentos = await tx.selectFrom("pagamento").select(["forma", "valor", "detalhe"]).where("tenant_id", "=", tenantId).where("venda_id", "=", id).execute();
   const titulos = await tx.selectFrom("titulo_receber").select(["parcela", "parcelas", "vencimento", "valor", "status"]).where("tenant_id", "=", tenantId).where("origem_id", "=", id).orderBy("parcela").execute();
   const operador = await tx.selectFrom("usuario").select("nome").where("id", "=", v.operador_id).executeTakeFirst();
-  const cliente = v.cliente_id ? await tx.selectFrom("cliente").select(["nome", "documento"]).where("id", "=", v.cliente_id).executeTakeFirst() : undefined;
+  const cliente = v.cliente_id ? await tx.selectFrom("cliente").select(["nome", "documento", "email", "telefone"]).where("id", "=", v.cliente_id).executeTakeFirst() : undefined;
   // nota de mercadoria (NFC-e/NF-e) e NFS-e dos serviços são separadas: venda mista tem as duas
   const notas = await tx.selectFrom("nota_fiscal").select(["id", "modelo", "numero", "serie", "chave", "status", "motivo"]).where("tenant_id", "=", tenantId).where("venda_id", "=", id).where("apagado_em", "is", null).orderBy("momento", "desc").execute();
   const nota = notas.find((n) => n.modelo !== 0);

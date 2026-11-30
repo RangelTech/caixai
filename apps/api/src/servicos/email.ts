@@ -13,6 +13,8 @@ export interface Mensagem {
   titulo: string;
   linhas: string[];
   botao?: { texto: string; url: string } | null;
+  /** Arquivos anexos (XML e DANFE da nota, PDF do orçamento/pedido). */
+  anexos?: { nome: string; conteudo: string | Uint8Array; tipo: string }[];
 }
 
 export interface Correio {
@@ -60,6 +62,7 @@ export function correioSmtp(o: OpcoesSmtp): Correio {
         subject: m.assunto,
         text: montarTexto(m),
         html: montarHtml(m),
+        ...(m.anexos?.length ? { attachments: m.anexos.map((x) => ({ filename: x.nome, content: typeof x.conteudo === "string" ? x.conteudo : Buffer.from(x.conteudo), contentType: x.tipo })) } : {}),
       });
     },
   };

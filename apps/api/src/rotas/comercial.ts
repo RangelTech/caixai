@@ -143,7 +143,7 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     const cab = await t.selectFrom(tipo).selectAll().where("tenant_id", "=", tenantId).where("id", "=", id).executeTakeFirst();
     if (!cab) return null;
     const itens = await t.selectFrom(`${tipo}_item`).select(["produto_id", "codigo", "descricao", "unidade", "quantidade", "preco_unitario", "desconto", "total"]).where("tenant_id", "=", tenantId).where(`${tipo}_id`, "=", id).orderBy("ordem").execute();
-    const cliente = cab.cliente_id ? await tx.selectFrom("cliente").select(["id", "nome", "telefone", "documento"]).where("id", "=", cab.cliente_id).executeTakeFirst() : null;
+    const cliente = cab.cliente_id ? await tx.selectFrom("cliente").select(["id", "nome", "telefone", "documento", "email"]).where("id", "=", cab.cliente_id).executeTakeFirst() : null;
     const vendedor = await tx.selectFrom("usuario").select("nome").where("id", "=", cab.vendedor_id).executeTakeFirst();
     const extra =
       tipo === "pedido"
@@ -463,6 +463,15 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
   return {
     faturarPedido,
     historico,
+    /** PDF do orçamento ou do pedido (envio por e-mail). */
+    async pdf(tenantId: string, tipo: "pedido" | "orcamento", id: string) {
+      return a.emTenant(tenantId, async (tx) => {
+        const r = await detalhe(tx, tenantId, tipo, id);
+        if (!r) return null;
+        const det = r as unknown as { numero: number; total: number; taxa_entrega?: number; cliente: { id: string } | null; loja_id: string };
+        return { pdf: await pdfDocumento(tx, tenantId, tipo, r), numero: det.numero, total: det.total + (det.taxa_entrega ?? 0), clienteId: det.cliente?.id ?? null, lojaId: det.loja_id };
+      });
+    },
     /** Pedido anotado fora da tela (atendente do WhatsApp/Instagram): entra como "aberto" para a loja confirmar. */
     async criarPedidoCanal(tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number; adicionais?: string[] | undefined }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number }) {
       const { entrada, totais } = await precificar(tx, o.tenantId, o.itens, 0);

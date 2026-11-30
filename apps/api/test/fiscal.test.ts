@@ -20,6 +20,7 @@ const bancos: Record<string, () => Promise<Armazem>> = {
 };
 
 /** SEFAZ falsa: responde com o cStat da vez e guarda o que recebeu. */
+const emailsNota: { para: string; assunto: string; anexos?: { nome: string }[]; botao?: { url: string } | null }[] = [];
 function sefazFalsa() {
   const f = { cStat: "100", recebidos: [] as string[], fora: false };
   const t: Transporte = async (_url, soap) => {
@@ -83,7 +84,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
 
     beforeAll(async () => {
       a = await fabrica();
-      app = criarApp(a, { permiteCadastro: true, fiscal: {
+      app = criarApp(a, { permiteCadastro: true, correio: { enviar: async (m) => void emailsNota.push(m) }, fiscal: {
           chave: CHAVE_CIFRA,
           transporte: sefaz.t,
           transporteAdn: async (url) =>
@@ -160,7 +161,6 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
 
     let notaId: string;
     let nfeId: string;
-    let nfeChave: string;
     it("emite, autoriza e guarda o nfeProc com QR Code", async () => {
       const v = await vender([{ produto_id: refri, quantidade: 2000 }], 1100, { cpf_nota: "529.982.247-25" });
       const r = await req("POST", `/v1/vendas/${v}/nfce`);
@@ -520,5 +520,34 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(n.eventos[0]).toMatchObject({ tipo: "cancelamento", cstat: "135" });
       expect((await req("POST", `/v1/notas/${notaId}/cancelar`, { motivo: "Cliente desistiu da compra no caixa" })).json.erro).toBe("nao_autorizada");
     });
+    it("nota autorizada vai sozinha por e-mail para o cliente da venda, com o XML e o link de consulta (spec 67 §27.5)", async () => {
+      const cli = (await req("POST", "/v1/clientes", { nome: "Rosa Lima", email: "rosa@cliente.com" })).json.id;
+      const v = await vender([{ produto_id: refri, quantidade: 1000 }], 550, { cliente_id: cli });
+      emailsNota.length = 0;
+      const r = await req("POST", `/v1/vendas/${v}/nfce`);
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      await new Promise((ok) => setTimeout(ok, 80));
+      const m = emailsNota.find((x) => x.para === "rosa@cliente.com");
+      expect(m?.assunto).toMatch(/cupom fiscal \(NFC-e\)/);
+      expect(m?.anexos?.[0]?.nome).toMatch(/\.xml$/);
+      expect(m?.botao?.url).toContain("nfewebhomolog.sefaz.go.gov.br");
+      const env = (await req("GET", `/v1/envios?tipo=nota&id=${r.json.id}`)).json;
+      expect(env[0]).toMatchObject({ canal: "email", destino: "rosa@cliente.com", ok: true });
+      // a loja desliga o envio automático por e-mail: a próxima nota não vai sozinha
+      const loja = (await req("GET", "/v1/lojas")).json[0];
+      await req("PATCH", `/v1/lojas/${loja.id}`, { aviso_email: false });
+      const v2 = await vender([{ produto_id: refri, quantidade: 1000 }], 550, { cliente_id: cli });
+      emailsNota.length = 0;
+      await req("POST", `/v1/vendas/${v2}/nfce`);
+      await new Promise((ok) => setTimeout(ok, 80));
+      expect(emailsNota).toHaveLength(0);
+      // mas dá para mandar à mão
+      const n2 = (await req("GET", "/v1/notas")).json.find((n: { venda_id: string }) => n.venda_id === v2);
+      expect((await req("POST", `/v1/notas/${n2.id}/enviar`, { canal: "email" })).status).toBe(200);
+      expect(emailsNota.some((x) => x.para === "rosa@cliente.com")).toBe(true);
+      await req("PATCH", `/v1/lojas/${loja.id}`, { aviso_email: true });
+    });
+
+    let nfeChave: string;
   });
 }
