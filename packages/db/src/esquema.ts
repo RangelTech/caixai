@@ -273,6 +273,8 @@ export const ESQUEMA = {
       parcela: c.inteiro, parcelas: c.inteiro, vencimento: c.texto, valor: c.inteiro, status: c.texto, momento: c.momento,
       /** null = crediário da loja; "boleto" = parcela de boleto (boleto_status: a_emitir até o banco emitir). */
       forma: c.textoNulo, boleto_status: c.textoNulo, boleto_ref: c.textoNulo, boleto_linha: c.textoNulo,
+      /** Boleto registrado pela API NeXT (spec 72 §6): código de barras, link do banco, quando e por qual conta. */
+      boleto_codbarras: c.textoNulo, boleto_url: c.textoNulo, boleto_emitido_em: c.momentoNulo, conta_pagamento_id: c.uuidNulo,
     },
     indices: [["tenant_id", "cliente_id", "status"], ["tenant_id", "vencimento"], ["origem_id"]],
   },
@@ -684,6 +686,13 @@ export const ESQUEMA = {
       conta_banco_id: c.uuidNulo,
     },
     unicos: [["tenant_id", "loja_id"]],
+  },
+  boleto_pdf: {
+    // PDF do boleto devolvido pelo banco na emissão (base64), para reenviar e imprimir (spec 72 §6)
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, titulo_id: c.uuid, pdf: c.texto, momento: c.momento },
+    indices: [["tenant_id", "titulo_id"]],
   },
   uso_mensal: {
     // quanto a empresa usou no mês de cada recurso medido do plano (Pix pelo banco, boletos, perguntas à IA) — spec 72 §2

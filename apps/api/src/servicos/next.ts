@@ -135,3 +135,79 @@ export async function consultarPixBanco(o: OpcoesNext, cliente: { cnpj: string; 
 export async function cancelarPixBanco(o: OpcoesNext, cliente: { cnpj: string; token: string }, p: { psp: number; txid: string }) {
   await chamar(o, cliente, "pix", "CancelarCobrancaImediata", { PSP: p.psp, TxId: p.txid });
 }
+
+// ---------------- boleto (spec 72 §6) ----------------
+
+/** Config do boleto da conta: banco/carteira, credenciais da API de cobrança, Pix do híbrido e o beneficiário (INI). */
+export async function configurarBoleto(
+  o: OpcoesNext,
+  cliente: { cnpj: string; token: string },
+  b: { tipoCobranca: number; numeroBanco: number; chavePix: string | null; tipoChavePix: number; cedenteIni: string; instrucoes?: string },
+  c: Omit<CredenciaisBanco, "chavePix">,
+) {
+  const corpo: Record<string, unknown> = {
+    TipoCobranca: b.tipoCobranca,
+    NumeroBanco: b.numeroBanco,
+    IndicadorPix: !!b.chavePix,
+    TipoChavePix: b.chavePix ? b.tipoChavePix : 0,
+    ChavePix: b.chavePix ?? "",
+    OrientacaoBanco: b.instrucoes ?? "",
+    CedenteIni: b.cedenteIni,
+    AmbienteBanco: 1,
+    Scopes: "",
+  };
+  if (c.clientId) corpo.ClientId = c.clientId;
+  if (c.clientSecret) corpo.ClientSecret = c.clientSecret;
+  if (c.devAppKey) corpo.KeyUser = c.devAppKey;
+  if (c.certKey) corpo.ArqKey = c.certKey;
+  if (c.certCer) corpo.ArqCer = c.certCer;
+  await chamar(o, cliente, "boleto", "Config", corpo);
+}
+
+export interface BoletoRegistrado {
+  nossoNumero: string;
+  linhaDigitavel: string;
+  codBarras: string;
+  url: string | null;
+  pdfBase64: string | null;
+  rejeicoes: string[];
+}
+
+/** Registra (0), altera (1) ou baixa/cancela (2) os títulos do INI no banco. */
+export async function enviarBoleto(o: OpcoesNext, cliente: { cnpj: string; token: string }, operacao: 0 | 1 | 2, ini: string): Promise<BoletoRegistrado> {
+  const d = await chamar<{ CodBarras?: string; LinhaDigitavel?: string; NossoNumero?: string; URL?: string; PDF?: string; Retorno?: unknown; MsgRetorno?: string }>(o, cliente, "boleto", "EnviarBoleto", { OperacaoCobranca: operacao, ArquivoIni: ini });
+  const rejeicoes = rejeicoesDoRetorno(d.Retorno);
+  if (operacao === 0 && !d.LinhaDigitavel) throw new ErroNext(rejeicoes.join("; ") || d.MsgRetorno || "O banco não registrou o boleto.");
+  return { nossoNumero: d.NossoNumero ?? "", linhaDigitavel: d.LinhaDigitavel ?? "", codBarras: d.CodBarras ?? "", url: d.URL || null, pdfBase64: d.PDF || null, rejeicoes };
+}
+
+function rejeicoesDoRetorno(r: unknown): string[] {
+  if (!r || typeof r !== "object") return [];
+  return Object.entries(r as Record<string, Record<string, string>>)
+    .filter(([s]) => /^REJEICAO/i.test(s))
+    .map(([, v]) => [v.Codigo ?? v.CodRejeicao, v.Mensagem ?? v.MsgRejeicao].filter(Boolean).join(" "))
+    .filter(Boolean);
+}
+
+/** Um título pelo nosso número: devolve o INI de retorno (objeto) com ValorPago/DataCredito. */
+export async function consultarBoleto(o: OpcoesNext, cliente: { cnpj: string; token: string }, p: { nossoNumero: string; data: string; numeroBanco: number }) {
+  const d = await chamar<{ Retorno?: unknown; LinhaDigitavel?: string }>(o, cliente, "boleto", "ConsultarTituloRetorno", { Identificador: p.nossoNumero, IndSituacao: 0, DataTitulo: p.data, NumeroBanco: p.numeroBanco });
+  return d.Retorno ?? {};
+}
+
+/** Lista de títulos por período de movimento (pagos/baixados), com paginação do banco. */
+export async function boletosPagos(o: OpcoesNext, cliente: { cnpj: string; token: string }, p: { numeroBanco: number; de: string; ate: string; situacao?: number }): Promise<Record<string, Record<string, unknown>>> {
+  const dmy = (iso: string) => iso.split("-").reverse().join("/");
+  const filtro = { SituacaoBoleto: p.situacao ?? 2, BoletoVencido: 0, DataInicioMov: dmy(p.de), DataFinalMov: dmy(p.ate), NumeroBanco: p.numeroBanco };
+  const tudo: Record<string, Record<string, unknown>> = {};
+  let indice = 0;
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const d = await chamar<{ Retorno?: Record<string, Record<string, unknown>> }>(o, cliente, "boleto", pagina === 0 ? "ConsultarTitulos" : "ConsultarTitulosPagina", pagina === 0 ? filtro : { ...filtro, IndiceContinuidade: indice });
+    const r = (d.Retorno ?? {}) as Record<string, Record<string, unknown>>;
+    for (const [k, v] of Object.entries(r)) tudo[`${k}_${pagina}`] = v;
+    const reg = Object.entries(r).find(([k]) => /^REGISTRO/i.test(k))?.[1];
+    if (!reg || String(reg.IndicadorContinuidade ?? "0") !== "1") break;
+    indice = Number(reg.ProximoIndice ?? 0);
+  }
+  return tudo;
+}

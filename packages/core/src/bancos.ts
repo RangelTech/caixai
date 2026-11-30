@@ -18,6 +18,10 @@ export interface Banco {
   psp: number;
   /** Método de configuração na NeXT (pix/ConfigPSP...). */
   metodo: string;
+  /** p_TipoCobranca do boleto pela API do banco na NeXT (registro on-line). */
+  tipoCobranca: number;
+  /** Aceita juros de mora no INI? (todos os 5 conferidos no gerador da NeXT em 30/11 com CodigoMora=1). */
+  jurosNoBoleto: boolean;
   campos: CampoBanco[];
   extrato: boolean;
   dificuldade: "fácil" | "média" | "difícil";
@@ -36,6 +40,8 @@ export const BANCOS: readonly Banco[] = [
     codigo: "077",
     psp: 10,
     metodo: "ConfigPSPInter",
+    tipoCobranca: 42,
+    jurosNoBoleto: true,
     campos: ["client_id", "client_secret", "cert_key", "cert_cer"],
     extrato: true,
     dificuldade: "fácil",
@@ -56,6 +62,8 @@ export const BANCOS: readonly Banco[] = [
     codigo: "756",
     psp: 6,
     metodo: "ConfigPSPSicoob",
+    tipoCobranca: 57,
+    jurosNoBoleto: true,
     campos: ["client_id", "cert_key", "cert_cer"],
     extrato: true,
     dificuldade: "média",
@@ -76,6 +84,8 @@ export const BANCOS: readonly Banco[] = [
     codigo: "001",
     psp: 2,
     metodo: "ConfigPSPBB",
+    tipoCobranca: 36,
+    jurosNoBoleto: true,
     campos: ["client_id", "client_secret", "dev_app_key", "cert_pfx", "senha_pfx"],
     extrato: true,
     dificuldade: "média",
@@ -95,6 +105,8 @@ export const BANCOS: readonly Banco[] = [
     codigo: "341",
     psp: 1,
     metodo: "ConfigPSPItau",
+    tipoCobranca: 6,
+    jurosNoBoleto: true,
     campos: ["client_id", "client_secret", "cert_key", "cert_cer"],
     extrato: false,
     dificuldade: "difícil",
@@ -113,6 +125,8 @@ export const BANCOS: readonly Banco[] = [
     codigo: "237",
     psp: 0,
     metodo: "ConfigPSPBradesco",
+    tipoCobranca: 5,
+    jurosNoBoleto: true,
     campos: ["client_id", "client_secret", "cert_pfx", "senha_pfx"],
     extrato: false,
     dificuldade: "difícil",

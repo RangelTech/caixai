@@ -137,6 +137,16 @@ setInterval(() => {
 
 // loja online: pedido não pago em 30 min cai e o estoque reservado volta (a vitrine também limpa ao abrir)
 // Pix "Meu banco" pendentes: confere no banco a cada minuto (delivery, loja online e links não têm ninguém olhando)
+// boletos: emite os "a emitir" a cada 5 min; baixa os pagos às 10h, 14h, 18h e 22h (consulta não gasta cota)
+setInterval(() => void app.bancos.emitirBoletos().catch((e) => console.error("boleto emitir:", e instanceof Error ? e.message : e)), 5 * 60_000);
+let ultimaBaixaBoleto = -1;
+setInterval(() => {
+  const h = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }));
+  if ([10, 14, 18, 22].includes(h) && h !== ultimaBaixaBoleto) {
+    ultimaBaixaBoleto = h;
+    void app.bancos.baixarBoletos().catch((e) => console.error("boleto baixa:", e instanceof Error ? e.message : e));
+  }
+}, 5 * 60_000);
 setInterval(() => void app.bancos.conferirPix().catch((e) => console.error("pix banco:", e instanceof Error ? e.message : e)), 60_000);
 setInterval(() => void app.lojaOnline.expirar().catch((e) => console.error("loja-online:", e instanceof Error ? e.message : e)), 5 * 60_000);
 // delivery "pagar agora" sem pagamento em 30 min: cancela (nunca chegou ao quadro nem à cozinha)

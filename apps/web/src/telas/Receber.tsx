@@ -1,4 +1,5 @@
 import { NOME_FORMA } from "@caixai/core";
+import { BoletoAcoes, EmitirBoletosLote } from "./BoletoAcoes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Phone } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -34,6 +35,7 @@ interface Parcela {
   juros: number;
   forma?: string | null;
   boleto_status?: string | null;
+  boleto_linha?: string | null;
 }
 
 export const dataBr = (iso: string) => iso.split("-").reverse().join("/");
@@ -137,7 +139,8 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
       {pagoPorLink && <Aviso tipo="ok">Pagamento confirmado pelo Mercado Pago. As parcelas já foram baixadas.</Aviso>}
       <div className="flex flex-col gap-2">
         {(parcelas.data ?? []).map((p) => (
-          <div key={p.id} className={cn("flex items-center justify-between rounded-xl px-4 py-3 text-sm", p.situacao === "vencido" ? "bg-amber-50" : p.saldo === 0 ? "bg-zinc-50 text-zinc-400" : "bg-zinc-50")}>
+          <div key={p.id} className={cn("flex flex-col gap-2 rounded-xl px-4 py-3 text-sm", p.situacao === "vencido" ? "bg-amber-50" : p.saldo === 0 ? "bg-zinc-50 text-zinc-400" : "bg-zinc-50")}>
+          <div className="flex items-center justify-between gap-3">
             <span>
               <span className="font-medium">
                 Parcela {p.parcela}/{p.parcelas}
@@ -145,14 +148,17 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
               · vence {dataBr(p.vencimento)}
               {p.situacao === "vencido" && <span className="ml-2 font-medium text-amber-800">{p.atraso} dias de atraso</span>}
               {p.situacao === "pago" && <span className="ml-2">paga</span>}
-              {p.forma === "boleto" && <span className="ml-2 rounded-full bg-zinc-200 px-2 py-0.5 text-xs font-medium text-zinc-700">{p.boleto_status === "a_emitir" ? "boleto a emitir" : "boleto"}</span>}
+              {p.forma === "boleto" && <span className="ml-2 rounded-full bg-zinc-200 px-2 py-0.5 text-xs font-medium text-zinc-700">{p.boleto_status === "a_emitir" ? "boleto a emitir" : p.boleto_status === "emitido" ? "boleto emitido" : p.boleto_status === "pago" ? "boleto pago" : p.boleto_status === "cancelado" ? "boleto cancelado" : p.boleto_status === "erro" ? "boleto com erro" : "boleto"}</span>}
             </span>
             <span className="text-right tabular-nums">
               {p.saldo > 0 ? reais(p.saldo) : reais(p.valor)}
               {p.saldo > 0 && cobrar && p.multa + p.juros > 0 && <span className="block text-xs text-amber-800">+ {reais(p.multa + p.juros)} de encargos</span>}
             </span>
           </div>
+          {(p.forma === "boleto" || p.saldo > 0) && <BoletoAcoes p={p} aoMudar={() => void parcelas.refetch()} />}
+          </div>
         ))}
+        <EmitirBoletosLote ids={(parcelas.data ?? []).filter((x) => x.forma === "boleto" && (x.boleto_status === "a_emitir" || x.boleto_status === "erro") && x.saldo > 0).map((x) => x.id)} aoMudar={() => void parcelas.refetch()} />
         {parcelas.isSuccess && abertas.length === 0 && <Aviso tipo="ok">Nada em aberto.</Aviso>}
       </div>
       {abertas.length > 0 && (

@@ -21,6 +21,7 @@ interface ContaBanco {
   banco: string;
   chave: string;
   situacao?: string;
+  boleto?: { agencia: string; conta: string; carteira?: string; multa_pct: number; juros_mes_pct: number; envio_auto: boolean } | null;
 }
 
 const NOME_CAMPO: Record<CampoBanco, string> = {
@@ -51,6 +52,7 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
   const q = useQuery({ queryKey: ["bancos"], queryFn: () => api<{ ligado: boolean; catalogo: BancoApi[]; contas: ContaBanco[] }>("GET", "/v1/bancos") });
   const [assistente, setAssistente] = useState(false);
   const [testando, setTestando] = useState<string | null>(null);
+  const [boleto, setBoleto] = useState<ContaBanco | null>(null);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const desconectar = useMutation({
     mutationFn: (id: string) => api("DELETE", `/v1/bancos/${id}`),
@@ -80,12 +82,17 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
             <div key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3 [&>*]:min-w-0" data-conta-banco={c.id}>
               <div className="flex-1">
                 <div className="font-medium">{c.nome}</div>
-                <div className="text-sm text-zinc-500">Chave {c.chave}</div>
+                <div className="text-sm text-zinc-500">
+                  Chave {c.chave} · {c.boleto ? `boleto: ag. ${c.boleto.agencia}, conta ${c.boleto.conta}` : "boleto não configurado"}
+                </div>
               </div>
               {dono && (
                 <>
                   <Botao variante="secundario" onClick={() => setTestando(c.id)}>
                     Testar com R$ 1,00
+                  </Botao>
+                  <Botao variante="secundario" onClick={() => setBoleto(c)}>
+                    {c.boleto ? "Boleto" : "Configurar boleto"}
                   </Botao>
                   <Botao variante="perigo" carregando={desconectar.isPending} onClick={() => window.confirm(`Desconectar ${c.nome}?`) && desconectar.mutate(c.id)}>
                     Desconectar
@@ -109,6 +116,15 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
             setMsg({ tipo: "ok", texto: "Banco conectado. Faça o teste de R$ 1,00 para ver o Pix cair." });
             setTestando(id);
           }}
+        />
+      )}
+      {boleto && (
+        <ConfigurarBoleto
+          conta={boleto}
+          banco={d.catalogo.find((b) => b.id === boleto.banco) ?? null}
+          loja={loja}
+          aoFechar={() => setBoleto(null)}
+          aoSalvar={() => (setBoleto(null), setMsg({ tipo: "ok", texto: "Boleto configurado. Os boletos \"a emitir\" saem sozinhos em até 5 minutos." }), void qc.invalidateQueries({ queryKey: ["bancos"] }))}
         />
       )}
       {testando && (
@@ -242,6 +258,80 @@ function Assistente({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoA
             </div>
           </div>
         )}
+      </div>
+    </Modal>
+  );
+}
+
+/** Configurar o boleto da conta (spec 72 §6.2): convênio, agência/conta, multa/juros, instruções e as credenciais da API de cobrança. */
+function ConfigurarBoleto({ conta, banco, loja, aoFechar, aoSalvar }: { conta: ContaBanco; banco: BancoApi | null; loja: string; aoFechar: () => void; aoSalvar: () => void }) {
+  const b = conta.boleto;
+  const [f, setF] = useState<Record<string, string>>({ agencia: b?.agencia ?? "", digito_agencia: "", conta: b?.conta ?? "", digito_conta: "", convenio: "", codigo_cedente: "", carteira: b?.carteira ?? "", multa_pct: String(b?.multa_pct ?? 2), juros_mes_pct: String(b?.juros_mes_pct ?? 1), instrucoes: "" });
+  const [envio, setEnvio] = useState(b?.envio_auto ?? true);
+  const [arquivos, setArquivos] = useState<Record<string, string>>({});
+  // credenciais da API de cobrança: as mesmas do Pix; Banco do Brasil pede a Developer Application Key
+  const campos: CampoBanco[] = banco ? (banco.campos.includes("cert_pfx") ? ["client_id", "client_secret", "cert_key", "cert_cer"] : banco.campos.filter((c) => c !== "senha_pfx")) : [];
+  const salvar = useMutation({
+    mutationFn: () =>
+      api("POST", `/v1/bancos/${conta.id}/boleto`, {
+        loja,
+        ...Object.fromEntries(Object.entries(f).filter(([k, v]) => v.trim() && !["multa_pct", "juros_mes_pct"].includes(k))),
+        multa_pct: Number(f.multa_pct!.replace(",", ".")) || 0,
+        juros_mes_pct: Number(f.juros_mes_pct!.replace(",", ".")) || 0,
+        envio_auto: envio,
+        ...arquivos,
+      }),
+    onSuccess: aoSalvar,
+  });
+  const campo = (k: string, rotulo: string, extra?: { placeholder?: string; tipo?: string }) => (
+    <Campo key={k} rotulo={rotulo} placeholder={extra?.placeholder} type={extra?.tipo ?? "text"} autoComplete="off" value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+  );
+  return (
+    <Modal titulo={`Boleto no ${conta.nome}`} aoFechar={aoFechar}>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-zinc-500">O convênio de cobrança é seu com o banco (o gerente ou o app do banco libera). O boleto sai com QR Pix junto quando a conta tem chave Pix.</p>
+        <div className="grid gap-3 sm:grid-cols-4 [&>*]:min-w-0">
+          {campo("agencia", "Agência")}
+          {campo("digito_agencia", "Dígito")}
+          {campo("conta", "Conta")}
+          {campo("digito_conta", "Dígito")}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3 [&>*]:min-w-0">
+          {campo("convenio", "Convênio")}
+          {campo("codigo_cedente", "Código do beneficiário")}
+          {campo("carteira", "Carteira")}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
+          {campo("multa_pct", "Multa após o vencimento (%)", { placeholder: "2" })}
+          {campo("juros_mes_pct", "Juros ao mês (%)", { placeholder: "1" })}
+        </div>
+        {banco && !banco.jurosNoBoleto && <Aviso tipo="info">No {banco.nome} o boleto sai com multa e sem juros de mora, por enquanto.</Aviso>}
+        {campo("instrucoes", "Instrução no boleto (opcional)", { placeholder: "Não receber após 30 dias do vencimento" })}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={envio} onChange={(e) => setEnvio(e.target.checked)} /> Mandar o boleto sozinho ao cliente (e-mail e WhatsApp) quando emitir
+        </label>
+        <div className="flex flex-col gap-3 rounded-2xl bg-zinc-50 p-4">
+          <div className="text-sm font-medium">Credenciais da API de cobrança (as mesmas do Pix, se o banco usar a mesma aplicação)</div>
+          {campos.map((c) =>
+            ARQUIVO[c] ? (
+              <label key={c} className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium">{NOME_CAMPO[c]}</span>
+                <input type="file" accept={ARQUIVO[c]} aria-label={NOME_CAMPO[c]} className="text-sm" onChange={(e) => { const file = e.target.files?.[0]; if (file) void base64DoArquivo(file).then((x) => setArquivos((a) => ({ ...a, [c]: x }))); }} />
+              </label>
+            ) : (
+              campo(c, NOME_CAMPO[c], c === "client_secret" ? { tipo: "password" } : undefined)
+            ),
+          )}
+        </div>
+        {salvar.isError && <Aviso>{salvar.error instanceof ErroApi ? salvar.error.message : "Não deu para salvar."}</Aviso>}
+        <div className="flex justify-end gap-2">
+          <Botao variante="fantasma" onClick={aoFechar}>
+            Cancelar
+          </Botao>
+          <Botao carregando={salvar.isPending} disabled={!f.agencia?.trim() || !f.conta?.trim()} onClick={() => salvar.mutate()}>
+            Salvar boleto
+          </Botao>
+        </div>
       </div>
     </Modal>
   );

@@ -24,12 +24,13 @@ interface TituloSaldo {
   saldo: number;
   forma: string | null;
   boleto_status: string | null;
+  boleto_linha?: string | null;
 }
 
 async function titulosComSaldo(tx: Tx, tenantId: string, filtro: { clienteId?: string; ids?: string[] }): Promise<TituloSaldo[]> {
   let q = tx
     .selectFrom("titulo_receber")
-    .select(["id", "loja_id", "cliente_id", "origem_id", "parcela", "parcelas", "vencimento", "valor", "status", "forma", "boleto_status"])
+    .select(["id", "loja_id", "cliente_id", "origem_id", "parcela", "parcelas", "vencimento", "valor", "status", "forma", "boleto_status", "boleto_linha"])
     .where("tenant_id", "=", tenantId)
     .where("apagado_em", "is", null);
   if (filtro.clienteId) q = q.where("cliente_id", "=", filtro.clienteId);
