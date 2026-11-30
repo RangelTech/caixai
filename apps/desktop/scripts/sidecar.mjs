@@ -2,7 +2,7 @@
 //   src-tauri/binaries/caixai-local-<alvo-rust>[.exe]
 // Uso: node scripts/sidecar.mjs [alvo-rust]   (sem alvo: o do computador atual)
 import { execFileSync } from "node:child_process";
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +23,15 @@ export function alvoAtual(plataforma = process.platform, arq = process.arch) {
   return `${a}-unknown-linux-gnu`;
 }
 
+/**
+ * Ícone e dados do executável no Windows (nome, editor, versão): sem eles o servidor local aparece como "Bun"
+ * (com o mascote do Bun) nas propriedades do arquivo e na Bamboo.
+ */
+export function metadadosWindows(alvoRust, versao, icone) {
+  if (!alvoRust.includes("windows")) return [];
+  return [`--windows-icon=${icone}`, "--windows-title=Caixaí", "--windows-publisher=Rangel Tech", `--windows-version=${versao}.0`, "--windows-description=Caixaí - servidor local do caixa", "--windows-copyright=Rangel Tech"];
+}
+
 export function nomeDoBinario(alvoRust) {
   if (!ALVOS[alvoRust]) throw new Error(`alvo não suportado: ${alvoRust}`);
   return `caixai-local-${alvoRust}${alvoRust.includes("windows") ? ".exe" : ""}`;
@@ -34,6 +43,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const saida = join(raiz, "apps", "desktop", "src-tauri", "binaries", nomeDoBinario(alvo));
   mkdirSync(dirname(saida), { recursive: true });
   const bun = process.env.BUN ?? "bun";
-  execFileSync(bun, ["build", join(raiz, "apps", "local", "src", "main.ts"), "--compile", "--minify", `--target=${ALVOS[alvo]}`, "--outfile", saida], { stdio: "inherit", shell: process.platform === "win32" });
+  const versao = JSON.parse(readFileSync(join(raiz, "apps", "desktop", "src-tauri", "tauri.conf.json"), "utf8")).version;
+  execFileSync(bun, ["build", join(raiz, "apps", "local", "src", "main.ts"), "--compile", "--minify", `--target=${ALVOS[alvo]}`, ...metadadosWindows(alvo, versao, join(raiz, "apps", "desktop", "src-tauri", "icons", "icon.ico")), "--outfile", saida], { stdio: "inherit", shell: process.platform === "win32" });
   console.log(`sidecar: ${saida} (${Math.round(statSync(saida).size / 1e6)} MB)`);
+  // Windows: assina já aqui (o Tauri empacota o sidecar como está); sem a chave, segue sem assinar
+  if (alvo.includes("windows")) execFileSync("node", [join(raiz, "apps", "desktop", "scripts", "assinar.mjs"), saida], { stdio: "inherit" });
 }

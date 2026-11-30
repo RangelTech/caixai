@@ -40,3 +40,15 @@ test("a porta do Rust é a mesma que o servidor local usa por padrão", () => {
   const portaTs = /CAIXAI_PORTA \?\? (\d+)/.exec(main)?.[1];
   assert.ok(portaRs && portaRs === portaTs, `${portaRs} != ${portaTs}`);
 });
+
+test("assinatura: nome fixo de cada peça (a Bamboo conta vagas por app) e dados do executável no Windows", async () => {
+  const { nomeFixo } = await import("../scripts/assinar.mjs");
+  assert.equal(nomeFixo("C:/x/target/release/caixai.exe"), "caixai.exe");
+  assert.equal(nomeFixo("C:/x/bundle/nsis/Caixai_0.1.60_x64-setup.exe"), "caixai-setup.exe");
+  assert.equal(nomeFixo("C:/x/binaries/caixai-local-x86_64-pc-windows-msvc.exe"), "caixai-local.exe");
+  const { metadadosWindows } = await import("../scripts/sidecar.mjs");
+  const m = metadadosWindows("x86_64-pc-windows-msvc", "0.1.60", "icon.ico");
+  assert.ok(m.includes("--windows-title=Caixaí") && m.includes("--windows-publisher=Rangel Tech") && m.includes("--windows-version=0.1.60.0"));
+  assert.deepEqual(metadadosWindows("aarch64-apple-darwin", "0.1.60", "icon.ico"), []);
+  assert.deepEqual(conf.bundle.windows.signCommand, { cmd: "node", args: ["../scripts/assinar.mjs", "%1"] });
+});

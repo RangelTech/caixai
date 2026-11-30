@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { correioSmtp } from "./servicos/email.js";
 import { consultarCnpjBrasilApi } from "./servicos/documento.js";
 /**
@@ -59,6 +60,19 @@ const arquivoMaisNovo = (re: RegExp): string | null => {
   const fs = readdirSync(pastaDownloads).filter((f) => re.test(f)).map((f) => ({ f, t: statSync(join(pastaDownloads, f)).mtimeMs }));
   return fs.sort((x, y) => y.t - x.t)[0]?.f ?? null;
 };
+// sha256 de cada instalador (calculado uma vez por arquivo e data de modificação)
+const cacheSha = new Map<string, string>();
+const shaDe = (f: string | null): string | null => {
+  if (!f || !pastaDownloads) return null;
+  const caminho = join(pastaDownloads, f);
+  if (!existsSync(caminho)) return null;
+  const k = `${f}:${statSync(caminho).mtimeMs}`;
+  const ja = cacheSha.get(k);
+  if (ja) return ja;
+  const h = createHash("sha256").update(readFileSync(caminho)).digest("hex");
+  cacheSha.set(k, h);
+  return h;
+};
 const urlDe = (f: string | null) => (f ? `${(process.env.CAIXAI_URL_PUBLICA ?? "").replace(/\/$/, "")}/baixar/${encodeURIComponent(f)}` : undefined);
 const downloads = {
   get versao() {
@@ -72,6 +86,13 @@ const downloads = {
   },
   get linux() {
     return process.env.CAIXAI_DOWNLOAD_LINUX ?? urlDe(arquivoMaisNovo(/\.AppImage$/i) ?? arquivoMaisNovo(/\.deb$/i));
+  },
+  get sha256() {
+    return {
+      windows: process.env.CAIXAI_DOWNLOAD_WINDOWS ? null : shaDe(arquivoMaisNovo(/setup\.exe$|\.exe$/i)),
+      mac: process.env.CAIXAI_DOWNLOAD_MAC ? null : shaDe(arquivoMaisNovo(/aarch64\.dmg$/i) ?? arquivoMaisNovo(/\.dmg$/i)),
+      linux: process.env.CAIXAI_DOWNLOAD_LINUX ? null : shaDe(arquivoMaisNovo(/\.AppImage$/i) ?? arquivoMaisNovo(/\.deb$/i)),
+    };
   },
 };
 // Mercado Pago: o token de cada loja fica cifrado com a chave do cofre; o aviso chega no endereço público da API

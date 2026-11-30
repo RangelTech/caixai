@@ -1,6 +1,7 @@
 import { BarChart3, Boxes, Building2, ChefHat, Download, Wrench, LayoutGrid, ClipboardList, FileCheck2, Sparkles, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users, Bike, MessageCircle, CreditCard, Briefcase, CalendarDays } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import type { StatusLocal } from "../api";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { api, ErroApi, type StatusLocal } from "../api";
 import { useCaminho, useSessao } from "../app";
 import { montarMenu } from "../menu";
 import { cn } from "../ui/base";
@@ -43,7 +44,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
     <div className="flex min-h-full flex-col md:flex-row">
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 md:hidden">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white">C</div>
+          <img src="./icone-256.png" alt="Caixaí" className="size-8 shrink-0 rounded-lg" />
           <span className="truncate text-sm font-semibold">{eu.empresa.nome || "Caixaí"}</span>
         </div>
         <button aria-label="Abrir menu" onClick={() => setMenuAberto(true)} className="rounded-lg p-2 text-zinc-700 hover:bg-zinc-100">
@@ -53,7 +54,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
       {menuAberto && <div className="fixed inset-0 z-40 bg-zinc-900/30 md:hidden" onClick={() => setMenuAberto(false)} aria-hidden />}
       <aside className={cn("fixed inset-y-0 left-0 z-50 flex h-screen w-[264px] shrink-0 flex-col border-r border-zinc-200 bg-white px-4 py-5 transition-transform duration-200 md:sticky md:top-0 md:z-auto md:w-[248px] md:translate-x-0", menuAberto ? "translate-x-0" : "-translate-x-full")}>
         <div className="mb-8 flex items-center gap-3 px-2">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white">C</div>
+          <img src="./icone-256.png" alt="Caixaí" className="size-8 rounded-lg" />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">{eu.empresa.nome || "Caixaí"}</div>
             <div className="truncate text-xs text-zinc-500">{eu.usuario.nome}</div>
@@ -101,6 +102,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
       <main className="min-w-0 flex-1 px-4 py-6 md:px-12 md:py-10">
         <div className="entrar mx-auto max-w-[1040px]">
           <AvisoAssinatura />
+          {status && <AvisoAtualizacao />}
           {children}
         </div>
       </main>
@@ -117,6 +119,38 @@ function AvisoAssinatura() {
   return (
     <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-[15px] text-amber-900">
       Período de teste: {a.dias_restantes === 1 ? "falta 1 dia" : `faltam ${a.dias_restantes} dias`}. Nota fiscal e inteligência artificial liberam depois da primeira cobrança no cartão, em {dia}.
+    </div>
+  );
+}
+
+/**
+ * Caixa instalado (spec 67 §27.2): a atualização é MANUAL. Há versão nova: aparece o aviso com o botão
+ * "Atualizar sistema", que baixa o instalador, confere e abre. Com o caixa aberto, pede para fechar antes.
+ */
+function AvisoAtualizacao() {
+  const n = useQuery({ queryKey: ["local-atualizacao"], queryFn: () => api<{ atual: string; nova: string | null; disponivel: boolean }>("GET", "/local/atualizacao"), refetchInterval: 6 * 3_600_000, retry: false });
+  const atualizar = useMutation({ mutationFn: () => api<{ versao: string }>("POST", "/local/atualizar") });
+  if (!n.data?.disponivel) return null;
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-[15px] text-sky-950">
+      <Download className="size-5 shrink-0" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">Nova versão {n.data.nova} disponível</p>
+        <p className="text-sm">
+          {atualizar.isSuccess
+            ? "O instalador abriu. Siga os passos: o Caixaí fecha e volta atualizado, com todos os dados."
+            : atualizar.error
+              ? atualizar.error instanceof ErroApi
+                ? atualizar.error.message
+                : "Não deu certo agora. Tente de novo."
+              : `Você está na ${n.data.atual}. Atualize quando o caixa estiver fechado (nada é atualizado sozinho).`}
+        </p>
+      </div>
+      {!atualizar.isSuccess && (
+        <button type="button" onClick={() => atualizar.mutate()} disabled={atualizar.isPending} className="inline-flex h-11 items-center gap-2 rounded-xl bg-sky-700 px-5 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-60">
+          {atualizar.isPending ? "Baixando…" : "Atualizar sistema"}
+        </button>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { decodificar } from "@caixai/impressao";
 import { uuidv7 } from "@caixai/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { configEmMemoria, criarServidorLocal, type GuardaConfig } from "../src/index.js";
+import { versaoMaior } from "../src/servidor.js";
 
 let agora = 1_764_000_000_000;
 const relogioTeste = () => agora;
@@ -95,7 +96,7 @@ describe("servidor local do instalado", () => {
     const naWeb = await naNuvem("GET", "/v1/terminais", undefined, dono.token);
     expect(naWeb.json.map((t: { nome: string; sistema: string }) => t.nome)).toEqual(["Caixa 1"]);
     const perfis = await localArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("perfil").select("id").execute());
-    expect(perfis).toHaveLength(8);
+    expect(perfis).toHaveLength(10);
     expect((await noLocal("POST", "/local/ativar", { nuvem_url: "http://nuvem.test", email: "joana@pao.com", senha: "senha-forte-1" })).status).toBe(409);
   });
 
@@ -253,6 +254,19 @@ describe("servidor local do instalado", () => {
 
   it("o instalado não cadastra empresa nova", async () => {
     expect((await noLocal("POST", "/v1/empresas", { empresa: "X", nome: "X", email: "x@x.com", senha: "senha-forte-1" })).status).toBe(403);
+  });
+
+  it("atualização manual: pergunta à nuvem, caixa aberto bloqueia antes de tudo (spec 67 §27.2)", async () => {
+    const st = (await noLocal("GET", "/local/status")).json;
+    expect(st.versao_app).toBe("dev");
+    const n = (await noLocal("GET", "/local/atualizacao")).json;
+    expect(n).toMatchObject({ atual: "dev", disponivel: false });
+    expect((await noLocal("POST", "/local/atualizar")).json.erro).toBe("caixa_aberto");
+    expect(versaoMaior("0.1.60", "0.1.59")).toBe(true);
+    expect(versaoMaior("0.2.0", "0.1.99")).toBe(true);
+    expect(versaoMaior("0.1.59", "0.1.60")).toBe(false);
+    expect(versaoMaior("0.1.60", "0.1.60")).toBe(false);
+    expect(versaoMaior("0.1.60", "0.1.60-teste.1")).toBe(true);
   });
 
   it("licença: computador conhecido segue; sem rede vale a última resposta", async () => {

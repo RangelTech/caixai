@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
 import { sql } from "kysely";
 import { ErroApi, conferirSenha, criarApp, hashSenha, type AppCaixai, type PerifericosLocais, type ProvedorLogin } from "@caixai/api";
 import { uuidv7 } from "@caixai/core";
@@ -5,7 +7,9 @@ import type { Armazem } from "@caixai/db";
 import { enviarRede, enviarSerial, enviarWindows, lerBalancaRede, lerBalancaSerial, listarImpressorasWindows, listarPortasSerie, type ProtocoloBalanca } from "@caixai/impressao";
 import { Hono } from "hono";
 import { createPrivateKey, generateKeyPairSync, sign as assinar } from "node:crypto";
-import { hostname, platform } from "node:os";
+import { hostname, platform, tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { bloqueioEmMemoria, kitEmMemoria, type Bloqueio, type GuardaBloqueio, type GuardaConfig, type GuardaKit } from "./config.js";
 import { Sincronizador } from "./sincronizador.js";
@@ -199,6 +203,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
       bloqueio: guardaBloqueio.ler(),
       ...sincronizador.estado,
       ativado: !!cfg,
+      versao_app: o.versaoApp ?? "dev",
       empresa: cfg?.empresa ?? null,
       terminal_id: cfg?.terminal_id ?? null,
       tenant_id: cfg?.tenant_id ?? null,
@@ -492,6 +497,52 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   }
   local.post("/licenca", async (c) => c.json({ resultado: await verificarLicenca(), bloqueio: guardaBloqueio.ler() }));
 
+  // ---------- atualização MANUAL (spec 67 §27.2): mostra que há versão nova; o operador clica em "Atualizar sistema" ----------
+  const plataforma = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "mac" : "linux";
+  async function novidade() {
+    const cfg = o.config.ler();
+    if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
+    const r = await nuvem("/v1/downloads", { token: cfg.token_terminal, tempoMs: 10_000 });
+    if (r.status !== 200) throw new ErroApi(503, "sem_nuvem", "Não consegui ver se há versão nova agora.");
+    const j = r.json as { versao: string | null; windows: string | null; mac: string | null; linux: string | null; sha256?: Record<string, string | null> };
+    const atual = o.versaoApp ?? "dev";
+    const nova = j.versao ?? null;
+    return { atual, nova, disponivel: !!nova && atual !== "dev" && versaoMaior(nova, atual), url: j[plataforma] ?? null, sha256: j.sha256?.[plataforma] ?? null };
+  }
+  local.get("/atualizacao", async (c) => {
+    try {
+      return c.json(await novidade());
+    } catch (e) {
+      if (e instanceof SemRede) return c.json({ atual: o.versaoApp ?? "dev", nova: null, disponivel: false, sem_rede: true });
+      throw e;
+    }
+  });
+  local.post("/atualizar", async (c) => {
+    const cfg = o.config.ler();
+    if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
+    // no meio do expediente, não: atualizar só com o caixa deste computador fechado
+    const aberta = await a.emTenant(cfg.tenant_id, (tx) => tx.selectFrom("caixa_sessao").select("id").where("tenant_id", "=", cfg.tenant_id).where("terminal_id", "=", cfg.terminal_id).where("status", "=", "aberta").where("apagado_em", "is", null).executeTakeFirst());
+    if (aberta) throw new ErroApi(409, "caixa_aberto", "Feche o caixa antes de atualizar o sistema.");
+    const n = await novidade();
+    if (!n.disponivel || !n.url) throw new ErroApi(409, "sem_novidade", "Este computador já está na versão mais nova.");
+    let bytes: Buffer;
+    try {
+      const r = await f(n.url, { signal: AbortSignal.timeout(10 * 60_000) });
+      if (!r.ok) throw new Error(String(r.status));
+      bytes = Buffer.from(await r.arrayBuffer());
+    } catch {
+      throw new ErroApi(503, "download", "Não consegui baixar a versão nova. Confira a internet e tente de novo.");
+    }
+    // o instalador só abre se for exatamente o publicado (nada adulterado no caminho)
+    if (n.sha256 && createHash("sha256").update(bytes).digest("hex") !== n.sha256) throw new ErroApi(422, "conferencia", "O arquivo baixado não confere com o publicado. Tente de novo.");
+    const nome = decodeURIComponent(n.url.split("/").pop() ?? "caixai-setup").replace(/[^\w.\- ]/g, "_");
+    const destino = join(tmpdir(), `caixai-${n.nova}-${nome}`);
+    writeFileSync(destino, bytes);
+    const abrir = plataforma === "windows" ? spawn("cmd", ["/c", "start", "", destino], { detached: true, stdio: "ignore" }) : spawn(plataforma === "mac" ? "open" : "xdg-open", [destino], { detached: true, stdio: "ignore" });
+    abrir.unref();
+    return c.json({ versao: n.nova, arquivo: destino });
+  });
+
   // travado: as telas mostram o motivo e o checkout; nada além de /local/* e do login funciona
   raiz.use("/v1/*", async (c, next) => {
     const b = guardaBloqueio.ler();
@@ -509,4 +560,12 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   raiz.route("/local", local);
   raiz.route("/", api);
   return { app: raiz, api, sincronizador, verificarLicenca, transmitirContingencias: async () => { const cfg = o.config.ler(); return cfg ? transmitirContingencias(cfg) : 0; } };
+}
+
+/** "0.1.60" > "0.1.59" (números por partes; sufixo de pré-lançamento conta como anterior). */
+export function versaoMaior(a: string, b: string): boolean {
+  const p = (v: string) => v.replace(/^v/, "").split("-")[0]!.split(".").map((x) => Number(x) || 0);
+  const [x, y] = [p(a), p(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return a.includes("-") ? false : b.includes("-");
 }

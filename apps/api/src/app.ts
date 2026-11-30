@@ -83,7 +83,7 @@ export interface OpcoesApp {
   /** WhatsApp/Instagram pelo gateway de canais da casa (sem isto: só o teste do atendimento). */
   canais?: OpcoesCanais;
   /** Links dos instaladores do app desktop (publicados pelo CI). */
-  downloads?: { versao?: string | undefined; windows?: string | undefined; mac?: string | undefined; linux?: string | undefined };
+  downloads?: { versao?: string | undefined; windows?: string | undefined; mac?: string | undefined; linux?: string | undefined; sha256?: { windows?: string | null | undefined; mac?: string | null | undefined; linux?: string | null | undefined } | undefined };
   /** IA por empresa no 9Router multi-tenant (spec 67 §22.5); tem preferência sobre `ia`. A chave cifra a chave de consumo. */
   roteador?: OpcoesRoteador & { chaveCofre: Uint8Array };
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
@@ -224,7 +224,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   /** Central de aparelhos e downloads: links dos instaladores publicados (CAIXAI_DOWNLOAD_WINDOWS/MAC/LINUX e a versão). */
   rota("GET", "/v1/downloads", { autenticado: true }, async (c) => {
     const d = o.downloads ?? {};
-    return c.json({ versao: d.versao ?? null, windows: d.windows ?? null, mac: d.mac ?? null, linux: d.linux ?? null });
+    // sha256: o botão "Atualizar sistema" do caixa instalado confere o instalador baixado antes de abrir (spec 67 §27.2)
+    const h = d.sha256 ?? {};
+    return c.json({ versao: d.versao ?? null, windows: d.windows ?? null, mac: d.mac ?? null, linux: d.linux ?? null, sha256: { windows: h.windows ?? null, mac: h.mac ?? null, linux: h.linux ?? null } });
   });
 
   // ---------------- empresa e sessão ----------------
