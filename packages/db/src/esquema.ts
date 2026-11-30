@@ -671,6 +671,18 @@ export const ESQUEMA = {
     unicos: [["token"]],
     indices: [["tenant_id", "profissional_id", "inicio"], ["tenant_id", "loja_id", "inicio"]],
   },
+  pix_config: {
+    // como a loja recebe Pix (spec 72 §4-§5): a chave (Pix pela chave, confirmado à mão) e o modo de cada canal.
+    // Sincroniza com o caixa instalado: o Pix pela chave sai até sem internet.
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, chave: c.textoNulo, chave_tipo: c.textoNulo, nome_recebedor: c.textoNulo, cidade: c.textoNulo,
+      /** { canal: { principal, reserva } } */
+      canais_json: { tipo: "json", nulo: true },
+    },
+    unicos: [["tenant_id", "loja_id"]],
+  },
   uso_mensal: {
     // quanto a empresa usou no mês de cada recurso medido do plano (Pix pelo banco, boletos, perguntas à IA) — spec 72 §2
     porTenant: true,
@@ -929,6 +941,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, tipo: c.texto, modo: c.texto, valor: c.inteiro, descricao: c.texto, origem_tipo: c.textoNulo, origem_id: c.uuidNulo,
       cliente_id: c.uuidNulo, status: c.texto, provedor_id: c.textoNulo, qr_code: c.textoNulo, qr_base64: c.textoNulo, link: c.textoNulo, token: c.texto,
+      /** Canal da cobrança (spec 72 §5) e quem confirmou o Pix pela chave. */
+      canal: c.textoNulo, confirmado_por: c.uuidNulo,
       pago_em: c.momentoNulo, usuario_id: c.uuid, momento: c.momento,
       /** Conta que gerou a cobrança (o aviso confere nela, mesmo se a loja trocar de conta depois). */
       conta_pagamento_id: c.uuidNulo,

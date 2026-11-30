@@ -167,7 +167,7 @@ export function Totem({ loja }: { loja: string }) {
           <div className="mx-auto max-w-md rounded-3xl bg-white p-8 shadow-sm">
             {meio === "pix" ? (
               <CobrancaNaTela
-                pedido={{ tipo: "pix", valor: totalSacola(sacola), descricao: `Totem · ${nome.trim()}`.slice(0, 200), origem_tipo: "comanda" }}
+                pedido={{ tipo: "pix", valor: totalSacola(sacola), descricao: `Totem · ${nome.trim()}`.slice(0, 200), origem_tipo: "comanda", canal: "totem" }}
                 aoVoltar={() => setEtapa("pagar")}
                 aoPago={(c: Cobranca) => enviar.mutate({ cobranca_id: c.id, forma: meio })}
               />

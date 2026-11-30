@@ -13,6 +13,7 @@ export * from "./loja.js";
 export * from "./veiculo.js";
 export * from "./provedoresIa.js";
 export * from "./planos.js";
+export * from "./pix.js";
 
 /** Versão dos termos de uso e da política de privacidade do Caixaí (mudou: o dono aceita de novo). */
 export const TERMOS_VERSAO = "2026-11-30";

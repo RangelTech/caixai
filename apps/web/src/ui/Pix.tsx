@@ -8,7 +8,7 @@ import { reais } from "./numeros";
 
 export interface Cobranca {
   id: string;
-  modo: "mercadopago" | "simulado";
+  modo: "mercadopago" | "simulado" | "chave";
   tipo: "pix" | "link" | "point";
   valor: number;
   status: "pendente" | "pago" | "cancelado" | "expirado";
@@ -26,6 +26,8 @@ export interface PedidoCobranca {
   cliente_id?: string;
   /** Point escolhida pelo aparelho (senão o servidor usa a do caixa instalado ou a da loja). */
   point_id?: string;
+  /** Canal (spec 72 §5): o totem manda "totem" e lá nunca sai Pix pela chave. */
+  canal?: "caixa" | "mesa" | "pedido" | "delivery_entrega" | "receber" | "totem";
 }
 
 function QrDoTexto({ texto, base64 }: { texto: string | null; base64: string | null }) {
@@ -92,6 +94,14 @@ export function CobrancaNaTela({ pedido, aoPago, aoVoltar }: { pedido: PedidoCob
     if (cob && status === "pendente") await api("POST", `/v1/cobrancas/${cob.id}/cancelar`).catch(() => undefined);
     aoVoltar();
   }
+  async function recebiChave() {
+    if (!cob) return;
+    if (!window.confirm(`Confira no app do banco: caiu o Pix de ${reais(cob.valor)}?
+
+Só confirme se o dinheiro já está na conta.`)) return;
+    await api("POST", `/v1/cobrancas/${cob.id}/confirmar-chave`).catch((e: unknown) => setErro(e instanceof ErroApi ? e.message : "Falhou."));
+    await situacao.refetch();
+  }
   async function simularPago() {
     if (!cob) return;
     await api("POST", `/v1/cobrancas/${cob.id}/simular-pago`).catch((e: unknown) => setErro(e instanceof ErroApi ? e.message : "Falhou."));
@@ -127,6 +137,7 @@ export function CobrancaNaTela({ pedido, aoPago, aoVoltar }: { pedido: PedidoCob
       <div className="flex items-center gap-2">
         <span className="text-3xl font-semibold tabular-nums">{reais(cob.valor)}</span>
         {cob.modo === "simulado" && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">Modo teste</span>}
+        {cob.modo === "chave" && <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-800">Pix pela chave</span>}
       </div>
       <div className={cn("relative rounded-2xl border border-zinc-200 bg-white p-4 transition-opacity", pago && "opacity-30")}>
         {cob.tipo === "pix" ? <QrDoTexto texto={cob.qr_code} base64={cob.qr_base64} /> : cob.tipo === "point" ? <CreditCard className="m-16 h-20 w-20 text-zinc-400" aria-hidden /> : <Link2 className="m-16 h-20 w-20 text-zinc-300" aria-hidden />}
@@ -143,6 +154,8 @@ export function CobrancaNaTela({ pedido, aoPago, aoVoltar }: { pedido: PedidoCob
             ? cob.modo === "simulado"
               ? "Modo teste: aqui o valor iria para a maquininha. Confirme abaixo para simular."
               : "O valor já está na maquininha. Peça para o cliente passar ou aproximar o cartão. A tela avisa sozinha."
+            : cob.tipo === "pix" && cob.modo === "chave"
+            ? "Peça para o cliente ler o QR. Este Pix vai para a chave da loja: confira no app do banco e toque em \"Recebi o Pix\"."
             : cob.tipo === "pix"
             ? "Peça para o cliente ler o QR no app do banco. A tela avisa sozinha quando cair."
             : cob.link
@@ -176,6 +189,11 @@ export function CobrancaNaTela({ pedido, aoPago, aoVoltar }: { pedido: PedidoCob
           {cob.modo === "simulado" && (
             <Botao tamanho="lg" onClick={() => void simularPago()}>
               Confirmar pagamento (teste)
+            </Botao>
+          )}
+          {cob.modo === "chave" && pedido.canal !== "totem" && (
+            <Botao tamanho="lg" onClick={() => void recebiChave()}>
+              <Check className="h-5 w-5" aria-hidden /> Recebi o Pix
             </Botao>
           )}
           <Botao variante="fantasma" onClick={() => void cancelar()}>

@@ -2,7 +2,7 @@
  * Pagamentos online (spec 67 §21.5): Pix na tela e link de pagamento pela conta Mercado Pago do próprio cliente.
  * Sem conta ligada, o modo é SIMULADO (para treinar e testar): o QR é marcado como teste e o pagamento é confirmado à mão.
  */
-import { exigirTela, podeAcessar, uuidv7 } from "@caixai/core";
+import { brCodePix, CANAIS_PIX, canalDaOrigem, escolherModoPix, exigirTela, modosPermitidos, normalizarChavePix, podeAcessar, temOperador, uuidv7, type CanalPix, type EscolhaCanal, type ModoPix } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -73,6 +73,13 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     return padrao;
   };
   const tokenDa = async (tx: Tx, tenantId: string, loja: string) => (await contaDa(tx, tenantId, loja))?.token ?? null;
+  /** Configuração de Pix da loja (chave e modo por canal), ou null. */
+  const pixConfigDa = async (tx: Tx, tenantId: string, loja: string) => {
+    const r = await tx.selectFrom("pix_config").select(["chave", "chave_tipo", "nome_recebedor", "cidade", "canais_json"]).where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
+    if (!r) return null;
+    const canais = (r.canais_json ? (typeof r.canais_json === "string" ? JSON.parse(r.canais_json) : r.canais_json) : {}) as Partial<Record<CanalPix, EscolhaCanal>>;
+    return { chave: r.chave, chave_tipo: r.chave_tipo, nome: r.nome_recebedor, cidade: r.cidade, canais };
+  };
   /** Token da conta da loja e se ela foi conectada pelo Caixaí (aí entra a comissão). Renova o OAuth perto de vencer. */
   const contaDa = async (tx: Tx, tenantId: string, loja: string): Promise<{ token: string; conectada: boolean; contaPagamentoId: string | null; publicKey: string | null } | null> => {
     const cf = await tx
@@ -394,15 +401,26 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     tenantId: string,
     loja: string,
     usuarioId: string,
-    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean; point_id?: string | undefined; terminal_sessao?: string | null; expiraEm?: number },
+    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean; point_id?: string | undefined; terminal_sessao?: string | null; expiraEm?: number; canal?: CanalPix | undefined },
   ) {
     const id = uuidv7();
     const tokenCob = randomBytes(18).toString("base64url");
     const conta = await a.emTenant(tenantId, (tx) => contaDa(tx, tenantId, loja));
     const token = conta?.token ?? null;
     const taxa = taxaDe(conta, e.valor);
+    const canal: CanalPix = e.canal ?? canalDaOrigem(e.origem_tipo);
+    // Pix: o modo vem da configuração do canal; a chave NUNCA em canal sem operador (spec 72 §5)
+    let modoPix: ModoPix | null = null;
+    let pixCfg: Awaited<ReturnType<typeof pixConfigDa>> = null;
+    if (e.tipo === "pix") {
+      pixCfg = await a.emTenant(tenantId, (tx) => pixConfigDa(tx, tenantId, loja));
+      modoPix = escolherModoPix(canal, pixCfg?.canais?.[canal], { banco: false, mercadopago: !!token, chave: !!pixCfg?.chave });
+    }
     let r;
-    if (e.tipo === "point") {
+    if (modoPix === "chave" && pixCfg?.chave) {
+      // Pix pela chave do lojista: QR gerado aqui, sem banco; o operador confirma à mão
+      r = { id: `chave-${id}`, qr_code: brCodePix({ chave: pixCfg.chave, nome: pixCfg.nome ?? "", cidade: pixCfg.cidade ?? "", valor: e.valor, txid: `CX${id.replace(/-/g, "").slice(-20)}` }), qr_base64: null, link: null };
+    } else if (e.tipo === "point") {
       if (!token) r = { id: `sim-${id}`, qr_code: null, qr_base64: null, link: null };
       else {
         const terminal = await a.emTenant(tenantId, (tx) => pointPara(tx, tenantId, loja, e.point_id ?? null, e.terminal_sessao ?? null));
@@ -439,7 +457,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
             })
       ).catch(erroMp);
     }
-    const modo = token ? "mercadopago" : "simulado";
+    const modo = modoPix === "chave" ? "chave" : token ? "mercadopago" : "simulado";
     await a.emTenant(tenantId, (tx) =>
       tx
         .insertInto("cobranca")
@@ -463,7 +481,9 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
           pago_em: null,
           usuario_id: usuarioId,
           momento: a.agora(),
-          conta_pagamento_id: conta?.contaPagamentoId ?? null,
+          conta_pagamento_id: modo === "chave" ? null : (conta?.contaPagamentoId ?? null),
+          canal,
+          confirmado_por: null,
           ...a.controle(),
         })
         .execute(),
@@ -585,7 +605,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     // pedido "pagar agora": o Pix vence junto com o pedido (30 min depois de feito)
     const expiraEm = x.pedido.etapa === "pagamento" ? x.pedido.pedido_em + 30 * 60_000 : undefined;
     if (expiraEm && expiraEm <= a.agora()) throw new ErroApi(409, "prazo_pagamento", "O prazo para pagar este pedido acabou. Faça o pedido de novo.");
-    const { id, modo, r } = await criarCobranca(x.tenantId, x.pedido.loja_id, x.dono, { tipo: "pix", valor, descricao: `Pedido ${x.pedido.numero}`, origem_tipo: "pedido", origem_id: x.pedido.id, ...(x.pedido.cliente_id ? { cliente_id: x.pedido.cliente_id } : {}), semAviso: true, ...(expiraEm ? { expiraEm } : {}) });
+    const { id, modo, r } = await criarCobranca(x.tenantId, x.pedido.loja_id, x.dono, { tipo: "pix", valor, descricao: `Pedido ${x.pedido.numero}`, origem_tipo: "pedido", origem_id: x.pedido.id, ...(x.pedido.cliente_id ? { cliente_id: x.pedido.cliente_id } : {}), semAviso: true, canal: "delivery_online", ...(expiraEm ? { expiraEm } : {}) });
     return c.json({ id, qr_code: r.qr_code, qr_base64: r.qr_base64, modo }, 201);
   });
 
@@ -611,6 +631,8 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         origem_id: z.uuid().optional(),
         cliente_id: z.uuid().optional(),
         point_id: z.string().trim().regex(/^[A-Za-z0-9_-]{4,80}$/).optional(),
+        /** Canal de onde a cobrança sai (o totem manda "totem": lá nunca sai Pix pela chave). */
+        canal: z.enum(CANAIS_PIX.map((x) => x.id) as [CanalPix, ...CanalPix[]]).optional(),
       }),
     );
     const loja = lojaPara(s, e.loja);
@@ -723,6 +745,85 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         const token = await tokenDa(tx, s.tenantId, cb.loja_id);
         if (token) await cancelarOrdem({ token, id: cb.provedor_id, ...(f ? { fetch: f } : {}) }).catch(() => undefined);
       }
+    });
+    return c.body(null, 204);
+  });
+
+  /**
+   * Pix pela chave: o operador conferiu no app do banco e confirma. Só em canal com operador (o totem e os canais do
+   * cliente nunca chegam aqui com chave, e mesmo assim a trava se repete aqui) e só para quem pode cobrar.
+   */
+  rota("POST", "/v1/cobrancas/:id/confirmar-chave", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const cb = await tx.selectFrom("cobranca").select(["modo", "status", "canal", "loja_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      if (!cb) throw naoEncontrado("Cobrança");
+      if (cb.modo !== "chave") throw new ErroApi(409, "nao_chave", "Esta cobrança não é Pix pela chave: quem confirma é o banco.");
+      if (!temOperador((cb.canal ?? "caixa") as CanalPix)) throw new ErroApi(403, "autoatendimento", "Pix pela chave não pode ser confirmado no autoatendimento.");
+      if (!(["pdv", "contas_receber", "mesas_comandas", "ordens_servico", "pedidos", "delivery"] as const).some((t) => podeAcessar(s.acesso, t, cb.loja_id))) throw new ErroApi(403, "sem_tela", "Você não tem acesso a cobranças.");
+      if (cb.status !== "pendente") throw new ErroApi(409, "nao_pendente", "Esta cobrança não está mais pendente.");
+      await tx.updateTable("cobranca").set({ confirmado_por: s.usuarioId }).where("id", "=", id).execute();
+      await marcarPago(tx, s.tenantId, id, { forma: "pix" });
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: cb.loja_id, tela: "pagamentos", acao: "pix_chave_recebido", entidade: "cobranca", entidadeId: id, depois: { canal: cb.canal } });
+    });
+    return c.body(null, 204);
+  });
+
+  /** Como a loja recebe Pix: a chave e o modo de cada canal (spec 72 §9.1). */
+  rota("GET", "/v1/pix/config", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaPara(s, c.req.query("loja"));
+    const r = await a.emTenant(s.tenantId, async (tx) => ({ cfg: await pixConfigDa(tx, s.tenantId, loja), mp: !!(await tokenDa(tx, s.tenantId, loja)) }));
+    const disponivel = { banco: false, mercadopago: r.mp, chave: !!r.cfg?.chave };
+    return c.json({
+      chave: r.cfg?.chave ?? null,
+      chave_tipo: r.cfg?.chave_tipo ?? null,
+      nome_recebedor: r.cfg?.nome ?? null,
+      cidade: r.cfg?.cidade ?? null,
+      disponivel,
+      canais: CANAIS_PIX.map((k) => ({ ...k, permitidos: modosPermitidos(k.id), escolha: r.cfg?.canais?.[k.id] ?? null, em_uso: escolherModoPix(k.id, r.cfg?.canais?.[k.id], disponivel) })),
+    });
+  });
+
+  const ModoPixZ = z.enum(["banco", "mercadopago", "chave"]).nullable().optional();
+  rota("PUT", "/v1/pix/config", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(
+      c,
+      z.object({
+        loja: z.uuid().optional(),
+        chave: z.string().trim().max(77).nullable().optional(),
+        nome_recebedor: z.string().trim().max(60).nullable().optional(),
+        cidade: z.string().trim().max(40).nullable().optional(),
+        canais: z.record(z.string(), z.object({ principal: ModoPixZ, reserva: ModoPixZ })).optional(),
+      }),
+    );
+    const loja = lojaPara(s, e.loja);
+    let chave: { tipo: string; chave: string } | null | undefined;
+    if (e.chave !== undefined) {
+      chave = e.chave ? normalizarChavePix(e.chave) : null;
+      if (e.chave && !chave) throw new ErroApi(422, "chave_invalida", "Essa chave Pix não parece válida. Use CNPJ, CPF, e-mail, celular com DDD ou a chave aleatória.");
+    }
+    if (e.canais) {
+      for (const [canal, esc] of Object.entries(e.canais)) {
+        const k = CANAIS_PIX.find((x) => x.id === canal);
+        if (!k) throw new ErroApi(422, "canal_invalido", `Canal desconhecido: ${canal}.`);
+        for (const m of [esc.principal, esc.reserva]) if (m && !modosPermitidos(k.id).includes(m)) throw new ErroApi(422, "modo_proibido", `${k.nome} é autoatendimento: não pode usar Pix pela chave (não há quem confira).`);
+      }
+    }
+    await a.emTenant(s.tenantId, async (tx) => {
+      const atual = await tx.selectFrom("pix_config").select(["id", "canais_json"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
+      const ctl = a.controle();
+      const dados = {
+        ...(chave !== undefined ? { chave: chave?.chave ?? null, chave_tipo: chave?.tipo ?? null } : {}),
+        ...(e.nome_recebedor !== undefined ? { nome_recebedor: e.nome_recebedor || null } : {}),
+        ...(e.cidade !== undefined ? { cidade: e.cidade || null } : {}),
+        ...(e.canais ? { canais_json: JSON.stringify({ ...(atual?.canais_json ? (typeof atual.canais_json === "string" ? JSON.parse(atual.canais_json) : atual.canais_json) : {}), ...e.canais }) } : {}),
+      };
+      if (atual) await tx.updateTable("pix_config").set({ ...dados, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", atual.id).execute();
+      else await tx.insertInto("pix_config").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, chave: null, chave_tipo: null, nome_recebedor: null, cidade: null, canais_json: null, ...dados, ...ctl }).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "config_pagamentos", acao: "pix_config", entidade: "pix_config", entidadeId: loja, depois: { chave_tipo: chave?.tipo, canais: e.canais ?? null } });
     });
     return c.body(null, 204);
   });
@@ -853,7 +954,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         tx.selectFrom("cobranca").select(["id", "qr_code", "qr_base64", "modo", "momento"]).where("tenant_id", "=", tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", pedidoId).where("tipo", "=", "pix").where("status", "=", "pendente").executeTakeFirst(),
       );
       if (pend) return { id: pend.id, qr_code: pend.qr_code, qr_base64: pend.qr_base64, modo: pend.modo, criado_em: pend.momento };
-      const { id, modo, r } = await criarCobranca(tenantId, p.loja_id, p.vendedor_id, { tipo: "pix", valor: p.valor, descricao: `Pedido ${p.numero}`, origem_tipo: "pedido", origem_id: p.id, ...(p.cliente_id ? { cliente_id: p.cliente_id } : {}), semAviso: true, ...(expiraEm ? { expiraEm } : {}) });
+      const { id, modo, r } = await criarCobranca(tenantId, p.loja_id, p.vendedor_id, { tipo: "pix", valor: p.valor, descricao: `Pedido ${p.numero}`, origem_tipo: "pedido", origem_id: p.id, ...(p.cliente_id ? { cliente_id: p.cliente_id } : {}), semAviso: true, canal: "loja_online", ...(expiraEm ? { expiraEm } : {}) });
       return { id, qr_code: r.qr_code, qr_base64: r.qr_base64, modo, criado_em: a.agora() };
     },
     /** Cartão do pedido online (token do formulário do Mercado Pago). */
@@ -880,7 +981,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       // sem conta escolhida não gera cobrança de teste (a loja só registra): devolve null
       const ok = await a.emTenant(tenantId, (tx) => tokenDa(tx, tenantId, loja));
       if (!ok) return null;
-      const { modo, r } = await criarCobranca(tenantId, loja, usuarioId, { tipo: "link", valor, descricao, origem_tipo: origem.tipo, origem_id: origem.id, ...(clienteId ? { cliente_id: clienteId } : {}), semAviso });
+      const { modo, r } = await criarCobranca(tenantId, loja, usuarioId, { canal: "links", tipo: "link", valor, descricao, origem_tipo: origem.tipo, origem_id: origem.id, ...(clienteId ? { cliente_id: clienteId } : {}), semAviso });
       return modo === "mercadopago" ? r.link : null;
     },
   };
