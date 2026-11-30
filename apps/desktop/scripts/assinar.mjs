@@ -37,7 +37,9 @@ if (process.argv[1] && basename(process.argv[1]) === "assinar.mjs") {
   const t0 = Date.now();
   try {
     // a CLI envia (inclusive arquivo grande, em partes), espera o escaneamento e a assinatura e troca o arquivo no lugar
-    execFileSync("npx", ["-y", CLI, "sign", copia], { stdio: "inherit", shell: process.platform === "win32", env: process.env, timeout: 30 * 60_000 });
+    // no Windows o npx é um .cmd (precisa do shell): o caminho vai entre aspas
+    const win = process.platform === "win32";
+    execFileSync(win ? "npx.cmd" : "npx", ["-y", CLI, "sign", win ? `"${copia}"` : copia], { stdio: "inherit", shell: win, env: process.env, timeout: 30 * 60_000 });
     copyFileSync(copia, arquivo);
     console.log(`assinatura: ${basename(arquivo)} assinado como ${basename(copia)} (${Math.round(statSync(arquivo).size / 1e6)} MB, ${Math.round((Date.now() - t0) / 1000)} s)`);
   } catch (e) {

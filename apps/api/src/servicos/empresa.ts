@@ -12,6 +12,10 @@ export const EntradaCadastro = z.object({
   senha: z.string(),
   /** CPF ou CNPJ do dono da conta (obrigatório com a cobrança ligada; um documento = uma empresa). */
   documento: z.string().trim().max(20).optional(),
+  /** Aceite dos termos de uso e da política de privacidade (obrigatório com a cobrança ligada). */
+  aceite_termos: z.boolean().optional(),
+  /** Link do e-mail enviado depois do pagamento (fixa o e-mail de quem pagou). */
+  convite: z.string().max(400).optional(),
 });
 
 export async function auditar(

@@ -21,6 +21,7 @@ function cpf(base: string) {
 let seq = 100000000;
 const novoCpf = () => cpf(String(seq++));
 
+const emails: { para: string; botao?: { url: string } | null; assunto: string }[] = [];
 describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
   let a: Armazem;
   let app: AppCaixai;
@@ -48,7 +49,7 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
         },
       }),
     });
-  const cadastrar = (empresa: string, email: string, documento: string = novoCpf()) => app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa, nome: "Dono", email, senha: "senha-forte-1", documento }) });
+  const cadastrar = (empresa: string, email: string, documento: string = novoCpf()) => app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa, nome: "Dono", email, senha: "senha-forte-1", documento, aceite_termos: true }) });
   const entrar = async (email: string) => {
     const r = await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, senha: "senha-forte-1" }) });
     return { status: r.status, json: (await r.json()) as any };
@@ -61,6 +62,8 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
       permiteCadastro: true,
       caktoSegredo: "seg",
       cobranca: true,
+      correio: { enviar: async (m) => void emails.push(m) },
+      canais: { gateway: null, chave: Buffer.alloc(32, 7), urlPublica: "https://caixai.test" },
       ia,
       fiscal: { chave: Buffer.alloc(32, 1) },
       // Receita falsa: 11222333000181 ativa, 11444777000161 baixada, o resto não existe
@@ -189,5 +192,30 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
     await cadastrar("Segunda", "p2@x.com");
     await aviso("subscription_created", "p2@x.com", { pagas: 0, valor: 0, doc });
     expect((await entrar("p2@x.com")).status).toBe(403);
+  });
+
+  it("primeiro paga, depois cadastra: e-mail com o link pessoal; termos obrigatórios; o link fixa o e-mail (spec 67 §27.6)", async () => {
+    emails.length = 0;
+    await aviso("subscription_created", "novo@loja.com", { pagas: 0, valor: 0, proxima: agora + 7 * DIA, doc: novoCpf() });
+    await new Promise((r) => setTimeout(r, 30));
+    const m = emails.find((x) => x.para === "novo@loja.com");
+    expect(m?.assunto).toMatch(/crie o seu acesso/);
+    const c = new URL(m!.botao!.url.replace("/#/", "/")).searchParams.get("c")!;
+    const cv = await (await app.request(`/v1/convite?c=${encodeURIComponent(c)}`)).json();
+    expect(cv).toMatchObject({ email: "novo@loja.com", ja_tem_conta: false });
+    expect((await app.request("/v1/convite?c=lixo.xx")).status).toBe(404);
+    const corpo = { empresa: "Loja Nova", nome: "Dono", email: "novo@loja.com", senha: "senha-forte-1", documento: novoCpf(), convite: c };
+    const post = (b: unknown) => app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+    expect((await (await post(corpo)).json()).erro).toBe("aceite_termos");
+    expect((await (await post({ ...corpo, aceite_termos: true, email: "outro@loja.com" })).json()).erro).toBe("convite_outro_email");
+    const ok = await post({ ...corpo, aceite_termos: true });
+    expect(ok.status).toBe(201);
+    const t = (await ok.json()).tenantId;
+    const aceites = await a.emTenant(t, (tx) => tx.selectFrom("termos_aceite").select(["documento", "versao"]).where("tenant_id", "=", t).execute());
+    expect(aceites.map((x) => x.documento).sort()).toEqual(["politica_de_privacidade", "termos_de_uso"]);
+    // quem já tem conta não recebe outro convite
+    emails.length = 0;
+    await aviso("subscription_renewed", "novo@loja.com", { pagas: 1, proxima: agora + 30 * DIA });
+    expect(emails.filter((x) => x.para === "novo@loja.com" && /crie o seu acesso/.test(x.assunto))).toHaveLength(0);
   });
 });

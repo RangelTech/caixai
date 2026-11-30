@@ -1,3 +1,4 @@
+import { enviarEmSegundoPlano } from "../servicos/email.js";
 /**
  * Assinatura do Caixaí pela Cakto (spec 67 §23.3). Não há teste grátis sem cartão: o teste de 7 dias é a oferta mensal
  * da Cakto com trial (cartão cadastrado, cobra no 8º dia). A compra ativa o plano na empresa cujo dono tem o mesmo e-mail;
@@ -38,7 +39,7 @@ interface DadosCakto {
 
 
 
-export function registrarAssinaturas({ a, rota }: Contexto, segredo: string | null, controle: ControleAssinatura) {
+export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: string | null, controle: ControleAssinatura, linkConvite: (email: string, nome: string | null) => string | null = () => null) {
   /** Põe o plano em todas as empresas em que o e-mail é dono. */
   async function aplicar(email: string) {
     const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", email).orderBy("atualizado_em", "desc").orderBy("id", "desc").executeTakeFirst());
@@ -94,6 +95,20 @@ export function registrarAssinaturas({ a, rota }: Contexto, segredo: string | nu
         else await tx.insertInto("assinatura").values({ id: uuidv7(), email, nome: d.customer?.name ?? null, telefone: d.customer?.phone ?? null, plano, periodo, status, pedido: d.id ?? null, evento, tenant_id: null, valido_ate: validoAte, documento, criado_em: agora, atualizado_em: agora }).execute();
       });
       await aplicar(email);
+      // primeira compra e ainda sem conta: manda o link pessoal de criar o acesso (primeiro paga, depois cadastra)
+      if (!ja && !DESLIGA.has(evento) && !RECUSA.has(evento)) {
+        const temConta = await a.semTenant((tx) => tx.selectFrom("login_indice").select("id").where("email", "=", email).executeTakeFirst());
+        const link = temConta ? null : linkConvite(email, d.customer?.name ?? null);
+        if (link)
+          enviarEmSegundoPlano(correio, {
+            para: email,
+            loja: "Caixaí",
+            assunto: "Bem-vindo ao Caixaí: crie o seu acesso",
+            titulo: "Pagamento recebido. Agora é só criar o seu acesso.",
+            linhas: [`Olá${d.customer?.name ? `, ${d.customer.name.split(" ")[0]}` : ""}!`, "Obrigado por assinar o Caixaí. Clique no botão para criar a sua senha, aceitar os termos e cadastrar a empresa.", "O link é pessoal e vale por 30 dias."],
+            botao: { texto: "Criar meu acesso", url: link },
+          });
+      }
       aplicados++;
     }
     return c.json({ ok: true, aplicados });

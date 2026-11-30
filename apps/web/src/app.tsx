@@ -46,6 +46,7 @@ import { Vitrine } from "./loja/Vitrine";
 import { apelidoDoHost } from "./loja/dados";
 import { LojaOnline } from "./telas/LojaOnline";
 import { Veiculos } from "./telas/Veiculos";
+import { PoliticaPrivacidade, TermosUso } from "./telas/Termos";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
@@ -125,6 +126,9 @@ function Raiz() {
     const ap = caminho.slice(6).split(/[/?]/)[0] ?? "";
     return <Vitrine apelido={ap} prefixo={`/loja/${ap}`} caminho={caminho} />;
   }
+  // termos de uso e política de privacidade: públicos
+  if (caminho.startsWith("/termos")) return <TermosUso />;
+  if (caminho.startsWith("/privacidade")) return <PoliticaPrivacidade />;
   // cardápio do QR da mesa: público, sem login (o cliente do restaurante)
   if (caminho.startsWith("/m/")) return <CardapioMesa token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   // orçamento da OS: o cliente aprova pelo celular, sem login
@@ -148,7 +152,7 @@ function Raiz() {
     return <TelaAssinatura bloqueio={b} aoTentarDeNovo={() => (setTravado(null), void qc.invalidateQueries({ queryKey: ["eu"] }), void local.refetch())} aoSair={() => void sair()} />;
   }
   if (!tem || eu.isError) {
-    if (caminho === "/criar-empresa" && !instalado) return <CriarEmpresa aoCriar={() => setTem(true)} />;
+    if (caminho.startsWith("/criar-empresa") && !instalado) return <CriarEmpresa aoCriar={() => setTem(true)} />;
     // na nuvem, quem chega sem login no endereço principal vê a página de venda; "Entrar" leva ao login
     if (!instalado && (caminho === "/" || caminho === "")) return <Landing />;
     return <Entrar podeCriarEmpresa={!instalado} aoEntrar={() => (setTem(true), caminho.startsWith("/entrar") && ir("/"))} />;

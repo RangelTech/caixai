@@ -667,6 +667,13 @@ export const ESQUEMA = {
     unicos: [["token"]],
     indices: [["tenant_id", "profissional_id", "inicio"], ["tenant_id", "loja_id", "inicio"]],
   },
+  termos_aceite: {
+    // quem aceitou os termos de uso e a política de privacidade do Caixaí, qual versão, quando e de onde (spec 67 §27.6)
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, usuario_id: c.uuid, email: c.texto, documento: c.texto, versao: c.texto, ip: c.textoNulo, momento: c.momento },
+    indices: [["tenant_id", "usuario_id"]],
+  },
   loja_online: {
     // site de venda de cada loja (spec 67 §29): <apelido>.loja.rangeltech.net, tema do modelo fechado, frete e textos legais
     porTenant: true,

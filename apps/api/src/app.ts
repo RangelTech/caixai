@@ -1,5 +1,5 @@
-import { createPublicKey, randomBytes, verify as verificarAssinatura } from "node:crypto";
-import { PERFIS_PADRAO, TELAS, TODAS_TELAS, exigirTela, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
+import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verificarAssinatura } from "node:crypto";
+import { PERFIS_PADRAO, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -229,10 +229,40 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json({ versao: d.versao ?? null, windows: d.windows ?? null, mac: d.mac ?? null, linux: d.linux ?? null, sha256: { windows: h.windows ?? null, mac: h.mac ?? null, linux: h.linux ?? null } });
   });
 
+  // ---------------- convite do e-mail pós-pagamento (spec 67 §27.6: primeiro paga, depois cadastra) ----------------
+  const chaveConvite = o.pagamentos?.chave ?? o.canais?.chave ?? randomBytes(32);
+  const urlPublica = (o.pagamentos?.urlPublica ?? o.canais?.urlPublica ?? "").replace(/\/$/, "");
+  function criarConvite(email: string, nome: string | null): string {
+    const corpoTk = Buffer.from(JSON.stringify({ e: email, n: nome, x: a.agora() + 30 * 86_400_000 })).toString("base64url");
+    return `${corpoTk}.${createHmac("sha256", chaveConvite).update(`convite:${corpoTk}`).digest("base64url")}`;
+  }
+  function lerConvite(tk: string): { email: string; nome: string | null } | null {
+    const [corpoTk, sig] = tk.split(".");
+    if (!corpoTk || !sig) return null;
+    const esperado = createHmac("sha256", chaveConvite).update(`convite:${corpoTk}`).digest();
+    const dado = Buffer.from(sig, "base64url");
+    if (dado.length !== esperado.length || !timingSafeEqual(dado, esperado)) return null;
+    const x = JSON.parse(Buffer.from(corpoTk, "base64url").toString()) as { e: string; n: string | null; x: number };
+    return x.x > a.agora() ? { email: x.e, nome: x.n } : null;
+  }
+  rota("GET", "/v1/convite", { publica: true }, async (c) => {
+    const cv = lerConvite(c.req.query("c") ?? "");
+    if (!cv) throw new ErroApi(404, "convite_invalido", "O link de cadastro venceu ou não é válido.");
+    const jaTem = !!(await a.semTenant((tx) => tx.selectFrom("login_indice").select("id").where("email", "=", cv.email).executeTakeFirst()));
+    return c.json({ email: cv.email, nome: cv.nome, ja_tem_conta: jaTem, termos_versao: TERMOS_VERSAO });
+  });
+  const linkConvite = (email: string, nome: string | null) => (urlPublica ? `${urlPublica}/#/criar-empresa?c=${criarConvite(email, nome)}` : null);
+
   // ---------------- empresa e sessão ----------------
   rota("POST", "/v1/empresas", { publica: true }, async (c) => {
     if (!o.permiteCadastro) throw new ErroApi(403, "cadastro_fechado", "Cadastre a empresa pelo site e entre com a sua conta.");
     const e = await corpo(c, EntradaCadastro);
+    // veio pelo link do e-mail de boas-vindas: o e-mail é o de quem pagou
+    if (e.convite) {
+      const cv = lerConvite(e.convite);
+      if (!cv) throw new ErroApi(422, "convite_invalido", "O link de cadastro venceu ou não é válido. Peça um novo ao suporte.");
+      if (cv.email !== e.email.trim().toLowerCase()) throw new ErroApi(422, "convite_outro_email", "Use o mesmo e-mail da compra para criar a conta.");
+    }
     // CPF/CNPJ: identidade da empresa (um documento, uma empresa; o teste é um só por documento)
     let documentoConferido: string | null = null;
     if (e.documento || cobranca.ligado) {
@@ -241,7 +271,16 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       const ja = await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("documento", "=", documentoConferido).executeTakeFirst());
       if (ja) throw new ErroApi(409, "documento_em_uso", "Já existe uma conta com este CPF/CNPJ. Entre com ela (ou recupere o acesso com o dono).");
     }
+    // termos de uso e privacidade: aceite obrigatório (com a cobrança ligada, o cadastro de verdade)
+    if (cobranca.ligado && e.aceite_termos !== true) throw new ErroApi(422, "aceite_termos", "Para criar a conta, aceite os termos de uso e a política de privacidade.");
     const r = await criarEmpresa(a, { ...e, documentoConferido });
+    if (e.aceite_termos) {
+      const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]!.trim() || null;
+      await a.emTenant(r.tenantId, async (tx) => {
+        for (const documento of ["termos_de_uso", "politica_de_privacidade"])
+          await tx.insertInto("termos_aceite").values({ id: uuidv7(), tenant_id: r.tenantId, usuario_id: r.usuarioId, email: e.email.trim().toLowerCase(), documento, versao: TERMOS_VERSAO, ip, momento: a.agora() }).execute();
+      });
+    }
     // quem já assinou na Cakto com este e-mail entra com o plano ativo
     await assinaturas.aplicar(e.email.trim().toLowerCase());
     const token = await abrirSessao(r.tenantId, r.usuarioId, null);
@@ -746,7 +785,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   // ---------------- módulos ----------------
   const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false }, ganchos: { pedidoPago: () => undefined } };
-  const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca);
+  const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca, linkConvite);
   registrarCadastros(ctx);
   registrarVeiculos(ctx);
   registrarEstoque(ctx);
