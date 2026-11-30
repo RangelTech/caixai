@@ -57,10 +57,10 @@ export function TelaAssinatura({ bloqueio, aoTentarDeNovo, aoSair }: { bloqueio:
           );
         })}
       </div>
-      {/* letra miúda (regra do Lucas): teste só com cartão, cobrança automática e recorrente */}
+      {/* letra miúda: cobrança automática e recorrente (sem teste grátis, regra do Lucas 30/11) */}
       <p className="mt-4 text-xs leading-relaxed text-zinc-500">
         {bloqueio.primeira
-          ? "7 dias grátis com o cartão cadastrado. No 7º dia a primeira mensalidade é cobrada automaticamente no cartão e depois todo mês, até você cancelar. Cancele antes do 7º dia e não paga nada. Durante o teste, emissão de nota fiscal e inteligência artificial ficam desligadas. Use no pagamento o mesmo e-mail desta conta."
+          ? "A primeira mensalidade é cobrada no cartão na hora da compra e depois todo mês, até você cancelar. Use no pagamento o mesmo e-mail desta conta; o sistema libera assim que a Cakto confirmar."
           : "A assinatura é mensal e cobrada automaticamente no cartão, até você cancelar. Use no pagamento o mesmo e-mail desta conta; o acesso volta assim que a Cakto confirmar."}
       </p>
       <div className="mt-6 flex flex-col gap-2">

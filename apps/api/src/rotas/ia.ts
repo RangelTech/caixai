@@ -7,7 +7,7 @@ import { auditar } from "../servicos/empresa.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { executarFerramenta, FERRAMENTAS_LEITURA } from "../servicos/ferramentas.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
-import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
+import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, ponteMotor, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
 const HISTORICO = 20;
 
@@ -101,6 +101,33 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       return c.body(null, 204);
     });
   });
+
+  // Tela nativa de provedores (igual à do Cérebro Pro): a tela fala com /v1/ia/motor/<rota do 9Router>, a API repassa
+  // ao 9Router compartilhado no tenant da empresa. Só o dono; só as rotas de provedores, nós compatíveis e OAuth.
+  for (const metodo of ["GET", "POST", "PUT", "DELETE"] as const) {
+    rota(metodo, "/v1/ia/motor/*", { autenticado: true }, async (c) => {
+      const s = c.get("sessao");
+      soDono(s);
+      const r = exigirRoteador();
+      const url = new URL(c.req.url);
+      const caminho = url.pathname.replace(/^\/v1\/ia\/motor\//, "").replace(/\/$/, "");
+      let bruto: unknown;
+      if (metodo !== "GET") {
+        try {
+          bruto = await c.req.json();
+        } catch {
+          bruto = undefined;
+        }
+      }
+      return comRoteador(async () => {
+        await modeloDa(s.tenantId);
+        const res = await ponteMotor(r, s.tenantId, metodo, caminho, url.search, bruto);
+        if (metodo !== "GET" && res.status < 300 && !/\/(test|validate|authorize|device-code)$/.test(caminho))
+          await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "ia", acao: `provedor_${metodo.toLowerCase()}`, entidade: "ia_provedor", entidadeId: caminho.slice(0, 120), depois: null }));
+        return c.json(res.json as object, res.status as 200);
+      });
+    });
+  }
 
   /** Uso da IA no mês (para a cota do plano). */
   rota("GET", "/v1/ia/uso", { autenticado: true }, async (c) => {

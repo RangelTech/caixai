@@ -58,7 +58,7 @@ export function CriarEmpresa({ aoCriar }: { aoCriar: () => void }) {
     return (
       <Entrada
         titulo="Primeiro, escolha o seu plano"
-        descricao="Você assina com 7 dias de teste e recebe no e-mail o link para criar a sua conta."
+        descricao="Você assina o plano e recebe no e-mail o link para criar a sua conta."
         rodape={
           <a href="#/entrar" className="font-medium text-zinc-900 underline-offset-4 hover:underline">
             Já tenho conta

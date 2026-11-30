@@ -12,7 +12,7 @@ function roteadorFalso() {
   const st = {
     tenants: new Map<string, string>(),
     nos: [] as { id: string; prefix: string; tenantId: string; baseUrl: string }[],
-    conexoes: [] as { id: string; provider: string; tenantId: string; apiKey: string; name?: string; defaultModel?: string }[],
+    conexoes: [] as { id: string; provider: string; tenantId: string; apiKey: string; name?: string; defaultModel?: string; authType?: string; isActive?: boolean; email?: string }[],
     combos: [] as { id: string; name: string; models: string[]; tenantId: string }[],
     chaves: [] as { key: string; tenantId: string; allowedCombos: string[] }[],
     perguntas: [] as { auth: string; model: string }[],
@@ -54,7 +54,25 @@ function roteadorFalso() {
       st.conexoes.push({ id, provider: corpo.provider, tenantId: t, apiKey: corpo.apiKey, name: corpo.name, defaultModel: corpo.defaultModel });
       return json(201, { connection: { id } });
     }
+    if (u.pathname === "/api/models") return json(200, { models: [{ provider: "cc", model: "claude-sonnet-4-6", routedModel: "cc/claude-sonnet-4-6" }, { provider: "gh", model: "gpt-5", routedModel: "gh/gpt-5" }] });
+    if (u.pathname === "/api/oauth/claude/authorize") return json(200, { authUrl: "https://claude.ai/oauth/authorize?x=1", redirectUri: u.searchParams.get("redirect_uri"), codeVerifier: "ver", state: "st-1" });
+    if (u.pathname === "/api/oauth/claude/exchange") {
+      if (corpo.code !== "codigo-bom" || corpo.codeVerifier !== "ver") return json(400, { success: false, error: "codigo invalido" });
+      st.conexoes.push({ id: `conn-${st.conexoes.length + 1}`, provider: "claude", tenantId: t, apiKey: "tok-oauth-secreto", authType: "oauth", email: "dono@gmail.com" });
+      return json(200, { success: true });
+    }
+    if (u.pathname === "/api/oauth/github/device-code") return json(200, { user_code: "ABCD-1234", device_code: "dev-1", verification_uri: "https://github.com/login/device", interval: 1, expires_in: 60 });
+    if (u.pathname === "/api/oauth/github/poll") {
+      st.conexoes.push({ id: `conn-${st.conexoes.length + 1}`, provider: "github", tenantId: t, apiKey: "gho-secreto", authType: "oauth" });
+      return json(200, { success: true });
+    }
     const mProv = /^\/api\/providers\/([^/]+)$/.exec(u.pathname);
+    if (mProv && metodo === "PUT") {
+      const c = st.conexoes.find((x) => x.id === mProv[1] && x.tenantId === t);
+      if (!c) return json(404, { error: "not found" });
+      c.isActive = corpo.isActive;
+      return json(200, { connection: { id: c.id } });
+    }
     if (mProv && metodo === "DELETE") {
       const i = st.conexoes.findIndex((c) => c.id === mProv[1] && c.tenantId === t);
       if (i < 0) return json(404, { error: "not found" });
@@ -193,6 +211,54 @@ describe("IA da empresa pelo 9Router (Caixaí de ponta a ponta)", () => {
     expect((await req("DELETE", `/v1/ia/provedores/${casa}`)).status).toBe(404);
   });
 
+  it("tela igual à do Cérebro Pro: OAuth (código e dispositivo) e chave pela ponte, no tenant da empresa; a casa fica de reserva e protegida", async () => {
+    const req = async (m: string, c: string, corpo?: unknown, t = tk) => {
+      const res = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: `Bearer ${t}` }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
+      const txt = await res.text();
+      return { status: res.status, json: txt ? JSON.parse(txt) : null };
+    };
+    const t1 = (await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("nome", "=", "Mercadinho Bom Preço").executeTakeFirstOrThrow())).id;
+    const combo = () => r.st.combos.find((c) => c.tenantId === t1)!.models;
+    // a casa não aparece na lista nem nos nós
+    expect((await req("GET", "/v1/ia/motor/providers")).json.connections).toEqual([]);
+    expect((await req("GET", "/v1/ia/motor/provider-nodes")).json.nodes).toEqual([]);
+    // Claude por conta (OAuth com código): authorize -> exchange
+    const au = await req("GET", "/v1/ia/motor/oauth/claude/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A8080%2Fcallback");
+    expect(au.json).toMatchObject({ authUrl: expect.stringContaining("claude.ai"), redirectUri: "http://localhost:8080/callback" });
+    expect((await req("POST", "/v1/ia/motor/oauth/claude/exchange", { code: "errado", codeVerifier: "ver" })).status).toBe(400);
+    expect((await req("POST", "/v1/ia/motor/oauth/claude/exchange", { code: "codigo-bom", codeVerifier: "ver", state: "st-1" })).json.success).toBe(true);
+    // token OAuth guardado no tenant da empresa; combo: conta do cliente na frente (1º modelo do provedor), casa no fim
+    expect(r.st.conexoes.find((c) => c.provider === "claude")!.tenantId).toBe(t1);
+    expect(combo()).toEqual(["cc/claude-sonnet-4-6", "casa/hermes-produtos"]);
+    // GitHub Copilot por código na tela (dispositivo)
+    expect((await req("GET", "/v1/ia/motor/oauth/github/device-code")).json.user_code).toBe("ABCD-1234");
+    expect((await req("POST", "/v1/ia/motor/oauth/github/poll", { deviceCode: "dev-1" })).json.success).toBe(true);
+    expect(combo()).toEqual(["cc/claude-sonnet-4-6", "gh/gpt-5", "casa/hermes-produtos"]);
+    // chave de API de qualquer provedor do catálogo
+    expect((await req("POST", "/v1/ia/motor/providers", { provider: "deepseek", apiKey: "sk-ds-1234567890", name: "DeepSeek", defaultModel: "deepseek-chat" })).status).toBe(201);
+    const lista = (await req("GET", "/v1/ia/motor/providers")).json.connections as { id: string; provider: string }[];
+    expect(lista.map((c) => c.provider)).toEqual(["claude", "github", "deepseek"]);
+    expect(JSON.stringify(lista)).not.toMatch(/tok-oauth|gho-secreto|sk-ds/);
+    // desativar tira do combo; ativar devolve
+    const gh = lista.find((c) => c.provider === "github")!.id;
+    expect((await req("PUT", `/v1/ia/motor/providers/${gh}`, { isActive: false })).status).toBe(200);
+    expect(combo()).toEqual(["cc/claude-sonnet-4-6", "deepseek/deepseek-chat", "casa/hermes-produtos"]);
+    // a IA da casa é intocável e o prefixo dela é reservado
+    const casa = r.st.conexoes.find((c) => c.tenantId === t1 && c.name === "IA da casa")!.id;
+    expect((await req("DELETE", `/v1/ia/motor/providers/${casa}`)).status).toBe(403);
+    expect((await req("PUT", `/v1/ia/motor/providers/${casa}`, { isActive: false })).status).toBe(403);
+    expect((await req("POST", "/v1/ia/motor/provider-nodes", { name: "x", prefix: "casa", baseUrl: "http://x" })).status).toBe(422);
+    // rotas de gerenciamento fora da tela ficam fechadas (chaves, combos, tenants)
+    expect((await req("POST", "/v1/ia/motor/keys", { name: "x" })).status).toBe(403);
+    expect((await req("GET", "/v1/ia/motor/combos")).status).toBe(403);
+    expect((await req("GET", `/v1/ia/motor/tenants/${t1}/usage`)).status).toBe(403);
+    // a outra empresa não vê as contas desta
+    expect((await req("GET", "/v1/ia/motor/providers", undefined, tk2)).json.connections).toEqual([]);
+    // remover
+    for (const c of lista) expect((await req("DELETE", `/v1/ia/motor/providers/${c.id}`)).status).toBe(200);
+    expect(combo()).toEqual(["casa/hermes-produtos"]);
+  });
+
   it("só o dono mexe nos provedores", async () => {
     const h = (t: string) => ({ "content-type": "application/json", authorization: `Bearer ${t}` });
     const perfil = (await (await app.request("/v1/perfis", { method: "POST", headers: h(tk), body: JSON.stringify({ nome: "Só caixa", telas: ["pdv"] }) })).json()).id;
@@ -202,6 +268,7 @@ describe("IA da empresa pelo 9Router (Caixaí de ponta a ponta)", () => {
     const res = await app.request("/v1/ia/provedores", { headers: h(tkBeto) });
     expect(res.status).toBe(403);
     expect((await res.json()).erro).toBe("so_dono");
+    expect((await app.request("/v1/ia/motor/providers", { headers: h(tkBeto) })).status).toBe(403);
   });
 
   it("9Router fora do ar no primeiro uso: 503 claro, sem guardar nada", async () => {

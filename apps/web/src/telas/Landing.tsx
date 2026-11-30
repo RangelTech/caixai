@@ -10,7 +10,7 @@ export const PLANOS = [
     para: "MEI e quem toca o negócio sozinho",
     mensal: 129,
     anual: 1290,
-    checkout: { teste: "https://pay.cakto.com.br/8fr4qpc", mensal: "https://pay.cakto.com.br/copquj9", anual: "https://pay.cakto.com.br/is27evt" },
+    checkout: { mensal: "https://pay.cakto.com.br/copquj9", anual: "https://pay.cakto.com.br/is27evt" },
     itens: ["1 loja e 1 caixa", "Todas as funções, sem módulo extra", "NFC-e, NF-e e NFS-e sem custo a mais", "Estoque, crediário e financeiro", "Mesas, delivery e força de vendas", "IA e WhatsApp da loja", "Funciona sem internet"],
     destaque: false,
   },
@@ -20,7 +20,7 @@ export const PLANOS = [
     para: "Loja com equipe e vários caixas",
     mensal: 397,
     anual: 3970,
-    checkout: { teste: "https://pay.cakto.com.br/ioy9xm6", mensal: "https://pay.cakto.com.br/32xg2tb", anual: "https://pay.cakto.com.br/hatkgov" },
+    checkout: { mensal: "https://pay.cakto.com.br/32xg2tb", anual: "https://pay.cakto.com.br/hatkgov" },
     itens: ["1 loja e caixas ilimitados", "Todas as funções, sem módulo extra", "Equipe com permissões por tela", "Mesas, QR na mesa, garçom e cozinha", "Delivery e força de vendas no tablet", "Notas fiscais completas incluídas", "IA e WhatsApp da loja"],
     destaque: true,
   },
@@ -30,7 +30,7 @@ export const PLANOS = [
     para: "Média e grande empresa, várias lojas",
     mensal: 1197,
     anual: 11970,
-    checkout: { teste: "https://pay.cakto.com.br/xhsgudn", mensal: "https://pay.cakto.com.br/3d95npf", anual: "https://pay.cakto.com.br/bjnw5kg" },
+    checkout: { mensal: "https://pay.cakto.com.br/3d95npf", anual: "https://pay.cakto.com.br/bjnw5kg" },
     itens: ["Lojas e caixas ilimitados", "Todas as funções, sem módulo extra", "Totem e maquininha no caixa", "WhatsApp e Instagram com IA atendendo", "SPED, Sintegra e NFS-e incluídos", "Estoque entre lojas", "Suporte prioritário"],
     destaque: false,
   },
@@ -199,12 +199,12 @@ export function Landing() {
                 </div>
                 <div className="mt-1 h-5 text-sm text-zinc-500">{anual ? `${brl(p.anual)} por ano` : ""}</div>
                 <a
-                  href={anual ? p.checkout.anual : p.checkout.teste}
+                  href={anual ? p.checkout.anual : p.checkout.mensal}
                   target="_blank"
                   rel="noreferrer"
                   className={cn("mt-6 rounded-2xl px-5 py-3.5 text-center text-[15px] font-semibold transition", p.destaque ? "bg-emerald-500 text-zinc-950 hover:bg-emerald-400" : "bg-white text-zinc-950 hover:bg-zinc-200")}
                 >
-                  {anual ? `Assinar o ${p.nome}` : "Testar 7 dias grátis"}
+                  {`Assinar o ${p.nome}`}
                 </a>
                 <ul className="mt-8 flex flex-col gap-3 text-[15px] text-zinc-300">
                   {p.itens.map((i) => (
@@ -215,11 +215,10 @@ export function Landing() {
             ))}
           </div>
           <p className="mt-8 flex items-center justify-center gap-2 text-sm text-zinc-500"><ShieldCheck className="size-4" aria-hidden /> Pagamento seguro pela Cakto.</p>
-          {/* letra miúda: teste só com cartão, cobrança automática e recorrente */}
+          {/* letra miúda: cobrança automática e recorrente (sem teste grátis) */}
           <p className="mx-auto mt-3 max-w-3xl text-center text-xs leading-relaxed text-zinc-600">
-            Teste de 7 dias no plano mensal com cartão de crédito cadastrado. No 7º dia a primeira mensalidade é cobrada automaticamente e depois todo mês, até o cancelamento.
-            Cancelando antes do 7º dia, nada é cobrado. Se a cobrança não for aprovada, o acesso é suspenso até o pagamento. Durante o teste, a emissão de nota fiscal e a
-            inteligência artificial ficam desligadas; o restante do sistema fica liberado. Depois de assinar, crie sua conta com o mesmo e-mail usado no pagamento.
+            A assinatura é cobrada no cartão no momento da compra e depois todo mês (ou todo ano, no anual), até o cancelamento. Se a cobrança não for aprovada, o sistema
+            avisa e segue funcionando por até 5 dias; depois, o acesso fica suspenso até o pagamento. Depois de assinar, crie sua conta com o mesmo e-mail usado no pagamento.
           </p>
         </div>
       </section>

@@ -1,7 +1,8 @@
 /**
  * Cobrança do Caixaí (regra do Lucas, 28/11): NÃO existe teste grátis sem cartão.
  *  - sem assinatura: o sistema fica travado (só entra para assinar);
- *  - teste de 7 dias pela Cakto, com cartão cadastrado: tudo liberado MENOS IA e nota fiscal;
+ *  - SEM teste grátis (regra do Lucas, 30/11/2026): compra, paga e usa. O status "teste" só existe para compras antigas
+ *    feitas pela oferta com trial (tudo liberado MENOS IA e nota fiscal até a primeira cobrança);
  *  - depois da primeira cobrança aprovada: tudo;
  *  - cancelada, reembolsada ou vencida sem pagamento: trava de novo.
  * Na nuvem a regra vale em toda rota; o caixa instalado consulta a nuvem (/v1/licenca) e trava junto.
@@ -10,11 +11,9 @@
 import type { Armazem } from "@caixai/db";
 import { ErroApi } from "../erros.js";
 
-/** Links de checkout da Cakto. Primeira vez: mensal com 7 dias grátis (cartão cadastrado, cobra no 7º dia). Depois: sem teste. */
-export const CHECKOUT = {
-  primeira: { essencial: "https://pay.cakto.com.br/8fr4qpc", negocio: "https://pay.cakto.com.br/ioy9xm6", empresa: "https://pay.cakto.com.br/xhsgudn" },
-  renovar: { essencial: "https://pay.cakto.com.br/copquj9", negocio: "https://pay.cakto.com.br/32xg2tb", empresa: "https://pay.cakto.com.br/3d95npf" },
-} as const;
+/** Links de checkout da Cakto (oferta mensal, sem teste). Primeira compra e renovação usam a mesma oferta. */
+const MENSAL = { essencial: "https://pay.cakto.com.br/copquj9", negocio: "https://pay.cakto.com.br/32xg2tb", empresa: "https://pay.cakto.com.br/3d95npf" } as const;
+export const CHECKOUT = { primeira: MENSAL, renovar: MENSAL } as const;
 
 export const DIAS_TESTE = 7;
 export const DIA = 86_400_000;
@@ -49,7 +48,7 @@ export function bloqueio(s: SituacaoAssinatura) {
   if (s.liberado) return null;
   const primeira = s.situacao === "sem_assinatura";
   const mensagem = primeira
-    ? "Sua empresa ainda não tem assinatura. Escolha um plano para começar: 7 dias grátis com o cartão cadastrado."
+    ? "Sua empresa ainda não tem assinatura. Escolha um plano para começar."
     : s.status === "teste"
       ? "Seu período de teste terminou e não conseguimos cobrar no cartão. Faça o pagamento de novo para voltar a usar."
       : s.status === "cancelada"

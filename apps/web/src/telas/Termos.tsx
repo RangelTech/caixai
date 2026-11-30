@@ -37,10 +37,10 @@ export function TermosUso() {
         <p>Sistema de gestão para comércio e serviços: frente de caixa, estoque, pedidos, ordens de serviço, agenda, financeiro, notas fiscais, loja online, atendimento por WhatsApp e assistente de inteligência artificial. Funciona pela internet e, no computador do caixa, também sem internet, sincronizando quando a conexão volta.</p>
       </section>
       <section>
-        <h2>2. Planos, teste e cobrança</h2>
+        <h2>2. Planos e cobrança</h2>
         <ul>
           <li>O plano escolhido limita o porte (lojas e computadores de caixa); todas as funções estão em todos os planos.</li>
-          <li>A primeira assinatura mensal tem 7 dias de teste com o cartão cadastrado. A cobrança acontece no fim do teste, se não houver cancelamento antes. Durante o teste, a emissão de nota fiscal e a inteligência artificial ficam liberadas só depois da primeira cobrança.</li>
+          <li>Não há período de teste grátis. A primeira cobrança acontece na contratação e o acesso é liberado assim que o pagamento é confirmado.</li>
           <li>A cobrança é recorrente (mensal ou anual), feita pela plataforma de pagamento (Cakto). Os preços estão no site e podem mudar com aviso de 30 dias; a mudança vale a partir da renovação seguinte.</li>
           <li>Se a cobrança não for identificada, o sistema mostra o aviso e segue funcionando por até 5 dias. Depois disso, o acesso fica suspenso até o pagamento. Os dados não são apagados pela suspensão.</li>
         </ul>

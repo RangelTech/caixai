@@ -77,7 +77,7 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
     expect((await (await aviso("purchase_approved", "z@z.com", { produto: "outro" })).json()).aplicados).toBe(0);
   });
 
-  it("sem assinatura não entra: a tela recebe o motivo e o checkout com 7 dias grátis no cartão", async () => {
+  it("sem assinatura não entra: a tela recebe o motivo e o checkout mensal (sem teste grátis)", async () => {
     const r = await cadastrar("Sem Plano", "sem@p.com");
     expect(r.status).toBe(201);
     const tk = (await r.json()).token;
@@ -89,7 +89,7 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
     const e = await entrar("sem@p.com");
     expect(e.status).toBe(403);
     expect(e.json.erro).toBe("assinatura_necessaria");
-    expect(e.json.detalhe.checkout.essencial).toBe("https://pay.cakto.com.br/8fr4qpc");
+    expect(e.json.detalhe.checkout.essencial).toBe("https://pay.cakto.com.br/copquj9");
   });
 
   it("teste de 7 dias com cartão: tudo menos IA e nota; no 7º dia sem cobrança, nem entra", async () => {
