@@ -88,8 +88,8 @@ export function Vendas() {
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível cancelar." }),
   });
   const reimprimir = useMutation({
-    mutationFn: () => api<{ impressora: string }>("POST", `/v1/impressao/venda/${aberta}`, { segunda_via: true }),
-    onSuccess: (r) => setMsg({ tipo: "ok", texto: `Segunda via enviada para ${r.impressora}.` }),
+    mutationFn: (documento: "auto" | "comprovante" | "termo") => api<{ impressora: string }>("POST", `/v1/impressao/venda/${aberta}`, { segunda_via: true, documento, abrir_gaveta: false }),
+    onSuccess: (r, documento) => setMsg({ tipo: "ok", texto: `${documento === "termo" ? "Termo do crediário" : documento === "comprovante" ? "Comprovante" : "Segunda via"} enviado para ${r.impressora}.` }),
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Falha ao imprimir." }),
   });
 
@@ -206,9 +206,21 @@ export function Vendas() {
                 </Botao>
               )}
               {instalado && eu.telas.includes("pdv") && (
-                <Botao variante="secundario" carregando={reimprimir.isPending} onClick={() => (setMsg(null), reimprimir.mutate())}>
-                  Reimprimir
-                </Botao>
+                <>
+                  <Botao variante="secundario" carregando={reimprimir.isPending && reimprimir.variables === "auto"} onClick={() => (setMsg(null), reimprimir.mutate("auto"))}>
+                    Reimprimir
+                  </Botao>
+                  {v.nota && (
+                    <Botao variante="secundario" carregando={reimprimir.isPending && reimprimir.variables === "comprovante"} onClick={() => (setMsg(null), reimprimir.mutate("comprovante"))}>
+                      Comprovante
+                    </Botao>
+                  )}
+                  {v.pagamentos.some((p) => p.forma === "crediario") && (
+                    <Botao variante="secundario" carregando={reimprimir.isPending && reimprimir.variables === "termo"} onClick={() => (setMsg(null), reimprimir.mutate("termo"))}>
+                      Termo do crediário
+                    </Botao>
+                  )}
+                </>
               )}
               <Botao variante="perigo" onClick={() => setCancelando(true)}>
                 Cancelar venda

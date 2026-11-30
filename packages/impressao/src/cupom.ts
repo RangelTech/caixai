@@ -66,6 +66,7 @@ export function montarCupom(d: DadosCupom, largura: 32 | 48 = 48, abrirGaveta = 
   if (d.empresa.endereco) for (const l of quebrar(d.empresa.endereco, largura)) p.linha(l);
   if (d.empresa.telefone) p.linha(d.empresa.telefone);
   p.alinhar("esquerda").linha(traco);
+  p.alinhar("centro").negrito(true).linha("COMPROVANTE DE VENDA").negrito(false).alinhar("esquerda");
   if (d.segundaVia) p.alinhar("centro").negrito(true).linha("SEGUNDA VIA").negrito(false).alinhar("esquerda");
   if (v.status === "cancelada") p.alinhar("centro").negrito(true).linha("*** VENDA CANCELADA ***").negrito(false).alinhar("esquerda");
   p.linha(colunas(`Venda nº ${v.numero}`, data, largura));
@@ -86,9 +87,9 @@ export function montarCupom(d: DadosCupom, largura: 32 | 48 = 48, abrirGaveta = 
   for (const pg of v.pagamentos) p.linha(colunas(NOME_FORMA[pg.forma as Forma] ?? pg.forma, reais(pg.valor), largura));
   if (v.troco > 0) p.negrito(true).linha(colunas("Troco", reais(v.troco), largura)).negrito(false);
 
-  if (v.cliente || v.cpf_nota) {
-    p.linha(traco);
-    if (v.cliente) p.linha(`Cliente: ${v.cliente.nome}`);
+  p.linha(traco);
+  p.linha(`Cliente: ${v.cliente?.nome ?? "Consumidor final"}`);
+  {
     const cpf = v.cpf_nota ?? v.cliente?.documento;
     if (cpf) p.linha(`CPF/CNPJ: ${doc(cpf)}`);
   }
@@ -99,7 +100,6 @@ export function montarCupom(d: DadosCupom, largura: 32 | 48 = 48, abrirGaveta = 
       const venc = t.vencimento.split("-").reverse().join("/");
       p.linha(colunas(`${t.parcela}/${t.parcelas} venc. ${venc}`, reais(t.valor), largura));
     }
-    p.avancar(3).linha("_".repeat(Math.min(largura, 40))).linha("Assinatura do cliente");
   }
 
   p.linha(traco).alinhar("centro").linha("NÃO É DOCUMENTO FISCAL");
@@ -150,3 +150,36 @@ export function montarComandaProducao(d: ComandaProducao, largura: 32 | 48 = 48)
   }
   return e.linha("-".repeat(largura)).avancar(3).cortar().bytes();
 }
+
+/**
+ * Termo do crediário (spec 67 §26): via da loja para o cliente assinar. Sai sempre que a venda tem crediário,
+ * com ou sem cupom fiscal: as parcelas, o reconhecimento da compra e a linha de assinatura.
+ */
+export function montarTermoCrediario(d: DadosCupom, largura: 32 | 48 = 48): Uint8Array {
+  const v = d.venda;
+  const p = new Escpos();
+  const traco = "-".repeat(largura);
+  const data = new Date(v.momento).toLocaleString("pt-BR", { timeZone: d.fuso ?? "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  p.alinhar("centro").negrito(true);
+  for (const l of quebrar(d.empresa.nome.toUpperCase(), largura)) p.linha(l);
+  p.negrito(false);
+  if (d.empresa.documento) p.linha(`CNPJ ${doc(d.empresa.documento)}`);
+  p.linha(traco).negrito(true).linha("TERMO DE COMPRA NO CREDIÁRIO").negrito(false).linha("VIA DA LOJA").alinhar("esquerda").linha(traco);
+  p.linha(colunas(`Venda nº ${v.numero}`, data, largura));
+  p.linha(`Cliente: ${v.cliente?.nome ?? ""}`);
+  if (v.cliente?.documento) p.linha(`CPF/CNPJ: ${doc(v.cliente.documento)}`);
+  p.linha(traco);
+  p.negrito(true).linha(colunas("VALOR DA COMPRA", reais(v.total), largura)).negrito(false);
+  const cred = v.pagamentos.filter((x) => x.forma === "crediario").reduce((t, x) => t + x.valor, 0);
+  if (cred !== v.total) p.linha(colunas("No crediário", reais(cred), largura));
+  p.linha(traco).negrito(true).linha("PARCELAS").negrito(false);
+  for (const t of v.titulos) p.linha(colunas(`${t.parcela}/${t.parcelas}  vence ${t.vencimento.split("-").reverse().join("/")}`, reais(t.valor), largura));
+  p.linha(traco);
+  const texto = `Reconheço a compra acima e me comprometo a pagar ${v.titulos.length > 1 ? `as ${v.titulos.length} parcelas` : "a parcela"} em ${d.empresa.nome}, nas datas de vencimento.`;
+  for (const l of quebrar(texto, largura)) p.linha(l);
+  p.avancar(4).alinhar("centro").linha("_".repeat(Math.min(largura, 40))).linha(v.cliente?.nome ?? "Assinatura do cliente");
+  if (v.cliente?.documento) p.linha(`CPF/CNPJ ${doc(v.cliente.documento)}`);
+  p.alinhar("esquerda").linha(traco).alinhar("centro").linha("NÃO É DOCUMENTO FISCAL");
+  return p.avancar(3).cortar().bytes();
+}
+

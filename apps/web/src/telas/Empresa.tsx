@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import { api, ErroApi, type LojaApi } from "../api";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo } from "../ui/base";
-import { Linha } from "../ui/busca";
+import { Interruptor, Linha } from "../ui/busca";
 import { PainelLateral } from "../ui/painel";
 import { formatarDocumento, formatarTelefone } from "./Pessoas";
 
-type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string };
+type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string; nfce_auto: boolean; comprovante_auto: boolean };
 
 export function Empresa() {
   const { eu } = useSessao();
@@ -29,7 +29,7 @@ export function Empresa() {
   });
   const salvarLoja = useMutation({
     mutationFn: (r: Rascunho) => {
-      const corpo = { nome: r.nome, cnpj: r.cnpj.replace(/\D/g, "") || null, telefone: r.telefone.replace(/\D/g, "") || null };
+      const corpo = { nome: r.nome, cnpj: r.cnpj.replace(/\D/g, "") || null, telefone: r.telefone.replace(/\D/g, "") || null, nfce_auto: r.nfce_auto, comprovante_auto: r.comprovante_auto };
       return r.id ? api("PATCH", `/v1/lojas/${r.id}`, corpo) : api("POST", "/v1/lojas", corpo);
     },
     onSuccess: () => (setEdicao(null), void qc.invalidateQueries({ queryKey: ["lojas"] })),
@@ -56,13 +56,13 @@ export function Empresa() {
       </Cartao>
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold">Lojas</h2>
-        <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "" }))}>
+        <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "", nfce_auto: false, comprovante_auto: false }))}>
           <Plus className="size-4" aria-hidden /> Nova loja
         </Botao>
       </div>
       <div className="flex flex-col gap-3">
         {(lojas.data ?? []).map((l) => (
-          <Linha key={l.id} aoClicar={() => (setErro(null), setEdicao({ id: l.id, nome: l.nome, cnpj: formatarDocumento(l.cnpj), telefone: formatarTelefone(l.telefone) }))}>
+          <Linha key={l.id} aoClicar={() => (setErro(null), setEdicao({ id: l.id, nome: l.nome, cnpj: formatarDocumento(l.cnpj), telefone: formatarTelefone(l.telefone), nfce_auto: !!l.nfce_auto, comprovante_auto: !!l.comprovante_auto }))}>
             <div className="flex min-w-0 items-center gap-4">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600">
                 <Store className="size-5" aria-hidden />
@@ -96,6 +96,14 @@ export function Empresa() {
             <Campo rotulo="Nome da loja" autoFocus value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} />
             <Campo rotulo="CNPJ" inputMode="numeric" ajuda="Necessário para emitir nota fiscal." value={edicao.cnpj} onChange={(e) => setEdicao({ ...edicao, cnpj: e.target.value })} />
             <Campo rotulo="Telefone" inputMode="tel" value={edicao.telefone} onChange={(e) => setEdicao({ ...edicao, telefone: e.target.value })} />
+            <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-5">
+              <div>
+                <p className="font-semibold">Caixa: ao finalizar a venda</p>
+                <p className="text-sm text-zinc-500">Sem nada marcado, o caixa pergunta na hora: cupom fiscal (1) ou comprovante (2). As duas marcadas: sai o cupom fiscal e o comprovante. Venda no crediário sempre imprime o termo para o cliente assinar.</p>
+              </div>
+              <Interruptor rotulo="Emitir cupom fiscal (NFC-e) automaticamente" marcado={edicao.nfce_auto} aoMudar={(v) => setEdicao({ ...edicao, nfce_auto: v })} />
+              <Interruptor rotulo="Imprimir comprovante de venda automaticamente" ajuda="Comprovante é o detalhe da venda, sem valor fiscal." marcado={edicao.comprovante_auto} aoMudar={(v) => setEdicao({ ...edicao, comprovante_auto: v })} />
+            </div>
             {erro && <Aviso>{erro}</Aviso>}
           </div>
         )}

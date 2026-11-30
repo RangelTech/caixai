@@ -1,7 +1,7 @@
 import { exigirTela, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { dadosDanfce } from "@caixai/fiscal";
-import { montarComandaProducao, montarCupom, montarDanfce, paginaTeste } from "@caixai/impressao";
+import { montarComandaProducao, montarCupom, montarTermoCrediario, montarDanfce, paginaTeste } from "@caixai/impressao";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
@@ -122,7 +122,9 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
   rota("POST", "/v1/impressao/venda/:id", { tela: "pdv" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ segunda_via: z.boolean().default(false), abrir_gaveta: z.boolean().default(true) }));
+    // documento (spec 67 §26): comprovante (não fiscal), cupom fiscal (DANFCE da NFC-e) ou termo do crediário;
+    // "auto" = o de antes: DANFCE se tem nota, senão comprovante
+    const e = await corpo(c, z.object({ segunda_via: z.boolean().default(false), abrir_gaveta: z.boolean().default(true), documento: z.enum(["auto", "comprovante", "fiscal", "termo"]).default("auto") }));
     const enviar = exigirImpressao();
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const v = await detalheVenda(tx, s.tenantId, id);
@@ -139,13 +141,19 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
     const pagouEmDinheiro = r.v.pagamentos.some((p) => p.forma === "dinheiro");
     const largura = r.imp.largura === 32 ? 32 : 48;
     const gaveta = e.abrir_gaveta && !e.segunda_via && pagouEmDinheiro && r.imp.abre_gaveta === 1;
-    if (r.nota?.xml) {
+    if (e.documento === "termo") {
+      if (!r.v.titulos.length) throw new ErroApi(409, "sem_crediario", "Esta venda não tem crediário.");
+      await enviar(r.imp, montarTermoCrediario({ empresa: r.empresa, venda: r.v }, largura));
+      return c.json({ ok: true, impressora: r.imp.nome, documento: "termo" });
+    }
+    if (e.documento === "fiscal" && !r.nota?.xml) throw new ErroApi(409, "sem_nfce", "Esta venda ainda não tem cupom fiscal (NFC-e) emitido.");
+    if (r.nota?.xml && e.documento !== "comprovante") {
       await enviar(r.imp, montarDanfce(dadosDanfce(r.nota.xml), largura, gaveta));
       return c.json({ ok: true, impressora: r.imp.nome, documento: "danfce" });
     }
     const bytes = montarCupom({ empresa: r.empresa, venda: r.v, ...(r.imp.rodape ? { rodape: r.imp.rodape } : {}), segundaVia: e.segunda_via }, r.imp.largura === 32 ? 32 : 48, e.abrir_gaveta && !e.segunda_via && pagouEmDinheiro && r.imp.abre_gaveta === 1);
     await enviar(r.imp, bytes);
-    return c.json({ ok: true, impressora: r.imp.nome });
+    return c.json({ ok: true, impressora: r.imp.nome, documento: "comprovante" });
   });
 
   /**

@@ -104,6 +104,9 @@ export interface LojaApi {
   cnpj: string | null;
   telefone: string | null;
   ativa: boolean;
+  /** Caixa: ao finalizar a venda, emitir cupom fiscal e/ou comprovante sozinho (spec 67 §26). */
+  nfce_auto?: boolean;
+  comprovante_auto?: boolean;
 }
 export interface StatusLocal {
   ativado: boolean;

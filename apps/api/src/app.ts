@@ -516,6 +516,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     nome: z.string().trim().min(2).max(120),
     cnpj: z.string().regex(/^\d{14}$/, "CNPJ com 14 dígitos, só números.").nullable().optional(),
     telefone: z.string().max(30).nullable().optional(),
+    /** Caixa: emitir cupom fiscal (NFC-e) e/ou comprovante automaticamente ao finalizar a venda. */
+    nfce_auto: z.boolean().optional(),
+    comprovante_auto: z.boolean().optional(),
   });
 
   rota("PATCH", "/v1/empresa", { tela: "empresa_lojas" }, async (c) => {
@@ -528,8 +531,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   rota("GET", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
-    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
-    return c.json(r.map((l) => ({ ...l, ativa: l.ativa === 1 })));
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa", "nfce_auto", "comprovante_auto"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
+    return c.json(r.map((l) => ({ ...l, ativa: l.ativa === 1, nfce_auto: l.nfce_auto === 1, comprovante_auto: l.comprovante_auto === 1 })));
   });
 
   rota("PATCH", "/v1/lojas/:id", { tela: "empresa_lojas" }, async (c) => {
@@ -551,6 +554,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
           ...(e.cnpj !== undefined ? { cnpj: e.cnpj ?? null } : {}),
           ...(e.telefone !== undefined ? { telefone: e.telefone ?? null } : {}),
           ...(e.ativa !== undefined ? { ativa: e.ativa ? 1 : 0 } : {}),
+          ...(e.nfce_auto !== undefined ? { nfce_auto: e.nfce_auto ? 1 : 0 } : {}),
+          ...(e.comprovante_auto !== undefined ? { comprovante_auto: e.comprovante_auto ? 1 : 0 } : {}),
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })
         .where("tenant_id", "=", s.tenantId)

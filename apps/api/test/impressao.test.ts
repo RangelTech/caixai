@@ -71,6 +71,40 @@ describe("impressão do cupom", () => {
     expect(enviados.at(-1)!.texto).toContain("SEGUNDA VIA");
   });
 
+  it("crediário: termo para assinar; comprovante e cupom fiscal escolhidos; sem cliente = consumidor final", async () => {
+    // a venda sem cliente sai como consumidor final no comprovante
+    await req(app, "POST", `/v1/impressao/venda/${venda}`, { documento: "comprovante" });
+    expect(enviados.at(-1)!.texto).toContain("COMPROVANTE DE VENDA");
+    expect(enviados.at(-1)!.texto).toContain("Cliente: Consumidor final");
+    // sem NFC-e, pedir o cupom fiscal explica; termo sem crediário também
+    expect((await req(app, "POST", `/v1/impressao/venda/${venda}`, { documento: "fiscal" })).json.erro).toBe("sem_nfce");
+    expect((await req(app, "POST", `/v1/impressao/venda/${venda}`, { documento: "termo" })).json.erro).toBe("sem_crediario");
+    // crediário: consumidor final não compra; cliente com limite compra e o termo sai com a assinatura
+    const p = (await req(app, "POST", "/v1/produtos", { descricao: "Cesta básica", preco: 12000 })).json.id;
+    const sem = await req(app, "POST", "/v1/vendas", { id: uuidv7(), itens: [{ produto_id: p, quantidade: 1000 }], pagamentos: [{ forma: "crediario", valor: 12000 }], crediario: { parcelas: 2, primeiro_vencimento: "2026-12-30" } });
+    expect(sem.json).toMatchObject({ erro: "cliente_obrigatorio" });
+    expect(sem.json.mensagem).toContain("Consumidor final");
+    const semLimite = (await req(app, "POST", "/v1/clientes", { nome: "Zeca Sem Limite" })).json.id;
+    expect((await req(app, "POST", "/v1/vendas", { id: uuidv7(), cliente_id: semLimite, itens: [{ produto_id: p, quantidade: 1000 }], pagamentos: [{ forma: "crediario", valor: 12000 }], crediario: { parcelas: 2, primeiro_vencimento: "2026-12-30" } })).json.erro).toBe("crediario_recusado");
+    const cli = (await req(app, "POST", "/v1/clientes", { nome: "Dona Maria", documento: "52998224725", limite_credito: 50000 })).json.id;
+    const v = await req(app, "POST", "/v1/vendas", { id: uuidv7(), cliente_id: cli, itens: [{ produto_id: p, quantidade: 1000 }], pagamentos: [{ forma: "crediario", valor: 12000 }], crediario: { parcelas: 2, primeiro_vencimento: "2026-12-30" } });
+    expect(v.status, JSON.stringify(v.json)).toBe(201);
+    const t = await req(app, "POST", `/v1/impressao/venda/${v.json.id}`, { documento: "termo", abrir_gaveta: false });
+    expect(t.json).toMatchObject({ ok: true, documento: "termo" });
+    const termo = enviados.at(-1)!;
+    expect(termo.texto).toContain("TERMO DE COMPRA NO CREDIÁRIO");
+    expect(termo.texto).toContain("Dona Maria");
+    expect(termo.texto).toMatch(/1\/2\s+vence 30\/12\/2026\s+R\$ 60,00/);
+    expect(termo.gaveta).toBe(0);
+  });
+
+  it("configuração da loja chega no caixa: o que sai sozinho ao finalizar", async () => {
+    expect((await req(app, "GET", "/v1/caixa/atual")).json.documentos).toEqual({ nfce_auto: false, comprovante_auto: false });
+    expect((await req(app, "PATCH", `/v1/lojas/${dono.lojaId}`, { nfce_auto: true, comprovante_auto: true })).status).toBe(200);
+    expect((await req(app, "GET", "/v1/caixa/atual")).json.documentos).toEqual({ nfce_auto: true, comprovante_auto: true });
+    expect((await req(app, "GET", "/v1/lojas")).json[0]).toMatchObject({ nfce_auto: true, comprovante_auto: true });
+  });
+
   it("na nuvem a impressão explica que sai pelo app", async () => {
     expect((await req(nuvem, "POST", `/v1/impressao/venda/${venda}`, {})).json.erro).toBe("impressao_so_no_app");
   });

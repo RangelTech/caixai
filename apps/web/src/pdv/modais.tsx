@@ -345,8 +345,9 @@ export function Pagamento({
     if (v <= 0) return;
     if (forma !== "dinheiro" && semDinheiro + v > total) return setAviso(`${NOME_FORMA[forma]} não pode passar do que falta (${reais(falta)}).`);
     if (forma === "crediario") {
-      if (!cliente) return setAviso("Escolha o cliente (F4) para vender no crediário.");
+      if (!cliente) return setAviso("Consumidor final não compra no crediário: identifique o cliente (F4).");
       if (cliente.bloqueado) return setAviso("Cliente bloqueado para o crediário.");
+      if (cliente.disponivel <= 0) return setAviso("Este cliente não tem limite de crediário livre. O limite fica no cadastro do cliente.");
       if (v > cliente.disponivel) return setAviso(`Limite disponível: ${reais(cliente.disponivel)}.`);
     }
     setPags([...pags, { forma, valor: v }]);

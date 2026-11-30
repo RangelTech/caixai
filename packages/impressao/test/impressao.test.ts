@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ErroImpressora, Escpos, codificar, colunas, decodificar, emuladorImpressora, enviarRede, montarCupom, paginaTeste, quebrar, type DadosCupom } from "../src/index.js";
+import { ErroImpressora, Escpos, codificar, colunas, decodificar, emuladorImpressora, enviarRede, montarCupom, montarTermoCrediario, paginaTeste, quebrar, type DadosCupom } from "../src/index.js";
 
 const dados: DadosCupom = {
   empresa: { nome: "Padaria Pão Quente", documento: "11222333000181", endereco: "Rua das Flores, 123 - Centro" },
@@ -72,9 +72,23 @@ describe("cupom", () => {
     const t = r.linhas.join("\n");
     expect(t).toContain("CREDIÁRIO");
     expect(t).toMatch(/1\/2 venc\. 26\/12\/2026\s+R\$ 12,50/);
-    expect(t).toContain("Assinatura do cliente");
     expect(t).toContain("Cliente: João Silva");
+    expect(t).toContain("COMPROVANTE DE VENDA");
     expect(r.gaveta).toBe(1);
+    // a assinatura fica no termo do crediário (via da loja), que sai sempre na venda no crediário
+    const termo = decodificar(montarTermoCrediario({ ...cred, venda: { ...cred.venda, cliente: { nome: "João Silva", documento: "52998224725" } } }, 32));
+    expect(termo.linhas.every((l) => l.length <= 32)).toBe(true);
+    const tt = termo.linhas.join("\n");
+    expect(tt).toContain("TERMO DE COMPRA NO CREDIÁRIO");
+    expect(tt).toContain("VIA DA LOJA");
+    expect(tt).toMatch(/1\/2\s+vence 26\/12\/2026\s+R\$ 12,50/);
+    expect(tt).toContain("Reconheço a compra");
+    expect(tt).toContain("CPF/CNPJ 529.982.247-25");
+    expect(tt).toMatch(/_{20,}\nJoão Silva/);
+  });
+  it("sem cliente sai como Consumidor final", () => {
+    const t = decodificar(montarCupom({ ...dados, venda: { ...dados.venda, cliente: null, cpf_nota: null } })).linhas.join("\n");
+    expect(t).toContain("Cliente: Consumidor final");
   });
   it("venda cancelada e segunda via vêm marcadas", () => {
     const t = decodificar(montarCupom({ ...dados, segundaVia: true, venda: { ...dados.venda, status: "cancelada" } })).linhas.join("\n");

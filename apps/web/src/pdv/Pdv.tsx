@@ -26,12 +26,17 @@ function carregarCarrinho(): Carrinho {
 
 interface CaixaAtual {
   sessao: { id: string; vendas: number } | null;
+  /** O que sai sozinho ao finalizar (Empresa e lojas > Caixa); nada marcado = o operador escolhe. */
+  documentos?: { nfce_auto: boolean; comprovante_auto: boolean };
 }
+type Documento = "fiscal" | "comprovante" | "termo";
 interface VendaFeita {
   id: string;
   numero: number;
   total: number;
   troco: number;
+  /** Venda no crediário: o termo para o cliente assinar sai sempre. */
+  crediario?: boolean;
   itens: { descricao: string; quantidade: number; total: number; unidade: string }[];
 }
 
@@ -83,40 +88,75 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   const [impressao, setImpressao] = useState<{ estado: "imprimindo" | "ok" | "erro" | "sem"; texto: string } | null>(null);
   const [ultima, setUltima] = useState<string | null>(null);
   const [nota, setNota] = useState<{ estado: "emitindo" | "ok" | "erro"; texto: string } | null>(null);
+  /** Documentos já emitidos para a venda concluída (spec 67 §26: toda venda sai com cupom fiscal ou comprovante). */
+  const [emitidos, setEmitidos] = useState<Documento[]>([]);
+  const docs = caixa.data?.documentos ?? { nfce_auto: false, comprovante_auto: false };
 
-  const imprimir = useCallback(async (vendaId: string, segundaVia = false) => {
-    setImpressao({ estado: "imprimindo", texto: "Imprimindo o cupom…" });
+  const imprimir = useCallback(async (vendaId: string, documento: Documento | "auto" = "auto", segundaVia = false) => {
+    const nome = { fiscal: "Cupom fiscal", comprovante: "Comprovante", termo: "Termo do crediário", auto: "Cupom" }[documento];
+    setImpressao({ estado: "imprimindo", texto: `Imprimindo: ${nome.toLowerCase()}…` });
     try {
-      const r = await api<{ impressora: string }>("POST", `/v1/impressao/venda/${vendaId}`, { segunda_via: segundaVia });
-      setImpressao({ estado: "ok", texto: `Cupom impresso em ${r.impressora}.` });
+      const r = await api<{ impressora: string }>("POST", `/v1/impressao/venda/${vendaId}`, { segunda_via: segundaVia, documento, abrir_gaveta: documento !== "termo" });
+      setImpressao({ estado: "ok", texto: `${nome} impresso em ${r.impressora}.` });
+      return true;
     } catch (e) {
       const sem = e instanceof ErroApi && (e.codigo === "sem_impressora" || e.codigo === "impressao_so_no_app");
       setImpressao({ estado: sem ? "sem" : "erro", texto: e instanceof Error ? e.message : "Falha ao imprimir." });
+      return false;
     }
   }, []);
-  /** Depois da venda: emite a NFC-e (se a loja emite) e imprime; o DANFCE sai no lugar do cupom quando a nota é autorizada. */
-  const depoisDaVenda = useCallback(
+  /** Cupom fiscal: emite a NFC-e e imprime o DANFCE. */
+  const emitirFiscal = useCallback(
     async (vendaId: string) => {
-      setNota(null);
-      if (fiscal.data?.nfce) {
-        setNota({ estado: "emitindo", texto: "Emitindo a NFC-e…" });
-        try {
-          const r = await api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${vendaId}/nfce`);
-          setNota(
-            r.status === "autorizada"
-              ? { estado: "ok", texto: "NFC-e autorizada." }
-              : r.status === "contingencia"
-                ? { estado: "ok", texto: "Sem internet: NFC-e emitida em contingência. Ela é transmitida sozinha quando a rede voltar." }
-                : { estado: "erro", texto: `NFC-e pendente: ${r.motivo ?? "tente de novo em Vendas."}` },
-          );
-        } catch (e) {
-          setNota({ estado: "erro", texto: `NFC-e não emitida: ${e instanceof Error ? e.message : "erro"} Dá para tentar de novo em Vendas.` });
-        }
+      if (!fiscal.data?.nfce) {
+        setNota({ estado: "erro", texto: "A loja ainda não emite cupom fiscal: configure em Notas fiscais (certificado e CSC)." });
+        return;
       }
-      await imprimir(vendaId);
+      setNota({ estado: "emitindo", texto: "Emitindo o cupom fiscal (NFC-e)…" });
+      try {
+        const r = await api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${vendaId}/nfce`);
+        const saiu = r.status === "autorizada" || r.status === "contingencia";
+        setNota(
+          r.status === "autorizada"
+            ? { estado: "ok", texto: "Cupom fiscal autorizado." }
+            : r.status === "contingencia"
+              ? { estado: "ok", texto: "Sem internet: cupom fiscal em contingência. Ele é transmitido sozinho quando a rede voltar." }
+              : { estado: "erro", texto: `Cupom fiscal pendente: ${r.motivo ?? "tente de novo em Vendas."}` },
+        );
+        if (saiu) {
+          setEmitidos((x) => (x.includes("fiscal") ? x : [...x, "fiscal"]));
+          await imprimir(vendaId, "fiscal");
+        }
+      } catch (e) {
+        setNota({ estado: "erro", texto: `Cupom fiscal não emitido: ${e instanceof Error ? e.message : "erro"}` });
+      }
     },
     [fiscal.data?.nfce, imprimir],
   );
+  const comprovante = useCallback(
+    async (vendaId: string, segundaVia = false) => {
+      await imprimir(vendaId, "comprovante", segundaVia);
+      setEmitidos((x) => (x.includes("comprovante") ? x : [...x, "comprovante"]));
+    },
+    [imprimir],
+  );
+  /** Depois da venda: termo do crediário sempre; cupom fiscal e/ou comprovante se a loja deixou automático. */
+  const depoisDaVenda = useCallback(
+    async (vendaId: string, crediario: boolean) => {
+      setNota(null);
+      setImpressao(null);
+      setEmitidos([]);
+      if (crediario) await imprimir(vendaId, "termo");
+      if (docs.nfce_auto) await emitirFiscal(vendaId);
+      if (docs.comprovante_auto) await comprovante(vendaId);
+    },
+    [docs.nfce_auto, docs.comprovante_auto, emitirFiscal, comprovante, imprimir],
+  );
+  /** Fecha a venda concluída: se nada saiu ainda, sai o comprovante (nunca fica sem documento). */
+  const encerrar = useCallback(async () => {
+    if (feita && emitidos.length === 0) await comprovante(feita.id);
+    setFeita(null);
+  }, [feita, emitidos.length, comprovante]);
   const campo = useRef<HTMLInputElement>(null);
   const t = totais(carrinho);
   const podeFecharCaixa = eu.telas.includes("caixa_sessao");
@@ -184,9 +224,9 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
     setErroPagamento(null);
     try {
       const v = await api<VendaFeita>("POST", "/v1/vendas", corpoVenda(carrinho, pag.pagamentos, { ...(pag.crediario ? { crediario: pag.crediario } : {}), ...(autorizacao ? { autorizacao } : {}) }));
-      setFeita(v);
+      setFeita({ ...v, crediario: !!pag.crediario });
       setUltima(v.id);
-      void depoisDaVenda(v.id);
+      void depoisDaVenda(v.id, !!pag.crediario);
       setJanela(null);
       despachar({ tipo: "nova", id: uuidv7() });
       void qc.invalidateQueries({ queryKey: ["caixa-atual"] });
@@ -203,7 +243,10 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       if (feita) {
-        if (e.key === "Enter" || e.key === "Escape") (e.preventDefault(), setFeita(null));
+        if (e.key === "Enter" || e.key === "Escape") (e.preventDefault(), void encerrar());
+        else if (e.key === "1") (e.preventDefault(), void emitirFiscal(feita.id));
+        else if (e.key === "2") (e.preventDefault(), void comprovante(feita.id, emitidos.includes("comprovante")));
+        else if (e.key === "3" && feita.crediario) (e.preventDefault(), void imprimir(feita.id, "termo", true));
         return;
       }
       if (janela) return;
@@ -220,7 +263,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
           if (alvo) despachar({ tipo: "remover", chave: alvo });
           setSelecionado(null);
         },
-        F7: () => ultima && void imprimir(ultima, true),
+        F7: () => ultima && void imprimir(ultima, "auto", true),
         F9: () => (setConsultando(true), focar()),
         F11: () => podeReceber && carrinho.itens.length === 0 && setJanela({ tipo: "receber" }),
         F10: () => t && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" })),
@@ -234,7 +277,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
     };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
-  }, [janela, feita, t, carrinho.itens, selecionado, focar, ultima, imprimir, podeReceber]);
+  }, [janela, feita, t, carrinho.itens, selecionado, focar, ultima, imprimir, podeReceber, encerrar, emitirFiscal, comprovante, emitidos]);
 
   // ---- caixa fechado ----
   if (caixa.isSuccess && !caixa.data.sessao) {
@@ -344,6 +387,14 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
               {carrinho.itens.length} {carrinho.itens.length === 1 ? "item" : "itens"}
             </div>
           </div>
+          {!carrinho.cliente && (
+            <button type="button" onClick={() => setJanela({ tipo: "cliente" })} className="flex items-center justify-between rounded-2xl border border-zinc-200/80 bg-white px-4 py-3 text-left">
+              <span className="flex items-center gap-2 text-sm">
+                <User className="size-4 text-zinc-500" /> Consumidor final
+              </span>
+              <span className="text-sm text-zinc-500">F4 identificar</span>
+            </button>
+          )}
           {carrinho.cliente && (
             <div className="flex items-center justify-between rounded-2xl border border-zinc-200/80 bg-white px-4 py-3">
               <span className="flex items-center gap-2 text-sm">
@@ -439,7 +490,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
         </Modal>
       )}
       {feita && (
-        <Modal titulo={`Venda nº ${feita.numero} concluída`} aoFechar={() => setFeita(null)}>
+        <Modal titulo={`Venda nº ${feita.numero} concluída`} aoFechar={() => void encerrar()}>
           <div className="flex flex-col items-center text-center">
             <CheckCircle2 className="size-12 text-emerald-600" />
             <div className="mt-4 text-zinc-500">Total {reais(feita.total)}</div>
@@ -449,18 +500,25 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
                 <div className="text-6xl font-bold tabular-nums text-emerald-700">{reais(feita.troco)}</div>
               </>
             )}
-            {nota && <p className={cn("mt-6 text-sm font-medium", nota.estado === "erro" ? "text-red-700" : nota.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{nota.texto}</p>}
-            {impressao && (
-              <p className={cn(nota ? "mt-2 text-sm" : "mt-6 text-sm", impressao.estado === "erro" ? "text-red-700" : impressao.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{impressao.texto}</p>
-            )}
-            <div className="mt-6 grid w-full grid-cols-[1fr_auto] gap-2">
-              <Botao tamanho="lg" autoFocus onClick={() => setFeita(null)}>
-                Nova venda (Enter)
+            {emitidos.length === 0 && nota?.estado !== "emitindo" && <p className="mt-6 text-lg font-semibold">Cupom fiscal ou comprovante?</p>}
+            <div className="mt-4 grid w-full grid-cols-2 gap-2">
+              <Botao tamanho="lg" variante={emitidos.includes("fiscal") ? "secundario" : "primario"} disabled={emitidos.includes("fiscal") || nota?.estado === "emitindo"} onClick={() => void emitirFiscal(feita.id)}>
+                <kbd className="rounded bg-white/20 px-1.5 font-mono text-xs">1</kbd> {emitidos.includes("fiscal") ? "Cupom fiscal emitido" : "Cupom fiscal"}
               </Botao>
-              <Botao tamanho="lg" variante="secundario" onClick={() => void imprimir(feita.id, true)}>
-                Reimprimir
+              <Botao tamanho="lg" variante={emitidos.includes("comprovante") ? "secundario" : "primario"} onClick={() => void comprovante(feita.id, emitidos.includes("comprovante"))}>
+                <kbd className="rounded bg-white/20 px-1.5 font-mono text-xs">2</kbd> {emitidos.includes("comprovante") ? "Comprovante de novo" : "Comprovante"}
               </Botao>
             </div>
+            {feita.crediario && (
+              <Botao tamanho="lg" variante="secundario" className="mt-2 w-full" onClick={() => void imprimir(feita.id, "termo", true)}>
+                <kbd className="rounded bg-zinc-100 px-1.5 font-mono text-xs">3</kbd> Termo do crediário (assinatura) de novo
+              </Botao>
+            )}
+            {nota && <p className={cn("mt-4 text-sm font-medium", nota.estado === "erro" ? "text-red-700" : nota.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{nota.texto}</p>}
+            {impressao && <p className={cn("mt-2 text-sm", impressao.estado === "erro" ? "text-red-700" : impressao.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{impressao.texto}</p>}
+            <Botao tamanho="lg" className="mt-6 w-full" variante="secundario" autoFocus onClick={() => void encerrar()}>
+              {emitidos.length ? "Nova venda (Enter)" : "Nova venda com comprovante (Enter)"}
+            </Botao>
           </div>
         </Modal>
       )}

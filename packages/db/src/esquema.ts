@@ -55,6 +55,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, nome: c.texto, cnpj: c.textoNulo, ie: c.textoNulo, im: c.textoNulo,
       regime: c.textoNulo, endereco_json: { tipo: "json", nulo: true }, telefone: c.textoNulo, ativa: c.sim,
+      /** Caixa (spec 67 §26): ao finalizar, emitir NFC-e e/ou imprimir comprovante sozinho. Nulo = perguntar na hora. */
+      nfce_auto: { tipo: "booleano", nulo: true }, comprovante_auto: { tipo: "booleano", nulo: true },
     },
     indices: [["tenant_id"]],
   },

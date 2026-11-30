@@ -184,7 +184,9 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
       const vendas = await tx.selectFrom("venda").select(sql<string>`count(*)`.as("n")).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", sessao.id).where("status", "=", "concluida").executeTakeFirst();
       return { id: sessao.id, abertura_em: sessao.abertura_em, usuario_id: sessao.usuario_id, vendas: Number(vendas?.n ?? 0) };
     });
-    return c.json({ sessao: r, loja_id: loja, teto_desconto_pb: TETO_DESCONTO_PB });
+    // o que sai sozinho ao finalizar a venda (configuração da loja; nada marcado = o caixa pergunta)
+    const lj = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["nfce_auto", "comprovante_auto"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst());
+    return c.json({ sessao: r, loja_id: loja, teto_desconto_pb: TETO_DESCONTO_PB, documentos: { nfce_auto: lj?.nfce_auto === 1, comprovante_auto: lj?.comprovante_auto === 1 } });
   });
 
   rota("POST", "/v1/caixa/abrir", { tela: "caixa_sessao" }, async (c) => {

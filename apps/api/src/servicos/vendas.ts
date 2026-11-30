@@ -76,7 +76,7 @@ export async function gravarVenda(a: Armazem, tx: Tx, n: NovaVenda) {
   const valorCrediario = n.pagamentos.filter((p) => p.forma === "crediario").reduce((x, p) => x + p.valor, 0);
   let parcelas: ReturnType<typeof parcelasCrediario> = [];
   if (valorCrediario > 0) {
-    if (!n.clienteId) throw new ErroApi(422, "cliente_obrigatorio", "Crediário precisa de um cliente.");
+    if (!n.clienteId) throw new ErroApi(422, "cliente_obrigatorio", "Consumidor final não compra no crediário: identifique o cliente.");
     if (!n.crediario) throw new ErroApi(422, "parcelas", "Informe as parcelas do crediário.");
     const cli = await tx.selectFrom("cliente").select(["id", "limite_credito", "bloqueado"]).where("tenant_id", "=", n.tenantId).where("id", "=", n.clienteId).where("apagado_em", "is", null).executeTakeFirst();
     if (!cli) throw new ErroApi(422, "cliente_inexistente", "Cliente não encontrado.");
