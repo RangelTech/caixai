@@ -49,6 +49,7 @@ import { LojaOnline } from "./telas/LojaOnline";
 import { Veiculos } from "./telas/Veiculos";
 import { FormasCaixaTela } from "./telas/FormasCaixa";
 import { Checkout } from "./telas/Checkout";
+import { PaginaRamo } from "./site/PaginaRamo";
 import { Fechamentos } from "./telas/Fechamentos";
 import { PoliticaPrivacidade, TermosUso } from "./telas/Termos";
 
@@ -130,6 +131,8 @@ function Raiz() {
     const ap = caminho.slice(6).split(/[/?]/)[0] ?? "";
     return <Vitrine apelido={ap} prefixo={`/loja/${ap}`} caminho={caminho} />;
   }
+  // páginas por ramo do site: públicas
+  if (caminho.startsWith("/solucoes/")) return <PaginaRamo id={caminho.slice(10).split(/[/?]/)[0] ?? ""} />;
   // checkout transparente da assinatura: público, sem login
   if (caminho.startsWith("/checkout/")) {
     const [pl, qs] = caminho.slice(10).split("?");

@@ -1,0 +1,331 @@
+/**
+ * Conteúdo das páginas por ramo (spec 73 §7): cada ramo conta o dia de cada pessoa do negócio, passo a passo, com print real
+ * do sistema (cases de demonstração em produção). Imagens em /site/c/<ramo>/<print>.webp; clínica vem de /site/j.
+ */
+import { Bike, Car, ChefHat, Laptop, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
+
+export interface Passo {
+  titulo: string;
+  texto: string;
+  img: string;
+  /** print de celular (moldura de telefone) */
+  cel?: boolean;
+}
+export interface Pessoa {
+  quem: string;
+  frase: string;
+  passos: Passo[];
+}
+export interface Ramo {
+  id: string;
+  nome: string;
+  curto: string;
+  icone: LucideIcon;
+  fotos: string[];
+  titulo: string;
+  chamada: string;
+  pessoas: Pessoa[];
+  ia: { atendimento: string; chat?: string; frase: string };
+  destaques: string[];
+}
+
+const c = (ramo: string, n: string) => `/site/c/${ramo}/${n}.webp`;
+const a = (n: string) => `/site/amb/${n}.webp`;
+
+export const RAMOS: Ramo[] = [
+  {
+    id: "food",
+    nome: "Restaurante, bar e delivery",
+    curto: "Food",
+    icone: ChefHat,
+    fotos: [a("food1"), a("food2"), a("food3"), a("food4")],
+    titulo: "Sexta à noite, casa cheia, e tudo no lugar.",
+    chamada: "Do QR na mesa à moto na rua: garçom, cozinha, bar, caixa e delivery falando a mesma língua, sem papel e sem comissão por pedido.",
+    pessoas: [
+      {
+        quem: "O seu cliente",
+        frase: "Ele chega, senta e pede sozinho. Ninguém precisa baixar aplicativo.",
+        passos: [
+          { titulo: "Pede no QR Code da mesa", texto: "Aponta a câmera, vê o cardápio com foto, pede e chama o garçom pelo celular. A comanda da mesa abre sozinha.", img: c("food", "cliente_qr"), cel: true },
+          { titulo: "Ou no totem, e já paga", texto: "Escolhe, paga no Pix ou cartão e recebe a senha. O pedido só vai para a cozinha depois de pago.", img: c("food", "cliente_totem") },
+          { titulo: "Em casa, pede pelo seu link", texto: "Cardápio com a sua marca, taxa por bairro e Pix na hora. Sem marketplace no meio ficando com 27% do pedido.", img: c("food", "cliente_delivery"), cel: true },
+        ],
+      },
+      {
+        quem: "O garçom",
+        frase: "Ele trabalha no próprio celular. Nada de bloquinho, nada de correr até o caixa.",
+        passos: [
+          { titulo: "Vê o salão inteiro na mão", texto: "Quais mesas estão ocupadas, há quanto tempo e quem está chamando. O chamado do QR pisca na tela.", img: c("food", "garcom_mesas"), cel: true },
+          { titulo: "Lança o pedido na mesa", texto: "Toca na mesa, escolhe os itens, escreve a observação (\"sem cebola\") e manda. Chega na hora na cozinha e no bar.", img: c("food", "garcom_lancar"), cel: true },
+        ],
+      },
+      {
+        quem: "A cozinha e o bar",
+        frase: "Cada área recebe só o que é dela, na ordem certa.",
+        passos: [{ titulo: "A tela da produção", texto: "Chapa, cozinha, fritadeira e bar separados. Toca para começar, toca quando fica pronto, e o garçom fica sabendo.", img: c("food", "cozinha") }],
+      },
+      {
+        quem: "O caixa",
+        frase: "Fecha conta, cuida do delivery e não perde o fio da noite.",
+        passos: [
+          { titulo: "O mapa das mesas", texto: "Salão, varanda e balcão do bar. Quanto cada mesa consumiu e quem pediu a conta.", img: c("food", "caixa_mesas") },
+          { titulo: "Fecha a conta do jeito do cliente", texto: "Divide por pessoa, cobra os 10%, recebe parte no Pix e parte no cartão. A NFC-e sai junto.", img: c("food", "caixa_conta") },
+          { titulo: "Despacha o delivery", texto: "Novos, preparando, prontos e na rua. Junta os pedidos do mesmo bairro, escolhe o motoboy e faz o acerto no fim do dia.", img: c("food", "caixa_delivery") },
+        ],
+      },
+      {
+        quem: "Você, o dono",
+        frase: "No sábado de manhã você já sabe como foi a noite. Sem abrir planilha.",
+        passos: [
+          { titulo: "O dia em um olhar", texto: "Quanto vendeu, quantas vendas e o ticket médio, atualizado na hora.", img: c("food", "dono_inicio") },
+          { titulo: "Quanto veio de cada canal", texto: "Mesas, delivery, totem e balcão lado a lado. Você enxerga onde o dinheiro entra.", img: c("food", "dono_canal") },
+          { titulo: "Pergunta à IA", texto: "\"Quais pratos mais venderam esta semana?\" Ela olha os números reais da sua casa e responde.", img: c("food", "dono_ia") },
+        ],
+      },
+    ],
+    ia: { atendimento: c("food", "ia_atendimento"), chat: c("food", "dono_ia"), frase: "A IA atende no WhatsApp, mostra o cardápio, calcula a entrega e anota o pedido." },
+    destaques: ["QR na mesa e garçom no celular", "Cozinha e bar na tela", "Totem de autoatendimento", "Delivery próprio sem comissão", "Divisão de conta e 10%", "Acerto dos motoboys"],
+  },
+  {
+    id: "mercado",
+    nome: "Supermercado, mercearia e conveniência",
+    curto: "Mercado",
+    icone: ShoppingBasket,
+    fotos: [a("mercado1"), a("mercado2"), a("mercado3")],
+    titulo: "Fila andando, gaveta batendo, estoque certo.",
+    chamada: "Três caixas, troca de turno, sangria, fechamento conferido e nota fiscal em cada venda. Mesmo quando a internet cai.",
+    pessoas: [
+      {
+        quem: "A operadora de caixa",
+        frase: "Ela abre o caixa, passa as compras e fecha o turno contando a gaveta. O sistema não atrapalha.",
+        passos: [
+          { titulo: "Abre o caixa com o troco", texto: "Começa o turno informando o troco da gaveta. Cada operadora tem o próprio caixa e o próprio PIN.", img: c("supermercado", "18_abrir_caixa") },
+          { titulo: "Passa as compras sem travar", texto: "Leitor, balança e atalhos de teclado. \"6*\" antes do código para seis unidades. O item aparece em menos de 100 ms.", img: c("supermercado", "06_caixa") },
+          { titulo: "Recebe do jeito que a loja quer", texto: "Só as formas que você ligou: Pix com QR na tela, cartão na maquininha, vale-alimentação, crediário. Atalho de 1 a 9.", img: c("supermercado", "07_pagamento") },
+          { titulo: "Troca de turno pelo PIN", texto: "Saiu para o almoço? Pausa o caixa. Chegou a outra? Ela entra com o PIN dela, sem fechar nada.", img: c("supermercado", "09_trocar_operador") },
+          { titulo: "Sangria com autorização", texto: "Tirou dinheiro da gaveta para o cofre? Registra a sangria e o gerente autoriza com o PIN dele.", img: c("supermercado", "08_sangria") },
+          { titulo: "Fecha contando a gaveta", texto: "Fechamento cego: ela digita o que contou antes de ver o esperado. Diferença aparece na hora e sai no comprovante.", img: c("supermercado", "10_fechar") },
+        ],
+      },
+      {
+        quem: "O gerente",
+        frase: "Ele confere os três caixas do dia em dois minutos.",
+        passos: [
+          { titulo: "Todos os fechamentos numa tela", texto: "Cada caixa, cada operadora: vendas, esperado na gaveta, contado e a diferença em destaque.", img: c("supermercado", "11_fechamentos") },
+          { titulo: "Abre, entende e confere", texto: "Vendas por forma, sangrias com quem autorizou, e um botão para marcar como conferido com a observação.", img: c("supermercado", "12_fechamento_detalhe") },
+        ],
+      },
+      {
+        quem: "O estoquista",
+        frase: "A nota do fornecedor entra e o estoque se arruma sozinho.",
+        passos: [
+          { titulo: "Estoque que avisa", texto: "Entrada pela nota (XML), inventário, pedido de compra e o alerta do que está abaixo do mínimo.", img: c("supermercado", "04_estoque") },
+          { titulo: "Cadastro com o fiscal certo", texto: "Escolhe o NCM e o sistema sugere o CEST e a tributação da reforma (IBS, CBS e cClassTrib).", img: c("supermercado", "03_ficha_fiscal") },
+        ],
+      },
+      {
+        quem: "Você, o dono",
+        frase: "A loja roda mesmo quando você não está lá.",
+        passos: [
+          { titulo: "Caixa instalado vende sem internet", texto: "Baixe o Caixaí para o computador do caixa: ele vende, imprime e emite em contingência sem internet, e sincroniza quando volta.", img: c("supermercado", "19_aparelhos") },
+          { titulo: "Todas as notas num lugar", texto: "NFC-e autorizadas, canceladas e em contingência, com XML e DANFE para o contador.", img: c("supermercado", "13_notas") },
+          { titulo: "O mês em números", texto: "Por dia, produto, forma de pagamento, operadora e hora do dia.", img: c("supermercado", "16_relatorios") },
+          { titulo: "Pergunta à IA", texto: "\"Qual operadora vendeu mais esta semana?\" A resposta vem com os números do seu caixa.", img: c("supermercado", "17_ia") },
+        ],
+      },
+    ],
+    ia: { atendimento: c("supermercado", "20_ia_atendimento"), chat: c("supermercado", "17_ia"), frase: "No WhatsApp a IA responde preço e disponibilidade direto do seu estoque e anota a entrega." },
+    destaques: ["Vende sem internet (app instalado)", "Balança e leitor", "Vários caixas e operadoras com PIN", "Sangria e fechamento cego", "NFC-e e reforma tributária", "Crediário próprio"],
+  },
+  {
+    id: "atacado",
+    nome: "Distribuidora e atacado",
+    curto: "Atacado",
+    icone: Truck,
+    fotos: [a("atacado1"), a("atacado2"), a("atacado3")],
+    titulo: "Compra no fardo, vende na unidade, recebe no boleto.",
+    chamada: "Força de vendas na rua, escritório faturando NF-e e boleto, financeiro sabendo quem pagou. Tudo no mesmo sistema.",
+    pessoas: [
+      {
+        quem: "O vendedor na rua",
+        frase: "Ele não instala nada. Abre o Caixaí no navegador do celular e o dia dele já está lá.",
+        passos: [
+          { titulo: "O mês dele na primeira tela", texto: "Quanto vendeu, a meta, a comissão estimada e os pedidos que ainda não faturaram.", img: c("distribuidora", "vendedor_inicio"), cel: true },
+          { titulo: "A rota do dia", texto: "As visitas marcadas, com endereço e botão de mapa. Chegou no cliente, toca em \"Fazer pedido\".", img: c("distribuidora", "vendedor_rota"), cel: true },
+          { titulo: "Conhece o cliente antes de entrar", texto: "O que ele compra, de quanto em quanto tempo e o que está devendo. A IA sugere o que oferecer.", img: c("distribuidora", "vendedor_cliente"), cel: true },
+          { titulo: "Lança o pedido na visita", texto: "Catálogo com o preço de atacado por quantidade e o prazo do boleto. O escritório recebe na hora.", img: c("distribuidora", "vendedor_pedido"), cel: true },
+        ],
+      },
+      {
+        quem: "O escritório",
+        frase: "Os pedidos dos vendedores chegam organizados, do orçamento à entrega.",
+        passos: [
+          { titulo: "Todos os pedidos por etapa", texto: "Em aberto, em separação, prontos, em rota, faturados e entregues. Orçamentos na aba ao lado.", img: c("distribuidora", "escritorio_pedidos") },
+          { titulo: "Fatura com NF-e e boleto", texto: "Um clique fatura: baixa o estoque, emite a NF-e e gera as parcelas do boleto 15/30 no seu banco.", img: c("distribuidora", "escritorio_pedido") },
+          { titulo: "As notas de saída", texto: "NF-e autorizadas e canceladas, com XML e DANFE, prontas para o contador.", img: c("distribuidora", "escritorio_notas") },
+        ],
+      },
+      {
+        quem: "O comprador",
+        frase: "A nota do fornecedor vira estoque em unidade, com o custo certo.",
+        passos: [{ titulo: "Compra em fardo, estoque em unidade", texto: "Importa o XML: o sistema casa os itens, converte fardo em unidade, atualiza o custo e lança as duplicatas.", img: c("distribuidora", "estoque") }],
+      },
+      {
+        quem: "O financeiro",
+        frase: "Quem pagou, quem venceu e quanto sai esta semana.",
+        passos: [
+          { titulo: "Contas a receber e boletos", texto: "Boletos emitidos, pagos e vencidos por cliente. O retorno do banco dá baixa sozinho.", img: c("distribuidora", "financeiro_receber") },
+          { titulo: "Contas a pagar", texto: "Fornecedores e despesas por vencimento. Pague em lote pelo banco, sem digitar boleto.", img: c("distribuidora", "financeiro_pagar") },
+        ],
+      },
+      {
+        quem: "Você, o dono",
+        frase: "Você sabe qual vendedor traz resultado.",
+        passos: [
+          { titulo: "Vendas por vendedor", texto: "Quem vendeu quanto no período, com ticket médio. Base da comissão sem planilha.", img: c("distribuidora", "dono_vendedores") },
+          { titulo: "Pergunta à IA", texto: "\"Quem está com boleto vencido?\" Ela lista os clientes e os valores.", img: c("distribuidora", "dono_ia") },
+        ],
+      },
+    ],
+    ia: { atendimento: c("distribuidora", "ia_atendimento"), chat: c("distribuidora", "dono_ia"), frase: "O cliente pergunta preço de atacado no WhatsApp e a IA responde pela sua tabela." },
+    destaques: ["Força de vendas no celular, sem instalar", "Rota e carteira do vendedor", "Preço de atacado por quantidade", "Compra em fardo pelo XML", "NF-e e boleto no faturamento", "Metas e comissão"],
+  },
+  {
+    id: "auto",
+    nome: "Oficina e revenda de veículos",
+    curto: "Automotivo",
+    icone: Car,
+    fotos: [a("auto1"), a("auto2"), a("auto3")],
+    titulo: "Do carro no elevador ao cliente aprovando no celular.",
+    chamada: "Ordem de serviço com foto e laudo, orçamento aprovado pelo WhatsApp, agenda dos mecânicos, NFS-e e estoque de veículos com FIPE.",
+    pessoas: [
+      {
+        quem: "A recepção",
+        frase: "O cliente liga, ela marca. O carro chega, ela abre a OS.",
+        passos: [
+          { titulo: "Agenda dos mecânicos", texto: "Cada mecânico com a jornada dele. Revisão, troca de óleo e alinhamento com o tempo certo de cada serviço.", img: c("oficina", "recepcao_agenda") },
+          { titulo: "Todas as OS num quadro", texto: "Aberta, aguardando o cliente, aprovada, em execução e pronta. Ninguém liga perguntando \"e o meu carro?\".", img: c("oficina", "recepcao_os") },
+        ],
+      },
+      {
+        quem: "O mecânico",
+        frase: "Ele registra o que viu, com foto, e o orçamento sai somado.",
+        passos: [{ titulo: "Foto, laudo, peças e mão de obra", texto: "Fotos do veículo, laudo técnico e itens do estoque. O orçamento soma sozinho.", img: c("oficina", "mecanico_os") }],
+      },
+      {
+        quem: "O seu cliente",
+        frase: "Ele aprova o serviço sem sair do trabalho.",
+        passos: [{ titulo: "Aprova pelo celular", texto: "Recebe o link no WhatsApp, vê peça por peça e aprova. A OS muda de etapa sozinha.", img: c("oficina", "cliente_orcamento"), cel: true }],
+      },
+      {
+        quem: "O gerente",
+        frase: "Entrega com assinatura, cobra e emite a nota.",
+        passos: [
+          { titulo: "Entregas do período", texto: "OS entregues com assinatura do cliente na tela e o pagamento registrado.", img: c("oficina", "gerente_entregues") },
+          { titulo: "NFS-e da mão de obra", texto: "Nota de serviço no padrão nacional, com o código 14.01 e o ISS configurados.", img: c("oficina", "gerente_notas") },
+        ],
+      },
+      {
+        quem: "A revenda",
+        frase: "O pátio inteiro com ficha, foto e FIPE.",
+        passos: [
+          { titulo: "Estoque de veículos", texto: "Ficha completa, fotos, preço mínimo e quanto cada carro está abaixo da FIPE.", img: c("veiculos", "estoque") },
+          { titulo: "Anúncio na sua loja online", texto: "Os carros aparecem no seu site com fotos e botão de WhatsApp.", img: c("veiculos", "vitrine_cel"), cel: true },
+          { titulo: "Propostas e preparação", texto: "Propostas para os clientes e OS de preparação (higienização, revisão, pneus) antes de ir para o pátio.", img: c("veiculos", "preparacao") },
+        ],
+      },
+    ],
+    ia: { atendimento: c("oficina", "ia_atendimento"), chat: c("oficina", "dono_ia"), frase: "A IA marca a revisão pelo WhatsApp e responde quanto custa cada serviço." },
+    destaques: ["OS com foto e laudo", "Orçamento aprovado pelo celular", "Agenda dos mecânicos", "NFS-e e NF-e", "Estoque de veículos com FIPE", "Vitrine online dos carros"],
+  },
+  {
+    id: "clinica",
+    nome: "Clínica, salão e serviços",
+    curto: "Serviços",
+    icone: Stethoscope,
+    fotos: [a("salao1"), a("salao2")],
+    titulo: "Agenda cheia, sem ninguém preso ao telefone.",
+    chamada: "Agenda da equipe em tempo real, link para o cliente marcar sozinho e a IA confirmando horário pelo WhatsApp.",
+    pessoas: [
+      {
+        quem: "A recepção",
+        frase: "Ela vê o dia de todos os profissionais numa tela.",
+        passos: [{ titulo: "A agenda da equipe", texto: "Cada profissional com sua cor e jornada. Encaixe, bloqueio e situação de cada horário.", img: "/site/j/clinica_agenda.webp" }],
+      },
+      {
+        quem: "O seu cliente",
+        frase: "Ele marca sozinho, a qualquer hora.",
+        passos: [{ titulo: "Marca pelo seu link", texto: "Escolhe o serviço, o profissional e o horário livre. Recebe a confirmação e o lembrete.", img: "/site/j/clinica_link.webp", cel: true }],
+      },
+    ],
+    ia: { atendimento: c("oficina", "ia_atendimento"), frase: "A IA só oferece horário livre de verdade e confirma na hora." },
+    destaques: ["Agenda em tempo real", "Link para o cliente marcar", "IA marca pelo WhatsApp", "Lembrete e confirmação", "NFS-e do serviço", "Pagamento no Pix ou link"],
+  },
+  {
+    id: "moda",
+    nome: "Loja de roupas e calçados",
+    curto: "Moda",
+    icone: Shirt,
+    fotos: [a("moda1"), a("moda2")],
+    titulo: "Loja física e loja online com o mesmo estoque.",
+    chamada: "Grade de cor e tamanho, crediário próprio, vendedoras e uma loja online pronta para vender no Instagram.",
+    pessoas: [
+      {
+        quem: "A sua cliente",
+        frase: "Ela vê no Instagram e compra pelo celular.",
+        passos: [
+          { titulo: "Sua loja online pronta", texto: "Fotos, preços e estoque já no site. Frete por região e retirada na loja.", img: c("roupas", "vitrine") },
+          { titulo: "Compra pelo celular", texto: "Site rápido, Pix ou cartão. O pedido cai no seu sistema.", img: c("roupas", "vitrine_cel"), cel: true },
+        ],
+      },
+      {
+        quem: "A vendedora",
+        frase: "Ela vende no balcão e não perde a venda por falta de tamanho.",
+        passos: [{ titulo: "Caixa com grade e crediário", texto: "Cor e tamanho por variação, crediário em 3x com limite por cliente e cartão parcelado.", img: c("roupas", "caixa") }],
+      },
+      {
+        quem: "Você, a dona",
+        frase: "Você sabe quem está em dia e quem atrasou a parcela.",
+        passos: [
+          { titulo: "Produtos com grade e foto", texto: "Cada variação com o próprio estoque, foto e preço.", img: c("roupas", "produtos") },
+          { titulo: "Crediário sob controle", texto: "Quem deve, o que vence e o que atrasou. O sistema lembra a cliente pelo WhatsApp.", img: c("roupas", "crediario") },
+        ],
+      },
+    ],
+    ia: { atendimento: c("roupas", "ia_atendimento"), chat: c("roupas", "dono_ia"), frase: "A IA responde se tem o tamanho, manda o link e explica o parcelamento." },
+    destaques: ["Grade de cor e tamanho", "Crediário próprio", "Loja online pronta", "Vendedoras e comissão", "Troca no caixa", "Lembrete de parcela"],
+  },
+  {
+    id: "eletronicos",
+    nome: "Eletrônicos e assistência técnica",
+    curto: "Eletrônicos",
+    icone: Laptop,
+    fotos: [a("tech1"), a("tech2")],
+    titulo: "Venda de valor alto e assistência no mesmo balcão.",
+    chamada: "Produtos com foto e garantia, cartão parcelado, nota em toda venda, OS de assistência e loja online.",
+    pessoas: [
+      {
+        quem: "O vendedor",
+        frase: "Ele fecha a venda parcelada com a nota pronta.",
+        passos: [{ titulo: "Caixa com crédito parcelado", texto: "Celular, capa e película numa venda só, crédito em 10x e NFC-e na hora.", img: c("eletronicos", "caixa_pagamento") }],
+      },
+      {
+        quem: "O técnico",
+        frase: "Ele sabe o que entra, o que espera peça e o que está pronto.",
+        passos: [{ titulo: "Assistência técnica", texto: "OS de celular e notebook com IMEI, defeito, laudo e orçamento aprovado pelo cliente.", img: c("eletronicos", "assistencia") }],
+      },
+      {
+        quem: "Você, o dono",
+        frase: "Vitrine online e estoque caro sob controle.",
+        passos: [
+          { titulo: "Loja online com destaque", texto: "Os lançamentos em destaque, parcelamento e retirada na loja.", img: c("eletronicos", "vitrine") },
+          { titulo: "Produtos com foto e garantia", texto: "Cada produto com EAN, foto, garantia e estoque mínimo.", img: c("eletronicos", "produtos") },
+        ],
+      },
+    ],
+    ia: { atendimento: c("eletronicos", "ia_atendimento"), frase: "A IA calcula o parcelamento e oferece o acessório certo." },
+    destaques: ["Crédito parcelado", "NFC-e em toda venda", "Assistência técnica com OS", "Loja online", "Garantia e IMEI na OS", "Estoque mínimo"],
+  },
+];
+
+export const ICONE_MOTO = Bike;

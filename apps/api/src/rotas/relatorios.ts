@@ -1,3 +1,4 @@
+import type { Tx } from "@caixai/db";
 /**
  * Relatórios (spec 67 §3): vendas por dia/produto/forma/operador/hora, curva ABC com margem, estoque parado, inadimplência
  * e comissão simples por vendedor. Valores em centavos; quantidades em milésimos.
@@ -21,6 +22,17 @@ export interface LinhaAbc {
 }
 
 /** Curva ABC: A até 80% do faturamento acumulado, B até 95%, C o resto. Margem = faturamento − custo (quando o custo é conhecido). */
+/** Quem vendeu: a venda que veio de um pedido é do vendedor do pedido (não de quem faturou no escritório). */
+async function vendedorDas(tx: Tx, tenantId: string, vendas: { id: string; operador_id: string }[]): Promise<Map<string, string>> {
+  const ids = vendas.map((v) => v.id);
+  const m = new Map(vendas.map((v) => [v.id, v.operador_id]));
+  for (let i = 0; i < ids.length; i += 500) {
+    const ps = await tx.selectFrom("pedido").select(["venda_id", "vendedor_id"]).where("tenant_id", "=", tenantId).where("venda_id", "in", ids.slice(i, i + 500)).execute();
+    for (const p of ps) if (p.venda_id && p.vendedor_id) m.set(p.venda_id, p.vendedor_id);
+  }
+  return m;
+}
+
 export function curvaAbc(itens: { produto_id: string; descricao: string; quantidade: number; total: number; custo: number | null }[]): LinhaAbc[] {
   const por = new Map<string, { produto_id: string; descricao: string; quantidade: number; faturamento: number; custo: number | null }>();
   for (const i of itens) {
@@ -115,8 +127,9 @@ export function registrarRelatorios({ a, rota }: Contexto) {
         for (const p of pags) m.set(p.forma, (m.get(p.forma) ?? 0) + p.valor);
         linhas = [...m.entries()].map(([k, t]) => ({ chave: k, nome: k, total: t })).sort((p, q) => q.total - p.total);
       } else if (agrupar === "operador") {
-        const us = ok.length ? await tx.selectFrom("usuario").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "in", [...new Set(ok.map((v) => v.operador_id))]).execute() : [];
-        linhas = comissoes(ok.map((v) => ({ operador: v.operador_id, total: v.total })), 0).map((x) => ({ chave: x.operador, nome: us.find((u) => u.id === x.operador)?.nome ?? "?", vendas: x.vendas, total: x.total }));
+        const quem = await vendedorDas(tx, s.tenantId, ok);
+        const us = ok.length ? await tx.selectFrom("usuario").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "in", [...new Set(quem.values())]).execute() : [];
+        linhas = comissoes(ok.map((v) => ({ operador: quem.get(v.id) ?? v.operador_id, total: v.total })), 0).map((x) => ({ chave: x.operador, nome: us.find((u) => u.id === x.operador)?.nome ?? "?", vendas: x.vendas, total: x.total }));
       } else if (agrupar === "canal" && ids.length) {
         // a venda não guarda de onde veio: a comanda (mesa, QR, totem) e o pedido (delivery, pedido) apontam para ela
         const coms = await tx.selectFrom("comanda").select(["venda_id", "canal", "mesa_id"]).where("tenant_id", "=", s.tenantId).where("venda_id", "in", ids).execute();
@@ -254,9 +267,10 @@ export function registrarRelatorios({ a, rota }: Contexto) {
     const { de, ate } = periodo(c);
     const pct = Math.min(Math.max(Number(c.req.query("percentual_bp") ?? 300) || 0, 0), 5000);
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      const vendas = await tx.selectFrom("venda").select(["operador_id", "total"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "concluida").where("momento", ">=", de).where("momento", "<=", ate).execute();
-      const us = vendas.length ? await tx.selectFrom("usuario").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "in", [...new Set(vendas.map((v) => v.operador_id))]).execute() : [];
-      return comissoes(vendas.map((v) => ({ operador: v.operador_id, total: v.total })), pct).map((x) => ({ ...x, nome: us.find((u) => u.id === x.operador)?.nome ?? "?" }));
+      const vendas = await tx.selectFrom("venda").select(["id", "operador_id", "total"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "concluida").where("momento", ">=", de).where("momento", "<=", ate).execute();
+      const quem = await vendedorDas(tx, s.tenantId, vendas);
+      const us = vendas.length ? await tx.selectFrom("usuario").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "in", [...new Set(quem.values())]).execute() : [];
+      return comissoes(vendas.map((v) => ({ operador: quem.get(v.id) ?? v.operador_id, total: v.total })), pct).map((x) => ({ ...x, nome: us.find((u) => u.id === x.operador)?.nome ?? "?" }));
     });
     return c.json({ percentual_bp: pct, linhas: r });
   });

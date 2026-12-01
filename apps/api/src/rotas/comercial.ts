@@ -408,10 +408,11 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
   }
 
   /** Faturar = gerar a venda com os preços do pedido (mesmas regras do caixa) e a taxa de entrega; dinheiro exige caixa aberto. */
-  async function faturarPedido(tx: Tx, s: Sessao, id: string, e: z.infer<typeof EntradaFaturar>) {
+  /** Fatura o pedido. `tela`: quem autoriza (o escritório fatura pela tela Pedidos; o delivery entregue, pela tela Delivery). */
+  async function faturarPedido(tx: Tx, s: Sessao, id: string, e: z.infer<typeof EntradaFaturar>, tela: "pedidos" | "delivery" = "pedidos") {
     const p = await tx.selectFrom("pedido").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
     if (!p) throw naoEncontrado("Pedido");
-    exigirTela(s.acesso, "pedidos", p.loja_id);
+    exigirTela(s.acesso, tela, p.loja_id);
     if (!transicaoValida(p.status, "faturado")) throw new ErroApi(409, "transicao_invalida", "Este pedido não pode ser faturado.");
     const itens = await tx.selectFrom("pedido_item as i").innerJoin("produto as pr", "pr.id", "i.produto_id").select(["i.produto_id", "i.codigo", "i.descricao", "i.unidade", "i.quantidade", "i.preco_unitario", "i.desconto", "i.total", "pr.controla_estoque"]).where("i.tenant_id", "=", s.tenantId).where("i.pedido_id", "=", id).orderBy("i.ordem").execute();
     const terminal = terminalLocal();

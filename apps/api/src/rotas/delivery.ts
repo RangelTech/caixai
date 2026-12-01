@@ -41,7 +41,7 @@ export interface DependenciasDelivery {
     tx: Tx,
     o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number; adicionais?: string[] | undefined }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number },
   ) => Promise<{ id: string; numero: number; total: number }>;
-  faturarPedido: (tx: Tx, s: Sessao, id: string, e: { pagamentos: { forma: Forma; valor: number }[] }) => Promise<unknown>;
+  faturarPedido: (tx: Tx, s: Sessao, id: string, e: { pagamentos: { forma: Forma; valor: number }[] }, tela?: "pedidos" | "delivery") => Promise<unknown>;
   historico: (tx: Tx, tenantId: string, pedidoId: string, de: string | null, para: string, usuarioId: string) => Promise<void>;
 }
 
@@ -496,7 +496,7 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       const online = await tx.selectFrom("cobranca").select("tipo").where("tenant_id", "=", s.tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", id).where("status", "=", "pago").executeTakeFirst();
       if (!online && e.forma === "pago") throw new ErroApi(409, "nao_pago", "O pagamento online deste pedido não foi confirmado. Escolha como o cliente pagou.");
       const forma = online ? (online.tipo === "pix" ? "pix" : online.tipo === "cartao" || online.tipo === "point" ? "cartao_credito" : "outro") : (e.forma as Exclude<typeof e.forma, "pago">);
-      await d.faturarPedido(tx, s, id, { pagamentos: [{ forma, valor: p.total + p.taxa_entrega }] });
+      await d.faturarPedido(tx, s, id, { pagamentos: [{ forma, valor: p.total + p.taxa_entrega }] }, "delivery");
       await tx.updateTable("pedido").set({ status: "entregue", atualizado_em: a.agora() }).where("id", "=", id).execute();
       await d.historico(tx, s.tenantId, id, "faturado", "entregue", s.usuarioId);
       await tx.updateTable("entrega").set({ status: "entregue", entregue_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", en.id).execute();

@@ -345,17 +345,17 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     if (ch.nome === "buscar_produtos") {
       const termo = textoBusca(String(args.termo ?? ""));
       if (termo.length < 2) return { resumo: "busca vazia", conteudo: "Diga o nome do produto." };
+      // cada palavra precisa aparecer (o cliente escreve "arroz 5kg" e o cadastro é "Arroz tipo 1 5kg")
+      const palavras = termo.split(/\s+/).filter((w) => w.length >= 2 || /\d/.test(w)).slice(0, 6);
       const r = await a.emTenant(cv.tenantId, async (tx) => {
-        const ps = await tx
+        let q = tx
           .selectFrom("produto")
           .select(["id", "descricao", "preco", "unidade", "por_peso", "controla_estoque"])
           .where("tenant_id", "=", cv.tenantId)
           .where("ativo", "=", 1)
-          .where("apagado_em", "is", null)
-          .where("busca", "like", `%${termo}%`)
-          .orderBy("descricao")
-          .limit(8)
-          .execute();
+          .where("apagado_em", "is", null);
+        for (const w of palavras.length ? palavras : [termo]) q = q.where("busca", "like", `%${w}%`);
+        const ps = await q.orderBy("descricao").limit(8).execute();
         const ids = ps.filter((p) => p.controla_estoque === 1).map((p) => p.id);
         const saldos = ids.length
           ? await tx.selectFrom("estoque_mov").select(["produto_id", sql<string>`coalesce(sum(quantidade), 0)`.as("q")]).where("tenant_id", "=", cv.tenantId).where("loja_id", "=", cv.loja).where("produto_id", "in", ids).groupBy("produto_id").execute()
