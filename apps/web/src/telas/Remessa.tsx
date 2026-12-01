@@ -19,7 +19,7 @@ interface Remessas {
 }
 
 /** Baixa um arquivo da API (com a sessão) com o nome dado. */
-async function baixar(caminho: string, nome: string, abrir = false) {
+export async function baixar(caminho: string, nome: string, abrir = false) {
   const r = await fetch(`${BASE}${caminho}`, { headers: { authorization: `Bearer ${token.ler() ?? ""}` } });
   if (!r.ok) throw new ErroApi(r.status, "arquivo", "Não deu para baixar o arquivo.");
   const url = URL.createObjectURL(await r.blob());

@@ -112,3 +112,29 @@ export function situacaoUso(usado: number, limite: number): "livre" | "aviso" | 
   if (usado >= limite * 0.8) return "aviso";
   return "livre";
 }
+
+/** Pacote extra pré-pago (spec 72 §2.3): produto avulso na Cakto; o webhook credita; vale 12 meses. */
+export interface PacoteExtra {
+  id: string;
+  nome: string;
+  recurso: RecursoMensal;
+  quantidade: number;
+  /** Centavos. */
+  preco: number;
+  /** Produto da Cakto (UUID) que o webhook reconhece. */
+  produtoCakto: string;
+  /** Link de pagamento (oferta padrão). */
+  checkout: string;
+}
+
+export const PACOTES: readonly PacoteExtra[] = [
+  { id: "pix_2000", nome: "+2.000 Pix pelo banco", recurso: "pix_banco", quantidade: 2000, preco: 4990, produtoCakto: "a76613a7-1241-4667-90ed-247616702a7c", checkout: "https://pay.cakto.com.br/323xq43" },
+  { id: "pix_10000", nome: "+10.000 Pix pelo banco", recurso: "pix_banco", quantidade: 10000, preco: 19990, produtoCakto: "4ac9fb3d-41b6-43ce-98ad-ce492dc8e5cc", checkout: "https://pay.cakto.com.br/3cyzrkx" },
+  { id: "boletos_200", nome: "+200 boletos", recurso: "boletos", quantidade: 200, preco: 3990, produtoCakto: "6378c99d-dfef-499b-b87f-a8e648b71baa", checkout: "https://pay.cakto.com.br/38mpewr" },
+];
+
+export const VALIDADE_PACOTE_DIAS = 365;
+
+export function pacoteDoProduto(produtoCakto: string | null | undefined): PacoteExtra | null {
+  return PACOTES.find((p) => p.produtoCakto === produtoCakto) ?? null;
+}

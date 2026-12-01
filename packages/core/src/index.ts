@@ -13,6 +13,7 @@ export * from "./loja.js";
 export * from "./veiculo.js";
 export * from "./provedoresIa.js";
 export * from "./planos.js";
+export * from "./pagfor.js";
 export * from "./pix.js";
 export * from "./bancos.js";
 export * from "./boleto.js";

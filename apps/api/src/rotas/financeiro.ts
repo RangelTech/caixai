@@ -57,7 +57,7 @@ export function registrarFinanceiro({ a, rota, corpo, idDaRota, terminalLocal }:
         .selectFrom("titulo_pagar as t")
         .leftJoin("fornecedor as f", "f.id", "t.fornecedor_id")
         .leftJoin("categoria_financeira as cf", "cf.id", "t.categoria_id")
-        .select(["t.id", "t.descricao", "t.documento", "t.vencimento", "t.valor", "t.status", "t.parcela", "t.parcelas", "f.nome as fornecedor", "cf.nome as categoria"])
+        .select(["t.id", "t.descricao", "t.documento", "t.vencimento", "t.valor", "t.status", "t.parcela", "t.parcelas", "t.fornecedor_id", "t.pagar_json", "t.pagfor_status", "t.pagfor_erro", "f.nome as fornecedor", "cf.nome as categoria"])
         .where("t.tenant_id", "=", s.tenantId)
         .where("t.loja_id", "=", loja)
         .where("t.apagado_em", "is", null)
@@ -69,7 +69,8 @@ export function registrarFinanceiro({ a, rota, corpo, idDaRota, terminalLocal }:
         const p = pago.get(t.id) ?? 0;
         const saldo = t.status === "cancelado" ? 0 : Math.max(t.valor - p, 0);
         const sit = t.status === "cancelado" ? "cancelado" : saldo === 0 ? "pago" : t.vencimento < h ? "vencido" : "aberto";
-        return { ...t, pago: p, saldo, situacao: sit };
+        const { pagar_json, ...resto } = t;
+        return { ...resto, pagar_banco: pagar_json ? (JSON.parse(pagar_json) as { forma: string }) : null, pago: p, saldo, situacao: sit };
       });
     });
     const filtrado = r.filter((t) => (situacao === "aberto" ? t.situacao === "aberto" || t.situacao === "vencido" : t.situacao === situacao)).filter((t) => !q || textoBusca(t.descricao, t.fornecedor, t.documento).includes(q));

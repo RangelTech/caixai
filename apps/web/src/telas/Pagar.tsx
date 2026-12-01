@@ -1,4 +1,4 @@
-import { NOME_FORMA } from "@caixai/core";
+import { lerLinhaDigitavel, NOME_FORMA } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
@@ -7,6 +7,7 @@ import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { CaixaBusca, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
+import { ComoPagarNoBanco, NOME_SITUACAO_BANCO, PagarPeloBanco, type FormaBanco } from "./PagarBanco";
 import { dataBr } from "./Receber";
 
 interface Conta {
@@ -21,9 +22,12 @@ interface Conta {
   parcelas: number;
   fornecedor: string | null;
   categoria: string | null;
+  pagar_banco: { forma: FormaBanco } | null;
+  pagfor_status: string | null;
+  pagfor_erro: string | null;
 }
 type FormaPg = "pix" | "dinheiro" | "cartao_debito" | "cartao_credito" | "outro";
-type Nova = { descricao: string; fornecedor: { id: string; nome: string } | null; categoria_id: string; valor: number | null; vencimento: string; modo: "uma" | "repetir" | "parcelar"; vezes: number; documento: string };
+type Nova = { descricao: string; fornecedor: { id: string; nome: string } | null; categoria_id: string; valor: number | null; vencimento: string; modo: "uma" | "repetir" | "parcelar"; vezes: number; documento: string; linha: string };
 
 const hojeIso = () => new Date().toLocaleDateString("en-CA");
 
@@ -57,8 +61,8 @@ export function Pagar() {
     onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não foi possível cancelar."),
   });
   const lancar = useMutation({
-    mutationFn: (n: Nova) =>
-      api("POST", "/v1/pagar", {
+    mutationFn: async (n: Nova) => {
+      const r = await api<{ ids: string[] }>("POST", "/v1/pagar", {
         descricao: n.descricao,
         fornecedor_id: n.fornecedor?.id ?? null,
         categoria_id: n.categoria_id || null,
@@ -66,7 +70,11 @@ export function Pagar() {
         vencimento: n.vencimento,
         documento: n.documento.trim() || null,
         ...(n.modo === "repetir" ? { repetir_meses: n.vezes } : n.modo === "parcelar" ? { parcelas: n.vezes } : {}),
-      }),
+      });
+      // boleto com linha digitável: já fica marcado para sair pelo banco (se a conta de pagamentos estiver configurada)
+      if (n.linha.trim() && n.modo === "uma" && lerLinhaDigitavel(n.linha)) await api("PUT", `/v1/pagar/${r.ids[0]}/banco`, { forma: "boleto", linha: n.linha }).catch(() => undefined);
+      return r;
+    },
     onSuccess: () => (setNova(null), atualizar()),
     onError: (e) => setErro(e instanceof ErroApi ? (e.campos?.map((c) => c.mensagem).join(" ") || e.message) : "Não foi possível lançar."),
   });
@@ -81,11 +89,12 @@ export function Pagar() {
         titulo="Contas a pagar"
         descricao="Boletos, fornecedores e despesas da loja."
         acao={
-          <Botao onClick={() => (setErro(null), setNova({ descricao: "", fornecedor: null, categoria_id: "", valor: null, vencimento: hojeIso(), modo: "uma", vezes: 2, documento: "" }))}>
+          <Botao onClick={() => (setErro(null), setNova({ descricao: "", fornecedor: null, categoria_id: "", valor: null, vencimento: hojeIso(), modo: "uma", vezes: 2, documento: "", linha: "" }))}>
             <Plus className="size-4" aria-hidden /> Nova conta
           </Botao>
         }
       />
+      <PagarPeloBanco />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Cartao>
           <div className="text-sm text-zinc-500">A pagar</div>
@@ -127,6 +136,7 @@ export function Pagar() {
               <div className="truncate text-sm text-zinc-500">{[`vence ${dataBr(c.vencimento)}`, c.fornecedor, c.categoria, c.documento].filter(Boolean).join(" · ")}</div>
             </div>
             <div className="flex shrink-0 items-center gap-3">
+              {c.pagfor_status && NOME_SITUACAO_BANCO[c.pagfor_status] && c.situacao !== "pago" && <Selo tom={NOME_SITUACAO_BANCO[c.pagfor_status]!.tom}>{NOME_SITUACAO_BANCO[c.pagfor_status]!.nome}</Selo>}
               {c.situacao === "vencido" && <Selo tom="alerta">Vencida</Selo>}
               <span className="w-28 text-right font-semibold tabular-nums">{reais(c.situacao === "pago" ? c.valor : c.saldo)}</span>
             </div>
@@ -168,6 +178,7 @@ export function Pagar() {
                 </div>
               </>
             )}
+            {aberta.saldo > 0 && <ComoPagarNoBanco key={aberta.id} conta={aberta} aoSalvar={atualizar} />}
             {erro && <Aviso>{erro}</Aviso>}
           </div>
         )}
@@ -191,6 +202,17 @@ export function Pagar() {
         {nova && (
           <div className="flex flex-col gap-6">
             <Campo rotulo="Descrição" autoFocus placeholder="Aluguel, luz, compra de farinha..." value={nova.descricao} onChange={(e) => setNova({ ...nova, descricao: e.target.value })} />
+            <Campo
+              rotulo="Linha digitável do boleto (opcional)"
+              inputMode="numeric"
+              placeholder="Cole os números: valor e vencimento vêm sozinhos"
+              value={nova.linha}
+              onChange={(e) => {
+                const l = lerLinhaDigitavel(e.target.value);
+                setNova({ ...nova, linha: e.target.value, ...(l ? { valor: nova.valor ?? (l.valor || null), vencimento: l.vencimento ?? nova.vencimento } : {}) });
+              }}
+              ajuda={nova.linha && !lerLinhaDigitavel(nova.linha) ? "Linha inválida: confira os números." : undefined}
+            />
             <div className="grid grid-cols-2 gap-4">
               <CampoDinheiro rotulo={nova.modo === "parcelar" ? "Valor total" : "Valor"} valor={nova.valor} aoMudar={(v) => setNova({ ...nova, valor: v })} />
               <Campo rotulo="Vencimento" type="date" value={nova.vencimento} onChange={(e) => setNova({ ...nova, vencimento: e.target.value })} />

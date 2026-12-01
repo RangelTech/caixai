@@ -211,3 +211,37 @@ export async function boletosPagos(o: OpcoesNext, cliente: { cnpj: string; token
   }
   return tudo;
 }
+
+// ---------------- PagFor: pagar fornecedores por arquivo CNAB 240 (spec 72 §10) ----------------
+
+/** Grava o banco e a empresa pagadora (a conta de onde saem os pagamentos). */
+export async function configurarPagFor(o: OpcoesNext, cliente: { cnpj: string; token: string }, banco: string, empresaIni: string) {
+  await chamar(o, cliente, "pagfor", "Config", { Banco: banco, EmpresaIni: empresaIni });
+}
+
+/** Gera a remessa; devolve o texto do arquivo (a NeXT manda base64). */
+export async function gerarRemessaPagFor(o: OpcoesNext, cliente: { cnpj: string; token: string }, ini: string): Promise<{ nome: string | null; arquivo: string }> {
+  const d = await chamar<{ NomeArquivo?: string; ArquivoRemessa?: string }>(o, cliente, "pagfor", "GerarRemessa", { ArquivoIni: ini });
+  const bruto = d.ArquivoRemessa ?? "";
+  const arquivo = /^[A-Za-z0-9+/=\r\n]+$/.test(bruto) && !bruto.includes(" ") ? Buffer.from(bruto, "base64").toString("latin1") : bruto;
+  if (!arquivo.trim()) throw new ErroNext("A remessa veio vazia.");
+  return { nome: d.NomeArquivo ?? null, arquivo };
+}
+
+/** Lê o retorno (texto puro do arquivo, como veio do banco) e devolve o INI em objeto. */
+export async function lerRetornoPagFor(o: OpcoesNext, cliente: { cnpj: string; token: string }, arquivo: string): Promise<Record<string, Record<string, string>>> {
+  const d = await chamar<{ ArqIniRetorno?: Record<string, Record<string, string>> | string | null }>(o, cliente, "pagfor", "LerRetorno", { ArquivoRetorno: arquivo });
+  const r = d.ArqIniRetorno;
+  if (!r) throw new ErroNext("O banco não reconheceu o arquivo de retorno.");
+  if (typeof r === "string") {
+    const ini: Record<string, Record<string, string>> = {};
+    let sec = "";
+    for (const l of r.split(/\r?\n/)) {
+      const m = /^\[(.+)\]$/.exec(l.trim());
+      if (m) ini[(sec = m[1]!)] = {};
+      else if (sec && l.includes("=")) ini[sec]![l.slice(0, l.indexOf("=")).trim()] = l.slice(l.indexOf("=") + 1).trim();
+    }
+    return ini;
+  }
+  return r;
+}

@@ -205,6 +205,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, nome: c.texto, documento: c.textoNulo, telefone: c.textoNulo, email: c.textoNulo,
       observacao: c.textoNulo, ativo: c.sim, busca: c.texto,
+      /** Como pagar o fornecedor pelo banco (spec 72 §10): { pix_chave?, banco?, agencia?, agencia_dv?, conta?, conta_dv? }. */
+      banco_json: c.textoNulo,
     },
     indices: [["tenant_id", "busca"]],
   },
@@ -363,8 +365,14 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, fornecedor_id: c.uuidNulo, categoria_id: c.uuidNulo, descricao: c.texto,
       documento: c.textoNulo, vencimento: c.texto, valor: c.inteiro, status: c.texto, grupo_id: c.uuidNulo, parcela: { tipo: "inteiro", padrao: 1 },
       parcelas: { tipo: "inteiro", padrao: 1 }, origem_tipo: c.textoNulo, origem_id: c.uuidNulo, momento: c.momento,
+      /** Pagar pelo banco (PagFor, spec 72 §10): { forma: boleto|pix|ted, linha?, pix_chave? } — TED usa a conta do fornecedor. */
+      pagar_json: c.textoNulo,
+      /** remessa | agendado | pago | rejeitado (null = fora do banco). */
+      pagfor_status: c.textoNulo,
+      pagfor_ref: c.textoNulo,
+      pagfor_erro: c.textoNulo,
     },
-    indices: [["tenant_id", "status", "vencimento"], ["tenant_id", "fornecedor_id"]],
+    indices: [["tenant_id", "status", "vencimento"], ["tenant_id", "fornecedor_id"], ["tenant_id", "pagfor_ref"]],
   },
   pagamento_conta: {
     // imutável: o saldo da conta é valor − soma dos pagamentos
@@ -1010,6 +1018,22 @@ export const ESQUEMA = {
       documento: c.textoNulo,
     },
     indices: [["email"], ["tenant_id"], ["documento"]],
+  },
+  pagfor_remessa: {
+    // remessa CNAB 240 de pagamentos a fornecedores (spec 72 §10): arquivo para o lojista subir no banco e aprovar
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, conta_id: c.uuid, numero: c.inteiro, nome_arquivo: c.texto, arquivo: c.texto, quantidade: c.inteiro, total: c.inteiro, titulos_json: c.texto, momento: c.momento },
+    indices: [["tenant_id", "momento"]],
+  },
+  pacote_compra: {
+    // sem RLS: cada pedido de pacote extra da Cakto (spec 72 §2.3); credita a empresa do dono com o mesmo e-mail
+    // (ou fica pendente até a conta existir); reembolso zera o saldo. status: pendente | creditado | estornado
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, pedido: c.texto, email: c.texto, pacote: c.texto, status: c.texto, tenant_id: c.uuidNulo, pacote_extra_id: c.uuidNulo, momento: c.momento },
+    unicos: [["pedido"]],
+    indices: [["email"]],
   },
   serie_contingencia: {
     // série da NFC-e em contingência de cada computador de caixa (só a nuvem grava; não sincroniza)

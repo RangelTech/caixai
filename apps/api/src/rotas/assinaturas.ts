@@ -8,7 +8,7 @@ import { enviarEmSegundoPlano } from "../servicos/email.js";
  *   subscription_renewal_refused -> recusada (vale até o fim do período + folga; a Cakto tenta de novo)
  *   refund / chargeback / subscription_canceled -> cancelada (trava)
  */
-import { uuidv7 } from "@caixai/core";
+import { PACOTES, pacoteDoProduto, uuidv7, VALIDADE_PACOTE_DIAS } from "@caixai/core";
 import type { Contexto } from "../contexto.js";
 import { DIA, DIAS_TESTE, FOLGA_DIAS, type ControleAssinatura } from "../servicos/assinatura.js";
 export { CHECKOUT } from "../servicos/assinatura.js";
@@ -53,6 +53,51 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
       if (ass && !ass.tenant_id) await a.semTenant((tx) => tx.updateTable("assinatura").set({ tenant_id: ix.tenant_id }).where("id", "=", ass.id).execute());
       controle.esquecer(ix.tenant_id);
     }
+    await creditarPendentes(email);
+  }
+
+  /** Empresa onde o e-mail é dono (a primeira com plano; senão a primeira). */
+  async function empresaDoDono(email: string): Promise<string | null> {
+    const indices = await a.semTenant((tx) => tx.selectFrom("login_indice").select(["tenant_id", "usuario_id"]).where("email", "=", email).execute());
+    let sem: string | null = null;
+    for (const ix of indices) {
+      const dono = await a.emTenant(ix.tenant_id, (tx) => tx.selectFrom("usuario").select("dono").where("id", "=", ix.usuario_id).executeTakeFirst());
+      if (dono?.dono !== 1) continue;
+      const t = await a.semTenant((tx) => tx.selectFrom("tenant").select("plano").where("id", "=", ix.tenant_id).executeTakeFirst());
+      if (t?.plano) return ix.tenant_id;
+      sem ??= ix.tenant_id;
+    }
+    return sem;
+  }
+
+  /** Pacote pago: guarda o pedido (idempotente) e credita se a conta já existe. */
+  async function registrarPacote(pedido: string, email: string, pacoteId: string) {
+    const ja = await a.semTenant((tx) => tx.selectFrom("pacote_compra").select("id").where("pedido", "=", pedido).executeTakeFirst());
+    if (!ja) await a.semTenant((tx) => tx.insertInto("pacote_compra").values({ id: uuidv7(), pedido, email, pacote: pacoteId, status: "pendente", tenant_id: null, pacote_extra_id: null, momento: a.agora() }).execute());
+    await creditarPendentes(email);
+  }
+
+  async function creditarPendentes(email: string) {
+    const pend = await a.semTenant((tx) => tx.selectFrom("pacote_compra").selectAll().where("email", "=", email).where("status", "=", "pendente").execute());
+    if (!pend.length) return;
+    const tenant = await empresaDoDono(email);
+    if (!tenant) return;
+    for (const p of pend) {
+      const pac = PACOTES.find((x) => x.id === p.pacote);
+      if (!pac) continue;
+      const id = uuidv7();
+      const agora = a.agora();
+      await a.emTenant(tenant, (tx) => tx.insertInto("pacote_extra").values({ id, tenant_id: tenant, recurso: pac.recurso, quantidade: pac.quantidade, saldo: pac.quantidade, comprado_em: agora, validade: agora + VALIDADE_PACOTE_DIAS * DIA, fonte: "cakto", ref: p.pedido }).execute());
+      await a.semTenant((tx) => tx.updateTable("pacote_compra").set({ status: "creditado", tenant_id: tenant, pacote_extra_id: id }).where("id", "=", p.id).execute());
+    }
+  }
+
+  /** Reembolso/chargeback do pacote: zera o que sobrou (o que já foi usado não volta). */
+  async function estornarPacote(pedido: string) {
+    const p = await a.semTenant((tx) => tx.selectFrom("pacote_compra").selectAll().where("pedido", "=", pedido).executeTakeFirst());
+    if (!p || p.status === "estornado") return;
+    if (p.tenant_id && p.pacote_extra_id) await a.emTenant(p.tenant_id, (tx) => tx.updateTable("pacote_extra").set({ saldo: 0 }).where("id", "=", p.pacote_extra_id!).execute());
+    await a.semTenant((tx) => tx.updateTable("pacote_compra").set({ status: "estornado" }).where("id", "=", p.id).execute());
   }
 
   rota("POST", "/v1/webhooks/cakto", { publica: true }, async (c) => {
@@ -62,6 +107,16 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
     const lista = Array.isArray(corpo.data) ? corpo.data : corpo.data ? [corpo.data] : [];
     let aplicados = 0;
     for (const d of lista) {
+      const pacote = pacoteDoProduto(d.product?.id);
+      if (pacote) {
+        const email = (d.customer?.email ?? "").trim().toLowerCase();
+        if (!email || !d.id) continue;
+        if (evento === "purchase_approved") await registrarPacote(d.id, email, pacote.id);
+        else if (DESLIGA.has(evento)) await estornarPacote(d.id);
+        else continue;
+        aplicados++;
+        continue;
+      }
       const plano = PRODUTOS_CAKTO[d.product?.id ?? ""];
       const email = (d.customer?.email ?? "").trim().toLowerCase();
       if (!plano || !email || !(PAGO.has(evento) || TESTE.has(evento) || RECUSA.has(evento) || DESLIGA.has(evento))) continue;

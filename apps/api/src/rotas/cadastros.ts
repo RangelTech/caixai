@@ -1,4 +1,4 @@
-import { UNIDADES, documentoValido, normalizarCodigo, soDigitos, textoBusca, uuidv7, validarProduto } from "@caixai/core";
+import { UNIDADES, documentoValido, normalizarChavePix, normalizarCodigo, soDigitos, textoBusca, uuidv7, validarProduto } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { sql } from "kysely";
 import { z } from "zod";
@@ -503,7 +503,20 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     return c.json({ id });
   });
 
-  const EntradaFornecedor = z.object({ nome: z.string().trim().min(2).max(120), documento, telefone, email, observacao: z.string().max(500).nullable().default(null), ativo: z.boolean().default(true) });
+  /** Como pagar o fornecedor pelo banco (spec 72 §10): chave Pix e/ou conta para TED. */
+  const PagamentoFornecedor = z
+    .object({
+      pix_chave: z.string().trim().max(77).optional(),
+      banco: z.string().regex(/^\d{3}$/, "Banco com 3 números.").optional(),
+      agencia: z.string().trim().regex(/^\d{1,5}$/, "Agência só com números.").optional(),
+      agencia_dv: z.string().trim().max(1).optional(),
+      conta: z.string().trim().regex(/^\d{1,12}$/, "Conta só com números.").optional(),
+      conta_dv: z.string().trim().max(2).optional(),
+    })
+    .refine((p) => !p.pix_chave || normalizarChavePix(p.pix_chave), "Chave Pix inválida.")
+    .nullable()
+    .default(null);
+  const EntradaFornecedor = z.object({ nome: z.string().trim().min(2).max(120), documento, telefone, email, observacao: z.string().max(500).nullable().default(null), ativo: z.boolean().default(true), pagamento: PagamentoFornecedor });
 
   for (const [entidade, tabela, tela, Entrada] of [
     ["clientes", "cliente", "clientes", EntradaCliente],
@@ -521,8 +534,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       return c.json(
         r.map((x) => {
           const { busca: _b, sinc: _s, versao: _v, origem: _o, apagado_em: _a, ...limpo } = x as Record<string, unknown>;
-          const { endereco_json, ...semJson } = limpo as Record<string, unknown>;
-          return { ...semJson, ativo: x.ativo === 1, ...("bloqueado" in x ? { bloqueado: x.bloqueado === 1, endereco: endereco_json ? JSON.parse(String(endereco_json)) : null } : {}) };
+          const { endereco_json, banco_json, ...semJson } = limpo as Record<string, unknown>;
+          return { ...semJson, ativo: x.ativo === 1, ...("bloqueado" in x ? { bloqueado: x.bloqueado === 1, endereco: endereco_json ? JSON.parse(String(endereco_json)) : null } : { pagamento: banco_json ? JSON.parse(String(banco_json)) : null }) };
         }),
       );
     });
@@ -538,7 +551,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         }
         const base = { id, tenant_id: s.tenantId, nome: e.nome, documento: e.documento, telefone: e.telefone, email: e.email, observacao: e.observacao, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.nome, e.documento, e.telefone), ...a.controle() };
         if (tabela === "cliente") await tx.insertInto("cliente").values({ ...base, endereco_json: e.endereco ? JSON.stringify(e.endereco) : null, limite_credito: e.limite_credito, bloqueado: e.bloqueado ? 1 : 0 }).execute();
-        else await tx.insertInto("fornecedor").values(base).execute();
+        else await tx.insertInto("fornecedor").values({ ...base, banco_json: (e as unknown as z.infer<typeof EntradaFornecedor>).pagamento ? JSON.stringify((e as unknown as z.infer<typeof EntradaFornecedor>).pagamento) : null }).execute();
         await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela, acao: "criar", entidade: tabela, entidadeId: id, depois: e });
       });
       return c.json({ id }, 201);
@@ -560,8 +573,10 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         if (tabela !== "cliente") {
           delete novo.limite_credito;
           delete novo.bloqueado;
+          if ("pagamento" in bruto) novo.banco_json = bruto.pagamento ? JSON.stringify(EntradaFornecedor.shape.pagamento.parse(bruto.pagamento)) : null;
         } else if ("endereco" in novo) novo.endereco_json = novo.endereco ? JSON.stringify(novo.endereco) : null;
         delete novo.endereco;
+        delete novo.pagamento;
         if (novo.documento && novo.documento !== atual.documento) {
           const dup = await tx.selectFrom(tabela).select("nome").where("tenant_id", "=", s.tenantId).where("documento", "=", String(novo.documento)).where("id", "<>", id).where("apagado_em", "is", null).executeTakeFirst();
           if (dup) throw new ErroApi(409, "documento_em_uso", `Esse documento já está cadastrado para ${dup.nome}.`);

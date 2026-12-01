@@ -24,6 +24,8 @@ interface PessoaApi {
   placa?: string | null;
   placa_uf?: string | null;
   rntc?: string | null;
+  /** fornecedor: como pagar pelo banco */
+  pagamento?: Record<string, string> | null;
 }
 
 type Rascunho = {
@@ -39,10 +41,18 @@ type Rascunho = {
   end: Record<string, string>;
   /** transportadora */
   tr: Record<string, string>;
+  /** fornecedor: chave Pix e conta para pagar pelo banco */
+  pg: Record<string, string>;
 };
 
 const CAMPOS_END = ["logradouro", "numero", "complemento", "bairro", "municipio", "uf", "cep", "cMun", "ie"] as const;
 const CAMPOS_TR = ["ie", "endereco", "municipio", "uf", "placa", "placa_uf", "rntc"] as const;
+const CAMPOS_PG = ["pix_chave", "banco", "agencia", "agencia_dv", "conta", "conta_dv"] as const;
+/** Dados de pagamento do formulário para a API: tudo vazio = sem dados. */
+export function pagamentoParaApi(pg: Record<string, string>): Record<string, string> | null {
+  const l = Object.fromEntries(CAMPOS_PG.map((k) => [k, (pg[k] ?? "").trim()]).filter(([, v]) => v));
+  return Object.keys(l).length ? l : null;
+}
 
 /** Endereço do formulário para a API: tudo vazio = sem endereço; UF em maiúsculas; opcionais vazios saem como null. */
 export function enderecoParaApi(end: Record<string, string>): Record<string, string | null> | null {
@@ -114,6 +124,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
       const corpo: Record<string, unknown> = { nome: r.nome, documento: r.documento, telefone: r.telefone, email: r.email, ativo: r.ativo };
       if (!ehTransp) corpo.observacao = r.observacao.trim() || null;
       if (ehCliente) Object.assign(corpo, { limite_credito: r.limite_credito ?? 0, bloqueado: r.bloqueado, endereco: enderecoParaApi(r.end) });
+      if (tipo === "fornecedores") corpo.pagamento = pagamentoParaApi(r.pg);
       if (ehTransp) for (const k of CAMPOS_TR) corpo[k] = (r.tr[k] ?? "").trim() ? (k === "uf" || k === "placa" || k === "placa_uf" ? r.tr[k]!.trim().toUpperCase() : r.tr[k]!.trim()) : null;
       return r.id ? api("PATCH", `/v1/${tipo}/${r.id}`, corpo) : api("POST", `/v1/${tipo}`, corpo);
     },
@@ -134,8 +145,9 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
             limite_credito: p.limite_credito ?? 0, bloqueado: !!p.bloqueado,
             end: Object.fromEntries(CAMPOS_END.map((k) => [k, (typeof p.endereco === "object" && p.endereco ? p.endereco[k] : "") ?? ""])),
             tr: Object.fromEntries(CAMPOS_TR.map((k) => [k, ((p as unknown as Record<string, string | null>)[k] ?? "") as string])),
+            pg: { ...(p.pagamento ?? {}) },
           }
-        : { nome: "", documento: "", telefone: "", email: "", observacao: "", ativo: true, limite_credito: 0, bloqueado: false, end: {}, tr: {} },
+        : { nome: "", documento: "", telefone: "", email: "", observacao: "", ativo: true, limite_credito: 0, bloqueado: false, end: {}, tr: {}, pg: {} },
     );
   };
 
@@ -253,6 +265,20 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
                   <div className="grid grid-cols-[1fr_90px] gap-4">
                     <Campo rotulo="Cidade" value={edicao.tr.municipio ?? ""} onChange={(e) => setEdicao({ ...edicao, tr: { ...edicao.tr, municipio: e.target.value } })} />
                     <Campo rotulo="UF" maxLength={2} value={edicao.tr.uf ?? ""} onChange={(e) => setEdicao({ ...edicao, tr: { ...edicao.tr, uf: e.target.value.toUpperCase() } })} />
+                  </div>
+                </Bloco>
+              )}
+              {tipo === "fornecedores" && (
+                <Bloco titulo="Como pagar pelo banco" descricao="Opcional. Usado quando a conta a pagar sai pelo arquivo de pagamentos do banco: Pix pela chave ou TED para a conta.">
+                  <Campo rotulo="Chave Pix" placeholder="CNPJ, e-mail, celular ou chave aleatória" value={edicao.pg.pix_chave ?? ""} onChange={(e) => setEdicao({ ...edicao, pg: { ...edicao.pg, pix_chave: e.target.value } })} />
+                  <div className="grid grid-cols-[110px_1fr_80px] gap-4 [&>*]:min-w-0">
+                    <Campo rotulo="Banco" inputMode="numeric" maxLength={3} placeholder="237" value={edicao.pg.banco ?? ""} onChange={(e) => setEdicao({ ...edicao, pg: { ...edicao.pg, banco: e.target.value.replace(/\D/g, "") } })} />
+                    <Campo rotulo="Agência" inputMode="numeric" value={edicao.pg.agencia ?? ""} onChange={(e) => setEdicao({ ...edicao, pg: { ...edicao.pg, agencia: e.target.value.replace(/\D/g, "") } })} />
+                    <Campo rotulo="Dígito" maxLength={1} value={edicao.pg.agencia_dv ?? ""} onChange={(e) => setEdicao({ ...edicao, pg: { ...edicao.pg, agencia_dv: e.target.value } })} />
+                  </div>
+                  <div className="grid grid-cols-[1fr_80px] gap-4 [&>*]:min-w-0">
+                    <Campo rotulo="Conta" inputMode="numeric" value={edicao.pg.conta ?? ""} onChange={(e) => setEdicao({ ...edicao, pg: { ...edicao.pg, conta: e.target.value.replace(/\D/g, "") } })} />
+                    <Campo rotulo="Dígito" maxLength={2} value={edicao.pg.conta_dv ?? ""} onChange={(e) => setEdicao({ ...edicao, pg: { ...edicao.pg, conta_dv: e.target.value } })} />
                   </div>
                 </Bloco>
               )}

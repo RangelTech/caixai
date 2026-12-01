@@ -2,7 +2,7 @@
  * Meu plano e uso (spec 72 §9.7): medidores do mês (Pix pelo banco, boletos) e de porte (lojas, caixas, usuários,
  * contas bancárias), com aviso a 80%/100% e os caminhos: pacote extra ou mudar de plano. IA sem limite.
  */
-import { PLANOS, type PlanoId } from "@caixai/core";
+import { PACOTES, PLANOS, type PlanoId } from "@caixai/core";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Sparkles } from "lucide-react";
 import { api, ErroApi } from "../api";
@@ -93,9 +93,30 @@ export function MeuPlano() {
             </Cartao>
           </div>
           <p className="text-sm text-zinc-500">
-            Pix pelo Mercado Pago e Pix pela sua chave não contam e não têm limite. Passou da cota de Pix ou boletos pelo banco? Compre um pacote extra (fale com a Rangel Tech) ou
-            mude de plano; enquanto isso, o Pix segue pelo Mercado Pago ou pela sua chave.
+            Pix pelo Mercado Pago e Pix pela sua chave não contam e não têm limite. Passou da cota de Pix ou boletos pelo banco? Compre um pacote extra ou mude de plano; enquanto
+            isso, o Pix segue pelo Mercado Pago ou pela sua chave.
           </p>
+          <section className="flex flex-col gap-3" aria-labelledby="pacotes-titulo">
+            <div>
+              <h2 id="pacotes-titulo" className="text-lg font-semibold">
+                Pacotes extra
+              </h2>
+              <p className="text-sm text-zinc-500">Pagamento único, vale 12 meses e entra na hora. Só é usado depois que a cota do mês acaba. Pague com o mesmo e-mail da sua conta.</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3 [&>*]:min-w-0">
+              {PACOTES.map((p) => (
+                <div key={p.id} className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4" data-pacote={p.id}>
+                  <div>
+                    <div className="font-semibold">{p.nome}</div>
+                    <div className="text-sm text-zinc-500">{reais(p.preco)} · pagamento único</div>
+                  </div>
+                  <a href={p.checkout} target="_blank" rel="noreferrer" className="mt-auto flex h-10 items-center justify-center gap-2 rounded-xl border border-zinc-300 text-sm font-semibold hover:bg-zinc-50">
+                    Comprar pacote <ArrowUpRight className="size-4" aria-hidden />
+                  </a>
+                </div>
+              ))}
+            </div>
+          </section>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0">
             {PLANOS.map((p) => (
               <div key={p.id} className={cn("rounded-2xl border p-4 text-sm", d.plano?.id === p.id ? "border-zinc-900 bg-zinc-50" : "border-zinc-200 bg-white")}>
