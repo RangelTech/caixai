@@ -138,3 +138,11 @@ export const VALIDADE_PACOTE_DIAS = 365;
 export function pacoteDoProduto(produtoCakto: string | null | undefined): PacoteExtra | null {
   return PACOTES.find((p) => p.produtoCakto === produtoCakto) ?? null;
 }
+
+/** Ofertas da Cakto de cada plano (o código do link pay.cakto.com.br/<oferta>); usadas pelo checkout transparente e pela landing. */
+export const OFERTAS_PLANO: Record<PlanoId, { mensal: string; anual: string }> = {
+  essencial: { mensal: "copquj9", anual: "is27evt" },
+  pro: { mensal: "32xg2tb", anual: "hatkgov" },
+  avancado: { mensal: "cntjwbv", anual: "9j4j6ub" },
+  empresa: { mensal: "3d95npf", anual: "bjnw5kg" },
+};

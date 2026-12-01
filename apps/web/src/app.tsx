@@ -48,6 +48,7 @@ import { apelidoDoHost } from "./loja/dados";
 import { LojaOnline } from "./telas/LojaOnline";
 import { Veiculos } from "./telas/Veiculos";
 import { FormasCaixaTela } from "./telas/FormasCaixa";
+import { Checkout } from "./telas/Checkout";
 import { Fechamentos } from "./telas/Fechamentos";
 import { PoliticaPrivacidade, TermosUso } from "./telas/Termos";
 
@@ -128,6 +129,11 @@ function Raiz() {
   if (caminho.startsWith("/loja/")) {
     const ap = caminho.slice(6).split(/[/?]/)[0] ?? "";
     return <Vitrine apelido={ap} prefixo={`/loja/${ap}`} caminho={caminho} />;
+  }
+  // checkout transparente da assinatura: público, sem login
+  if (caminho.startsWith("/checkout/")) {
+    const [pl, qs] = caminho.slice(10).split("?");
+    return <Checkout plano={pl ?? ""} anualInicial={new URLSearchParams(qs ?? "").get("periodo") === "anual"} />;
   }
   // termos de uso e política de privacidade: públicos
   if (caminho.startsWith("/termos")) return <TermosUso />;

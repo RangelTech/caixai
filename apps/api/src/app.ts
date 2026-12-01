@@ -36,6 +36,7 @@ import type { OpcoesRoteador } from "./servicos/roteador.js";
 import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
 import { registrarCaixa } from "./rotas/caixa.js";
+import { registrarCheckout, type OpcoesCheckout } from "./rotas/checkout.js";
 import { registrarReceber } from "./rotas/receber.js";
 import { geocodificadorPadrao } from "./servicos/geo.js";
 import { registrarLoja } from "./rotas/loja.js";
@@ -85,6 +86,8 @@ export interface OpcoesApp {
   ia?: ModeloIa;
   /** Segredo do webhook da Cakto (assinatura do Caixaí). */
   caktoSegredo?: string;
+  /** Checkout transparente: credenciais da API pública da Cakto (conta que vende o Caixaí). */
+  checkout?: OpcoesCheckout;
   /** Mercado Pago com a conta do cliente (sem isto: modo simulado). */
   pagamentos?: OpcoesPagamentos;
   /** Banco do lojista pela API NeXT (spec 72). */
@@ -817,6 +820,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const regua = registrarRegua(ctx, (t, l, u, v, d, or, cl) => pagamentos.linkPagamento(t, l, u, v, d, or, cl, true));
   registrarPdv(ctx);
   registrarCaixa(ctx);
+  registrarCheckout(ctx, o.checkout ?? null);
   registrarImpressao(ctx);
   const loja = registrarLoja(ctx, {
     chave: o.pagamentos?.chave ?? o.canais?.chave ?? randomBytes(32),
