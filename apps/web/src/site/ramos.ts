@@ -250,15 +250,21 @@ export const RAMOS: Ramo[] = [
       {
         quem: "A recepção",
         frase: "Ela vê o dia de todos os profissionais numa tela.",
-        passos: [{ titulo: "A agenda da equipe", texto: "Cada profissional com sua cor e jornada. Encaixe, bloqueio e situação de cada horário.", img: "/site/j/clinica_agenda.webp" }],
+        passos: [
+          { titulo: "A agenda do dia", texto: "Cada profissional com sua cor e jornada. Encaixe, bloqueio e situação de cada horário.", img: c("clinica", "recepcao_dia") },
+          { titulo: "A semana inteira", texto: "Os horários livres de cada um, semana a semana, para remarcar sem caderno.", img: c("clinica", "recepcao_semana") },
+        ],
       },
       {
         quem: "O seu cliente",
         frase: "Ele marca sozinho, a qualquer hora.",
-        passos: [{ titulo: "Marca pelo seu link", texto: "Escolhe o serviço, o profissional e o horário livre. Recebe a confirmação e o lembrete.", img: "/site/j/clinica_link.webp", cel: true }],
+        passos: [
+          { titulo: "Escolhe o serviço", texto: "Abre o seu link e vê cada serviço com preço e duração.", img: c("clinica", "cliente_link"), cel: true },
+          { titulo: "Escolhe o horário", texto: "Só aparece horário livre de verdade. Confirma e recebe o lembrete.", img: c("clinica", "cliente_horario"), cel: true },
+        ],
       },
     ],
-    ia: { atendimento: c("oficina", "ia_atendimento"), frase: "A IA só oferece horário livre de verdade e confirma na hora." },
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA só oferece horário livre de verdade e confirma na hora." },
     destaques: ["Agenda em tempo real", "Link para o cliente marcar", "IA marca pelo WhatsApp", "Lembrete e confirmação", "NFS-e do serviço", "Pagamento no Pix ou link"],
   },
   {

@@ -108,6 +108,18 @@ const FERRAMENTAS_ATENDENTE: FerramentaModelo[] = [
   },
 ];
 
+/** O WhatsApp e o Instagram não entendem markdown: **negrito** vira *negrito*, títulos e linhas de tabela viram texto. */
+export function paraWhatsApp(texto: string): string {
+  return texto
+    .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
+    .replace(/__([^_\n]+)__/g, "*$1*")
+    .split("\n")
+    .filter((l) => !/^\s*\|?[\s:-]*\|[\s|:-]*$/.test(l))
+    .map((l) => l.replace(/^#{1,6}\s+/, "").replace(/^\s*\|(.*)\|\s*$/, (_, m: string) => m.split("|").map((c) => c.trim()).filter(Boolean).join(" · ")))
+    .join("\n")
+    .trim();
+}
+
 function instrucoesAtendente(empresa: string, perfil: string): string {
   return [
     `Você é o atendente da ${empresa} conversando com um cliente pelo WhatsApp ou Instagram.`,
@@ -118,6 +130,7 @@ function instrucoesAtendente(empresa: string, perfil: string): string {
     "Para marcar horário: servicos_agendaveis, depois horarios_livres do dia que o cliente quer (ofereça 3 ou 4 opções), confirme serviço, dia, hora e nome, e só então agendar_horario. Nunca invente horário.",
     `Hoje é ${new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10).split("-").reverse().join("/")} (${["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][new Date(Date.now() - 3 * 3_600_000).getUTCDay()]}).`,
     "Nunca fale de outros clientes nem de dados internos da loja.",
+    "Escreva texto corrido de WhatsApp: sem markdown, sem tabela, sem títulos. Para destacar use *um asterisco* só.",
     "",
     "Perfil da loja (escrito pelo dono):",
     perfil,
@@ -485,7 +498,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
         if (typeof p === "string") texto += p;
         else chamadas.push(p);
       }
-      if (!chamadas.length) return { texto: texto.trim() || "Desculpe, não entendi. Pode repetir?", acoes };
+      if (!chamadas.length) return { texto: paraWhatsApp(texto) || "Desculpe, não entendi. Pode repetir?", acoes };
       msgs.push({ role: "assistant", content: texto, tool_calls: chamadas.map((ch) => ({ id: ch.id, type: "function", function: { name: ch.nome, arguments: ch.argumentos } })) });
       for (const ch of chamadas) {
         const r = await executar(cv, ch);

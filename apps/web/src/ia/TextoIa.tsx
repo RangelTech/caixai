@@ -1,18 +1,32 @@
 /**
- * Resposta da IA com o markdown simples que os modelos usam (negrito, listas, títulos curtos), sem biblioteca e sem HTML:
- * tudo vira elemento React, então nada do texto é interpretado como código.
+ * Resposta da IA com o markdown simples que os modelos usam (negrito, listas, títulos curtos, tabelas), sem biblioteca e
+ * sem HTML: tudo vira elemento React, então nada do texto é interpretado como código.
+ * *um asterisco* (negrito do WhatsApp) também vira negrito.
  */
 import { Fragment, type ReactNode } from "react";
 
 function negrito(linha: string): ReactNode[] {
-  const partes = linha.split(/(\*\*[^*]+\*\*)/g);
-  return partes.map((p, i) => (/^\*\*[^*]+\*\*$/.test(p) ? <strong key={i}>{p.slice(2, -2)}</strong> : <Fragment key={i}>{p.replace(/(^|\s)\*(\S[^*]*\S|\S)\*(?=\s|$)/g, "$1$2")}</Fragment>));
+  const partes = linha.split(/(\*\*[^*]+\*\*|(?:^|(?<=\s))\*[^*\s](?:[^*]*[^*\s])?\*(?=\s|$|[.,;:!?)]))/g);
+  return partes.map((p, i) =>
+    /^\*\*[^*]+\*\*$/.test(p) ? <strong key={i}>{p.slice(2, -2)}</strong> : /^\*[^*]+\*$/.test(p) ? <strong key={i}>{p.slice(1, -1)}</strong> : <Fragment key={i}>{p}</Fragment>,
+  );
 }
+
+const celulas = (l: string) =>
+  l
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim());
+const ehSeparador = (l: string) => /^\s*\|?[\s:-]*\|[\s|:-]*$/.test(l) && l.includes("-");
+const ehLinhaTabela = (l: string) => /^\s*\|.*\|\s*$/.test(l);
 
 export function TextoIa({ texto }: { texto: string }) {
   const linhas = texto.split("\n");
   const blocos: ReactNode[] = [];
   let lista: { ordenada: boolean; itens: string[] } | null = null;
+  let tabela: string[][] | null = null;
   const fecharLista = () => {
     if (!lista) return;
     const Tag = lista.ordenada ? "ol" : "ul";
@@ -25,7 +39,45 @@ export function TextoIa({ texto }: { texto: string }) {
     );
     lista = null;
   };
+  const fecharTabela = () => {
+    if (!tabela) return;
+    const [cab, ...corpo] = tabela;
+    blocos.push(
+      <div key={blocos.length} className="my-2 overflow-x-auto">
+        <table className="min-w-full border-collapse text-sm">
+          <thead>
+            <tr>
+              {cab!.map((c, i) => (
+                <th key={i} className="border-b border-zinc-300 px-2 py-1 text-left font-semibold">
+                  {negrito(c)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {corpo.map((r, i) => (
+              <tr key={i} className="border-b border-zinc-100">
+                {r.map((c, j) => (
+                  <td key={j} className={j > 0 && /^[\sR$\d.,%-]+$/.test(c) ? "px-2 py-1 text-right tabular-nums" : "px-2 py-1"}>
+                    {negrito(c)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>,
+    );
+    tabela = null;
+  };
   for (const l of linhas) {
+    if (ehLinhaTabela(l)) {
+      fecharLista();
+      if (ehSeparador(l)) continue;
+      (tabela ??= []).push(celulas(l));
+      continue;
+    }
+    fecharTabela();
     const item = /^\s*[-*•]\s+(.*)$/.exec(l);
     const num = /^\s*\d+[.)]\s+(.*)$/.exec(l);
     if (item || num) {
@@ -42,5 +94,6 @@ export function TextoIa({ texto }: { texto: string }) {
     else blocos.push(<div key={blocos.length}>{negrito(l)}</div>);
   }
   fecharLista();
+  fecharTabela();
   return <>{blocos}</>;
 }

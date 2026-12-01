@@ -13,4 +13,12 @@ describe("resposta da IA com markdown simples", () => {
     expect(container.querySelector("script")).toBeNull();
     expect(container.textContent).toContain("<script>x</script>");
   });
+
+  it("tabela markdown vira tabela e o *negrito do WhatsApp* vira negrito", () => {
+    const { container } = render(<TextoIa texto={"| Canal | Vendas | Total |\n|---|---|---|\n| **Mesas** | 83 | R$ 15.055,26 |\n| Delivery | 54 | R$ 4.106,60 |\nO iPhone está *R$ 5.299,00* à vista."} />);
+    expect(container.querySelectorAll("table tbody tr")).toHaveLength(2);
+    expect(container.querySelectorAll("th")).toHaveLength(3);
+    expect(container.textContent).not.toContain("|");
+    expect(screen.getByText("R$ 5.299,00").tagName).toBe("STRONG");
+  });
 });

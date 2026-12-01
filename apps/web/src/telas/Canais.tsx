@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { useSessao } from "../app";
+import { TextoIa } from "../ia/TextoIa";
 import { Modal } from "../pdv/modais";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Interruptor } from "../ui/busca";
@@ -230,7 +231,7 @@ function Testar() {
         {msgs.length === 0 && <p className="m-auto text-sm text-zinc-400">Ex.: "Quanto está o pão francês?" ou "Quero 2 kg de banana para entregar".</p>}
         {msgs.map((m, i) => (
           <div key={i} className={cn("max-w-[85%] rounded-2xl px-4 py-2 text-[15px]", m.de === "cliente" ? "self-end bg-zinc-900 text-white" : "self-start border border-zinc-200 bg-white")}>
-            {m.texto}
+            {m.de === "cliente" ? m.texto : <TextoIa texto={m.texto} />}
             {m.acoes && m.acoes.length > 0 && <div className="mt-1 text-xs text-zinc-400">{m.acoes.join(" · ")}</div>}
           </div>
         ))}
