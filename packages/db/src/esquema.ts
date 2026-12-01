@@ -59,6 +59,8 @@ export const ESQUEMA = {
       nfce_auto: { tipo: "booleano", nulo: true }, comprovante_auto: { tipo: "booleano", nulo: true },
       /** Envio automático da nota ao cliente (spec 67 §27.5): nulo = ligado. */
       aviso_email: { tipo: "booleano", nulo: true }, aviso_whatsapp: { tipo: "booleano", nulo: true },
+      /** Formas de pagamento do caixa (spec 73 §3.2): quais, ordem, modo do Pix e do cartão. Nulo = padrão. */
+      formas_caixa_json: { tipo: "json", nulo: true },
     },
     indices: [["tenant_id"]],
   },
@@ -101,6 +103,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, chave_publica: c.texto,
       sistema: c.textoNulo, versao_app: c.textoNulo, servidor_loja: c.nao, visto_em: c.momentoNulo, ativo: c.sim,
+      /** Formas deste computador de caixa (spec 73): nulo = segue a loja. */
+      formas_caixa_json: { tipo: "json", nulo: true },
     },
     indices: [["tenant_id", "loja_id"]],
   },
@@ -229,6 +233,8 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, terminal_id: c.uuidNulo, usuario_id: c.uuid, status: c.texto,
       abertura_em: c.momento, valor_abertura: c.inteiro, fechamento_em: c.momentoNulo, fechado_por: c.uuidNulo,
       declarado_json: { tipo: "json", nulo: true }, esperado_json: { tipo: "json", nulo: true }, diferenca: c.inteiroNulo,
+      /** Conferência do gerente (spec 73 §3.2). */
+      conferido_em: c.momentoNulo, conferido_por: c.uuidNulo, conferencia_obs: c.textoNulo,
     },
     indices: [["tenant_id", "loja_id", "status"]],
   },

@@ -1,5 +1,5 @@
 import { alternarEscolha, faltando, gruposDe, textoLimite } from "../food/combo";
-import { FORMAS, NOME_FORMA, type Forma } from "@caixai/core";
+import { FORMAS, NOME_FORMA, formasCaixaPadrao, formasLigadas, type FormasCaixa, type Forma } from "@caixai/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -276,14 +276,9 @@ const CURTO: Record<Forma, string> = {
   crediario: "Crediário",
   boleto: "Boleto",
   outro: "Outro",
-};
-
-const ATALHOS_FORMA: Record<string, Forma> = {
-  "1": "dinheiro",
-  "2": "pix",
-  "3": "cartao_debito",
-  "4": "cartao_credito",
-  "5": "crediario",
+  vale_refeicao: "Vale-refeição",
+  vale_alimentacao: "Vale-alim.",
+  cheque: "Cheque",
 };
 
 export interface ResultadoPagamento {
@@ -306,17 +301,22 @@ export function Pagamento({
   aoFechar,
   enviando,
   erro,
+  formasCaixa,
 }: {
   total: number;
   cliente: { nome: string; disponivel: number; bloqueado: boolean } | null;
   formaInicial: Forma;
+  /** Formas deste caixa (spec 73): só as ligadas aparecem, na ordem do dono; atalhos 1..9. */
+  formasCaixa?: FormasCaixa | null;
   aoConfirmar: (r: ResultadoPagamento) => void;
   aoFechar: () => void;
   enviando: boolean;
   erro: string | null;
 }) {
+  const cfg = formasCaixa ?? formasCaixaPadrao();
+  const botoes = formasLigadas(cfg);
   const [pags, setPags] = useState<{ forma: Forma; valor: number }[]>([]);
-  const [forma, setForma] = useState<Forma>(formaInicial);
+  const [forma, setForma] = useState<Forma>(botoes.includes(formaInicial) ? formaInicial : (botoes[0] ?? "dinheiro"));
   const pago = pags.reduce((a, p) => a + p.valor, 0);
   const falta = Math.max(total - pago, 0);
   const [valor, setValor] = useState<number | null>(total);
@@ -330,7 +330,12 @@ export function Pagamento({
   const [pixNaTela, setPixNaTela] = useState<number | null>(null);
   const [naPoint, setNaPoint] = useState<{ valor: number; forma: Forma } | null>(null);
   const [digitado, setDigitado] = useState<number | null>(null);
-  const pagStatus = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean; cartao: { public_key: string } | null }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
+  const pagStatus = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean; cartao: { public_key: string } | null; pix_caixa?: string | null }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
+  const ehCartao = forma === "cartao_debito" || forma === "cartao_credito";
+  // maquininha separada: o caixa só registra (nada de Point nem cartão digitado)
+  const cartaoIntegrado = cfg.cartao === "point";
+  // Pix com QR na tela: banco, Mercado Pago ou chave (tela do Pix); "só registrar" esconde
+  const pixQr = cfg.pix === "configurado" && (!!pagStatus.data?.pix_caixa || pagStatus.data?.modo === "mercadopago");
 
   useEffect(() => {
     setValor(falta || null);
@@ -433,13 +438,14 @@ export function Pagamento({
       <div
         className="grid gap-8 md:grid-cols-[1fr_240px]"
         onKeyDown={(e) => {
-          const f = ATALHOS_FORMA[e.key];
+          const n = Number(e.key);
+          const f = Number.isInteger(n) && n >= 1 ? botoes[n - 1] : undefined;
           if (f && (e.target as HTMLElement).tagName !== "INPUT") (e.preventDefault(), setForma(f));
         }}
       >
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-5 gap-2">
-            {(["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario"] as const).map((f, i) => (
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+            {botoes.map((f, i) => (
               <button
                 key={f}
                 onClick={() => setForma(f)}
@@ -461,7 +467,7 @@ export function Pagamento({
               ajuda={forma === "dinheiro" ? "Digite o valor que o cliente entregou." : undefined}
             />
           </div>
-          {(forma === "cartao_debito" || forma === "cartao_credito") && pago < total && pagStatus.data?.point && (
+          {ehCartao && cartaoIntegrado && pago < total && pagStatus.data?.point && (
             <Botao
               variante="secundario"
               tamanho="lg"
@@ -475,7 +481,7 @@ export function Pagamento({
               Cobrar na maquininha
             </Botao>
           )}
-          {(forma === "cartao_debito" || forma === "cartao_credito") && pago < total && pagStatus.data?.cartao && (
+          {ehCartao && cartaoIntegrado && pago < total && pagStatus.data?.cartao && (
             <Botao
               variante="secundario"
               tamanho="lg"
@@ -490,7 +496,7 @@ export function Pagamento({
             </Botao>
           )}
           {/* sem conta Mercado Pago conectada, Pix só registra (a loja cobra na maquininha dela) */}
-          {forma === "pix" && pago < total && pagStatus.data?.modo === "mercadopago" && (
+          {forma === "pix" && pago < total && pixQr && (
             <Botao variante="secundario" tamanho="lg" onClick={abrirPix}>
               Mostrar QR do Pix na tela
             </Botao>
@@ -549,10 +555,14 @@ function Linha({ rotulo, valor, forte, destaque }: { rotulo: string; valor: numb
 }
 
 /** Fechamento cego: digita o que contou; só depois vê o esperado. */
-export function FecharCaixa({ aoFechar, aoFechado }: { aoFechar: () => void; aoFechado: () => void }) {
-  const formas = FORMAS.filter((f) => f !== "crediario");
+export function FecharCaixa({ aoFechar, aoFechado, formasCaixa }: { aoFechar: () => void; aoFechado: () => void; formasCaixa?: FormasCaixa | null }) {
+  // conta só o que este caixa recebe (o crediário não entra na gaveta); dinheiro sempre, por causa do troco
+  const ligadas = formasLigadas(formasCaixa ?? formasCaixaPadrao()).filter((f) => f !== "crediario");
+  const formas: Forma[] = ligadas.includes("dinheiro") ? ligadas : ["dinheiro", ...ligadas];
+  const [impresso, setImpresso] = useState<string | null>(null);
   const [dec, setDec] = useState<Record<string, number | null>>({});
   const [res, setRes] = useState<null | {
+    id: string;
     esperado: Record<string, number>;
     diferencas: Record<string, number>;
     diferenca: number;
@@ -595,9 +605,27 @@ export function FecharCaixa({ aoFechar, aoFechado }: { aoFechar: () => void; aoF
         <div className={cn("mt-6 rounded-2xl p-4 text-center font-semibold", res.diferenca === 0 ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")}>
           {res.diferenca === 0 ? "Caixa conferido, sem diferença." : `Diferença total: ${reais(res.diferenca)}`}
         </div>
-        <Botao tamanho="lg" className="mt-6 w-full" onClick={aoFechado}>
-          Pronto
-        </Botao>
+        {impresso && <p className="mt-4 text-center text-sm text-zinc-500">{impresso}</p>}
+        <div className="mt-6 flex gap-2">
+          <Botao
+            tamanho="lg"
+            variante="secundario"
+            className="flex-1"
+            onClick={async () => {
+              try {
+                await api("POST", `/v1/impressao/caixa/${res.id}`);
+                setImpresso("Comprovante do fechamento impresso.");
+              } catch (e) {
+                setImpresso(e instanceof Error ? e.message : "Não foi possível imprimir.");
+              }
+            }}
+          >
+            Imprimir comprovante
+          </Botao>
+          <Botao tamanho="lg" className="flex-1" onClick={aoFechado}>
+            Pronto
+          </Botao>
+        </div>
       </Modal>
     );
   }

@@ -8,6 +8,8 @@ import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Modal } from "../pdv/modais";
 import { CobrancaNaTela } from "../ui/Pix";
+import { Abas } from "../ui/painel";
+import { ABAS_PAGAMENTOS } from "./FormasCaixa";
 
 interface Config {
   modo: "mercadopago" | "simulado";
@@ -27,6 +29,7 @@ const RETORNO_MP: Record<string, { tipo: "ok" | "erro"; texto: string }> = {
 };
 
 /** Configurações > Pagamentos online (spec 67 §21.5): o dono liga a conta Mercado Pago que recebe o Pix e os links. */
+
 export function Pagamentos() {
   const { eu } = useSessao();
   const qc = useQueryClient();
@@ -88,6 +91,7 @@ export function Pagamentos() {
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
+      <Abas abas={ABAS_PAGAMENTOS} atual="/pagamentos" />
       <Titulo titulo="Pagamentos online" descricao="Pix com QR na tela do caixa e link de pagamento para mandar ao cliente. O dinheiro cai direto na sua conta Mercado Pago." />
       {minhas.length > 1 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Loja">

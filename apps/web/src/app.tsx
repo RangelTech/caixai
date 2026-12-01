@@ -47,6 +47,8 @@ import { Vitrine } from "./loja/Vitrine";
 import { apelidoDoHost } from "./loja/dados";
 import { LojaOnline } from "./telas/LojaOnline";
 import { Veiculos } from "./telas/Veiculos";
+import { FormasCaixaTela } from "./telas/FormasCaixa";
+import { Fechamentos } from "./telas/Fechamentos";
 import { PoliticaPrivacidade, TermosUso } from "./telas/Termos";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
@@ -206,7 +208,9 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/terminais")) return <Terminais />;
   if (caminho.startsWith("/produtos")) return <Produtos />;
   if (caminho.startsWith("/perifericos")) return <Perifericos />;
+  if (caminho.startsWith("/pagamentos/formas")) return <FormasCaixaTela />;
   if (caminho.startsWith("/pagamentos")) return <Pagamentos />;
+  if (caminho.startsWith("/fechamentos")) return <Fechamentos />;
   if (caminho.startsWith("/vendas")) return <Vendas />;
   if (caminho.startsWith("/vendedor")) return <Vendedor />;
   if (caminho.startsWith("/pedidos")) return <Pedidos empresa={empresa} />;

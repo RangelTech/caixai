@@ -32,6 +32,8 @@ import { conferirSenha } from "../seguranca.js";
 import { auditar } from "../servicos/empresa.js";
 import { emAbertoPorCliente, sessaoAberta as sessaoAbertaDe } from "../servicos/caixa.js";
 import { detalheVenda, gravarVenda } from "../servicos/vendas.js";
+import { formasEfetivas } from "./caixa.js";
+import { formasLigadas } from "@caixai/core";
 import { palavrasDaBusca } from "./cadastros.js";
 
 /** Desconto acima disto (em % do subtotal) pede autorização de quem tem a tela "Autorizações do caixa". */
@@ -186,7 +188,9 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
     });
     // o que sai sozinho ao finalizar a venda (configuração da loja; nada marcado = o caixa pergunta)
     const lj = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["nfce_auto", "comprovante_auto"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst());
-    return c.json({ sessao: r, loja_id: loja, teto_desconto_pb: TETO_DESCONTO_PB, documentos: { nfce_auto: lj?.nfce_auto === 1, comprovante_auto: lj?.comprovante_auto === 1 } });
+    // formas de pagamento deste caixa (spec 73): o caixa só mostra as ligadas, cada uma no modo escolhido
+    const formas = await a.emTenant(s.tenantId, (tx) => formasEfetivas(tx, s.tenantId, loja, terminalLocal()));
+    return c.json({ sessao: r, loja_id: loja, teto_desconto_pb: TETO_DESCONTO_PB, documentos: { nfce_auto: lj?.nfce_auto === 1, comprovante_auto: lj?.comprovante_auto === 1 }, formas });
   });
 
   rota("POST", "/v1/caixa/abrir", { tela: "caixa_sessao" }, async (c) => {
@@ -213,6 +217,11 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
     await a.emTenant(s.tenantId, async (tx) => {
       const sessao = await sessaoAberta(tx, s, loja);
       if (!sessao) throw new ErroApi(409, "caixa_fechado", "Abra o caixa primeiro.");
+      if (e.tipo === "sangria") {
+        const { esperado } = await conferenciaDa(tx, s, sessao);
+        const naGaveta = esperado.dinheiro ?? 0;
+        if (e.valor > naGaveta) throw new ErroApi(422, "sangria_maior", `A gaveta tem ${(naGaveta / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} em dinheiro. A sangria não pode passar disso.`);
+      }
       const autorizadoPor = e.tipo === "sangria" ? await autorizar(tx, s, loja, e.autorizacao, "A sangria") : null;
       await tx.insertInto("caixa_mov").values({ id, tenant_id: s.tenantId, sessao_id: sessao.id, tipo: e.tipo, valor: e.valor, motivo: e.motivo ?? null, usuario_id: s.usuarioId, autorizado_por: autorizadoPor, momento: a.agora(), ...a.controle() }).execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "caixa_sessao", acao: e.tipo, entidade: "caixa_mov", entidadeId: id, autorizadoPor, depois: { valor: e.valor, motivo: e.motivo } });
@@ -220,14 +229,8 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
     return c.json({ id }, 201);
   });
 
-  /** Fechamento cego: a pessoa declara o que contou antes de ver o esperado. */
-  rota("POST", "/v1/caixa/fechar", { tela: "caixa_sessao" }, async (c) => {
-    const s = c.get("sessao");
-    const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), declarado: z.partialRecord(z.enum(FORMAS), centavos) }));
-    const loja = lojaDo(s, e.loja_id, "caixa_sessao");
-    const r = await a.emTenant(s.tenantId, async (tx) => {
-      const sessao = await sessaoAberta(tx, s, loja);
-      if (!sessao) throw new ErroApi(409, "caixa_fechado", "Não há caixa aberto.");
+  /** O que a gaveta e cada forma devem ter agora (fechamento e limite da sangria). */
+  async function conferenciaDa(tx: Tx, s: Sessao, sessao: { id: string; valor_abertura: number }) {
       const movs: { tipo: string; valor: number }[] = await tx.selectFrom("caixa_mov").select(["tipo", "valor"]).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", sessao.id).execute();
       // conta paga em dinheiro com este caixa aberto saiu da gaveta
       const contas = await tx.selectFrom("pagamento_conta").select(["valor", "juros", "desconto"]).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", sessao.id).where("forma", "=", "dinheiro").execute();
@@ -246,6 +249,20 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
       // o crediário não entra na gaveta: não se confere no fechamento
       const esperado: Record<string, number> = { ...resumo.porForma, dinheiro: resumo.dinheiroEsperado };
       delete esperado.crediario;
+    return { vendas, esperado, resumo };
+  }
+
+  /** Fechamento cego: a pessoa declara o que contou antes de ver o esperado. */
+  rota("POST", "/v1/caixa/fechar", { tela: "caixa_sessao" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), declarado: z.partialRecord(z.enum(FORMAS), centavos) }));
+    const loja = lojaDo(s, e.loja_id, "caixa_sessao");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const sessao = await sessaoAberta(tx, s, loja);
+      if (!sessao) throw new ErroApi(409, "caixa_fechado", "Não há caixa aberto.");
+      const { vendas, esperado, resumo } = await conferenciaDa(tx, s, sessao);
+      // só aparece no fechamento o que teve movimento ou foi contado (dinheiro sempre)
+      for (const f of Object.keys(esperado)) if (f !== "dinheiro" && !esperado[f] && e.declarado[f as Forma] === undefined) delete esperado[f];
       const diferencas: Record<string, number> = {};
       for (const f of Object.keys(esperado)) diferencas[f] = (e.declarado[f as Forma] ?? 0) - (esperado[f] ?? 0);
       const diferenca = Object.values(diferencas).reduce((x, y) => x + y, 0);
@@ -285,6 +302,10 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
 
       const sessao = await sessaoAberta(tx, s, loja);
       if (!sessao) throw new ErroApi(409, "caixa_fechado", "Abra o caixa antes de vender.");
+      // forma desligada neste caixa não entra (spec 73 §3.2)
+      const ligadas = new Set(formasLigadas(await formasEfetivas(tx, s.tenantId, loja, terminalLocal())));
+      const fora = e.pagamentos.find((p) => !ligadas.has(p.forma));
+      if (fora) throw new ErroApi(422, "forma_desligada", `${fora.forma === "outro" ? "Essa forma" : fora.forma.replace(/_/g, " ")} não está ligada neste caixa. Ligue em Pagamentos > Formas no caixa.`);
 
       const ids = [...new Set(e.itens.map((i) => i.produto_id))];
       const produtos = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "por_peso", "preco", "controla_estoque", "tipo", "preco_atacado", "atacado_min"]).where("tenant_id", "=", s.tenantId).where("id", "in", ids).where("ativo", "=", 1).where("apagado_em", "is", null).execute();

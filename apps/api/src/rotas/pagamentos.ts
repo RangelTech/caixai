@@ -412,10 +412,14 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const loja = lojaPara(s, c.req.query("loja"));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const ct = await contaDa(tx, s.tenantId, loja);
-      return { token: ct?.token ?? null, publicKey: ct?.publicKey ?? null, terminal: await terminalDa(tx, s.tenantId, loja) };
+      // Pix do caixa: banco, Mercado Pago ou chave, conforme a tela do Pix (spec 72 §5); null = o caixa só registra
+      const cfg = await pixConfigDa(tx, s.tenantId, loja);
+      const banco = await contaBancoDa(tx, s.tenantId, loja);
+      const pixCaixa = escolherModoPix("caixa", cfg?.canais?.caixa, { banco: !!banco, mercadopago: !!ct?.token, chave: !!cfg?.chave });
+      return { token: ct?.token ?? null, publicKey: ct?.publicKey ?? null, terminal: await terminalDa(tx, s.tenantId, loja), pixCaixa };
     });
     // sem conta ligada o sistema só REGISTRA a forma de pagamento (a loja cobra na maquininha dela); com a conta, Pix/link/Point de verdade
-    return c.json({ modo: r.token ? "mercadopago" : "simulado", point: r.token ? !!r.terminal : false, cartao: r.token && r.publicKey ? { public_key: r.publicKey } : null });
+    return c.json({ modo: r.token ? "mercadopago" : "simulado", point: r.token ? !!r.terminal : false, cartao: r.token && r.publicKey ? { public_key: r.publicKey } : null, pix_caixa: r.pixCaixa });
   });
 
   /** Cria a cobrança (Mercado Pago da loja, ou simulada) e o índice do aviso. Usada pela tela e pelo atendente dos canais. */

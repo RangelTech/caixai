@@ -4,7 +4,7 @@
  */
 import { ErroValor, percentual, ratear, totalItem, type Centavos, type Milesimos } from "./dinheiro.js";
 
-export const FORMAS = ["dinheiro", "pix", "cartao_credito", "cartao_debito", "crediario", "boleto", "outro"] as const;
+export const FORMAS = ["dinheiro", "pix", "cartao_credito", "cartao_debito", "crediario", "boleto", "outro", "vale_refeicao", "vale_alimentacao", "cheque"] as const;
 export type Forma = (typeof FORMAS)[number];
 
 export const NOME_FORMA: Record<Forma, string> = {
@@ -15,6 +15,9 @@ export const NOME_FORMA: Record<Forma, string> = {
   crediario: "Crediário",
   boleto: "Boleto",
   outro: "Outro",
+  vale_refeicao: "Vale-refeição",
+  vale_alimentacao: "Vale-alimentação",
+  cheque: "Cheque",
 };
 
 /** Prazos de boleto mais usados (dias depois da venda). O vendedor também digita os seus (ex.: 10/20/35). */

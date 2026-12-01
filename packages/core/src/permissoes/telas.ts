@@ -28,6 +28,7 @@ export const TELAS = {
   caixa_sessao: { nome: "Caixa do dia", grupo: "vendas", descricao: "Abrir, suprir e fechar o caixa" },
   vendas: { nome: "Vendas", grupo: "vendas", descricao: "Histórico, reimpressão e cancelamento de venda" },
   autorizacoes_caixa: { nome: "Autorizações do caixa", grupo: "vendas", descricao: "Liberar desconto acima do limite e sangria com o próprio PIN" },
+  fechamentos_caixa: { nome: "Fechamentos de caixa", grupo: "vendas", descricao: "Ver o fechamento de todos os caixas e operadores, as diferenças, e conferir" },
 
   pedidos: { nome: "Pedidos", grupo: "pedidos_food", descricao: "Orçamentos e pedidos de venda" },
   pedidos_equipe: { nome: "Pedidos da equipe", grupo: "pedidos_food", descricao: "Ver e faturar os pedidos de todos os vendedores (sem ela, o vendedor externo só vê os dele)" },

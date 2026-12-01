@@ -1,7 +1,8 @@
 import { exigirTela, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { dadosDanfce } from "@caixai/fiscal";
-import { montarComandaProducao, montarCupom, montarTermoCrediario, montarDanfce, paginaTeste } from "@caixai/impressao";
+import { montarComandaProducao, montarCupom, montarTermoCrediario,
+  montarFechamentoCaixa, montarDanfce, paginaTeste } from "@caixai/impressao";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
@@ -154,6 +155,50 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
     const bytes = montarCupom({ empresa: r.empresa, venda: r.v, ...(r.imp.rodape ? { rodape: r.imp.rodape } : {}), segundaVia: e.segunda_via }, r.imp.largura === 32 ? 32 : 48, e.abrir_gaveta && !e.segunda_via && pagouEmDinheiro && r.imp.abre_gaveta === 1);
     await enviar(r.imp, bytes);
     return c.json({ ok: true, impressora: r.imp.nome, documento: "comprovante" });
+  });
+
+  /** Comprovante do fechamento de caixa (spec 73): quem fechou imprime na hora; o gerente reimprime da tela de fechamentos. */
+  rota("POST", "/v1/impressao/caixa/:id", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const enviar = exigirImpressao();
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const x = await tx.selectFrom("caixa_sessao").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!x) throw naoEncontrado("Caixa");
+      // o próprio operador ou quem vê os fechamentos
+      if (x.usuario_id !== s.usuarioId) exigirTela(s.acesso, "fechamentos_caixa", x.loja_id);
+      if (x.status !== "fechada") throw new ErroApi(409, "caixa_aberto", "O caixa ainda está aberto.");
+      const imp = await impressoraDoCaixa(tx, s.tenantId, x.loja_id);
+      if (!imp) throw new ErroApi(409, "sem_impressora", "Nenhuma impressora configurada para este caixa. Cadastre em Periféricos.");
+      const movs = await tx.selectFrom("caixa_mov").select(["tipo", "valor", "motivo", "autorizado_por"]).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", id).orderBy("momento").execute();
+      const ids = [x.usuario_id, ...movs.map((m) => m.autorizado_por)].filter((v): v is string => !!v);
+      const us = new Map((await tx.selectFrom("usuario").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "in", ids).execute()).map((u) => [u.id, u.nome]));
+      const pags = await tx.selectFrom("pagamento as p").innerJoin("venda as v", "v.id", "p.venda_id").select(["p.forma", (eb) => eb.fn.sum<number>("p.valor").as("v")]).where("v.tenant_id", "=", s.tenantId).where("v.sessao_id", "=", id).where("v.status", "=", "concluida").groupBy("p.forma").execute();
+      const nv = await tx.selectFrom("venda").select((eb) => eb.fn.countAll<number>().as("n")).where("tenant_id", "=", s.tenantId).where("sessao_id", "=", id).where("status", "=", "concluida").executeTakeFirst();
+      const tm = x.terminal_id ? await tx.selectFrom("terminal").select("nome").where("id", "=", x.terminal_id).executeTakeFirst() : null;
+      const tenant = await tx.selectFrom("tenant").select("nome").where("id", "=", s.tenantId).executeTakeFirst();
+      const l = await tx.selectFrom("loja").select(["nome", "cnpj"]).where("id", "=", x.loja_id).executeTakeFirst();
+      const js = (v: unknown) => (v == null ? {} : typeof v === "string" ? (JSON.parse(v) as Record<string, number>) : (v as Record<string, number>));
+      return {
+        imp,
+        dados: {
+          empresa: { nome: tenant?.nome || l?.nome || "", documento: l?.cnpj ?? null },
+          caixa: tm?.nome ?? "Caixa",
+          operador: us.get(x.usuario_id) ?? "",
+          abertura_em: x.abertura_em,
+          fechamento_em: x.fechamento_em,
+          valor_abertura: x.valor_abertura,
+          vendas: Number(nv?.n ?? 0),
+          vendas_por_forma: Object.fromEntries(pags.map((p) => [p.forma, Number(p.v ?? 0)])),
+          movimentos: movs.map((m) => ({ tipo: m.tipo, valor: m.valor, motivo: m.motivo, autorizado_por: m.autorizado_por ? (us.get(m.autorizado_por) ?? null) : null })),
+          esperado: js(x.esperado_json),
+          declarado: js(x.declarado_json),
+          diferenca: x.diferenca ?? 0,
+        },
+      };
+    });
+    await enviar(r.imp, montarFechamentoCaixa(r.dados, r.imp.largura === 32 ? 32 : 48));
+    return c.json({ ok: true, impressora: r.imp.nome });
   });
 
   /**

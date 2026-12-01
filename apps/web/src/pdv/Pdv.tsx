@@ -1,4 +1,4 @@
-import { uuidv7, type Forma } from "@caixai/core";
+import { formasLigadas, uuidv7, type Forma, type FormasCaixa } from "@caixai/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Barcode, CheckCircle2, Lock, User } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
@@ -11,6 +11,7 @@ import { ReceberDoCliente } from "../telas/Receber";
 import { carrinhoVazio, corpoVenda, lerEntrada, precoDoItem, reduzir, totais, type Carrinho, type ProdutoCaixa } from "./carrinho";
 import { AdicionaisCaixa, BuscaProduto, Desconto, EscolherCliente, FecharCaixa, Modal, Pagamento, PinAutorizacao, Quantidade, type ResultadoPagamento } from "./modais";
 import { comAdicionais } from "../food/sacola";
+import { CaixaPausado, MovimentoCaixa, pausaGravada, pausar, TrocarOperador, useTemPin } from "./operadores";
 
 const CHAVE = "caixai.pdv.carrinho";
 
@@ -28,6 +29,8 @@ interface CaixaAtual {
   sessao: { id: string; vendas: number } | null;
   /** O que sai sozinho ao finalizar (Empresa e lojas > Caixa); nada marcado = o operador escolhe. */
   documentos?: { nfce_auto: boolean; comprovante_auto: boolean };
+  /** Formas de pagamento deste caixa (spec 73). */
+  formas?: FormasCaixa;
 }
 type Documento = "fiscal" | "comprovante" | "termo";
 interface VendaFeita {
@@ -51,6 +54,9 @@ type Janela =
   | { tipo: "pagamento"; forma: Forma }
   | { tipo: "pin"; pagamento: ResultadoPagamento; erro: string | null }
   | { tipo: "fechar" }
+  | { tipo: "operador" }
+  | { tipo: "sangria" }
+  | { tipo: "suprimento" }
   | { tipo: "consulta"; produto: ProdutoCaixa }
   | { tipo: "receber" }
   | { tipo: "receber_de"; cliente: { cliente_id: string; nome: string } };
@@ -79,6 +85,14 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   const [qtdProxima, setQtdProxima] = useState<number | null>(null);
   const [consultando, setConsultando] = useState(false);
   const [janela, setJanela] = useState<Janela>(null);
+  const [pausado, setPausado] = useState(pausaGravada);
+  const temPin = useTemPin(eu.usuario.id);
+  const [recado, setRecado] = useState<string | null>(null);
+  useEffect(() => {
+    if (!recado) return;
+    const x = setTimeout(() => setRecado(null), 4000);
+    return () => clearTimeout(x);
+  }, [recado]);
   const [aviso, setAviso] = useState<string | null>(null);
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -159,6 +173,8 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   }, [feita, emitidos.length, comprovante]);
   const campo = useRef<HTMLInputElement>(null);
   const t = totais(carrinho);
+  // Pix desligado neste caixa (Pagamentos > Formas no caixa): o F12 não abre
+  const pixLigado = !caixa.data?.formas || formasLigadas(caixa.data.formas).includes("pix");
   const podeFecharCaixa = eu.telas.includes("caixa_sessao");
   const podeReceber = eu.telas.includes("contas_receber");
 
@@ -267,7 +283,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
         F9: () => (setConsultando(true), focar()),
         F11: () => podeReceber && carrinho.itens.length === 0 && setJanela({ tipo: "receber" }),
         F10: () => t && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" })),
-        F12: () => t && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "pix" })),
+        F12: () => t && pixLigado && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "pix" })),
       };
       const acao = mapa[e.key];
       if (acao) {
@@ -316,11 +332,29 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
       status={status}
       operador={eu.usuario.nome}
       acoes={
-        podeFecharCaixa && (
-          <Botao variante="secundario" onClick={() => setJanela({ tipo: "fechar" })} disabled={carrinho.itens.length > 0}>
-            Fechar caixa
+        <div className="flex items-center gap-1.5">
+          {podeFecharCaixa && (
+            <>
+              <Botao variante="secundario" onClick={() => setJanela({ tipo: "sangria" })} disabled={carrinho.itens.length > 0}>
+                Sangria
+              </Botao>
+              <Botao variante="secundario" onClick={() => setJanela({ tipo: "suprimento" })} disabled={carrinho.itens.length > 0}>
+                Suprimento
+              </Botao>
+            </>
+          )}
+          <Botao variante="secundario" onClick={() => setJanela({ tipo: "operador" })} disabled={carrinho.itens.length > 0}>
+            Trocar operador
           </Botao>
-        )
+          <Botao variante="secundario" disabled={!temPin} title={temPin ? "Travar a tela até o PIN" : "Defina seu PIN em Meu PIN para poder pausar"} onClick={() => (pausar(), setPausado(true))}>
+            Pausar
+          </Botao>
+          {podeFecharCaixa && (
+            <Botao variante="secundario" onClick={() => setJanela({ tipo: "fechar" })} disabled={carrinho.itens.length > 0}>
+              Fechar caixa
+            </Botao>
+          )}
+        </div>
       }
     >
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_380px] gap-6 p-6">
@@ -463,9 +497,20 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
           }}
         />
       )}
-      {janela?.tipo === "pagamento" && t && <Pagamento total={t.total} cliente={carrinho.cliente} formaInicial={janela.forma} enviando={enviando} erro={erroPagamento} aoFechar={() => setJanela(null)} aoConfirmar={(p) => void concluir(p)} />}
+      {janela?.tipo === "pagamento" && t && <Pagamento total={t.total} cliente={carrinho.cliente} formaInicial={janela.forma} formasCaixa={caixa.data?.formas ?? null} enviando={enviando} erro={erroPagamento} aoFechar={() => setJanela(null)} aoConfirmar={(p) => void concluir(p)} />}
       {janela?.tipo === "pin" && <PinAutorizacao motivo="Desconto acima de 10% precisa da autorização de um gerente." erro={janela.erro} aoFechar={() => setJanela(null)} aoConfirmar={(a) => void concluir(janela.pagamento, a)} />}
-      {janela?.tipo === "fechar" && <FecharCaixa aoFechar={() => setJanela(null)} aoFechado={() => (setJanela(null), void qc.invalidateQueries({ queryKey: ["caixa-atual"] }))} />}
+      {janela?.tipo === "operador" && <TrocarOperador atual={eu.usuario.id} aoFechar={() => setJanela(null)} />}
+      {(janela?.tipo === "sangria" || janela?.tipo === "suprimento") && <MovimentoCaixa tipo={janela.tipo} aoFechar={(feito) => (setJanela(null), feito && setRecado(feito))} />}
+      {pausado && <CaixaPausado atual={eu.usuario.id} nome={eu.usuario.nome} aoVoltar={() => setPausado(false)} />}
+      {recado && (
+        <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-2xl bg-zinc-900 px-5 py-3 text-sm text-white shadow-lg" role="status">
+          {recado}
+          <button className="ml-4 text-zinc-400 hover:text-white" onClick={() => setRecado(null)} aria-label="Fechar aviso">
+            ×
+          </button>
+        </div>
+      )}
+      {janela?.tipo === "fechar" && <FecharCaixa formasCaixa={caixa.data?.formas ?? null} aoFechar={() => setJanela(null)} aoFechado={() => (setJanela(null), void qc.invalidateQueries({ queryKey: ["caixa-atual"] }))} />}
       {janela?.tipo === "receber" && (
         <EscolherCliente
           aoFechar={() => setJanela(null)}

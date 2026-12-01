@@ -35,6 +35,7 @@ import type { ModeloIa } from "./servicos/ia.js";
 import type { OpcoesRoteador } from "./servicos/roteador.js";
 import { registrarImpressao } from "./rotas/impressao.js";
 import { registrarPdv } from "./rotas/pdv.js";
+import { registrarCaixa } from "./rotas/caixa.js";
 import { registrarReceber } from "./rotas/receber.js";
 import { geocodificadorPadrao } from "./servicos/geo.js";
 import { registrarLoja } from "./rotas/loja.js";
@@ -814,6 +815,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   ctx.whatsapp.avisar = canais.avisar;
   const regua = registrarRegua(ctx, (t, l, u, v, d, or, cl) => pagamentos.linkPagamento(t, l, u, v, d, or, cl, true));
   registrarPdv(ctx);
+  registrarCaixa(ctx);
   registrarImpressao(ctx);
   const loja = registrarLoja(ctx, {
     chave: o.pagamentos?.chave ?? o.canais?.chave ?? randomBytes(32),
