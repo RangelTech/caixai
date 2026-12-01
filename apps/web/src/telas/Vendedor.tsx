@@ -217,20 +217,23 @@ function VisitasDoDia({ aoPedir }: { aoPedir: (c: Editor["cliente"]) => void }) 
         {visitas.map((g) => (
           <div key={g.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200 p-3">
             <span className="w-12 text-lg font-bold tabular-nums">{horaBrDe(g.inicio)}</span>
-            <div className="min-w-0 flex-1">
+            {/* no celular o nome ocupa a linha e os botões descem (antes o nome sumia em "M...") */}
+            <div className="min-w-[12rem] flex-1">
               <div className="truncate font-medium">{g.cliente_nome ?? g.titulo}</div>
               {g.endereco && <div className="truncate text-sm text-zinc-500">{g.endereco}</div>}
             </div>
-            {g.endereco && (
-              <a className="inline-flex h-10 items-center rounded-xl border border-zinc-200 px-3 text-sm font-medium" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(g.endereco)}`} target="_blank" rel="noreferrer">
-                Mapa
-              </a>
-            )}
-            {g.cliente_id && (
-              <Botao onClick={() => aoPedir({ id: g.cliente_id!, nome: g.cliente_nome ?? "", telefone: g.telefone, documento: null })}>
-                Fazer pedido
-              </Botao>
-            )}
+            <div className="ml-auto flex gap-2">
+              {g.endereco && (
+                <a className="inline-flex h-10 items-center rounded-xl border border-zinc-200 px-3 text-sm font-medium" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(g.endereco)}`} target="_blank" rel="noreferrer">
+                  Mapa
+                </a>
+              )}
+              {g.cliente_id && (
+                <Botao onClick={() => aoPedir({ id: g.cliente_id!, nome: g.cliente_nome ?? "", telefone: g.telefone, documento: null })}>
+                  Fazer pedido
+                </Botao>
+              )}
+            </div>
           </div>
         ))}
       </div>

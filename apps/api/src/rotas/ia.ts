@@ -5,7 +5,8 @@ import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
-import { executarFerramenta, FERRAMENTAS_LEITURA } from "../servicos/ferramentas.js";
+import { executarFerramenta, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
+import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
 import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, ponteMotor, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
@@ -221,10 +222,16 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       { role: "user", content: e.mensagem },
     ];
 
-    // ferramentas de leitura: chamam a API com o token de quem pergunta (permissão por tela vale igual)
+    // ferramentas (leitura e ação): chamam a API com o token de quem pergunta (permissão por tela vale igual)
     const autorizacao = c.req.header("authorization") ?? "";
-    const chamar = async (caminho: string) => {
-      const r = await interno!(new Request(`http://interno${caminho}`, { headers: { authorization: autorizacao } }));
+    const chamar: ChamarApi = async (caminho, metodo = "GET", corpo) => {
+      const r = await interno!(
+        new Request(`http://interno${caminho}`, {
+          method: metodo,
+          headers: { authorization: autorizacao, ...(corpo !== undefined ? { "content-type": "application/json" } : {}) },
+          ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}),
+        }),
+      );
       const t = await r.text();
       let json: unknown = null;
       try {
@@ -234,7 +241,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       }
       return { status: r.status, json };
     };
-    const ferramentas = interno ? FERRAMENTAS_LEITURA : undefined;
+    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO] : undefined;
 
     return streamSSE(c, async (sse) => {
       await sse.writeSSE({ data: JSON.stringify({ tipo: "inicio", conversa_id: prep.convId }) });
@@ -243,10 +250,10 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       const parar = new AbortController();
       sse.onAbort(() => parar.abort());
       try {
-        // até 4 rodadas: o modelo pede consultas, o Caixaí executa e devolve, o modelo responde
-        for (let rodada = 0; rodada < 4; rodada++) {
+        // até 5 rodadas: o modelo pede consultas/ações, o Caixaí executa e devolve, o modelo responde
+        for (let rodada = 0; rodada < 5; rodada++) {
           const pedidas: ChamadaFerramenta[] = [];
-          for await (const pedaco of m.responder(mensagens, parar.signal, rodada < 3 ? ferramentas : undefined)) {
+          for await (const pedaco of m.responder(mensagens, parar.signal, rodada < 4 ? ferramentas : undefined)) {
             if (typeof pedaco === "string") {
               texto += pedaco;
               await sse.writeSSE({ data: JSON.stringify({ tipo: "texto", t: pedaco }) });
@@ -255,7 +262,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
           if (!pedidas.length) break;
           mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
           for (const [i, p] of pedidas.entries()) {
-            const r = await executarFerramenta(p.nome, p.argumentos, chamar);
+            const r = NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
             consultas.push(r.resumo);
             await sse.writeSSE({ data: JSON.stringify({ tipo: "consulta", resumo: r.resumo }) });
             mensagens.push({ role: "tool", tool_call_id: p.id || `chamada_${rodada}_${i}`, content: r.conteudo });

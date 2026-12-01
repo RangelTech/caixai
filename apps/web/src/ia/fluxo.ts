@@ -6,9 +6,11 @@ export interface MensagemChat {
   papel: "usuario" | "ia";
   texto: string;
   erro?: boolean;
+  /** O que a IA executou nesta resposta (ações com "feito: ..."). */
+  feitos?: string[];
 }
 
-export type EventoIa = { tipo: "inicio"; conversa_id: string } | { tipo: "texto"; t: string } | { tipo: "fim" } | { tipo: "erro"; mensagem: string };
+export type EventoIa = { tipo: "inicio"; conversa_id: string } | { tipo: "texto"; t: string } | { tipo: "consulta"; resumo: string } | { tipo: "fim" } | { tipo: "erro"; mensagem: string };
 
 /** Lê eventos SSE de um texto acumulado; devolve os eventos completos e o que sobrou. */
 export function lerEventos(acumulado: string): { eventos: EventoIa[]; resto: string } {

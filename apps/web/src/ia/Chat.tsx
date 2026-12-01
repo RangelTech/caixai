@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Loader2, Sparkles, Square } from "lucide-react";
+import { ArrowUp, CircleCheck, Loader2, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
@@ -66,6 +66,12 @@ export function Chat({
             atual.current = e.conversa_id;
             aoMudarConversa(e.conversa_id);
           } else if (e.tipo === "texto") anexar(e.t);
+          else if (e.tipo === "consulta" && e.resumo.startsWith("feito: ")) {
+            // a IA gravou algo: mostra o selo e atualiza as telas abertas
+            const f = e.resumo.slice(7);
+            setMsgs((m) => m.map((x) => (x.id === idIa ? { ...x, feitos: [...(x.feitos ?? []), f] } : x)));
+            void qc.invalidateQueries();
+          }
           else if (e.tipo === "erro") anexar(e.mensagem, true);
         },
       });
@@ -101,10 +107,10 @@ export function Chat({
             </div>
             <div>
               <div className="text-lg font-semibold">Como posso ajudar?</div>
-              <div className="text-[15px] text-zinc-500">{contexto ? `Estou vendo a tela ${contexto.titulo}. Pergunte sobre ela ou sobre qualquer coisa do sistema.` : "Pergunte sobre suas vendas, notas, impostos e a reforma tributária, ou como usar uma tela."}</div>
+              <div className="text-[15px] text-zinc-500">{contexto ? `Estou vendo a tela ${contexto.titulo}. Pergunte sobre ela ou sobre qualquer coisa do sistema.` : "Peça que eu faço: lançar conta, cadastrar cliente ou produto, mudar preço, marcar horário, gerar link de pagamento, acertar a tributação. Ou pergunte sobre vendas, impostos e a reforma."}</div>
             </div>
             <div className="flex w-full flex-col gap-2">
-              {(sugestoes.length ? sugestoes : ["O que muda para mim na reforma tributária?", "Como emito uma NFC-e?", "Como dou entrada numa nota de compra?"]).map((s) => (
+              {(sugestoes.length ? sugestoes : ["Lança a conta de luz de R$ 300 para dia 10", "Meus produtos estão certos para a reforma tributária?", "Quanto vendi esta semana?"]).map((s) => (
                 <button key={s} onClick={() => void enviar(s)} className="rounded-xl border border-zinc-200 bg-white px-4 py-3 text-left text-[15px] text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-50">
                   {s}
                 </button>
@@ -120,7 +126,12 @@ export function Chat({
               </div>
             ) : (
               <div key={m.id} className={cn("mr-6 whitespace-pre-wrap text-[15px] leading-relaxed", m.erro ? "text-red-700" : "text-zinc-800")}>
-                {m.texto || <Loader2 className="size-4 animate-spin text-zinc-400" aria-label="Pensando" />}
+                {m.feitos?.map((f) => (
+                  <div key={f} className="mb-2 flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                    <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> {f}
+                  </div>
+                ))}
+                {m.texto || (!m.feitos?.length && <Loader2 className="size-4 animate-spin text-zinc-400" aria-label="Pensando" />)}
               </div>
             ),
           )}

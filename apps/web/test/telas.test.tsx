@@ -60,7 +60,7 @@ describe("modo instalado", () => {
     );
     render(<App />);
     // na nuvem, sem login, a raiz mostra a página de venda (não a ativação do computador)
-    expect(await screen.findByRole("heading", { name: /O sistema da sua loja/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /Com gestão/ })).toBeInTheDocument();
     expect(screen.queryByText("Ativar este computador")).toBeNull();
   });
 });

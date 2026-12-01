@@ -108,7 +108,8 @@ export const FERRAMENTAS_LEITURA: FerramentaModelo[] = [
 ];
 
 /** Chamada interna à API (GET) com o token do usuário. */
-export type ChamarApi = (caminho: string) => Promise<{ status: number; json: unknown }>;
+/** Chama a API do Caixaí como o usuário (GET por padrão; as ações usam POST/PATCH com corpo). */
+export type ChamarApi = (caminho: string, metodo?: "GET" | "POST" | "PATCH" | "PUT", corpo?: unknown) => Promise<{ status: number; json: unknown }>;
 
 /** Início e fim (ms) de um dia em Brasília (UTC−3). */
 function diaMs(d: string, fim: boolean): number | null {
