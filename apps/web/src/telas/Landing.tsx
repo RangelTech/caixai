@@ -231,7 +231,7 @@ export function Landing() {
         <div className="mx-auto max-w-6xl px-6 py-20">
           <h2 className="max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">Feito para o seu tipo de negócio.</h2>
           <p className="mt-3 max-w-2xl text-zinc-400">O mesmo sistema se ajusta ao que você vende. Escolha o seu ramo:</p>
-          <div className="mt-8 flex gap-2 overflow-x-auto pb-2" role="tablist" aria-label="Tipo de negócio">
+          <div className="-mx-6 mt-8 flex gap-2 overflow-x-auto px-6 pb-2 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Tipo de negócio">
             {SEGMENTOS.map((x) => (
               <button
                 key={x.id}
