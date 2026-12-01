@@ -370,7 +370,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const s = c.get("sessao");
     const dados = await a.emTenant(s.tenantId, async (tx) => {
       const u = await tx.selectFrom("usuario").select(["id", "nome", "email", "dono"]).where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).executeTakeFirstOrThrow();
-      const t = (await tx.selectFrom("tenant").select(["id", "nome", "plano"]).where("id", "=", s.tenantId).executeTakeFirst()) ?? { id: s.tenantId, nome: "", plano: null };
+      const t0 = await tx.selectFrom("tenant").select(["id", "nome", "plano", "demonstracao"]).where("id", "=", s.tenantId).executeTakeFirst();
+      const t = t0 ? { id: t0.id, nome: t0.nome, plano: t0.plano, demonstracao: t0.demonstracao === 1 } : { id: s.tenantId, nome: "", plano: null, demonstracao: false };
       return { u, t };
     });
     // situação da assinatura: só a nuvem sabe (no caixa instalado a tela pergunta à nuvem pelo mesmo /v1/eu quando online)

@@ -300,6 +300,8 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
               documento: null,
               plano: String(eu.json.empresa?.plano ?? ""),
               ativo: 1,
+              // empresa de demonstração: o caixa instalado também simula a SEFAZ (nunca emite de verdade)
+              demonstracao: eu.json.empresa?.demonstracao === true ? 1 : 0,
               ...a.controle(),
             })
             .execute();

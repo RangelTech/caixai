@@ -58,6 +58,7 @@ import { buscarNcm, ncmPorCodigo, vigenciaNcm } from "../servicos/ncm.js";
 import { cestsDoNcm } from "../servicos/cest.js";
 import { travarSequencia } from "../servicos/trava.js";
 import { buscarCclass, cclassExiste, fonteReforma, sugestaoReforma } from "../servicos/reforma.js";
+import { transporteAdnDemo, transporteDemo, transporteNfseDemo } from "../servicos/sefazDemo.js";
 
 
 /** Falha de conexão com o Ambiente Nacional em linguagem de quem usa (o texto técnico do OpenSSL não ajuda ninguém). */
@@ -146,6 +147,12 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     if (!f) throw new ErroApi(503, "fiscal_desligado", "Emissão de nota não está ligada neste servidor.");
     return f;
   };
+  /** Empresa de demonstração (spec 73 §4): mesma configuração, mas SEFAZ e Sefin simuladas (nada vai ao fisco). */
+  async function fiscalDo(tenantId: string): Promise<OpcoesFiscal> {
+    const fs = exigirFiscal();
+    const t = await a.semTenant((tx) => tx.selectFrom("tenant").select("demonstracao").where("id", "=", tenantId).executeTakeFirst());
+    return t?.demonstracao === 1 ? { ...fs, transporte: transporteDemo, transporteNfse: transporteNfseDemo, transporteAdn: transporteAdnDemo } : fs;
+  }
 
   async function configDaLoja(tx: Tx, tenantId: string, loja: string) {
     return tx.selectFrom("config_fiscal").selectAll().where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
@@ -189,7 +196,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
 
   rota("PUT", "/v1/fiscal/config", { tela: "config_fiscal" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     const e = await corpo(
       c,
       z.object({
@@ -278,7 +285,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
 
   rota("POST", "/v1/fiscal/certificado", { tela: "config_fiscal" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     const e = await corpo(c, z.object({ loja: z.uuid().optional(), pfx_base64: z.string().min(100).max(200_000), senha: z.string().min(1).max(200) }));
     const loja = lojaDe(s, e.loja, "notas");
     if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono troca o certificado.");
@@ -525,7 +532,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
 
   async function emitirDaVenda(c: Context<Env>, modelo: 55 | 65) {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const vendaId = idDaRota(c);
     const nfce = modelo === 65;
@@ -580,7 +587,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
   /** A nuvem entrega o kit ao terminal ativado (só sessão de terminal, tela pdv). */
   rota("POST", "/v1/fiscal/contingencia/kit", { tela: "pdv" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     await assinatura.exigir(c.get("sessao").tenantId, "nota");
     if (!s.terminalId) throw new ErroApi(403, "so_terminal", "O kit de contingência só vai para um computador de caixa ativado.");
     const loja = lojaDe(s, c.req.query("loja"), "pdv");
@@ -617,7 +624,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
   const EntradaContingencia = z.object({ id: z.uuid(), venda_id: z.uuid(), serie: z.number().int(), numero: z.number().int().min(1), chave: z.string().regex(/^\d{44}$/), xml: z.string().min(100).max(2_000_000), momento: z.number().int() });
   rota("POST", "/v1/fiscal/contingencia/transmitir", { tela: "pdv" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     if (!s.terminalId) throw new ErroApi(403, "so_terminal", "Só o computador de caixa sobe nota de contingência.");
     const e = await corpo(c, EntradaContingencia);
     const prep = await a.emTenant(s.tenantId, async (tx) => {
@@ -726,7 +733,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
 
   rota("POST", "/v1/notas/devolucao", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const e = await corpo(
       c,
@@ -943,7 +950,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
   /** Busca no ADN as NFS-e e eventos em que a loja aparece (serviços tomados), do último NSU lido em diante. */
   rota("POST", "/v1/nfse/recebidas/sincronizar", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const e = await corpo(c, z.object({ loja: z.uuid().optional() }));
     const loja = lojaDe(s, e.loja, "notas");
@@ -1013,7 +1020,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
   /** Alíquota do ISS do serviço no município e situação do convênio (API oficial de parâmetros municipais). */
   rota("GET", "/v1/nfse/parametros", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const loja = lojaDe(s, c.req.query("loja"), "notas");
     const ctribnac = c.req.query("ctribnac") ?? "";
@@ -1033,7 +1040,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
 
   rota("POST", "/v1/nfse", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const e = await corpo(
       c,
@@ -1331,7 +1338,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
   /** Carta de correção (CC-e) da NF-e autorizada: até 20, cada uma substitui a anterior. Não corrige valor, imposto, quantidade nem destinatário. */
   rota("POST", "/v1/notas/:id/correcao", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ texto: z.string().trim().min(15, "Descreva a correção com pelo menos 15 letras.").max(1000) }));
@@ -1370,7 +1377,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
   /** Inutiliza uma faixa de números que nunca vai virar nota (pulo de numeração, nota rejeitada que não será reenviada). */
   rota("POST", "/v1/fiscal/inutilizacoes", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const e = await corpo(
       c,
@@ -1473,7 +1480,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
 
   rota("POST", "/v1/notas/:id/cancelar", { tela: "notas" }, async (c) => {
     const s = c.get("sessao");
-    const fs = exigirFiscal();
+    const fs = await fiscalDo(c.get("sessao").tenantId);
     await assinatura.exigir(c.get("sessao").tenantId, "nota");
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ motivo: z.string().trim().min(15, "Explique o motivo com pelo menos 15 letras.").max(255) }));

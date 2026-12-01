@@ -35,7 +35,7 @@ beforeAll(async () => {
   nuvem = criarArmazem("postgres", kyselyPglite(pgl), { no: "nuvem", agora: relogioTeste });
   t1 = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "t1", agora: relogioTeste });
   t2 = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "t2", agora: relogioTeste });
-  await nuvem.semTenant((tx) => tx.insertInto("tenant").values({ id: TENANT, nome: "Mercadinho", documento: null, plano: null, ativo: 1, ...nuvem.controle() }).execute());
+  await nuvem.semTenant((tx) => tx.insertInto("tenant").values({ id: TENANT, nome: "Mercadinho", documento: null, plano: null, ativo: 1, demonstracao: 0, ...nuvem.controle() }).execute());
 });
 afterAll(async () => {
   await Promise.all([nuvem.fechar(), t1.fechar(), t2.fechar()]);

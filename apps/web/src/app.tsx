@@ -163,7 +163,17 @@ function Raiz() {
   if (!ctx) return null;
 
   // pagamento da assinatura não identificado: faixa no topo de toda tela da equipe (o totem, que o cliente usa, fica sem)
-  const faixa = <FaixaPagamento aviso={ctx.eu.assinatura?.aviso ?? null} />;
+  const faixa = (
+    <>
+      {/* empresa de demonstração (spec 73 §4): a nota passa pelo fluxo todo, mas a SEFAZ é simulada */}
+      {ctx.eu.empresa.demonstracao && (
+        <div className="bg-[#0B2A36] px-4 py-1.5 text-center text-xs font-medium text-white">
+          Empresa de demonstração · notas fiscais simuladas, sem valor fiscal
+        </div>
+      )}
+      <FaixaPagamento aviso={ctx.eu.assinatura?.aviso ?? null} />
+    </>
+  );
 
   // totem de autoatendimento: tela inteira, modo quiosque (o dono entra uma vez com um usuário da loja)
   if (caminho.startsWith("/totem") && ctx.eu.telas.includes("mesas_comandas")) {

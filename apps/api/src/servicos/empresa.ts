@@ -61,7 +61,7 @@ export async function criarEmpresa(a: Armazem, entrada: z.infer<typeof EntradaCa
   const usuarioId = uuidv7();
 
   await a.semTenant(async (tx) => {
-    await tx.insertInto("tenant").values({ id: tenantId, nome: entrada.empresa, documento: entrada.documentoConferido ?? null, plano: null, ativo: 1, ...a.controle() }).execute();
+    await tx.insertInto("tenant").values({ id: tenantId, nome: entrada.empresa, documento: entrada.documentoConferido ?? null, plano: null, ativo: 1, demonstracao: 0, ...a.controle() }).execute();
     await tx.insertInto("login_indice").values({ id: uuidv7(), email: entrada.email, tenant_id: tenantId, usuario_id: usuarioId, criado_em: a.agora() }).execute();
   });
 

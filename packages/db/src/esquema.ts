@@ -47,7 +47,11 @@ export const ESQUEMA = {
   tenant: {
     porTenant: false,
     controle: true,
-    colunas: { id: c.uuid, nome: c.texto, documento: c.textoNulo, plano: c.textoNulo, ativo: c.sim },
+    colunas: {
+      id: c.uuid, nome: c.texto, documento: c.textoNulo, plano: c.textoNulo, ativo: c.sim,
+      /** Empresa de demonstração (spec 73 §4): nota fiscal passa pelo fluxo todo com SEFAZ simulada. Só por SQL, nunca pela tela. */
+      demonstracao: c.nao,
+    },
   },
   loja: {
     porTenant: true,

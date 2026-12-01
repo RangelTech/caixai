@@ -30,7 +30,7 @@ describe("SQLite (instalado)", () => {
   it("cria, grava e lê com os mesmos tipos", async () => {
     const { db, nativo } = await abrirSqliteNode(":memory:");
     const tenant = uuidv7();
-    await db.insertInto("tenant").values({ id: tenant, nome: "Mercadinho Bom Preço", documento: null, plano: null, ativo: 1, ...controle }).execute();
+    await db.insertInto("tenant").values({ id: tenant, nome: "Mercadinho Bom Preço", documento: null, plano: null, ativo: 1, demonstracao: 0, ...controle }).execute();
     const u = uuidv7();
     await db
       .insertInto("usuario")
@@ -103,7 +103,7 @@ describe.runIf(!!process.env.PG_URL)("Postgres real: emTenant", () => {
     await migrarPostgres(db);
     const t1 = uuidv7();
     const t2 = uuidv7();
-    for (const t of [t1, t2]) await db.insertInto("tenant").values({ id: t, nome: t, documento: null, plano: null, ativo: 1, ...controle }).execute();
+    for (const t of [t1, t2]) await db.insertInto("tenant").values({ id: t, nome: t, documento: null, plano: null, ativo: 1, demonstracao: 0, ...controle }).execute();
     await emTenant(db, t1, (tx) => tx.insertInto("loja").values({ id: uuidv7(), tenant_id: t1, nome: "L1", cnpj: null, ie: null, im: null, regime: null, endereco_json: null, telefone: null, ativa: 1, ...controle }).execute());
     const vistas = await emTenant(db, t2, (tx) => tx.selectFrom("loja").selectAll().where("tenant_id", "=", t1).execute());
     expect(vistas).toHaveLength(0);

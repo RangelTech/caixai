@@ -77,7 +77,7 @@ export async function api<T = unknown>(metodo: "GET" | "POST" | "PUT" | "PATCH" 
 // ---- formatos devolvidos pela API ----
 export interface Eu {
   usuario: { id: string; nome: string; email: string; dono: boolean };
-  empresa: { id: string; nome: string; plano: string | null };
+  empresa: { id: string; nome: string; plano: string | null; demonstracao?: boolean };
   telas: string[];
   lojas: string[];
   /** Só a nuvem informa (no caixa instalado vem null). */
