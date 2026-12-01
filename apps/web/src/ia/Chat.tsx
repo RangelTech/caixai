@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
 import { perguntar, type MensagemChat } from "./fluxo";
+import { TextoIa } from "./TextoIa";
 import type { ContextoIa } from "./contexto";
 
 /** Conversa com a IA: lista de mensagens, sugestões, campo de pergunta e resposta em fluxo. Usado na gaveta e na aba IA. */
@@ -125,13 +126,13 @@ export function Chat({
                 {m.texto}
               </div>
             ) : (
-              <div key={m.id} className={cn("mr-6 whitespace-pre-wrap text-[15px] leading-relaxed", m.erro ? "text-red-700" : "text-zinc-800")}>
+              <div key={m.id} className={cn("mr-6 text-[15px] leading-relaxed", m.erro ? "text-red-700" : "text-zinc-800")}>
                 {m.feitos?.map((f) => (
                   <div key={f} className="mb-2 flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
                     <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> {f}
                   </div>
                 ))}
-                {m.texto || (!m.feitos?.length && <Loader2 className="size-4 animate-spin text-zinc-400" aria-label="Pensando" />)}
+                {m.texto ? m.erro ? m.texto : <TextoIa texto={m.texto} /> : !m.feitos?.length && <Loader2 className="size-4 animate-spin text-zinc-400" aria-label="Pensando" />}
               </div>
             ),
           )}
