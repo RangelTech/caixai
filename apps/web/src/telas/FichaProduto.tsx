@@ -9,6 +9,7 @@ import { useAreas } from "../food/areas";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { apagarRascunho, useGuardarRascunho } from "../ui/rascunho";
 import { useSessao } from "../app";
+import { ComposicaoProduto } from "./Composicao";
 import { Interruptor } from "../ui/busca";
 import { Explica } from "../ui/Explica";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
@@ -513,6 +514,7 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
               </div>
             </Bloco>
 
+            {e.id && <ComposicaoProduto produtoId={e.id} preco={e.preco ?? 0} />}
             {e.id ? (
               <AdicionaisProduto produtoId={e.id} />
             ) : (

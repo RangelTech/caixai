@@ -148,7 +148,7 @@ export function margem(preco: Centavos, custo: Centavos | null): number | null {
 
 // ---------------- estoque ----------------
 
-export const TIPOS_MOVIMENTO = ["entrada", "venda", "ajuste", "inventario", "cancelamento", "devolucao"] as const;
+export const TIPOS_MOVIMENTO = ["entrada", "venda", "ajuste", "inventario", "cancelamento", "devolucao", "transformacao"] as const;
 export type TipoMovimento = (typeof TIPOS_MOVIMENTO)[number];
 
 /** Sinal que cada tipo de movimento exige (o saldo é a soma, então o sinal é a regra). */

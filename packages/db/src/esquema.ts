@@ -229,6 +229,34 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "loja_id", "produto_id"], ["tenant_id", "produto_id", "momento"]],
   },
+  produto_composicao: {
+    // spec 73 §9.3. tipo "receita": vender 1 un. (1000) do produto baixa `quantidade` (milésimos) do insumo, mais a perda.
+    // tipo "rendimento": desmontar 1 un. do produto (carcaça) rende `rendimento_bp` (pontos-base) do destino; `fator_bp`
+    // pesa o rateio do custo (picanha vale mais que músculo; 10000 = mesmo valor por quilo).
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, insumo_id: c.uuid, tipo: c.texto, ordem: c.inteiro,
+      quantidade: c.inteiroNulo, perda_bp: c.inteiroNulo, rendimento_bp: c.inteiroNulo, fator_bp: c.inteiroNulo,
+    },
+    indices: [["tenant_id", "produto_id", "tipo"], ["tenant_id", "insumo_id"]],
+  },
+  transformacao: {
+    // desmontagem/produção (spec 73 §9.3): a origem sai do estoque, os destinos entram com o custo rateado, o resto é perda
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, origem_produto_id: c.uuid, quantidade: c.inteiro, custo_total: c.inteiroNulo,
+      quantidade_destinos: c.inteiro, perda: c.inteiro, perda_motivo: c.textoNulo, observacao: c.textoNulo, usuario_id: c.uuid, momento: c.momento,
+    },
+    indices: [["tenant_id", "loja_id", "momento"], ["tenant_id", "origem_produto_id"]],
+  },
+  transformacao_item: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, transformacao_id: c.uuid, produto_id: c.uuid, quantidade: c.inteiro, custo_unitario: c.inteiroNulo, rendimento_esperado_bp: c.inteiroNulo },
+    indices: [["transformacao_id"], ["tenant_id", "produto_id"]],
+  },
   // ---------------- caixa e venda (fase 1) ----------------
   caixa_sessao: {
     porTenant: true,

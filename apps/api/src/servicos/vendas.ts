@@ -1,3 +1,4 @@
+import { insumosDaVenda } from "../rotas/composicao.js";
 import { ErroVenda, calcularVenda, conferirCrediario, conferirPagamentos, parcelasCrediario, uuidv7, type Forma, type ItemEntrada, type Totais, parcelasPorPrazos } from "@caixai/core";
 import { travarSequencia } from "./trava.js";
 import type { Armazem, Tx } from "@caixai/db";
@@ -128,12 +129,14 @@ export async function gravarVenda(a: Armazem, tx: Tx, n: NovaVenda) {
       .insertInto("venda_item")
       .values({ id: uuidv7(), tenant_id: n.tenantId, venda_id: n.id, ordem: i + 1, produto_id: it.produto.id, codigo: it.produto.codigo, descricao: it.produto.descricao, unidade: it.produto.unidade, quantidade: it.quantidade, preco_unitario: it.precoUnitario, desconto: calc.descontoItem + calc.descontoRateado, total: calc.total, ...a.controle() })
       .execute();
-    if (it.produto.controla_estoque === 1) {
-      await tx
-        .insertInto("estoque_mov")
-        .values({ id: uuidv7(), tenant_id: n.tenantId, loja_id: n.loja, produto_id: it.produto.id, tipo: "venda", quantidade: -it.quantidade, custo_unitario: null, origem_tipo: n.origem?.tipo ?? "venda", origem_id: n.id, motivo: null, usuario_id: n.usuarioId, momento: agora, ...a.controle() })
-        .execute();
-    }
+  }
+  // baixa de estoque: produto com receita baixa os insumos (spec 73 §9.3); os outros, o próprio produto
+  const baixas = await insumosDaVenda(tx, n.tenantId, n.itens.map((it) => ({ produto_id: it.produto.id, descricao: it.produto.descricao, quantidade: it.quantidade, controla_estoque: it.produto.controla_estoque })));
+  for (const b of baixas) {
+    await tx
+      .insertInto("estoque_mov")
+      .values({ id: uuidv7(), tenant_id: n.tenantId, loja_id: n.loja, produto_id: b.produto_id, tipo: "venda", quantidade: -b.quantidade, custo_unitario: null, origem_tipo: n.origem?.tipo ?? "venda", origem_id: n.id, motivo: b.motivo, usuario_id: n.usuarioId, momento: agora, ...a.controle() })
+      .execute();
   }
   for (const p of n.pagamentos) await tx.insertInto("pagamento").values({ id: uuidv7(), tenant_id: n.tenantId, venda_id: n.id, forma: p.forma, valor: p.valor, detalhe: p.detalhe ?? null, ...a.controle() }).execute();
   for (const p of parcelas) {

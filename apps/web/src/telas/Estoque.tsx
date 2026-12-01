@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ClipboardList, FileCode2, PackagePlus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { AlertTriangle, ClipboardList, FileCode2, PackagePlus, SlidersHorizontal, Trash2, Scissors } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo } from "../ui/base";
 import { Exportar } from "../ui/Exportar";
+import { DesmontarPainel } from "./Composicao";
 import { CaixaBusca, Linha, Vazio } from "../ui/busca";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -39,6 +40,7 @@ type LinhaEntrada = { produto: Pick<ProdutoLista, "id" | "descricao" | "unidade"
 type Painel = { tipo: "entrada"; linhas: LinhaEntrada[] } | { tipo: "ajuste"; item: ItemEstoque; quantidade: string; motivo: string; sentido: "tirar" | "somar" } | { tipo: "historico"; item: ItemEstoque } | { tipo: "inventario"; contagem: Record<string, string> };
 
 export function Estoque() {
+  const [desmontar, setDesmontar] = useState(false);
   const qc = useQueryClient();
   const [busca, setBusca] = useState("");
   const [soAlerta, setSoAlerta] = useState(false);
@@ -107,6 +109,7 @@ export function Estoque() {
 
   return (
     <>
+      {desmontar && <DesmontarPainel aoFechar={() => setDesmontar(false)} />}
       <Titulo
         titulo="Estoque"
         descricao="Saldo de cada produto. Vendas descontam sozinhas."
@@ -128,6 +131,9 @@ export function Estoque() {
             </Botao>
             <Botao variante="secundario" onClick={() => setManual(true)}>
               <FileCode2 className="size-4" aria-hidden /> Nota sem XML
+            </Botao>
+            <Botao variante="secundario" onClick={() => setDesmontar(true)}>
+              <Scissors className="size-4" aria-hidden /> Desmontar
             </Botao>
             <Botao variante="secundario" onClick={() => setPainel({ tipo: "inventario", contagem: {} })}>
               <ClipboardList className="size-4" aria-hidden /> Inventário

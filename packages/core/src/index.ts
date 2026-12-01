@@ -23,3 +23,4 @@ export * from "./boleto.js";
 export const TERMOS_VERSAO = "2026-11-30";
 export * from "./planilha.js";
 export * from "./filtros.js";
+export * from "./composicao.js";

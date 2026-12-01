@@ -32,6 +32,8 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   area_producao: { tela: "produtos", sobe: true },
   produto: { tela: "produtos", sobe: true },
   produto_codigo: { tela: "produtos", sobe: true },
+  /** Receita/rendimento (spec 73 §9.3): desce para o caixa instalado baixar os insumos vendendo sem internet. */
+  produto_composicao: { tela: "produtos", sobe: true },
   cliente: { tela: "clientes", sobe: true },
   fornecedor: { tela: "fornecedores", sobe: true },
   estoque_mov: { tela: "estoque", sobe: true, imutavel: true, validar: (d) => validarMovimento(String(d.tipo), Number(d.quantidade)) },
@@ -73,7 +75,7 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
 /** Ordem de aplicação: pais antes dos filhos. */
 export const ORDEM_TABELAS: NomeTabela[] = [
   "loja", "perfil", "perfil_tela", "usuario", "usuario_perfil", "usuario_loja", "terminal",
-  "modelo_tributario", "categoria", "produto", "produto_codigo", "cliente", "fornecedor", "estoque_mov",
+  "modelo_tributario", "categoria", "produto", "produto_codigo", "produto_composicao", "cliente", "fornecedor", "estoque_mov",
   "caixa_sessao", "caixa_mov", "venda", "venda_item", "pagamento", "titulo_receber", "impressora",
   "orcamento", "orcamento_item", "pedido", "pedido_item", "pedido_status_hist", "baixa",
   "categoria_financeira", "titulo_pagar", "pagamento_conta", "nota_fiscal", "nota_evento", "entrada_nota", "produto_fornecedor",
