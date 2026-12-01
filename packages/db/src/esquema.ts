@@ -489,6 +489,8 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, ambiente: { tipo: "inteiro", padrao: 2 }, razao_social: c.textoNulo,
       serie_nfce: { tipo: "inteiro", padrao: 1 }, proximo_nfce: { tipo: "inteiro", padrao: 1 },
       serie_nfe: { tipo: "inteiro", padrao: 1 }, proximo_nfe: { tipo: "inteiro", padrao: 1 },
+      /** CT-e (spec 73 §8.6): série, próximo número e o RNTRC (registro da transportadora na ANTT). */
+      serie_cte: { tipo: "inteiro", padrao: 1 }, proximo_cte: { tipo: "inteiro", padrao: 1 }, rntrc: c.textoNulo,
       csc_id: c.textoNulo, csc_cifrado: c.textoNulo, certificado_cifrado: c.textoNulo, senha_cifrada: c.textoNulo,
       certificado_titular: c.textoNulo, certificado_validade: c.momentoNulo, resp_tec_json: { tipo: "json", nulo: true },
       contador_json: { tipo: "json", nulo: true },

@@ -46,6 +46,16 @@ import {
   type PerfilTributario,
   type Regime,
   type Transporte,
+  corpoSincCte,
+  envelopeCte,
+  ErroCte,
+  ErroChave,
+  transporteHttps,
+  eventoCancelamentoCte,
+  lerRetornoCte,
+  montarCte,
+  urlCte,
+  type DadosCte,
 } from "@caixai/fiscal";
 import { z } from "zod";
 import type { Context } from "hono";
@@ -275,7 +285,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       } else {
         await tx
           .insertInto("config_fiscal")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, ult_nsu_nfse: 0, ambiente_nfse: 2, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, serie_cte: 1, proximo_cte: 1, rntrc: null, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, ult_nsu_nfse: 0, ambiente_nfse: 2, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
           .execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "notas", acao: "config_fiscal", entidade: "loja", entidadeId: loja, depois: { ...e, csc: e.csc ? "***" : undefined } });
@@ -1524,5 +1534,136 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     });
     if (!r.aceito) throw new ErroApi(422, "cancelamento_recusado", `A SEFAZ recusou: ${r.xMotivo ?? r.cStat}`);
     return c.json({ ok: true, protocolo: r.protocolo });
+  });
+
+  // ================= CT-e (spec 73 §8.6): transportadora, modal rodoviário =================
+  const EntradaCte = z.object({
+    loja_id: z.uuid().optional(),
+    remetente_id: z.uuid(),
+    destinatario_id: z.uuid(),
+    tomador: z.enum(["remetente", "destinatario"]).default("remetente"),
+    chaves_nfe: z.array(z.string().transform((x) => x.replace(/\D/g, ""))).min(1).max(200),
+    valor_frete: z.number().int().positive(),
+    componentes: z.array(z.object({ nome: z.string().trim().min(1).max(15), valor: z.number().int().positive() })).max(10).optional(),
+    icms: z.object({ cst: z.enum(["00", "20", "40", "41", "51", "90", "SN"]), aliquota_bp: z.number().int().min(0).max(3000).optional(), reducao_bp: z.number().int().min(0).max(10000).optional() }).optional(),
+    carga: z.object({ valor: z.number().int().positive(), produto: z.string().trim().min(2).max(60), peso_kg: z.number().positive(), volumes: z.number().int().positive().optional() }),
+    rntrc: z.string().regex(/^\d{8}$/, "RNTRC com 8 números.").optional(),
+    observacao: z.string().trim().max(2000).optional(),
+  });
+
+  rota("POST", "/v1/cte", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EntradaCte);
+    const loja = lojaDe(s, e.loja_id, "notas");
+    const fs = await fiscalDo(s.tenantId);
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await tx.selectFrom("loja").select(["cnpj", "ie", "regime", "endereco_json", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, loja);
+      if (!l?.cnpj || !l.endereco_json || !cf?.certificado_cifrado || !cf.senha_cifrada) throw new ErroApi(409, "fiscal_incompleto", "Configure CNPJ, endereço e certificado da loja em Notas fiscais > Configuração.");
+      const rntrc = e.rntrc ?? cf.rntrc ?? "";
+      if (!/^\d{8}$/.test(rntrc)) throw new ErroApi(422, "sem_rntrc", "Informe o RNTRC da transportadora (registro na ANTT, 8 números).");
+      const parte = async (id: string) => {
+        const cl = await tx.selectFrom("cliente").select(["nome", "documento", "email", "telefone", "endereco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+        if (!cl) throw naoEncontrado("Cliente");
+        const en = (cl.endereco_json ? (typeof cl.endereco_json === "string" ? JSON.parse(cl.endereco_json) : cl.endereco_json) : null) as (Endereco & { ie?: string | null }) | null;
+        if (!cl.documento || !en?.cMun) throw new ErroApi(422, "cliente_incompleto", `Complete o CPF/CNPJ e o endereço (com o município) de ${cl.nome}.`);
+        return { documento: cl.documento, ie: en.ie ?? null, nome: cl.nome, email: cl.email, endereco: { logradouro: en.logradouro, numero: en.numero, bairro: en.bairro, cMun: en.cMun, municipio: en.municipio, cep: en.cep, uf: en.uf, fone: cl.telefone } };
+      };
+      const rem = await parte(e.remetente_id);
+      const dest = await parte(e.destinatario_id);
+      const endLoja = JSON.parse(l.endereco_json) as Endereco;
+      const toma = e.tomador === "remetente" ? rem : dest;
+      const interestadual = rem.endereco.uf !== dest.endereco.uf;
+      // tomador contribuinte (com IE) = 5353/6353 (comércio); sem IE = 5357/6357 (não contribuinte)
+      const cfop = `${interestadual ? 6 : 5}${toma.ie ? "353" : "357"}`;
+      const simples = l.regime === "simples" || l.regime === "mei";
+      const numero = cf.proximo_cte ?? 1;
+      const ctl = a.controle();
+      await tx.updateTable("config_fiscal").set({ proximo_cte: numero + 1, ...(e.rntrc ? { rntrc: e.rntrc } : {}), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", cf.id).execute();
+      const dados: DadosCte = {
+        ambiente: cf.ambiente === 1 ? 1 : 2,
+        serie: cf.serie_cte ?? 1,
+        numero,
+        emissao: a.agora(),
+        cCT: sortearCNF(numero),
+        cfop,
+        natOp: "PRESTACAO DE SERVICO DE TRANSPORTE",
+        emitente: { cnpj: l.cnpj, ie: l.ie ?? "", nome: cf.razao_social ?? l.nome, fantasia: l.nome, endereco: { ...endLoja, fone: endLoja.fone ?? null }, crt: l.regime === "mei" ? 4 : simples ? 1 : 3, rntrc },
+        remetente: rem,
+        destinatario: dest,
+        tomador: e.tomador === "remetente" ? 0 : 3,
+        inicio: { cMun: rem.endereco.cMun, municipio: rem.endereco.municipio, uf: rem.endereco.uf },
+        fim: { cMun: dest.endereco.cMun, municipio: dest.endereco.municipio, uf: dest.endereco.uf },
+        valorPrestacao: e.valor_frete,
+        componentes: e.componentes?.length ? e.componentes : [{ nome: "Frete peso", valor: e.valor_frete }],
+        icms: e.icms ?? (simples ? { cst: "SN" } : { cst: "00", aliquota_bp: interestadual ? 1200 : 1700 }),
+        carga: { valor: e.carga.valor, produto: e.carga.produto, pesoKg: e.carga.peso_kg, ...(e.carga.volumes ? { volumes: e.carga.volumes } : {}) },
+        chavesNfe: e.chaves_nfe,
+        observacao: e.observacao ?? null,
+      };
+      let cte;
+      try {
+        cte = montarCte(dados);
+      } catch (err) {
+        if (err instanceof ErroCte || err instanceof ErroChave) throw new ErroApi(422, "cte_invalido", err.message);
+        throw err;
+      }
+      const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
+      const xml = assinarXml(cte.xml, "infCte", cert, "infCTeSupl");
+      const id = uuidv7();
+      await tx
+        .insertInto("nota_fiscal")
+        .values({ id, tenant_id: s.tenantId, loja_id: loja, venda_id: null, pedido_id: null, modelo: 57, serie: dados.serie, numero, chave: cte.chave, ambiente: dados.ambiente, tp_emis: 1, status: "pendente", cstat: null, motivo: null, protocolo: null, total: e.valor_frete, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...a.controle() })
+        .execute();
+      return { id, xml, chave: cte.chave, uf: endLoja.uf, ambiente: dados.ambiente as 1 | 2, cert, numero };
+    });
+    let resp: string;
+    try {
+      resp = await (fs.transporte ?? transporteHttps)(urlCte(prep.uf, prep.ambiente, "CTeRecepcaoSincV4"), envelopeCte("CTeRecepcaoSincV4", corpoSincCte(prep.xml)), prep.cert);
+    } catch (err) {
+      await a.emTenant(s.tenantId, (tx) => tx.updateTable("nota_fiscal").set({ status: "rejeitada", motivo: err instanceof Error ? err.message.slice(0, 250) : "Falha de comunicação", atualizado_em: a.agora() }).where("id", "=", prep.id).execute());
+      throw new ErroApi(503, "sefaz_fora", `Não deu para falar com a SEFAZ: ${err instanceof Error ? err.message : "erro"}. O CT-e ficou salvo; tente de novo.`);
+    }
+    const ret = lerRetornoCte(resp);
+    const autorizado = ret.cStat === "100";
+    await a.emTenant(s.tenantId, async (tx) => {
+      const prot = /<protCTe[\s\S]*?<\/protCTe>/.exec(resp)?.[0];
+      const ctl = a.controle();
+      await tx
+        .updateTable("nota_fiscal")
+        .set({ status: autorizado ? "autorizada" : "rejeitada", cstat: ret.cStat, motivo: ret.motivo.slice(0, 250), protocolo: ret.protocolo, autorizada_em: autorizado ? a.agora() : null, ...(autorizado && prot ? { xml: `<cteProc xmlns="http://www.portalfiscal.inf.br/cte" versao="4.00">${prep.xml.replace(/^<\?xml[^>]*>/, "")}${prot}</cteProc>` } : {}), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc })
+        .where("id", "=", prep.id)
+        .execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "notas", acao: "emitir_cte", entidade: "nota_fiscal", entidadeId: prep.id, depois: { numero: prep.numero, cstat: ret.cStat } });
+    });
+    if (!autorizado) throw new ErroApi(422, "cte_rejeitado", `A SEFAZ rejeitou o CT-e ${prep.numero}: ${ret.cStat} ${ret.motivo}`, { nota_id: prep.id });
+    return c.json({ id: prep.id, numero: prep.numero, chave: prep.chave, protocolo: ret.protocolo, status: "autorizada" }, 201);
+  });
+
+  rota("POST", "/v1/cte/:id/cancelar", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ motivo: z.string().trim().min(15, "Justificativa com pelo menos 15 letras.").max(255) }));
+    const fs = await fiscalDo(s.tenantId);
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      const n = await tx.selectFrom("nota_fiscal").select(["loja_id", "modelo", "status", "chave", "protocolo", "ambiente"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      if (!n || n.modelo !== 57) throw naoEncontrado("CT-e");
+      exigirTela(s.acesso, "notas", n.loja_id);
+      if (n.status !== "autorizada" || !n.chave || !n.protocolo) throw new ErroApi(409, "nao_cancelavel", "Só CT-e autorizado pode ser cancelado.");
+      const l = await tx.selectFrom("loja").select(["cnpj", "endereco_json"]).where("id", "=", n.loja_id).executeTakeFirstOrThrow();
+      const cf = await configDaLoja(tx, s.tenantId, n.loja_id);
+      const cert = lerPfx(decifrar(fs.chave, cf!.certificado_cifrado!), decifrar(fs.chave, cf!.senha_cifrada!).toString("utf8"));
+      const ev = eventoCancelamentoCte({ chave: n.chave, cnpj: l.cnpj!, ambiente: n.ambiente === 1 ? 1 : 2, protocolo: n.protocolo, justificativa: e.motivo, momento: a.agora() });
+      return { n, cert, xml: assinarXml(ev, "infEvento", cert), uf: (JSON.parse(l.endereco_json!) as Endereco).uf };
+    });
+    const resp = await (fs.transporte ?? transporteHttps)(urlCte(prep.uf, prep.n.ambiente === 1 ? 1 : 2, "CTeRecepcaoEventoV4"), envelopeCte("CTeRecepcaoEventoV4", prep.xml), prep.cert);
+    const cStat = /<cStat>(\d+)<\/cStat>/.exec(resp)?.[1] ?? "999";
+    if (cStat !== "135" && cStat !== "155") throw new ErroApi(422, "cancelamento_recusado", `A SEFAZ recusou: ${/<xMotivo>([\s\S]*?)<\/xMotivo>/.exec(resp)?.[1] ?? cStat}`);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ctl = a.controle();
+      await tx.updateTable("nota_fiscal").set({ status: "cancelada", cancelada_em: a.agora(), motivo: e.motivo, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "notas", acao: "cancelar_cte", entidade: "nota_fiscal", entidadeId: id, depois: { motivo: e.motivo } });
+    });
+    return c.json({ ok: true });
   });
 }

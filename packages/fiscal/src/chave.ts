@@ -9,7 +9,7 @@ export const CODIGO_UF: Record<string, number> = {
   MG: 31, ES: 32, RJ: 33, SP: 35, PR: 41, SC: 42, RS: 43, MS: 50, MT: 51, GO: 52, DF: 53,
 };
 
-export type ModeloNota = 55 | 65;
+export type ModeloNota = 55 | 57 | 65;
 
 /** 1 normal; 9 contingência off-line da NFC-e; 4 EPEC; 6 SVC-AN; 7 SVC-RS. */
 export type TipoEmissao = 1 | 4 | 6 | 7 | 9;

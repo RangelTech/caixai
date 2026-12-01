@@ -391,7 +391,7 @@ export function registrarRelatorios({ a, rota }: Contexto) {
     const { de, ate } = periodo(c);
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const notas = await tx.selectFrom("nota_fiscal").select(["modelo", "status", "total", "finalidade"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("momento", ">=", de).where("momento", "<=", ate).execute();
-      const MOD: Record<number, string> = { 55: "NF-e", 65: "NFC-e", 0: "NFS-e" };
+      const MOD: Record<number, string> = { 55: "NF-e", 65: "NFC-e", 0: "NFS-e", 57: "CT-e" };
       const m = new Map<string, { modelo: string; status: string; quantidade: number; total: number }>();
       for (const n of notas) {
         const modelo = (MOD[n.modelo] ?? `Modelo ${n.modelo}`) + (n.finalidade === 4 ? " (devolução)" : "");

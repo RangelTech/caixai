@@ -5,6 +5,7 @@ import { useSessao } from "../app";
 import { Explica } from "../ui/Explica";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Exportar } from "../ui/Exportar";
+import { EmitirCte } from "./Cte";
 import { Linha, Seletor, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
 import { CampoDinheiro, reais } from "../ui/numeros";
 import { Abas, PainelLateral } from "../ui/painel";
@@ -101,7 +102,7 @@ export const SITUACAO: Record<string, { nome: string; tom: "neutro" | "marca" | 
 };
 
 /** Nome do documento pelo modelo (0 = NFS-e Nacional). */
-export const nomeModelo = (m: number) => (m === 65 ? "NFC-e" : m === 0 ? "NFS-e" : "NF-e");
+export const nomeModelo = (m: number) => (m === 65 ? "NFC-e" : m === 0 ? "NFS-e" : m === 57 ? "CT-e" : "NF-e");
 
 export const chaveEmBlocos = (c: string | null) => (c ?? "").replace(/(\d{4})(?=\d)/g, "$1 ");
 
@@ -171,6 +172,7 @@ export function Notas() {
   const busca = useBusca();
   const lista = useQuery({ queryKey: ["notas", filtro, busca.q], queryFn: () => api<NotaLista[]>("GET", `/v1/notas?${[filtro ? `status=${filtro}` : "", busca.param].filter(Boolean).join("&")}`) });
   const [aberta, setAberta] = useState<string | null>(null);
+  const [cte, setCte] = useState(false);
   const det = useQuery({ queryKey: ["nota", aberta], queryFn: () => api<NotaDetalhe>("GET", `/v1/notas/${aberta}`), enabled: !!aberta });
   const [cancelando, setCancelando] = useState(false);
   const [devolvendo, setDevolvendo] = useState(false);
@@ -219,7 +221,7 @@ export function Notas() {
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível registrar a correção." }),
   });
   const cancelar = useMutation({
-    mutationFn: () => api("POST", `/v1/notas/${aberta}/cancelar`, { motivo }),
+    mutationFn: () => api("POST", det.data?.modelo === 57 ? `/v1/cte/${aberta}/cancelar` : `/v1/notas/${aberta}/cancelar`, { motivo }),
     onSuccess: () => {
       setCancelando(false);
       setMotivo("");
@@ -248,19 +250,21 @@ export function Notas() {
 
   return (
     <>
-      <Titulo titulo="Notas fiscais" descricao="NFC-e, NF-e e NFS-e: situação, XML, devolução e cancelamento." acao={
+      {cte && <EmitirCte aoFechar={(feito) => (setCte(false), feito && setMsg({ tipo: "ok", texto: feito }))} />}
+      <Titulo titulo="Notas fiscais" descricao="NFC-e, NF-e, NFS-e e CT-e: situação, XML, devolução e cancelamento." acao={
           <div className="flex flex-wrap gap-2">
             <Exportar
               dados={() => ({
                 nome: "Notas fiscais",
                 subtitulo: [filtro && `Situação: ${filtro}`, busca.q && `busca "${busca.q}"`].filter(Boolean).join(" · ") || undefined,
                 colunas: ["Data", "Modelo", "Série", "Número", "Situação", "Total (R$)", "Chave de acesso", "Protocolo", "Motivo"],
-                linhas: (lista.data ?? []).map((n) => [new Date(n.momento).toLocaleString("pt-BR"), n.modelo === 65 ? "NFC-e" : n.modelo === 55 ? "NF-e" : "NFS-e", n.serie, n.numero, n.status, n.total / 100, n.chave ?? "", n.protocolo ?? "", n.motivo ?? ""]),
+                linhas: (lista.data ?? []).map((n) => [new Date(n.momento).toLocaleString("pt-BR"), nomeModelo(n.modelo), n.serie, n.numero, n.status, n.total / 100, n.chave ?? "", n.protocolo ?? "", n.motivo ?? ""]),
               })}
             />
             <Botao variante="secundario" onClick={() => setInutilizando(true)}>
               Inutilizar numeração
             </Botao>
+            <Botao variante="secundario" onClick={() => (setMsg(null), setCte(true))}>Emitir CT-e</Botao>
             <Botao onClick={() => (setMsg(null), setServico({ documento: "", nome: "", descricao: "", valor: null, ctribnac: "" }))}>Emitir NFS-e</Botao>
           </div>
         }

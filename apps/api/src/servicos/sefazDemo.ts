@@ -9,6 +9,14 @@ import type { Transporte, TransporteGet, TransporteRest } from "@caixai/fiscal";
 const prot = () => `1522${Date.now().toString().slice(-11)}`;
 
 export const transporteDemo: Transporte = async (_url, soap) => {
+  // CT-e (spec 73 §8.6): o envio vem zipado; o evento (cancelamento) vem em texto
+  if (soap.includes("cteDadosMsg") && soap.includes("CTeRecepcaoEventoV4")) return `<Envelope><retEventoCTe versao="4.00"><infEvento><tpAmb>2</tpAmb><cStat>135</cStat><xMotivo>Evento registrado e vinculado a CT-e</xMotivo><nProt>${prot()}</nProt></infEvento></retEventoCTe></Envelope>`;
+  if (soap.includes("cteDadosMsg")) {
+    const b64 = /<cteDadosMsg[^>]*>([^<]+)<\/cteDadosMsg>/.exec(soap)?.[1] ?? "";
+    const cte = b64 ? gunzipSync(Buffer.from(b64, "base64")).toString() : "";
+    const chave = /Id="CTe(\d{44})"/.exec(cte)?.[1] ?? "";
+    return `<Envelope><retCTe versao="4.00"><tpAmb>2</tpAmb><cStat>103</cStat><protCTe versao="4.00"><infProt><tpAmb>2</tpAmb><chCTe>${chave}</chCTe><dhRecbto>${new Date().toISOString().slice(0, 19)}-03:00</dhRecbto><nProt>${prot()}</nProt><cStat>100</cStat><xMotivo>Autorizado o uso do CT-e</xMotivo></infProt></protCTe></retCTe></Envelope>`;
+  }
   if (soap.includes("<inutNFe")) return `<Envelope><retInutNFe versao="4.00"><infInut><tpAmb>2</tpAmb><cStat>102</cStat><xMotivo>Inutilizacao de numero homologado</xMotivo><nProt>${prot()}</nProt></infInut></retInutNFe></Envelope>`;
   if (soap.includes("<envEvento")) return `<Envelope><retEnvEvento><cStat>128</cStat><retEvento versao="1.00"><infEvento><tpAmb>2</tpAmb><cStat>135</cStat><xMotivo>Evento registrado e vinculado a NF-e</xMotivo><nProt>${prot()}</nProt></infEvento></retEvento></retEnvEvento></Envelope>`;
   const chave = /Id="NFe(\d{44})"/.exec(soap)?.[1] ?? "";
