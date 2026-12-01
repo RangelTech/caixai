@@ -161,10 +161,12 @@ export async function receberPorCobranca(
     clienteId: string;
     valor: number;
     forma: Forma;
+    /** paga este título primeiro (boleto ou link de uma parcela); o que sobrar vai para os outros, do mais antigo */
+    tituloId?: string;
   },
 ) {
   const hoje = hojeEm("America/Sao_Paulo", a.agora());
-  const abertos = (await titulosComSaldo(tx, o.tenantId, { clienteId: o.clienteId })).filter((t) => t.saldo > 0);
+  const abertos = (await titulosComSaldo(tx, o.tenantId, { clienteId: o.clienteId })).filter((t) => t.saldo > 0).sort((x, y) => (x.id === o.tituloId ? -1 : y.id === o.tituloId ? 1 : 0));
   if (!abertos.length) return { recebido: 0 };
   const devido = abertos.reduce((x, t) => x + t.saldo + encargos(t.saldo, t.vencimento, hoje).multa + encargos(t.saldo, t.vencimento, hoje).juros, 0);
   const { feitas, resta } = await baixarTitulos(a, tx, {

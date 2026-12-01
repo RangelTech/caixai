@@ -44,7 +44,10 @@ interface MetaConta {
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const ler = <T,>(j: unknown): T => (typeof j === "string" ? JSON.parse(j) : (j ?? {})) as T;
 
-export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }: Contexto, bancoOp: OpcoesBanco | null) {
+/** Boleto pelo Mercado Pago (spec 73 §9.2): devolve null quando a loja não tem conta MP. */
+export type BoletoMp = (tenantId: string, usuarioId: string, tituloId: string) => Promise<{ titulo_id: string; nosso_numero: string; linha_digitavel: string | null; url: string | null; pdf: boolean; provedor: "mercadopago" } | null>;
+
+export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }: Contexto, bancoOp: OpcoesBanco | null, boletoMp?: BoletoMp) {
   const hoje = () => hojeEm("America/Sao_Paulo", a.agora());
 
   /** Conta do banco com boleto configurado para a loja (a mesma do "Meu banco"). */
@@ -129,7 +132,22 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
   // ---------------- emitir ----------------
   /** Emite um título "boleto" no banco: registra, guarda linha/nosso número/PDF, conta na cota e manda ao cliente. */
   async function emitir(tenantId: string, usuarioId: string, tituloId: string, enviar = true) {
-    if (!bancoOp) throw new ErroApi(503, "sem_next", "A conexão com bancos ainda não está ligada neste servidor.");
+    // sem boleto configurado num banco: emite pelo Mercado Pago da loja, se houver (spec 73 §9.2)
+    if (boletoMp) {
+      const temBanco = await a.emTenant(tenantId, async (tx) => {
+        const t = await tx.selectFrom("titulo_receber").select("loja_id").where("tenant_id", "=", tenantId).where("id", "=", tituloId).executeTakeFirst();
+        if (!t) return true;
+        return !!(await contaBoletoDa(tx, tenantId, t.loja_id))?.meta.boleto;
+      });
+      if (!temBanco) {
+        const r = await boletoMp(tenantId, usuarioId, tituloId);
+        if (r) {
+          if (enviar) void mandarAoCliente(tenantId, tituloId).catch(() => undefined);
+          return r;
+        }
+      }
+    }
+    if (!bancoOp) throw new ErroApi(503, "sem_next", "Para emitir boleto, conecte um banco (Pagamentos › Meu banco) ou uma conta Mercado Pago.");
     const prep = await a.emTenant(tenantId, async (tx) => {
       const t = await tx.selectFrom("titulo_receber").selectAll().where("tenant_id", "=", tenantId).where("id", "=", tituloId).executeTakeFirst();
       if (!t) throw naoEncontrado("Título");

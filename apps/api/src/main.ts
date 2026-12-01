@@ -154,6 +154,8 @@ setInterval(() => {
 }, 5 * 60_000);
 setInterval(() => void app.bancos.conferirPix().catch((e) => console.error("pix banco:", e instanceof Error ? e.message : e)), 60_000);
 setInterval(() => void app.lojaOnline.expirar().catch((e) => console.error("loja-online:", e instanceof Error ? e.message : e)), 5 * 60_000);
+// cobrança recorrente (mensalidades): gera os títulos dos próximos 10 dias, de hora em hora (não repete)
+setInterval(() => void app.recorrencias.gerar().catch((e) => console.error("recorrencia:", e instanceof Error ? e.message : e)), 60 * 60_000);
 // delivery "pagar agora" sem pagamento em 30 min: cancela (nunca chegou ao quadro nem à cozinha)
 setInterval(() => void app.delivery.expirarPagamentos().catch((e) => console.error("delivery:", e instanceof Error ? e.message : e)), 5 * 60_000);
 

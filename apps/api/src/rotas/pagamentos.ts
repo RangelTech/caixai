@@ -14,7 +14,7 @@ import { auditar } from "../servicos/empresa.js";
 import { cancelarPixBanco, configurarPix, consultarPixBanco, criarPixBanco, incluirCliente, type OpcoesNext } from "../servicos/next.js";
 import { disponivel, exigirPorte, registrarUso } from "../servicos/uso.js";
 import { receberPorCobranca } from "./receber.js";
-import { cancelarOrdem, cobrarCartao, cobrarNaPoint, comissao, motivoRecusa, consultarOrdem, consultarPagamento, contaMercadoPago, criarLink, criarPix, ErroMercadoPago, listarTerminais, pixSimulado, trocarCodigo, urlAutorizacao, type Marketplace } from "../servicos/mercadopago.js";
+import { cancelarOrdem, cobrarCartao, cobrarNaPoint, comissao, motivoRecusa, consultarOrdem, consultarPagamento, contaMercadoPago, criarBoleto, criarLink, criarPix, faltaPagadorBoleto, ErroMercadoPago, listarTerminais, pixSimulado, trocarCodigo, urlAutorizacao, type Marketplace } from "../servicos/mercadopago.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { emailValido, enviarEmSegundoPlano } from "../servicos/email.js";
 
@@ -192,6 +192,8 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         clienteId: cb.cliente_id,
         valor: extra.valor ?? cb.valor,
         forma: extra.forma,
+        // o boleto/link de uma parcela paga essa parcela primeiro (não a mais antiga do cliente)
+        ...(cb.origem_id ? { tituloId: cb.origem_id } : {}),
       });
     await auditar(a, tx, {
       tenantId,
@@ -1122,6 +1124,55 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
   };
 
   return {
+    /**
+     * Boleto pelo Mercado Pago de um título a receber (spec 73 §9.2), para a loja sem banco integrado. Devolve null se a
+     * loja não tem conta Mercado Pago (aí a emissão segue o caminho do banco). A baixa vem pelo aviso do MP.
+     */
+    async boletoMercadoPago(tenantId: string, usuarioId: string, tituloId: string) {
+      const prep = await a.emTenant(tenantId, async (tx) => {
+        const t = await tx.selectFrom("titulo_receber").selectAll().where("tenant_id", "=", tenantId).where("id", "=", tituloId).executeTakeFirst();
+        if (!t) throw naoEncontrado("Título");
+        const conta = await contaDa(tx, tenantId, t.loja_id);
+        if (!conta) return null;
+        if (t.status === "pago") throw new ErroApi(409, "ja_pago", "Este título já está pago.");
+        if (t.boleto_status === "emitido") throw new ErroApi(409, "ja_emitido", "O boleto deste título já foi emitido.");
+        const cl = await tx.selectFrom("cliente").select(["nome", "documento", "email", "endereco_json"]).where("tenant_id", "=", tenantId).where("id", "=", t.cliente_id).executeTakeFirst();
+        const e = (cl?.endereco_json ? (typeof cl.endereco_json === "string" ? JSON.parse(cl.endereco_json) : cl.endereco_json) : {}) as Record<string, string | undefined>;
+        const pagador = { nome: cl?.nome ?? "", documento: cl?.documento ?? "", email: cl?.email ?? null, cep: e.cep ?? "", logradouro: e.logradouro ?? "", numero: e.numero ?? "", bairro: e.bairro ?? "", cidade: e.municipio ?? "", uf: e.uf ?? "" };
+        const falta = faltaPagadorBoleto(pagador);
+        if (falta.length) throw new ErroApi(422, "cliente_incompleto", `Para registrar o boleto, complete no cadastro do cliente: ${falta.join(", ")}.`, { falta, cliente_id: t.cliente_id });
+        const pagas = await tx.selectFrom("baixa").select("valor").where("tenant_id", "=", tenantId).where("titulo_id", "=", tituloId).execute();
+        const saldo = t.valor - pagas.reduce((s2, b) => s2 + b.valor, 0);
+        if (saldo <= 0) throw new ErroApi(409, "ja_pago", "Este título já está pago.");
+        return { t, conta, pagador, saldo };
+      });
+      if (!prep) return null;
+      if (!o?.urlPublica) throw new ErroApi(503, "sem_aviso", "O endereço público do servidor não está configurado.");
+      const id = uuidv7();
+      const tokenCob = randomBytes(18).toString("base64url");
+      const aviso = `${o.urlPublica.replace(/\/$/, "")}/v1/webhooks/mercadopago?c=${tokenCob}`;
+      const descricao = `Parcela ${prep.t.parcela}/${prep.t.parcelas}`;
+      const taxa = taxaDe(prep.conta, prep.saldo);
+      // vencido não registra boleto: vence em 3 dias
+      const hojeBr = new Date(a.agora() - 3 * 3_600_000).toISOString().slice(0, 10);
+      const vencimento = prep.t.vencimento >= hojeBr ? prep.t.vencimento : new Date(a.agora() - 3 * 3_600_000 + 3 * 86_400_000).toISOString().slice(0, 10);
+      const r = await criarBoleto({ token: prep.conta.token, valor: prep.saldo, descricao, referencia: id, aviso, vencimento, pagador: prep.pagador, ...(taxa ? { taxa } : {}), ...(f ? { fetch: f } : {}) }).catch(erroMp);
+      await a.emTenant(tenantId, async (tx) => {
+        await tx
+          .insertInto("cobranca")
+          .values({ id, tenant_id: tenantId, loja_id: prep.t.loja_id, tipo: "boleto", modo: "mercadopago", valor: prep.saldo, descricao, origem_tipo: "titulo", origem_id: tituloId, cliente_id: prep.t.cliente_id, status: "pendente", provedor_id: r.id, qr_code: null, qr_base64: null, link: r.link, token: tokenCob, pago_em: null, usuario_id: usuarioId, momento: a.agora(), conta_pagamento_id: prep.conta.contaPagamentoId, ...a.controle() })
+          .execute();
+        const ctl = a.controle();
+        await tx
+          .updateTable("titulo_receber")
+          .set({ forma: "boleto", boleto_status: "emitido", boleto_ref: `mp:${r.id}`, boleto_linha: r.linha, boleto_codbarras: r.codigo_barras, boleto_url: r.link, boleto_emitido_em: a.agora(), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc })
+          .where("id", "=", tituloId)
+          .execute();
+        await auditar(a, tx, { tenantId, usuarioId, lojaId: prep.t.loja_id, tela: "contas_receber", acao: "emitir_boleto_mp", entidade: "titulo_receber", entidadeId: tituloId, depois: { pagamento: r.id } });
+      });
+      await a.semTenant((tx) => tx.insertInto("cobranca_indice").values({ id: uuidv7(), token: tokenCob, tenant_id: tenantId, cobranca_id: id, criado_em: a.agora() }).execute());
+      return { titulo_id: tituloId, nosso_numero: `mp:${r.id}`, linha_digitavel: r.linha, url: r.link, pdf: false, provedor: "mercadopago" as const };
+    },
     /** Loja online: dá para pagar pelo site? (conta Mercado Pago escolhida; public_key = cartão) */
     async pagamentoDaLoja(tenantId: string, loja: string) {
       const conta = await a.emTenant(tenantId, (tx) => contaDa(tx, tenantId, loja));

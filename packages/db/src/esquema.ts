@@ -229,6 +229,17 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "loja_id", "produto_id"], ["tenant_id", "produto_id", "momento"]],
   },
+  recorrencia: {
+    // cobrança recorrente de um cliente (spec 73 §9.6): academia, mensalidade, plano. Gera um título por período.
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, cliente_id: c.uuid, descricao: c.texto, valor: c.inteiro,
+      periodicidade: c.texto, dia_vencimento: c.inteiro, forma: c.texto, status: c.texto, inicio: c.texto, fim: c.textoNulo,
+      proximo_vencimento: c.texto, produto_id: c.uuidNulo, observacao: c.textoNulo, cancelada_em: c.momentoNulo,
+    },
+    indices: [["tenant_id", "status", "proximo_vencimento"], ["tenant_id", "cliente_id"]],
+  },
   produto_composicao: {
     // spec 73 §9.3. tipo "receita": vender 1 un. (1000) do produto baixa `quantidade` (milésimos) do insumo, mais a perda.
     // tipo "rendimento": desmontar 1 un. do produto (carcaça) rende `rendimento_bp` (pontos-base) do destino; `fator_bp`

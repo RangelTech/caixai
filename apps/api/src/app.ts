@@ -15,6 +15,7 @@ import type { Contexto, Env, Guarda, PerifericosLocais, Sessao } from "./context
 import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
 import { registrarComposicao } from "./rotas/composicao.js";
+import { gerarRecorrenciasDeTodos, registrarRecorrencia } from "./rotas/recorrencia.js";
 import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFood } from "./rotas/food.js";
@@ -796,6 +797,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarVeiculos(ctx);
   registrarEstoque(ctx);
   registrarComposicao(ctx);
+  registrarRecorrencia(ctx);
   registrarEntradas(ctx);
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id
   registrarReceber(ctx);
@@ -807,7 +809,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);
   const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null);
-  const boletos = registrarBoletos(ctx, o.banco ?? null);
+  const boletos = registrarBoletos(ctx, o.banco ?? null, (t, u, id) => pagamentos.boletoMercadoPago(t, u, id));
   registrarRemessa(ctx, o.banco ?? null);
   registrarPagFor(ctx, o.banco ?? null);
   const conciliacao = registrarConciliacao(ctx, o.banco ?? null);
@@ -840,7 +842,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const envios = registrarEnvios(ctx, { pdfComercial: comercial.pdf });
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

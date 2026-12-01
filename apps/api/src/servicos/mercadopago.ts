@@ -62,6 +62,74 @@ export async function criarPix(o: { token: string; valor: number; descricao: str
   return { id: String(j.id), qr_code: td?.qr_code ?? null, qr_base64: td?.qr_code_base64 ?? null, link: td?.ticket_url ?? null };
 }
 
+export interface PagadorBoleto {
+  nome: string;
+  documento: string;
+  email: string | null;
+  cep: string;
+  logradouro: string;
+  numero: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
+}
+
+/** O que falta no cadastro do cliente para o Mercado Pago registrar o boleto. */
+export function faltaPagadorBoleto(p: PagadorBoleto): string[] {
+  const doc = p.documento.replace(/\D/g, "");
+  const f: string[] = [];
+  if (doc.length !== 11 && doc.length !== 14) f.push("CPF ou CNPJ");
+  if (!p.cep.replace(/\D/g, "")) f.push("CEP");
+  if (!p.logradouro.trim()) f.push("endereço");
+  if (!p.numero.trim()) f.push("número");
+  if (!p.bairro.trim()) f.push("bairro");
+  if (!p.cidade.trim()) f.push("cidade");
+  if (!/^[A-Z]{2}$/.test(p.uf)) f.push("UF");
+  return f;
+}
+
+/**
+ * Boleto pelo Mercado Pago (spec 73 §9.2): para quem não tem banco integrado. Registra o boleto na conta MP da loja,
+ * devolve a linha digitável e o link do boleto; o pagamento chega pelo mesmo aviso (webhook) do Pix.
+ * `vencimento` em AAAA-MM-DD (vence às 23:59 de Brasília).
+ */
+export async function criarBoleto(o: { token: string; valor: number; descricao: string; referencia: string; aviso: string; vencimento: string; pagador: PagadorBoleto; fetch?: typeof fetch; taxa?: number }): Promise<{ id: string; linha: string | null; codigo_barras: string | null; link: string | null }> {
+  const doc = o.pagador.documento.replace(/\D/g, "");
+  const [primeiro, ...resto] = o.pagador.nome.trim().split(/\s+/);
+  const j = await chamar<{ id: number; barcode?: { content?: string }; transaction_details?: { external_resource_url?: string; digitable_line?: string; barcode?: { content?: string } } }>(
+    o.fetch ?? fetch,
+    o.token,
+    "POST",
+    "/v1/payments",
+    {
+      transaction_amount: o.valor / 100,
+      description: o.descricao.slice(0, 200),
+      payment_method_id: "bolbradesco",
+      external_reference: o.referencia,
+      notification_url: o.aviso,
+      date_of_expiration: `${o.vencimento}T23:59:59.000-03:00`,
+      payer: {
+        email: o.pagador.email || "cliente@caixai.app",
+        first_name: (primeiro ?? "Cliente").slice(0, 60),
+        last_name: (resto.join(" ") || primeiro || "Cliente").slice(0, 60),
+        identification: { type: doc.length === 14 ? "CNPJ" : "CPF", number: doc },
+        address: {
+          zip_code: o.pagador.cep.replace(/\D/g, ""),
+          street_name: o.pagador.logradouro.slice(0, 120),
+          street_number: o.pagador.numero.slice(0, 20),
+          neighborhood: o.pagador.bairro.slice(0, 60),
+          city: o.pagador.cidade.slice(0, 60),
+          federal_unit: o.pagador.uf,
+        },
+      },
+      ...(o.taxa ? { application_fee: o.taxa / 100 } : {}),
+    },
+    o.referencia,
+  );
+  const td = j.transaction_details;
+  return { id: String(j.id), linha: td?.digitable_line ?? null, codigo_barras: j.barcode?.content ?? td?.barcode?.content ?? null, link: td?.external_resource_url ?? null };
+}
+
 /** Link de pagamento (Checkout Pro): o cliente paga com Pix, cartão ou boleto pela página do Mercado Pago. */
 export async function criarLink(o: { token: string; valor: number; descricao: string; referencia: string; aviso: string; fetch?: typeof fetch; taxa?: number }): Promise<ResultadoCobranca> {
   const j = await chamar<{ id: string; init_point?: string }>(o.fetch ?? fetch, o.token, "POST", "/checkout/preferences", {

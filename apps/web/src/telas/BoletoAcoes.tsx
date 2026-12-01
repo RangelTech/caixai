@@ -29,7 +29,7 @@ export function BoletoAcoes({ p, aoMudar }: { p: ParcelaBoleto; aoMudar: () => v
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro" | "info"; texto: string } | null>(null);
   const [copiado, setCopiado] = useState(false);
   const erro = (e: unknown) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não deu certo." });
-  const emitir = useMutation({ mutationFn: () => api("POST", `/v1/receber/titulos/${p.id}/boleto`), onSuccess: () => (setMsg({ tipo: "ok", texto: "Boleto registrado no banco e enviado ao cliente." }), aoMudar()), onError: erro });
+  const emitir = useMutation({ mutationFn: () => api<{ provedor?: string }>("POST", `/v1/receber/titulos/${p.id}/boleto`), onSuccess: (r) => (setMsg({ tipo: "ok", texto: r.provedor === "mercadopago" ? "Boleto registrado no Mercado Pago e enviado ao cliente." : "Boleto registrado no banco e enviado ao cliente." }), aoMudar()), onError: erro });
   const enviar = useMutation({ mutationFn: () => api<{ email: boolean; whatsapp: boolean }>("POST", `/v1/receber/titulos/${p.id}/boleto/enviar`), onSuccess: (r) => setMsg({ tipo: "ok", texto: r.email || r.whatsapp ? `Enviado${r.email ? " por e-mail" : ""}${r.email && r.whatsapp ? " e" : ""}${r.whatsapp ? " no WhatsApp" : ""}.` : "O cliente não tem e-mail nem WhatsApp no cadastro." }), onError: erro });
   const atualizar = useMutation({
     mutationFn: () => api<{ pago: boolean; baixou: boolean; estado: string }>("POST", `/v1/receber/titulos/${p.id}/boleto/atualizar`),

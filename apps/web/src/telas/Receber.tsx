@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Exportar } from "../ui/Exportar";
+import { Abas } from "../ui/painel";
+import { ABAS_RECEBER } from "./Mensalidades";
 import { CaixaBusca, Interruptor, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -224,6 +226,7 @@ export function Receber() {
 
   return (
     <>
+      <Abas abas={ABAS_RECEBER} atual="/receber" />
       <Titulo
         titulo="Contas a receber"
         descricao="Quem comprou no crediário e quanto falta receber."
