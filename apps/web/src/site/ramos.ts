@@ -229,9 +229,11 @@ export const RAMOS: Ramo[] = [
         quem: "A revenda",
         frase: "O pátio inteiro com ficha, foto e FIPE.",
         passos: [
-          { titulo: "Estoque de veículos", texto: "Ficha completa, fotos, preço mínimo e quanto cada carro está abaixo da FIPE.", img: c("veiculos", "estoque") },
-          { titulo: "Anúncio na sua loja online", texto: "Os carros aparecem no seu site com fotos e botão de WhatsApp.", img: c("veiculos", "vitrine_cel"), cel: true },
-          { titulo: "Propostas e preparação", texto: "Propostas para os clientes e OS de preparação (higienização, revisão, pneus) antes de ir para o pátio.", img: c("veiculos", "preparacao") },
+          { titulo: "O pátio numa tela", texto: "Cada carro com foto, preço e quanto está abaixo da FIPE. Em estoque e vendidos.", img: c("veiculos", "estoque") },
+          { titulo: "A ficha completa do carro", texto: "Marca, modelo e ano pela tabela FIPE, placa, km, opcionais, preço e preço mínimo para o consultor negociar.", img: c("veiculos", "ficha") },
+          { titulo: "Anúncio na sua loja online", texto: "Marcou para publicar, o carro aparece no seu site com fotos e botão de WhatsApp.", img: c("veiculos", "vitrine_cel"), cel: true },
+          { titulo: "Propostas para os interessados", texto: "O consultor monta a proposta com o carro e o desconto. Aprovada, vira venda com NF-e.", img: c("veiculos", "propostas") },
+          { titulo: "Preparação antes do pátio", texto: "Cada carro que chega ganha uma OS interna: higienização, revisão e pneus, com custo somado ao carro.", img: c("veiculos", "preparacao") },
         ],
       },
     ],
@@ -262,6 +264,16 @@ export const RAMOS: Ramo[] = [
           { titulo: "Escolhe o serviço", texto: "Abre o seu link e vê cada serviço com preço e duração.", img: c("clinica", "cliente_link"), cel: true },
           { titulo: "Escolhe o horário", texto: "Só aparece horário livre de verdade. Confirma e recebe o lembrete.", img: c("clinica", "cliente_horario"), cel: true },
         ],
+      },
+      {
+        quem: "O WhatsApp da clínica",
+        frase: "A IA atende enquanto a recepção atende quem está na frente dela.",
+        passos: [{ titulo: "Marca pela conversa", texto: "O cliente pede um horário, a IA olha a agenda, oferece os livres e confirma. Se for algo que ela não sabe, chama a recepção.", img: c("clinica", "ia_atendimento") }],
+      },
+      {
+        quem: "Você, a dona",
+        frase: "A agenda vira número para decidir.",
+        passos: [{ titulo: "Pergunta à IA", texto: "\"Quantos atendimentos hoje? Quem faltou na semana?\" A resposta vem da agenda real, por profissional.", img: c("clinica", "dono_ia") }],
       },
     ],
     ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA só oferece horário livre de verdade e confirma na hora." },
@@ -295,6 +307,8 @@ export const RAMOS: Ramo[] = [
         passos: [
           { titulo: "Produtos com grade e foto", texto: "Cada variação com o próprio estoque, foto e preço.", img: c("roupas", "produtos") },
           { titulo: "Crediário sob controle", texto: "Quem deve, o que vence e o que atrasou. O sistema lembra a cliente pelo WhatsApp.", img: c("roupas", "crediario") },
+          { titulo: "O caixa de cada vendedora", texto: "Fechamento conferido: vendas por forma, o que tinha na gaveta e a diferença de cada uma.", img: c("roupas", "fechamentos") },
+          { titulo: "Pergunta à IA", texto: "\"Quem está com parcela atrasada?\" Ela lista as clientes e os valores, e manda o link de pagamento se você pedir.", img: c("roupas", "dono_ia") },
         ],
       },
     ],
@@ -326,6 +340,7 @@ export const RAMOS: Ramo[] = [
         passos: [
           { titulo: "Loja online com destaque", texto: "Os lançamentos em destaque, parcelamento e retirada na loja.", img: c("eletronicos", "vitrine") },
           { titulo: "Produtos com foto e garantia", texto: "Cada produto com EAN, foto, garantia e estoque mínimo.", img: c("eletronicos", "produtos") },
+          { titulo: "Nota em toda venda", texto: "NFC-e das vendas e NFS-e da assistência num só lugar, com XML e DANFE para o contador.", img: c("eletronicos", "notas") },
         ],
       },
     ],

@@ -1,102 +1,147 @@
-/** Página de um ramo (spec 73 §7): o dia de cada pessoa do negócio, com prints reais, e a IA trabalhando naquele ramo. */
+/**
+ * Página de um ramo (spec 73 §7b): de cara, a copy com a tela real ao lado e tudo o que o sistema já faz naquele negócio;
+ * depois a jornada interativa pessoa por pessoa; a IA trabalhando no ramo; e a chamada para falar com um especialista.
+ */
 import { ArrowRight, Check, MessageCircle, Sparkles } from "lucide-react";
 import { useEffect } from "react";
-import { cn } from "../ui/base";
-import { ANIMACOES, Carrossel } from "./Carrossel";
-import { BotaoDemo, Cabecalho, Rodape, Tela, irPara } from "./Moldura";
+import { Celular, BotaoDemo, Cabecalho, Rodape, Tela } from "./Moldura";
+import { CONTEUDO } from "./conteudoRamo";
+import { Jornada } from "./Jornada";
 import { RAMOS } from "./ramos";
 
 export function PaginaRamo({ id }: { id: string }) {
   const r = RAMOS.find((x) => x.id === id) ?? RAMOS[0]!;
+  const ct = CONTEUDO[r.id]!;
   useEffect(() => {
     window.scrollTo(0, 0);
     document.title = `Caixaí para ${r.nome.toLowerCase()}`;
   }, [r.id, r.nome]);
   const outros = RAMOS.filter((x) => x.id !== r.id);
+  const total = ct.recursos.reduce((s, g) => s + g.itens.length, 0);
   return (
     <div className="min-h-dvh bg-white pb-20 text-[#0B2A36] sm:pb-0">
-      <style>{ANIMACOES}</style>
       <Cabecalho />
 
-      {/* abertura com a foto do ambiente */}
+      {/* abertura: a copy e a tela real ao lado */}
       <section className="relative overflow-hidden bg-[#061A22] text-white">
-        <img src={r.fotos[0]} alt="" className="absolute inset-0 size-full object-cover opacity-35" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#061A22] via-[#061A22]/85 to-[#061A22]/30" />
-        <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
-          <span className="flex w-fit items-center gap-2 rounded-full border border-[#FF6B1A]/40 bg-[#FF6B1A]/10 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-            <r.icone className="size-3.5" aria-hidden /> Caixaí para {r.nome.toLowerCase()}
-          </span>
-          <h1 className="mt-6 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">{r.titulo}</h1>
-          <p className="mt-6 max-w-2xl text-lg leading-relaxed text-zinc-300">{r.chamada}</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <BotaoDemo />
-            <a href="#planos" onClick={irPara("planos")} className="rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold hover:bg-white/5">
-              Ver planos
-            </a>
+        <img src={r.fotos[0]} alt="" className="absolute inset-0 size-full object-cover opacity-20" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#061A22] via-[#061A22]/92 to-[#061A22]/70" />
+        <div className="pointer-events-none absolute -right-40 top-10 size-[520px] rounded-full bg-[#FF6B1A]/15 blur-3xl" />
+        <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:py-24">
+          <div>
+            <span className="flex w-fit items-center gap-2 rounded-full border border-[#FF6B1A]/40 bg-[#FF6B1A]/10 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
+              <r.icone className="size-3.5" aria-hidden /> Caixaí para {r.nome.toLowerCase()}
+            </span>
+            <h1 className="mt-6 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl xl:text-6xl">{r.titulo}</h1>
+            <p className="mt-6 text-lg leading-relaxed text-zinc-300">{r.chamada}</p>
+            <ul className="mt-7 grid gap-2.5 sm:grid-cols-2">
+              {r.destaques.map((d) => (
+                <li key={d} className="flex items-start gap-2 text-[15px] text-zinc-200">
+                  <Check className="mt-0.5 size-4 shrink-0 text-[#FF6B1A]" aria-hidden /> {d}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-9 flex flex-wrap gap-3">
+              <BotaoDemo>Falar com um especialista</BotaoDemo>
+              <a href="#jornada" onClick={(e) => (e.preventDefault(), document.getElementById("jornada")?.scrollIntoView({ behavior: "smooth" }))} className="inline-flex items-center gap-2 rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold hover:bg-white/5">
+                Ver a jornada <ArrowRight className="size-4" aria-hidden />
+              </a>
+            </div>
           </div>
-          <div className="mt-10 flex flex-wrap gap-2">
-            {r.destaques.map((d) => (
-              <span key={d} className="flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-2 text-sm">
-                <Check className="size-4 text-[#FF6B1A]" aria-hidden /> {d}
-              </span>
+          <figure className="relative pb-10 lg:pb-14 lg:pl-10">
+            <Tela src={ct.capa.tela} alt={ct.capa.legenda} />
+            {ct.capa.cel && <Celular src={ct.capa.cel} alt="" className="absolute -bottom-2 left-0 w-[30%] max-w-[190px] -rotate-2 lg:-left-4" />}
+            <figcaption className="mt-5 pl-[34%] text-sm text-zinc-400 lg:pl-[30%]">{ct.capa.legenda} Telas reais.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      {/* números */}
+      <section className="border-b border-zinc-200 bg-white">
+        <div className="mx-auto grid max-w-7xl gap-px bg-zinc-200 sm:grid-cols-3">
+          {ct.numeros.map(([n, t]) => (
+            <div key={n} className="bg-white px-6 py-8 sm:px-8">
+              <div className="text-3xl font-extrabold tracking-tight text-[#0B2A36] sm:text-4xl">{n}</div>
+              <div className="mt-1 text-[15px] text-zinc-600">{t}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* tudo que já faz */}
+      <section className="bg-[#F3F6F7]">
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+            <div className="max-w-3xl">
+              <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Tudo incluso, em todo plano</span>
+              <h2 className="mt-2 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Tudo que o seu {r.curto.toLowerCase()} precisa já está aqui.</h2>
+            </div>
+            <p className="max-w-sm text-[15px] leading-relaxed text-zinc-600">
+              <strong className="text-[#0B2A36]">{total} recursos</strong> prontos no primeiro dia. Você não compra módulo: o plano muda só pelo tamanho da empresa e pelo suporte.
+            </p>
+          </div>
+          <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {ct.recursos.map((g) => (
+              <div key={g.grupo} className="rounded-3xl border border-zinc-200/70 bg-white p-6 transition hover:-translate-y-0.5 hover:shadow-[0_20px_50px_-30px_rgba(4,22,30,0.4)]">
+                <div className="flex items-center gap-3">
+                  <span className="grid size-10 place-items-center rounded-xl bg-[#0B2A36]">
+                    <g.icone className="size-5 text-white" aria-hidden />
+                  </span>
+                  <span className="font-bold">{g.grupo}</span>
+                </div>
+                <ul className="mt-5 flex flex-col gap-2.5">
+                  {g.itens.map((it) => (
+                    <li key={it} className="flex items-start gap-2 text-[14.5px] leading-snug text-zinc-700">
+                      <Check className="mt-0.5 size-4 shrink-0 text-[#FF6B1A]" aria-hidden /> {it}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* fotos do ambiente: o cliente se vê ali */}
-      {r.fotos.length > 1 && (
-        <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
-          <div className={cn("grid gap-4", r.fotos.length > 2 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
-            {r.fotos.slice(1, 4).map((f) => (
-              <img key={f} src={f} alt="" loading="lazy" className="aspect-[4/3] w-full rounded-3xl object-cover" />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* uma jornada por pessoa */}
-      {r.pessoas.map((p, k) => (
-        <section key={p.quem} className={k % 2 ? "bg-[#F3F6F7]" : "bg-white"}>
-          <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-20">
-            <div className="max-w-3xl">
-              <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">{p.quem}</span>
-              <h2 className="mt-2 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">{p.frase}</h2>
-            </div>
-            <div className="mt-10">
-              <Carrossel passos={p.passos} rotulo={p.quem} />
-            </div>
-          </div>
-        </section>
-      ))}
+      <Jornada pessoas={r.pessoas} curto={r.curto} />
 
       {/* a IA neste ramo */}
       <section className="bg-[#061A22] text-white">
-        <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-2">
+        <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:py-28">
           <div>
             <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
               <Sparkles className="size-3.5" aria-hidden /> IA no seu {r.curto.toLowerCase()}
             </span>
-            <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-4xl">Ela atende o seu cliente e trabalha por você.</h2>
-            <p className="mt-4 text-lg leading-relaxed text-zinc-300">{r.ia.frase} Dentro do sistema, você pergunta e ela responde com os números reais da sua empresa, ou faz por você: lança conta, cadastra, marca horário, gera link de pagamento.</p>
-            <p className="mt-4 flex items-center gap-2 text-sm text-zinc-400">
-              <MessageCircle className="size-4" aria-hidden /> Telas reais: a conversa ao lado é a IA respondendo com o cadastro desta empresa de demonstração.
+            <h2 className="mt-5 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Ela conhece o seu negócio melhor que qualquer consultor.</h2>
+            <p className="mt-5 text-lg leading-relaxed text-zinc-300">
+              A IA do Caixaí tem os dados do seu sistema: vendas, estoque, clientes, contas e agenda. {r.ia.frase} Para você, ela tira o relatório, aponta o que está parado, quem está devendo, e faz o que você pedir, com a sua confirmação.
+            </p>
+            <ul className="mt-6 grid gap-3">
+              {["Atende o seu cliente no WhatsApp e no Instagram", "Responde com os números reais da empresa", "Executa: lança conta, cadastra, marca, gera link de pagamento"].map((t) => (
+                <li key={t} className="flex items-start gap-2.5 text-[15px] text-zinc-200">
+                  <Check className="mt-0.5 size-4 shrink-0 text-[#FF6B1A]" aria-hidden /> {t}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-6 flex items-center gap-2 text-sm text-zinc-500">
+              <MessageCircle className="size-4" aria-hidden /> Telas reais, numa empresa de demonstração.
             </p>
           </div>
           <div className="grid gap-4">
             <Tela src={r.ia.atendimento} alt={`IA atendendo um cliente de ${r.nome.toLowerCase()}`} />
-            {r.ia.chat && <Tela src={r.ia.chat} alt="IA respondendo ao dono com os números da empresa" className="hidden sm:block" />}
+            {r.ia.chat && <Tela src={r.ia.chat} alt="IA respondendo ao dono com os números da empresa" className="hidden sm:block lg:ml-16" />}
           </div>
         </div>
       </section>
 
       {/* chamada */}
       <section className="px-4 py-20 sm:px-6">
-        <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[32px] bg-[#0B2A36] px-6 py-14 text-center text-white sm:px-12">
+        <div className="relative mx-auto grid max-w-7xl items-center gap-10 overflow-hidden rounded-[32px] bg-[#0B2A36] px-6 py-14 text-white sm:px-12 lg:grid-cols-[1fr_auto]">
           <div className="pointer-events-none absolute -right-20 -top-20 size-80 rounded-full bg-[#FF6B1A]/25 blur-3xl" />
-          <h2 className="relative text-3xl font-extrabold tracking-tight sm:text-4xl">Quer ver isso com os seus produtos?</h2>
-          <p className="relative mx-auto mt-4 max-w-xl text-lg text-zinc-300">Um especialista mostra o Caixaí funcionando no seu tipo de negócio, sem compromisso.</p>
-          <BotaoDemo className="relative mt-8" />
+          <div className="relative">
+            <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Quer ver isso com os seus produtos?</h2>
+            <p className="mt-4 max-w-xl text-lg text-zinc-300">Um especialista monta a demonstração com o seu tipo de negócio e tira as suas dúvidas, sem compromisso.</p>
+          </div>
+          <BotaoDemo className="relative">Falar com um especialista</BotaoDemo>
         </div>
       </section>
 

@@ -250,10 +250,14 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       const parar = new AbortController();
       sse.onAbort(() => parar.abort());
       try {
-        // até 5 rodadas: o modelo pede consultas/ações, o Caixaí executa e devolve, o modelo responde
-        for (let rodada = 0; rodada < 5; rodada++) {
+        // até 8 rodadas: o modelo pede consultas/ações, o Caixaí executa e devolve, o modelo responde. Na última ele
+        // responde com o que já tem (sem ferramenta), para nunca terminar em "agora preciso consultar…".
+        const RODADAS = 8;
+        for (let rodada = 0; rodada < RODADAS; rodada++) {
           const pedidas: ChamadaFerramenta[] = [];
-          for await (const pedaco of m.responder(mensagens, parar.signal, rodada < 4 ? ferramentas : undefined)) {
+          const ultima = rodada === RODADAS - 1;
+          if (ultima) mensagens.push({ role: "system", content: "Responda agora ao usuário com o que já consultou. Não peça mais consultas; se faltou algum dado, diga qual." });
+          for await (const pedaco of m.responder(mensagens, parar.signal, ultima ? undefined : ferramentas)) {
             if (typeof pedaco === "string") {
               texto += pedaco;
               await sse.writeSSE({ data: JSON.stringify({ tipo: "texto", t: pedaco }) });
