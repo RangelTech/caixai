@@ -81,10 +81,12 @@ async function detalheComanda(tx: Tx, tenantId: string, id: string) {
   const validos = itens.filter((i) => i.status !== "cancelado");
   const subtotal = validos.reduce((t, i) => t + i.total, 0);
   const mesa = cm.mesa_id ? await tx.selectFrom("mesa").select(["numero", "nome"]).where("id", "=", cm.mesa_id).executeTakeFirst() : null;
+  // comanda de cartão (padaria, self-service) não tem taxa de serviço
+  const taxa = cm.canal === "cartao" ? 0 : Math.round((subtotal * TAXA_SERVICO_BP) / 10000);
   return {
-    id: cm.id, numero: cm.numero, status: cm.status, canal: cm.canal, mesa_id: cm.mesa_id, mesa: mesa ? { numero: mesa.numero, nome: mesa.nome } : null,
+    id: cm.id, numero: cm.numero, status: cm.status, canal: cm.canal, cartao: cm.cartao ?? null, mesa_id: cm.mesa_id, mesa: mesa ? { numero: mesa.numero, nome: mesa.nome } : null,
     pessoas: cm.pessoas, cliente_nome: cm.cliente_nome, aberta_em: cm.aberta_em, fechada_em: cm.fechada_em, venda_id: cm.venda_id,
-    itens, subtotal, taxa_servico: Math.round((subtotal * TAXA_SERVICO_BP) / 10000), total_com_taxa: subtotal + Math.round((subtotal * TAXA_SERVICO_BP) / 10000),
+    itens, subtotal, taxa_servico: taxa, total_com_taxa: subtotal + taxa,
   };
 }
 
@@ -92,9 +94,11 @@ async function detalheComanda(tx: Tx, tenantId: string, id: string) {
 async function lancar(
   tx: Tx,
   a: Contexto["a"],
-  o: { tenantId: string; loja: string; mesaId: string | null; comandaId?: string; origem: "garcom" | "qr" | "totem"; usuarioId: string | null; itens: z.infer<typeof ItensPedido>; clienteNome?: string | null },
+  o: { tenantId: string; loja: string; mesaId: string | null; comandaId?: string; origem: "garcom" | "qr" | "totem"; usuarioId: string | null; itens: z.infer<typeof ItensPedido>; clienteNome?: string | null; cartao?: string },
 ) {
   let comandaId = o.comandaId ?? null;
+  // cartão físico: a comanda aberta daquele cartão (ou abre uma nova com esse número)
+  if (!comandaId && o.cartao) comandaId = (await tx.selectFrom("comanda").select("id").where("tenant_id", "=", o.tenantId).where("loja_id", "=", o.loja).where("cartao", "=", o.cartao).where("status", "in", ["aberta", "conta"]).where("apagado_em", "is", null).executeTakeFirst())?.id ?? null;
   if (!comandaId && o.mesaId) comandaId = (await tx.selectFrom("comanda").select("id").where("tenant_id", "=", o.tenantId).where("mesa_id", "=", o.mesaId).where("status", "in", ["aberta", "conta"]).where("apagado_em", "is", null).executeTakeFirst())?.id ?? null;
   const ctl: Ctl = a.controle();
   if (!comandaId) {
@@ -103,7 +107,7 @@ async function lancar(
     comandaId = uuidv7();
     await tx
       .insertInto("comanda")
-      .values({ id: comandaId, tenant_id: o.tenantId, loja_id: o.loja, mesa_id: o.mesaId, numero: Number(ultimo?.n ?? 0) + 1, status: "aberta", canal: o.origem, pessoas: null, garcom_id: o.origem === "garcom" ? o.usuarioId : null, cliente_nome: o.clienteNome ?? null, aberta_em: a.agora(), fechada_em: null, venda_id: null, ...ctl })
+      .values({ id: comandaId, tenant_id: o.tenantId, loja_id: o.loja, mesa_id: o.mesaId, numero: Number(ultimo?.n ?? 0) + 1, status: "aberta", canal: o.cartao ? "cartao" : o.origem, cartao: o.cartao ?? null, pessoas: null, garcom_id: o.origem === "garcom" ? o.usuarioId : null, cliente_nome: o.clienteNome ?? null, aberta_em: a.agora(), fechada_em: null, venda_id: null, ...ctl })
       .execute();
   } else {
     const cm = await tx.selectFrom("comanda").select(["status", "loja_id"]).where("tenant_id", "=", o.tenantId).where("id", "=", comandaId).executeTakeFirst();
@@ -295,6 +299,36 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
       return out;
     });
     return c.json(r);
+  });
+
+  /**
+   * Comanda de cartão (padaria, self-service; spec 73 §9.5): bipa ou digita o número do cartão e lança. Se o cartão não
+   * tem comanda aberta, abre uma. O caixa fecha pelo mesmo número.
+   */
+  rota("POST", "/v1/comandas/cartao/:cartao/itens", { tela: "mesas_comandas" }, async (c) => {
+    const s = c.get("sessao");
+    const cartao = (c.req.param("cartao") ?? "").replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+    if (!cartao || cartao.length > 10) throw new ErroApi(422, "cartao_invalido", "Digite o número do cartão.");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const e = await corpo(c, z.object({ itens: ItensPedido }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await lancar(tx, a, { tenantId: s.tenantId, loja, mesaId: null, origem: "garcom", usuarioId: s.usuarioId, itens: e.itens, cartao });
+      return detalheComanda(tx, s.tenantId, l.comandaId);
+    });
+    return c.json(r, 201);
+  });
+
+  /** A comanda aberta de um cartão (o caixa puxa pelo número para fechar). */
+  rota("GET", "/v1/comandas/cartao/:cartao", { tela: "mesas_comandas" }, async (c) => {
+    const s = c.get("sessao");
+    const cartao = (c.req.param("cartao") ?? "").replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const d = await a.emTenant(s.tenantId, async (tx) => {
+      const cm = await tx.selectFrom("comanda").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("cartao", "=", cartao).where("status", "in", ["aberta", "conta"]).where("apagado_em", "is", null).executeTakeFirst();
+      return cm ? detalheComanda(tx, s.tenantId, cm.id) : null;
+    });
+    if (!d) throw new ErroApi(404, "cartao_sem_comanda", `O cartão ${cartao} não tem comanda aberta.`);
+    return c.json(d);
   });
 
   /** Lança na comanda pelo id (balcão/totem sem mesa). */

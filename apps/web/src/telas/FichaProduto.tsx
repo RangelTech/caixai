@@ -7,6 +7,8 @@ import { api, ErroApi } from "../api";
 import { gruposDe, textoLimite, type Limite } from "../food/combo";
 import { useAreas } from "../food/areas";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
+import { apagarRascunho, useGuardarRascunho } from "../ui/rascunho";
+import { useSessao } from "../app";
 import { Interruptor } from "../ui/busca";
 import { Explica } from "../ui/Explica";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
@@ -166,6 +168,10 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
   const categorias = useQuery({ queryKey: ["categorias"], queryFn: () => api<Categoria[]>("GET", "/v1/categorias") });
   const modelos = useQuery({ queryKey: ["modelos-tributarios"], queryFn: () => api<{ id: string; nome: string; padrao: boolean; perfil?: { cclass_trib?: string } }[]>("GET", "/v1/fiscal/modelos").catch(() => []) });
   const sujo = JSON.stringify(edicao) !== original;
+  // rascunho que não se perde (spec 73 §9.4): a foto fica de fora (pesada); o resto volta se o navegador cair
+  const { eu } = useSessao();
+  const escopo = `${eu.empresa.id}.${eu.usuario.id}`;
+  useGuardarRascunho(escopo, "produto", { ...edicao, foto: null, fotoMudou: false }, edicao.descricao.trim(), sujo);
   const novo = !edicao.id;
   const e = edicao;
   const mudar = (p: Partial<Rascunho>) => setEdicao((x) => ({ ...x, ...p }));
@@ -199,6 +205,7 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
     onSuccess: (_id, { r, continuar }) => {
       void qc.invalidateQueries({ queryKey: ["produtos"] });
       void qc.invalidateQueries({ queryKey: ["cardapio"] });
+      apagarRascunho(escopo, "produto");
       if (!continuar) return aoFechar();
       // próximo produto já com as escolhas do anterior (categoria, unidade, tributação, setor)
       const prox = rascunhoNovo({ tipo: r.tipo, unidade: r.unidade, por_peso: r.por_peso, categoria_id: r.categoria_id, modelo_tributario_id: r.modelo_tributario_id, ncm: "", setor: r.setor, controla_estoque: r.controla_estoque, no_cardapio: r.no_cardapio, marca: r.marca, localizacao: r.localizacao });
@@ -221,6 +228,7 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
 
   const fechar = () => {
     if (sujo && !window.confirm("Sair sem salvar o que mudou?")) return;
+    apagarRascunho(escopo, "produto");
     aoFechar();
   };
 

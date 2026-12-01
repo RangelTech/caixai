@@ -83,6 +83,26 @@ export function registrarCaixa({ a, rota, corpo, idDaRota }: Contexto) {
     return c.json({ tenant_id: s.tenantId, operadores: r });
   });
 
+  /**
+   * Quem pode usar uma tela de aparelho compartilhado (caixa ou garçom) e tem PIN (spec 73 §9.1): a lista do
+   * "Quem está usando?" que abre ao entrar na tela. Só responde para quem já tem a tela.
+   */
+  rota("GET", "/v1/operadores", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const tela = z.enum(["pdv", "mesas_comandas"]).catch("pdv").parse(c.req.query("tela"));
+    const loja = lojaPara(s, c.req.query("loja"), tela);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const us = await tx.selectFrom("usuario").select(["id", "nome", "pin_hash"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("nome").execute();
+      const lista: { id: string; nome: string; tem_pin: boolean }[] = [];
+      for (const u of us) {
+        const ac = await carregarAcesso(tx, s.tenantId, u.id);
+        if (ac && podeAcessar(ac, tela, loja)) lista.push({ id: u.id, nome: u.nome, tem_pin: !!u.pin_hash });
+      }
+      return lista;
+    });
+    return c.json({ tenant_id: s.tenantId, operadores: r });
+  });
+
   // ================= fechamentos de caixa (gerente) =================
   const nomes = async (tx: Tx, tenantId: string, ids: (string | null)[]) => {
     const u = [...new Set(ids.filter((x): x is string => !!x))];

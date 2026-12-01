@@ -15,6 +15,7 @@ import { Entrar } from "./telas/Entrar";
 import { Inicio } from "./telas/Inicio";
 import { Layout } from "./telas/Layout";
 import { Pdv } from "./pdv/Pdv";
+import { QuemUsa } from "./pdv/operadores";
 import { Estoque } from "./telas/Estoque";
 import { Perfis } from "./telas/Perfis";
 import { Empresa } from "./telas/Empresa";
@@ -199,7 +200,9 @@ function Raiz() {
       <Sessao.Provider value={ctx}>
         <ProvedorIa>
           {faixa}
-          <Pdv status={local.data ?? null} />
+          <QuemUsa tela="pdv" atual={ctx.eu.usuario.id} nome={ctx.eu.usuario.nome}>
+            <Pdv status={local.data ?? null} />
+          </QuemUsa>
         </ProvedorIa>
       </Sessao.Provider>
     );
@@ -214,6 +217,16 @@ function Raiz() {
         </Layout>
       </ProvedorIa>
     </Sessao.Provider>
+  );
+}
+
+/** Tela do garçom em celular compartilhado: pede o PIN ao entrar e depois de 2 minutos parado (spec 73 §9.1). */
+function GarcomComPin() {
+  const { eu } = useSessao();
+  return (
+    <QuemUsa tela="mesas_comandas" atual={eu.usuario.id} nome={eu.usuario.nome} inativoMin={2}>
+      <Garcom />
+    </QuemUsa>
   );
 }
 
@@ -235,7 +248,10 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/pedidos")) return <Pedidos empresa={empresa} />;
   if (caminho.startsWith("/loja-online")) return <LojaOnline />;
   if (caminho.startsWith("/veiculos")) return <Veiculos />;
-  if (caminho.startsWith("/mesas")) return <Garcom />;
+  if (caminho.startsWith("/mesas"))
+    return (
+      <GarcomComPin />
+    );
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
   if (caminho.startsWith("/os")) return <OrdensServico />;
   if (caminho.startsWith("/agenda")) return <Agenda />;

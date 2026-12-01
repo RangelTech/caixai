@@ -578,8 +578,10 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, mesa_id: c.uuidNulo, numero: c.inteiro, status: c.texto, canal: c.texto,
       pessoas: c.inteiroNulo, garcom_id: c.uuidNulo, cliente_nome: c.textoNulo, aberta_em: c.momento, fechada_em: c.momentoNulo, venda_id: c.uuidNulo,
+      /** Comanda de cartão físico (padaria, self-service, catraca; spec 73 §9.5): o número impresso no cartão. */
+      cartao: c.textoNulo,
     },
-    indices: [["tenant_id", "loja_id", "status"], ["mesa_id"]],
+    indices: [["tenant_id", "loja_id", "status"], ["mesa_id"], ["tenant_id", "loja_id", "cartao"]],
   },
   comanda_item: {
     // item lançado pelo garçom, pelo QR da mesa ou pelo totem; status da produção: pendente -> preparo -> pronto -> entregue | cancelado

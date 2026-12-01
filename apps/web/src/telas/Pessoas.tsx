@@ -4,6 +4,8 @@ import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo } from "../ui/base";
 import { Exportar } from "../ui/Exportar";
+import { apagarRascunho, OfertaRascunho, useGuardarRascunho } from "../ui/rascunho";
+import { useSessao } from "../app";
 import { ChipsFiltro, Filtros, paramsFiltro, resumoFiltros, UFS, type CampoFiltro, type ValoresFiltro } from "../ui/Filtros";
 import { CaixaBusca, Interruptor, Linha, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
@@ -143,6 +145,12 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
     return todos;
   };
   const [edicao, setEdicao] = useState<Rascunho | null>(null);
+  // rascunho que não se perde (spec 73 §9.4)
+  const { eu } = useSessao();
+  const escopo = `${eu.empresa.id}.${eu.usuario.id}`;
+  const [abertoComo, setAbertoComo] = useState("");
+  useGuardarRascunho(escopo, tipo, edicao, edicao?.nome.trim() ?? "", !!edicao && JSON.stringify(edicao) !== abertoComo);
+  const fecharEdicao = () => (apagarRascunho(escopo, tipo), setEdicao(null));
   const [erro, setErro] = useState<string | null>(null);
   const [cepMsg, setCepMsg] = useState<string | null>(null);
 
@@ -156,6 +164,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
       return r.id ? api("PATCH", `/v1/${tipo}/${r.id}`, corpo) : api("POST", `/v1/${tipo}`, corpo);
     },
     onSuccess: () => {
+      apagarRascunho(escopo, tipo);
       setEdicao(null);
       void qc.invalidateQueries({ queryKey: [tipo] });
     },
@@ -165,7 +174,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
   const abrir = (p?: PessoaApi) => {
     setErro(null);
     setCepMsg(null);
-    setEdicao(
+    const inicial: Rascunho = (
       p
         ? {
             id: p.id, nome: p.nome, documento: formatarDocumento(p.documento), telefone: formatarTelefone(p.telefone), email: p.email ?? "", observacao: p.observacao ?? "", ativo: p.ativo,
@@ -174,8 +183,10 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
             tr: Object.fromEntries(CAMPOS_TR.map((k) => [k, ((p as unknown as Record<string, string | null>)[k] ?? "") as string])),
             pg: { ...(p.pagamento ?? {}) },
           }
-        : { nome: "", documento: "", telefone: "", email: "", observacao: "", ativo: true, limite_credito: 0, bloqueado: false, end: {}, tr: {}, pg: {} },
+        : { nome: "", documento: "", telefone: "", email: "", observacao: "", ativo: true, limite_credito: 0, bloqueado: false, end: {}, tr: {}, pg: {} }
     );
+    setAbertoComo(JSON.stringify(inicial));
+    setEdicao(inicial);
   };
 
   const preencherCep = async (cep: string) => {
@@ -220,6 +231,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
         </div>
         {comFiltro && <Filtros campos={campos} valores={filtros} aoMudar={setFiltros} />}
       </div>
+      <OfertaRascunho<Rascunho> escopo={escopo} tipo={tipo} rotulo={`cadastrando ${cfg.singular === "transportadora" ? "a transportadora" : `o ${cfg.singular}`}`} aoContinuar={(r) => (setAbertoComo(""), setEdicao(r))} />
       {comFiltro && <ChipsFiltro campos={campos} valores={filtros} aoMudar={setFiltros} />}
       <div className="flex flex-col gap-3">
         {(lista.data ?? []).map((p) => (
@@ -244,10 +256,10 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
         <TelaCheia
           titulo={edicao.id ? edicao.nome || `Editar ${cfg.singular}` : cfg.novo}
           subtitulo={cfg.titulo}
-          aoFechar={() => setEdicao(null)}
+          aoFechar={fecharEdicao}
           acoes={
             <>
-              <Botao variante="secundario" className="hidden sm:inline-flex" onClick={() => setEdicao(null)}>
+              <Botao variante="secundario" className="hidden sm:inline-flex" onClick={fecharEdicao}>
                 Cancelar
               </Botao>
               <Botao carregando={salvar.isPending} onClick={() => (setErro(null), salvar.mutate(edicao))}>

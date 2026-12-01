@@ -7,6 +7,8 @@ import { Aviso, Botao, Selo, Titulo, cn } from "../ui/base";
 import { PainelLateral } from "../ui/painel";
 import { CaixaBusca, Linha, Vazio } from "../ui/busca";
 import { Exportar } from "../ui/Exportar";
+import { OfertaRascunho } from "../ui/rascunho";
+import { useSessao } from "../app";
 import { qtd, reais, useAtrasado } from "../ui/numeros";
 import { CadastroGrade } from "./Grade";
 import { carregarRascunho, FichaProduto, rascunhoNovo, textoMargem, type Categoria, type Rascunho } from "./FichaProduto";
@@ -35,6 +37,7 @@ export interface ProdutoLista {
 }
 
 export function Produtos() {
+  const { eu } = useSessao();
   const [busca, setBusca] = useState("");
   const [categoria, setCategoria] = useState<string | null>(null);
   const [inativos, setInativos] = useState(false);
@@ -131,6 +134,7 @@ export function Produtos() {
       <p className="-mt-3 mb-5 flex items-center gap-1.5 text-sm text-zinc-500">
         <Barcode className="size-4" aria-hidden /> Bipe um produto aqui para abrir a ficha dele. Código que não existe abre o cadastro já preenchido.
       </p>
+      <OfertaRascunho<Rascunho> escopo={`${eu.empresa.id}.${eu.usuario.id}`} tipo="produto" rotulo="cadastrando" aoContinuar={(r) => setFicha(r)} />
       {aviso && <p className="mb-4 rounded-xl bg-zinc-100 px-4 py-2.5 text-sm text-zinc-700">{aviso}</p>}
       {(categorias.data?.length ?? 0) > 0 && (
         <div className="mb-6 flex flex-wrap gap-2">

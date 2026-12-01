@@ -36,6 +36,8 @@ interface ItemComanda {
   momento: number;
 }
 interface Comanda {
+  /** número do cartão físico (comanda de padaria/self-service) */
+  cartao?: string | null;
   id: string;
   numero: number;
   status: string;
@@ -91,7 +93,9 @@ export function Garcom() {
     refetchInterval: 5000,
   });
   const [aberta, setAberta] = useState<MesaResumo | null>(null);
-  const [aba, setAba] = useState<"mesas" | "qr">("mesas");
+  const [cartaoAberto, setCartaoAberto] = useState<string | null>(null);
+  const [aba, setAba] = useState<"mesas" | "comandas" | "qr">("mesas");
+  const [cartao, setCartao] = useState("");
   const lista = ordenarMesas(mesas.data ?? []);
   const balcao = useQuery({
     queryKey: ["comandas-balcao"],
@@ -115,8 +119,23 @@ export function Garcom() {
   });
   if (aberta)
     return (
-      <MesaAberta mesa={aberta} todas={lista} aoVoltar={() => (setAberta(null), void qc.invalidateQueries({ queryKey: ["mesas"] }), void qc.invalidateQueries({ queryKey: ["comandas-balcao"] }))} />
+      <MesaAberta
+        mesa={aberta}
+        todas={lista}
+        {...(cartaoAberto ? { cartao: cartaoAberto } : {})}
+        aoVoltar={() => (setAberta(null), setCartaoAberto(null), void qc.invalidateQueries({ queryKey: ["mesas"] }), void qc.invalidateQueries({ queryKey: ["comandas-balcao"] }))}
+      />
     );
+  /** Abre a comanda de um cartão (a que já existe ou uma nova, criada no primeiro lançamento). */
+  const abrirCartao = (n: string) => {
+    const num = n.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+    if (!num) return;
+    const ja = (balcao.data ?? []).find((c) => c.cartao === num);
+    setCartao("");
+    setCartaoAberto(num);
+    setAberta({ id: "", numero: Number(num), nome: `Cartão ${num}`, area: null, ativa: true, token_qr: "", situacao: ja ? "ocupada" : "livre", comanda_id: ja?.id ?? null, aberta_em: null, total: ja?.subtotal ?? 0, prontos: 0, chamados: [] });
+  };
+  const cartoes = (balcao.data ?? []).filter((c) => c.cartao);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -128,6 +147,7 @@ export function Garcom() {
           {(
             [
               ["mesas", "Mesas"],
+              ["comandas", "Comandas"],
               ["qr", "QR das mesas"],
             ] as const
           ).map(([v, n]) => (
@@ -139,6 +159,40 @@ export function Garcom() {
       </div>
       {aba === "qr" ? (
         <MesasQr mesas={mesas.data ?? []} aoMudar={() => void qc.invalidateQueries({ queryKey: ["mesas"] })} />
+      ) : aba === "comandas" ? (
+        <section className="flex flex-col gap-5">
+          <form
+            className="flex gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              abrirCartao(cartao);
+            }}
+          >
+            <input
+              aria-label="Número do cartão"
+              autoFocus
+              inputMode="numeric"
+              placeholder="Bipe ou digite o número do cartão"
+              value={cartao}
+              onChange={(e) => setCartao(e.target.value.replace(/\D/g, ""))}
+              className="h-14 min-w-0 flex-1 rounded-2xl border border-zinc-200 px-5 text-xl font-semibold tabular-nums outline-none focus:border-zinc-400"
+            />
+            <button type="submit" disabled={!cartao} className="h-14 rounded-2xl bg-zinc-900 px-6 font-semibold text-white disabled:opacity-40">
+              Abrir
+            </button>
+          </form>
+          <p className="-mt-2 text-sm text-zinc-500">Padaria, self-service, balada: cada cliente com um cartão numerado. Lance pelo número; o caixa fecha pelo mesmo número.</p>
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+            {cartoes.map((cm) => (
+              <button key={cm.id} type="button" aria-label={`Cartão ${cm.cartao}`} onClick={() => abrirCartao(cm.cartao!)} className="flex aspect-square flex-col items-center justify-center rounded-3xl border-2 border-zinc-900 bg-zinc-900 p-2 text-white shadow-xs active:scale-95">
+                <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">Cartão</span>
+                <span className="text-[34px] font-bold leading-none tabular-nums">{cm.cartao}</span>
+                <span className="mt-1 text-xs font-medium text-zinc-300">{reais(cm.subtotal)}</span>
+              </button>
+            ))}
+          </div>
+          {!cartoes.length && <div className="rounded-3xl border border-dashed border-zinc-300 p-10 text-center text-zinc-500">Nenhuma comanda aberta. Digite o número de um cartão para começar.</div>}
+        </section>
       ) : (
         <>
           {chamando.length > 0 && (
@@ -170,11 +224,11 @@ export function Garcom() {
               </button>
             ))}
           </div>
-          {(balcao.data ?? []).length > 0 && (
+          {(balcao.data ?? []).some((c) => !c.cartao) && (
             <section className="flex flex-col gap-3">
               <h2 className="text-lg font-semibold">Balcão e totem</h2>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {balcao.data!.map((cm) => {
+                {balcao.data!.filter((c) => !c.cartao).map((cm) => {
                   const prontos = cm.itens.filter((i) => i.status === "pronto").length;
                   return (
                     <button
@@ -224,7 +278,7 @@ export function Garcom() {
   );
 }
 
-function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaResumo[]; aoVoltar: () => void }) {
+function MesaAberta({ mesa, todas, aoVoltar, cartao }: { mesa: MesaResumo; todas: MesaResumo[]; aoVoltar: () => void; cartao?: string }) {
   const qc = useQueryClient();
   const [modo, setModo] = useState<"conta" | "lancar" | "revisar" | "fechar" | "trocar">(mesa.comanda_id ? "conta" : "lancar");
   const [sacola, setSacola] = useState<Sacola>([]);
@@ -261,7 +315,9 @@ function MesaAberta({ mesa, todas, aoVoltar }: { mesa: MesaResumo; todas: MesaRe
         ? api<Comanda>("POST", `/v1/mesas/${mesa.id}/itens`, {
             itens: itensParaApi(sacola),
           })
-        : api<Comanda>("POST", `/v1/comandas/${comandaId}/itens`, {
+        : cartao && !comandaId
+          ? api<Comanda>("POST", `/v1/comandas/cartao/${cartao}/itens`, { itens: itensParaApi(sacola) })
+          : api<Comanda>("POST", `/v1/comandas/${comandaId}/itens`, {
             itens: itensParaApi(sacola),
           }),
     onSuccess: (c) => {

@@ -4,7 +4,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Lock, UserRound } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, ErroApi, token } from "../api";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { CampoDinheiro, reais } from "../ui/numeros";
@@ -27,6 +27,8 @@ const gravarPausa = (v: boolean) => {
   }
 };
 
+export type TelaPin = "pdv" | "mesas_comandas";
+
 interface Operadores {
   tenant_id: string;
   operadores: { id: string; nome: string; tem_pin: boolean }[];
@@ -36,11 +38,17 @@ interface Operadores {
 async function entrarComPin(tenantId: string, usuarioId: string, pin: string, atual: string): Promise<boolean> {
   const r = await api<{ token: string; usuario_id: string }>("POST", "/v1/sessoes/pin", { tenant_id: tenantId, usuario_id: usuarioId, pin });
   token.gravar(r.token);
+  try {
+    // quem acabou de entrar com o PIN não precisa digitar de novo quando a tela recarrega com a nova sessão
+    sessionStorage.setItem("caixai.pin_ok", JSON.stringify({ u: r.usuario_id, ate: Date.now() + 15_000 }));
+  } catch {
+    /* sem armazenamento: pede o PIN de novo depois de recarregar */
+  }
   return r.usuario_id !== atual;
 }
 
-function EscolherComPin({ titulo, texto, atual, preferido, aoEntrar, aoFechar }: { titulo: string; texto: string; atual: string; preferido?: string; aoEntrar: (trocou: boolean) => void; aoFechar?: () => void }) {
-  const ops = useQuery({ queryKey: ["caixa-operadores"], queryFn: () => api<Operadores>("GET", "/v1/caixa/operadores") });
+function EscolherComPin({ titulo, texto, atual, preferido, aoEntrar, aoFechar, tela = "pdv" }: { titulo: string; texto: string; atual: string; preferido?: string; aoEntrar: (trocou: boolean) => void; aoFechar?: () => void; tela?: TelaPin }) {
+  const ops = useQuery({ queryKey: ["operadores", tela], queryFn: () => api<Operadores>("GET", `/v1/operadores?tela=${tela}`) });
   const [quem, setQuem] = useState<string | null>(preferido ?? null);
   const [pin, setPin] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -205,5 +213,56 @@ export function MovimentoCaixa({ tipo, aoFechar }: { tipo: "sangria" | "suprimen
         </Botao>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Aparelho compartilhado (spec 73 §9.1): ao entrar na tela do caixa ou do garçom, pergunta "Quem está usando?" e entra
+ * com o PIN da pessoa (a sessão do aparelho passa a ser dela: tudo que lançar sai no nome certo). Só pergunta quando a
+ * tela tem duas ou mais pessoas; com `inativoMin`, trava de novo depois de N minutos sem mexer (celular do garçom).
+ */
+export function QuemUsa({ tela, atual, nome, inativoMin, children }: { tela: TelaPin; atual: string; nome: string; inativoMin?: number; children: React.ReactNode }) {
+  const ops = useQuery({ queryKey: ["operadores", tela], queryFn: () => api<Operadores>("GET", `/v1/operadores?tela=${tela}`), staleTime: 60_000, retry: false });
+  // quem acabou de digitar o PIN e trocou de pessoa: a página recarrega e não pede de novo (vale 15 s, só para essa pessoa)
+  const [liberado, setLiberado] = useState(() => {
+    try {
+      const v = JSON.parse(sessionStorage.getItem("caixai.pin_ok") ?? "null") as { u: string; ate: number } | null;
+      return !!v && v.u === atual && v.ate > Date.now();
+    } catch {
+      return false;
+    }
+  });
+  const compartilhada = (ops.data?.operadores.length ?? 0) >= 2;
+  useEffect(() => {
+    if (!liberado || !inativoMin) return;
+    let t = setTimeout(() => setLiberado(false), inativoMin * 60_000);
+    const mexeu = () => {
+      clearTimeout(t);
+      t = setTimeout(() => setLiberado(false), inativoMin * 60_000);
+    };
+    window.addEventListener("pointerdown", mexeu);
+    window.addEventListener("keydown", mexeu);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("pointerdown", mexeu);
+      window.removeEventListener("keydown", mexeu);
+    };
+  }, [liberado, inativoMin]);
+  if (ops.isLoading) return null;
+  if (!compartilhada || liberado) return <>{children}</>;
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-zinc-950/90 p-4 backdrop-blur">
+      <div className="w-full max-w-md rounded-3xl bg-white p-6 sm:p-8">
+        <EscolherComPin
+          tela={tela}
+          titulo="Quem está usando?"
+          texto={tela === "mesas_comandas" ? "Toque no seu nome e digite o seu PIN: os pedidos saem no seu nome." : "Toque no seu nome e digite o seu PIN para abrir o caixa."}
+          atual={atual}
+          preferido={atual}
+          aoEntrar={(trocou) => (trocou ? window.location.reload() : setLiberado(true))}
+        />
+        <p className="mt-4 text-center text-xs text-zinc-400">Aparelho entrou como {nome}. Sem PIN? Cadastre em Meu PIN.</p>
+      </div>
+    </div>
   );
 }
