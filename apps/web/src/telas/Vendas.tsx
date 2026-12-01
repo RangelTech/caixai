@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 import { Linha, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
 import { qtd, reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -128,7 +129,20 @@ export function Vendas() {
 
   return (
     <>
-      <Titulo titulo="Vendas" descricao="O que foi vendido, por quem e como foi pago." />
+      <Titulo
+        titulo="Vendas"
+        descricao="O que foi vendido, por quem e como foi pago."
+        acao={
+          <Exportar
+            dados={() => ({
+              nome: "Vendas",
+              subtitulo: `${new Date(de).toLocaleDateString("pt-BR")} a ${new Date(ate).toLocaleDateString("pt-BR")}${busca.q ? ` · busca "${busca.q}"` : ""}`,
+              colunas: ["Número", "Data", "Operador", "Caixa", "Cliente", "Situação", "Desconto (R$)", "Total (R$)"],
+              linhas: (lista.data ?? []).map((v) => [v.numero, new Date(v.momento).toLocaleString("pt-BR"), v.operador ?? "", v.caixa ?? "", v.cliente ?? "", v.status, v.desconto / 100, v.total / 100]),
+            })}
+          />
+        }
+      />
       <div className="mb-6 flex gap-1 rounded-xl bg-zinc-100 p-1 sm:w-fit">
         {PERIODOS.map(([p, nome]) => (
           <button key={p} onClick={() => setPeriodo(p)} className={cn("rounded-lg px-5 py-2 text-sm font-medium transition-all", periodo === p ? "bg-white shadow-sm" : "text-zinc-600")}>

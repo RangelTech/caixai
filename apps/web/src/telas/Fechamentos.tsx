@@ -8,6 +8,7 @@ import { CheckCircle2, Printer } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, cn, Titulo } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 import { reais } from "../ui/numeros";
 import { Modal } from "../pdv/modais";
 
@@ -60,7 +61,20 @@ export function Fechamentos() {
   const pendentes = fechados.filter((x) => !x.conferido_em).length;
   return (
     <div className="flex flex-col gap-6">
-      <Titulo titulo="Fechamentos de caixa" descricao="Cada caixa aberto e fechado, por operador: o que vendeu, o esperado na gaveta, o que foi contado e a diferença." />
+      <Titulo
+        titulo="Fechamentos de caixa"
+        descricao="Cada caixa aberto e fechado, por operador: o que vendeu, o esperado na gaveta, o que foi contado e a diferença."
+        acao={
+          <Exportar
+            dados={() => ({
+              nome: "Fechamentos de caixa",
+              subtitulo: `Desde ${de.toLocaleDateString("pt-BR")}`,
+              colunas: ["Caixa", "Operador", "Abertura", "Fechamento", "Situação", "Vendas", "Total vendido (R$)", "Troco inicial (R$)", "Diferença (R$)", "Conferido por", "Observação"],
+              linhas: (q.data ?? []).map((l) => [l.caixa, l.operador, new Date(l.abertura_em).toLocaleString("pt-BR"), l.fechamento_em ? new Date(l.fechamento_em).toLocaleString("pt-BR") : "", l.status, l.vendas, l.total_vendas / 100, l.valor_abertura / 100, l.diferenca == null ? null : l.diferenca / 100, l.conferido_por ?? "", l.conferencia_obs ?? ""]),
+            })}
+          />
+        }
+      />
       <div className="flex flex-wrap items-center gap-2">
         {PERIODOS.map((p) => (
           <button key={p.id} type="button" onClick={() => setPeriodo(p.id)} className={cn("rounded-full border px-4 py-2 text-sm font-medium", periodo === p.id ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white")}>

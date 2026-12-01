@@ -1,4 +1,4 @@
-import { UNIDADES, documentoValido, normalizarChavePix, normalizarCodigo, soDigitos, textoBusca, uuidv7, validarProduto } from "@caixai/core";
+import { UNIDADES, documentoValido, filtrosPessoa, passaFiltroPessoa, type PessoaFiltravel, normalizarChavePix, normalizarCodigo, soDigitos, textoBusca, uuidv7, validarProduto } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { sql } from "kysely";
 import { z } from "zod";
@@ -526,18 +526,21 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       const s = c.get("sessao");
       const palavras = palavrasDaBusca(c.req.query("q"));
       const limite = Math.min(Number(c.req.query("limite") ?? 50) || 50, 200);
+      const pagina = Math.max(Number(c.req.query("pagina") ?? 0) || 0, 0);
+      // filtros do painel (spec 73 §8): começa com, UF, cidade, bairro, situação, com e-mail/telefone
+      const f = filtrosPessoa(c.req.query());
       const r = await a.emTenant(s.tenantId, async (tx) => {
         let q = (tx as unknown as Tx).selectFrom(tabela).selectAll().where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null);
         for (const p of palavras) q = q.where("busca", "like", `%${escaparLike(p)}%`);
-        return q.orderBy("nome").limit(limite).execute();
+        // sem filtro de endereço a paginação vai direto no banco; com filtro, filtra o conjunto e pagina depois
+        return f.ativo ? q.orderBy("nome").execute() : q.orderBy("nome").limit(limite).offset(pagina * limite).execute();
       });
-      return c.json(
-        r.map((x) => {
-          const { busca: _b, sinc: _s, versao: _v, origem: _o, apagado_em: _a, ...limpo } = x as Record<string, unknown>;
-          const { endereco_json, banco_json, ...semJson } = limpo as Record<string, unknown>;
-          return { ...semJson, ativo: x.ativo === 1, ...("bloqueado" in x ? { bloqueado: x.bloqueado === 1, endereco: endereco_json ? JSON.parse(String(endereco_json)) : null } : { pagamento: banco_json ? JSON.parse(String(banco_json)) : null }) };
-        }),
-      );
+      const lista = r.map((x) => {
+        const { busca: _b, sinc: _s, versao: _v, origem: _o, apagado_em: _a, ...limpo } = x as Record<string, unknown>;
+        const { endereco_json, banco_json, ...semJson } = limpo as Record<string, unknown>;
+        return { ...semJson, ativo: x.ativo === 1, ...("bloqueado" in x ? { bloqueado: x.bloqueado === 1, endereco: endereco_json ? JSON.parse(String(endereco_json)) : null } : { pagamento: banco_json ? JSON.parse(String(banco_json)) : null }) } as PessoaFiltravel;
+      });
+      return c.json(f.ativo ? lista.filter((p) => passaFiltroPessoa(p, f)).slice(pagina * limite, pagina * limite + limite) : lista);
     });
 
     rota("POST", `/v1/${entidade}`, { tela }, async (c) => {

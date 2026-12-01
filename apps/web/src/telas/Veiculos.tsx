@@ -10,6 +10,7 @@ import { api, ErroApi } from "../api";
 import { useContextoIa } from "../ia/contexto";
 import { urlFoto } from "../loja/dados";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 import { Interruptor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais } from "../ui/numeros";
 import { TelaCheia } from "../ui/painel";
@@ -90,9 +91,18 @@ export function Veiculos() {
         titulo="Veículos"
         descricao="Estoque de carros e motos com FIPE, fotos e anúncio na loja online."
         acao={
-          <Botao onClick={() => setAberto("novo")}>
-            <Plus className="size-4" aria-hidden /> Novo veículo
-          </Botao>
+          <div className="flex gap-2">
+            <Exportar
+              dados={() => ({
+                nome: "Veículos",
+                colunas: ["Descrição", "Marca", "Modelo", "Versão", "Ano", "Cor", "Km", "Placa", "Situação", "Preço (R$)", "Preço mínimo (R$)", "FIPE (R$)", "Dias em estoque"],
+                linhas: (lista.data ?? []).map((v) => [v.descricao, v.marca, v.modelo, v.versao ?? "", `${v.ano_fabricacao}/${v.ano_modelo}`, v.cor ?? "", v.km, v.placa ?? "", v.situacao, v.preco / 100, v.preco_minimo == null ? null : v.preco_minimo / 100, v.fipe_valor == null ? null : v.fipe_valor / 100, v.dias_estoque]),
+              })}
+            />
+            <Botao onClick={() => setAberto("novo")}>
+              <Plus className="size-4" aria-hidden /> Novo veículo
+            </Botao>
+          </div>
         }
       />
       <div className="mb-5 flex flex-wrap items-center gap-2">

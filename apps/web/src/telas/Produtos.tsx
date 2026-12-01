@@ -6,6 +6,7 @@ import { api, ErroApi } from "../api";
 import { Aviso, Botao, Selo, Titulo, cn } from "../ui/base";
 import { PainelLateral } from "../ui/painel";
 import { CaixaBusca, Linha, Vazio } from "../ui/busca";
+import { Exportar } from "../ui/Exportar";
 import { qtd, reais, useAtrasado } from "../ui/numeros";
 import { CadastroGrade } from "./Grade";
 import { carregarRascunho, FichaProduto, rascunhoNovo, textoMargem, type Categoria, type Rascunho } from "./FichaProduto";
@@ -68,6 +69,37 @@ export function Produtos() {
 
   const nomeCategoria = new Map((categorias.data ?? []).map((c) => [c.id, c.nome]));
 
+  /** Exporta tudo o que o filtro atual traz (todas as páginas), não só o que está na tela. */
+  const exportar = async () => {
+    const todos: ProdutoLista[] = [];
+    for (let pagina = 0; pagina < 100; pagina++) {
+      const r = await api<ProdutoLista[]>("GET", `/v1/produtos?limite=200&pagina=${pagina}&q=${encodeURIComponent(termo)}${categoria ? `&categoria=${categoria}` : ""}${inativos ? "&inativos=1" : ""}`);
+      todos.push(...r);
+      if (r.length < 200) break;
+    }
+    const filtros = [termo && `busca "${termo}"`, categoria && `categoria ${nomeCategoria.get(categoria) ?? ""}`, inativos && "com inativos"].filter(Boolean).join(", ");
+    return {
+      nome: "Produtos",
+      subtitulo: filtros ? `Filtro: ${filtros}` : "Todos os produtos ativos",
+      colunas: ["Código", "Descrição", "Tipo", "Unidade", "Categoria", "Marca", "Referência", "Preço (R$)", "Custo (R$)", "Preço atacado (R$)", "Estoque", "Estoque mínimo", "Ativo"],
+      linhas: todos.map((p) => [
+        p.codigo,
+        p.descricao,
+        p.tipo === "servico" ? "Serviço" : "Produto",
+        p.unidade,
+        p.categoria_id ? (nomeCategoria.get(p.categoria_id) ?? "") : "",
+        p.marca ?? "",
+        p.referencia ?? "",
+        p.preco / 100,
+        p.custo == null ? null : p.custo / 100,
+        p.preco_atacado == null ? null : p.preco_atacado / 100,
+        p.saldo == null ? null : p.saldo / 1000,
+        p.estoque_minimo == null ? null : p.estoque_minimo / 1000,
+        p.ativo ? "Sim" : "Não",
+      ]),
+    };
+  };
+
   return (
     <>
       <Titulo
@@ -75,6 +107,7 @@ export function Produtos() {
         descricao="O que você vende: preço, custo, código de barras, foto, estoque e categoria."
         acao={
           <div className="flex gap-2">
+            <Exportar dados={exportar} />
             <Botao variante="secundario" onClick={() => setGerirCategorias(true)}>
               <Tags className="size-4" aria-hidden /> Categorias
             </Botao>

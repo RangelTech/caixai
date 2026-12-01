@@ -274,4 +274,137 @@ export function registrarRelatorios({ a, rota }: Contexto) {
     });
     return c.json({ percentual_bp: pct, linhas: r });
   });
+
+  /**
+   * Clientes (spec 73 §8.3): os que mais compraram no período e os que sumiram (compravam e não voltam há N dias).
+   * Venda sem cliente identificado não entra.
+   */
+  rota("GET", "/v1/relatorios/clientes", { tela: "relatorios" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const { de, ate } = periodo(c);
+    const dias = Math.min(Math.max(Number(c.req.query("dias_sumido") ?? 60) || 60, 7), 720);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const vendas = await tx.selectFrom("venda").select(["cliente_id", "total", "momento"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "concluida").where("cliente_id", "is not", null).execute();
+      const porCli = new Map<string, { compras: number; total: number; no_periodo: number; total_periodo: number; primeira: number; ultima: number }>();
+      for (const v of vendas) {
+        const x = porCli.get(v.cliente_id!) ?? { compras: 0, total: 0, no_periodo: 0, total_periodo: 0, primeira: v.momento, ultima: v.momento };
+        x.compras++;
+        x.total += v.total;
+        if (v.momento >= de && v.momento <= ate) {
+          x.no_periodo++;
+          x.total_periodo += v.total;
+        }
+        x.primeira = Math.min(x.primeira, v.momento);
+        x.ultima = Math.max(x.ultima, v.momento);
+        porCli.set(v.cliente_id!, x);
+      }
+      const ids = [...porCli.keys()];
+      const nomes = new Map<string, { nome: string; telefone: string | null }>();
+      for (let i = 0; i < ids.length; i += 500) for (const cl of await tx.selectFrom("cliente").select(["id", "nome", "telefone"]).where("tenant_id", "=", s.tenantId).where("id", "in", ids.slice(i, i + 500)).execute()) nomes.set(cl.id, cl);
+      const linha = (id: string) => {
+        const x = porCli.get(id)!;
+        return { cliente_id: id, nome: nomes.get(id)?.nome ?? "?", telefone: nomes.get(id)?.telefone ?? null, compras: x.no_periodo, total: x.total_periodo, ticket_medio: x.no_periodo ? Math.round(x.total_periodo / x.no_periodo) : 0, ultima_compra: x.ultima, compras_total: x.compras, total_historico: x.total };
+      };
+      const melhores = ids.filter((id) => porCli.get(id)!.no_periodo > 0).map(linha).sort((p, q) => q.total - p.total);
+      const corte = a.agora() - dias * 86_400_000;
+      const sumidos = ids
+        .filter((id) => porCli.get(id)!.ultima < corte)
+        .map(linha)
+        .map((l) => ({ ...l, dias_sem_comprar: Math.floor((a.agora() - l.ultima_compra) / 86_400_000) }))
+        .sort((p, q) => q.total_historico - p.total_historico);
+      return { dias_sumido: dias, melhores, sumidos, identificadas: vendas.filter((v) => v.momento >= de && v.momento <= ate).length };
+    });
+    return c.json(r);
+  });
+
+  /**
+   * Financeiro do período (spec 73 §8.3): o que entrou (vendas por forma e baixas de crediário/boleto), o que saiu (contas
+   * pagas por categoria) e o que está para vencer. Vale por fluxo de caixa realizado e previsto em uma tela.
+   */
+  rota("GET", "/v1/relatorios/financeiro", { tela: "relatorios" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    exigirTela(s.acesso, "contas_pagar", loja);
+    const { de, ate } = periodo(c);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const vendas = await tx.selectFrom("venda").select(["id"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "concluida").where("momento", ">=", de).where("momento", "<=", ate).execute();
+      const ids = vendas.map((v) => v.id);
+      const porForma = new Map<string, number>();
+      for (let i = 0; i < ids.length; i += 500)
+        for (const p of await tx.selectFrom("pagamento").select(["forma", "valor"]).where("tenant_id", "=", s.tenantId).where("venda_id", "in", ids.slice(i, i + 500)).execute()) porForma.set(p.forma, (porForma.get(p.forma) ?? 0) + p.valor);
+      // crediário e boleto entram de verdade quando são recebidos (a venda a prazo não é dinheiro no caixa)
+      const aPrazo = (porForma.get("crediario") ?? 0) + (porForma.get("boleto") ?? 0);
+      porForma.delete("crediario");
+      porForma.delete("boleto");
+      const baixas = await tx.selectFrom("baixa").select(["total_recebido", "forma"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("momento", ">=", de).where("momento", "<=", ate).execute();
+      const recebidoTitulos = baixas.reduce((t, b) => t + b.total_recebido, 0);
+      const pagos = await tx
+        .selectFrom("pagamento_conta as p")
+        .innerJoin("titulo_pagar as t", "t.id", "p.titulo_id")
+        .select(["p.valor", "p.juros", "p.desconto", "t.categoria_id"])
+        .where("p.tenant_id", "=", s.tenantId)
+        .where("p.loja_id", "=", loja)
+        .where("p.momento", ">=", de)
+        .where("p.momento", "<=", ate)
+        .execute();
+      const cats = new Map((await tx.selectFrom("categoria_financeira").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).execute()).map((x) => [x.id, x.nome]));
+      const porCat = new Map<string, number>();
+      for (const p of pagos) {
+        const k = p.categoria_id ? (cats.get(p.categoria_id) ?? "Sem categoria") : "Sem categoria";
+        porCat.set(k, (porCat.get(k) ?? 0) + p.valor + p.juros - p.desconto);
+      }
+      const hoje = diaBr(a.agora());
+      const em30 = diaBr(a.agora() + 30 * 86_400_000);
+      const receber = await tx.selectFrom("titulo_receber").select(["id", "valor", "vencimento"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "aberto").execute();
+      const baixasAbertos = new Map<string, number>();
+      for (let i = 0; i < receber.length; i += 500)
+        for (const b of await tx.selectFrom("baixa").select(["titulo_id", "valor"]).where("tenant_id", "=", s.tenantId).where("titulo_id", "in", receber.slice(i, i + 500).map((t) => t.id)).execute()) baixasAbertos.set(b.titulo_id, (baixasAbertos.get(b.titulo_id) ?? 0) + b.valor);
+      const pagar = await tx.selectFrom("titulo_pagar").select(["id", "valor", "vencimento"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "aberto").execute();
+      const pagoAbertos = new Map<string, number>();
+      for (let i = 0; i < pagar.length; i += 500)
+        for (const p of await tx.selectFrom("pagamento_conta").select(["titulo_id", "valor"]).where("tenant_id", "=", s.tenantId).where("titulo_id", "in", pagar.slice(i, i + 500).map((t) => t.id)).execute()) pagoAbertos.set(p.titulo_id, (pagoAbertos.get(p.titulo_id) ?? 0) + p.valor);
+      const soma = (l: { id: string; valor: number; vencimento: string }[], pago: Map<string, number>, f: (v: string) => boolean) => l.filter((t) => f(t.vencimento)).reduce((s2, t) => s2 + Math.max(0, t.valor - (pago.get(t.id) ?? 0)), 0);
+      const entradas = [...porForma.entries()].map(([forma, total]) => ({ origem: `Vendas: ${forma}`, total })).concat(recebidoTitulos ? [{ origem: "Crediário e boletos recebidos", total: recebidoTitulos }] : []).sort((p, q) => q.total - p.total);
+      const saidas = [...porCat.entries()].map(([categoria, total]) => ({ categoria, total })).sort((p, q) => q.total - p.total);
+      const totalEntradas = entradas.reduce((t, x) => t + x.total, 0);
+      const totalSaidas = saidas.reduce((t, x) => t + x.total, 0);
+      return {
+        entradas,
+        saidas,
+        resumo: { entradas: totalEntradas, saidas: totalSaidas, saldo: totalEntradas - totalSaidas, vendido_a_prazo: aPrazo },
+        previsto: {
+          receber_vencido: soma(receber, baixasAbertos, (v) => v < hoje),
+          receber_30_dias: soma(receber, baixasAbertos, (v) => v >= hoje && v <= em30),
+          pagar_vencido: soma(pagar, pagoAbertos, (v) => v < hoje),
+          pagar_30_dias: soma(pagar, pagoAbertos, (v) => v >= hoje && v <= em30),
+        },
+      };
+    });
+    return c.json(r);
+  });
+
+  /** Fiscal do período (spec 73 §8.3): notas por modelo e situação, com o valor de cada grupo. */
+  rota("GET", "/v1/relatorios/fiscal", { tela: "relatorios" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const { de, ate } = periodo(c);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const notas = await tx.selectFrom("nota_fiscal").select(["modelo", "status", "total", "finalidade"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("momento", ">=", de).where("momento", "<=", ate).execute();
+      const MOD: Record<number, string> = { 55: "NF-e", 65: "NFC-e", 0: "NFS-e" };
+      const m = new Map<string, { modelo: string; status: string; quantidade: number; total: number }>();
+      for (const n of notas) {
+        const modelo = (MOD[n.modelo] ?? `Modelo ${n.modelo}`) + (n.finalidade === 4 ? " (devolução)" : "");
+        const k = `${modelo}|${n.status}`;
+        const x = m.get(k) ?? { modelo, status: n.status, quantidade: 0, total: 0 };
+        x.quantidade++;
+        x.total += n.total;
+        m.set(k, x);
+      }
+      const linhas = [...m.values()].sort((p, q) => p.modelo.localeCompare(q.modelo) || q.total - p.total);
+      const autorizadas = notas.filter((n) => n.status === "autorizada" && n.finalidade !== 4);
+      return { linhas, resumo: { notas: notas.length, autorizadas: autorizadas.length, valor_autorizado: autorizadas.reduce((t, n) => t + n.total, 0), canceladas: notas.filter((n) => n.status === "cancelada").length, rejeitadas: notas.filter((n) => n.status === "rejeitada").length } };
+    });
+    return c.json(r);
+  });
 }

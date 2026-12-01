@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 import { CaixaBusca, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -89,9 +90,19 @@ export function Pagar() {
         titulo="Contas a pagar"
         descricao="Boletos, fornecedores e despesas da loja."
         acao={
+          <div className="flex gap-2">
+          <Exportar
+            dados={() => ({
+              nome: "Contas a pagar",
+              subtitulo: `Situação: ${situacao}${termo ? ` · busca "${termo}"` : ""}`,
+              colunas: ["Vencimento", "Descrição", "Fornecedor", "Categoria", "Documento", "Parcela", "Situação", "Valor (R$)", "Saldo (R$)"],
+              linhas: (r.data?.contas ?? []).map((c) => [c.vencimento.split("-").reverse().join("/"), c.descricao, c.fornecedor ?? "", c.categoria ?? "", c.documento ?? "", c.parcelas > 1 ? `${c.parcela}/${c.parcelas}` : "", c.situacao, c.valor / 100, c.saldo / 100]),
+            })}
+          />
           <Botao onClick={() => (setErro(null), setNova({ descricao: "", fornecedor: null, categoria_id: "", valor: null, vencimento: hojeIso(), modo: "uma", vezes: 2, documento: "", linha: "" }))}>
             <Plus className="size-4" aria-hidden /> Nova conta
           </Botao>
+          </div>
         }
       />
       <PagarPeloBanco />

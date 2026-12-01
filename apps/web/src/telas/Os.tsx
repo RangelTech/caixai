@@ -3,6 +3,7 @@ import { Camera, Check, Copy, MessageCircle, Plus, Trash2, Wrench, X } from "luc
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 import { Linha, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
 import { reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -163,7 +164,7 @@ export function OrdensServico() {
   useContextoIa({ tela: "ordens_servico", titulo: "Ordens de serviço", dados: { filtro, quantidade: lista.data?.length ?? 0 }, sugestoes: ["Quais OS estão atrasadas?", "Como mando o orçamento pelo WhatsApp?", "A OS sai com NFS-e?"] });
   return (
     <>
-      <Titulo titulo="Ordens de serviço" descricao="Do equipamento que chega até a entrega assinada e paga." acao={<Botao onClick={() => (setMsg(null), setNova(true))}><Plus className="size-4" aria-hidden /> Nova OS</Botao>} />
+      <Titulo titulo="Ordens de serviço" descricao="Do equipamento que chega até a entrega assinada e paga." acao={<div className="flex gap-2"><Exportar dados={() => ({ nome: "Ordens de serviço", subtitulo: `Situação: ${filtro}${busca.q ? ` · busca "${busca.q}"` : ""}`, colunas: ["Número", "Abertura", "Cliente", "Telefone", "Equipamento", "Marca/modelo", "Defeito", "Previsão", "Situação", "Total (R$)"], linhas: (lista.data ?? []).map((o) => [o.numero, new Date(o.momento).toLocaleString("pt-BR"), o.cliente_nome, o.telefone ?? "", o.equipamento, o.marca_modelo ?? "", o.defeito, o.previsao ?? "", o.status, o.total / 100]) })} /><Botao onClick={() => (setMsg(null), setNova(true))}><Plus className="size-4" aria-hidden /> Nova OS</Botao></div>} />
       <BuscaDaLista busca={busca} placeholder="Buscar por cliente, aparelho, defeito, peça ou número" />
       <div className="mb-6 flex flex-wrap gap-2">
         {FILTROS.map(([v, n]) => (

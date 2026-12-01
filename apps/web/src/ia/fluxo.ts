@@ -8,6 +8,8 @@ export interface MensagemChat {
   erro?: boolean;
   /** O que a IA executou nesta resposta (ações com "feito: ..."). */
   feitos?: string[];
+  /** Planilhas que a IA gerou nesta resposta (botão de baixar; o link vale 1 hora). */
+  arquivos?: { nome: string; url: string }[];
 }
 
 export type EventoIa = { tipo: "inicio"; conversa_id: string } | { tipo: "texto"; t: string } | { tipo: "consulta"; resumo: string } | { tipo: "fim" } | { tipo: "erro"; mensagem: string };

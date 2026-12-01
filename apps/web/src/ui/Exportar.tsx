@@ -13,7 +13,7 @@ export interface DadosExportar {
   colunas: string[];
   linhas: Celula[][];
   /** linha de contexto no PDF (ex.: filtros ativos, período) */
-  subtitulo?: string;
+  subtitulo?: string | undefined;
 }
 
 const arquivo = (nome: string) =>

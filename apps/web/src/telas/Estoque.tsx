@@ -3,6 +3,7 @@ import { AlertTriangle, ClipboardList, FileCode2, PackagePlus, SlidersHorizontal
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 import { CaixaBusca, Linha, Vazio } from "../ui/busca";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -111,6 +112,14 @@ export function Estoque() {
         descricao="Saldo de cada produto. Vendas descontam sozinhas."
         acao={
           <div className="flex flex-wrap gap-3">
+            <Exportar
+              dados={() => ({
+                nome: "Estoque",
+                subtitulo: [termo && `Busca: "${termo}"`, soAlerta && "só abaixo do mínimo"].filter(Boolean).join(" · ") || undefined,
+                colunas: ["Código", "Descrição", "Unidade", "Saldo", "Mínimo", "Custo (R$)", "Valor em estoque (R$)", "Abaixo do mínimo"],
+                linhas: (lista.data ?? []).map((p) => [p.codigo, p.descricao, p.unidade, p.saldo / 1000, p.estoque_minimo == null ? null : p.estoque_minimo / 1000, p.custo == null ? null : p.custo / 100, p.custo == null ? null : Math.round((p.saldo / 1000) * p.custo) / 100, p.abaixo_minimo ? "Sim" : "Não"]),
+              })}
+            />
             <Botao variante="secundario" onClick={() => setXml(true)}>
               <FileCode2 className="size-4" aria-hidden /> Entrada por XML
             </Botao>

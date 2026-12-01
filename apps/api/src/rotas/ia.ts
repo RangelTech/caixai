@@ -7,6 +7,7 @@ import { auditar } from "../servicos/empresa.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { executarFerramenta, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
+import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR } from "../servicos/exportarIa.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
 import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, ponteMotor, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
@@ -54,6 +55,13 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       throw new ErroApi(503, "ia_indisponivel", "Não consegui falar com a central de IA agora. Tente de novo em instantes.");
     }
   }
+
+  /** Planilha gerada pela IA (link aleatório, vale 1 hora). Pública: o navegador baixa sem o cabeçalho de login. */
+  rota("GET", "/v1/ia/arquivo/:token", { publica: true }, async (c) => {
+    const g = arquivoGuardado(c.req.param("token") ?? "");
+    if (!g) throw new ErroApi(404, "arquivo_expirado", "Esse arquivo expirou. Peça de novo para a IA.");
+    return new Response(g.dados as BodyInit, { headers: { "content-type": g.tipo, "content-disposition": `attachment; filename="${g.nome}"`, "cache-control": "no-store" } });
+  });
 
   rota("GET", "/v1/ia/provedores", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
@@ -241,7 +249,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       }
       return { status: r.status, json };
     };
-    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO] : undefined;
+    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, FERRAMENTA_EXPORTAR] : undefined;
 
     return streamSSE(c, async (sse) => {
       await sse.writeSSE({ data: JSON.stringify({ tipo: "inicio", conversa_id: prep.convId }) });
@@ -271,7 +279,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
           }
           mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
           for (const [i, p] of pedidas.entries()) {
-            const r = NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
+            const r = p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
             consultas.push(r.resumo);
             await sse.writeSSE({ data: JSON.stringify({ tipo: "consulta", resumo: r.resumo }) });
             mensagens.push({ role: "tool", tool_call_id: p.id || `chamada_${rodada}_${i}`, content: r.conteudo });

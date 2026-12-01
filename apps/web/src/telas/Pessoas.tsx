@@ -3,6 +3,8 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
+import { ChipsFiltro, Filtros, paramsFiltro, resumoFiltros, UFS, type CampoFiltro, type ValoresFiltro } from "../ui/Filtros";
 import { CaixaBusca, Interruptor, Linha, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { TelaCheia } from "../ui/painel";
@@ -107,6 +109,17 @@ function Bloco({ titulo, descricao, children }: { titulo: string; descricao?: st
   );
 }
 
+/** Filtros escondidos de clientes e fornecedores (spec 73 §8). */
+const CAMPOS_FILTRO: CampoFiltro[] = [
+  { chave: "inicial", rotulo: "Nome começa com", tipo: "texto", dica: "Ex.: L traz Leandro, Luz Mercearia..." },
+  { chave: "uf", rotulo: "Estado", tipo: "opcoes", opcoes: UFS.map((u) => ({ valor: u, rotulo: u })) },
+  { chave: "cidade", rotulo: "Cidade", tipo: "texto", dica: "Pode escrever sem acento: sao paulo" },
+  { chave: "bairro", rotulo: "Bairro", tipo: "texto" },
+  { chave: "situacao", rotulo: "Situação", tipo: "opcoes", opcoes: [{ valor: "ativos", rotulo: "Ativos" }, { valor: "inativos", rotulo: "Inativos" }, { valor: "bloqueados", rotulo: "Bloqueados" }] },
+  { chave: "com_email", rotulo: "E-mail", tipo: "sim", texto: "Só com e-mail" },
+  { chave: "com_telefone", rotulo: "Telefone", tipo: "sim", texto: "Só com telefone" },
+];
+
 export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
   const cfg = CONFIG[tipo];
   const ehCliente = tipo === "clientes";
@@ -114,7 +127,21 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
   const qc = useQueryClient();
   const [busca, setBusca] = useState("");
   const termo = useAtrasado(busca);
-  const lista = useQuery({ queryKey: [tipo, termo], queryFn: () => api<PessoaApi[]>("GET", `/v1/${tipo}?limite=200&q=${encodeURIComponent(termo)}`), placeholderData: (a) => a });
+  const [filtros, setFiltros] = useState<ValoresFiltro>({});
+  const comFiltro = tipo !== "transportadoras";
+  const campos = ehCliente ? CAMPOS_FILTRO : CAMPOS_FILTRO.filter((c) => !["uf", "cidade", "bairro"].includes(c.chave));
+  const pf = comFiltro ? paramsFiltro(filtros) : "";
+  const lista = useQuery({ queryKey: [tipo, termo, pf], queryFn: () => api<PessoaApi[]>("GET", `/v1/${tipo}?limite=200&q=${encodeURIComponent(termo)}${pf ? `&${pf}` : ""}`), placeholderData: (a) => a });
+  /** Exporta tudo o que a busca e os filtros trazem (todas as páginas). */
+  const todosParaExportar = async () => {
+    const todos: PessoaApi[] = [];
+    for (let pagina = 0; pagina < 100; pagina++) {
+      const r = await api<PessoaApi[]>("GET", `/v1/${tipo}?limite=200&pagina=${pagina}&q=${encodeURIComponent(termo)}${pf ? `&${pf}` : ""}`);
+      todos.push(...r);
+      if (r.length < 200 || tipo === "transportadoras") break;
+    }
+    return todos;
+  };
   const [edicao, setEdicao] = useState<Rascunho | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [cepMsg, setCepMsg] = useState<string | null>(null);
@@ -165,14 +192,35 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
         titulo={cfg.titulo}
         descricao={cfg.descricao}
         acao={
-          <Botao onClick={() => abrir()}>
-            <Plus className="size-4" aria-hidden /> {cfg.novo}
-          </Botao>
+          <div className="flex gap-2">
+            <Exportar
+              dados={async () => {
+                const todos = await todosParaExportar();
+                const end = (p: PessoaApi) => (p.endereco && typeof p.endereco === "object" ? p.endereco : {}) as Record<string, string | null>;
+                return {
+                  nome: cfg.titulo,
+                  subtitulo: [termo && `Busca: "${termo}"`, comFiltro && resumoFiltros(campos, filtros)].filter(Boolean).join(" · ") || undefined,
+                  colunas: ["Nome", "CPF/CNPJ", "IE", "Telefone", "E-mail", "Endereço", "Bairro", "Cidade", "UF", "CEP", "Limite de crédito (R$)", "Situação"],
+                  linhas: todos.map((p) => {
+                    const e = end(p);
+                    return [p.nome, p.documento ?? "", p.ie ?? e.ie ?? "", p.telefone ?? "", p.email ?? "", [e.logradouro, e.numero].filter(Boolean).join(", "), e.bairro ?? "", p.municipio ?? e.municipio ?? "", p.uf ?? e.uf ?? "", e.cep ?? "", p.limite_credito == null ? null : p.limite_credito / 100, p.bloqueado ? "Bloqueado" : p.ativo ? "Ativo" : "Inativo"];
+                  }),
+                };
+              }}
+            />
+            <Botao onClick={() => abrir()}>
+              <Plus className="size-4" aria-hidden /> {cfg.novo}
+            </Botao>
+          </div>
         }
       />
-      <div className="mb-6">
-        <CaixaBusca valor={busca} aoMudar={setBusca} placeholder={ehTransp ? "Nome, CNPJ ou placa" : "Nome, CPF/CNPJ ou telefone"} rotulo={`Buscar ${cfg.singular}`} />
+      <div className="mb-6 flex gap-3">
+        <div className="min-w-0 flex-1">
+          <CaixaBusca valor={busca} aoMudar={setBusca} placeholder={ehTransp ? "Nome, CNPJ ou placa" : "Nome, CPF/CNPJ ou telefone"} rotulo={`Buscar ${cfg.singular}`} />
+        </div>
+        {comFiltro && <Filtros campos={campos} valores={filtros} aoMudar={setFiltros} />}
       </div>
+      {comFiltro && <ChipsFiltro campos={campos} valores={filtros} aoMudar={setFiltros} />}
       <div className="flex flex-col gap-3">
         {(lista.data ?? []).map((p) => (
           <Linha key={p.id} aoClicar={() => abrir(p)}>

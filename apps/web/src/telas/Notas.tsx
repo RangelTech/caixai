@@ -4,6 +4,7 @@ import { BASE, api, ErroApi, token } from "../api";
 import { useSessao } from "../app";
 import { Explica } from "../ui/Explica";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 import { Linha, Seletor, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
 import { CampoDinheiro, reais } from "../ui/numeros";
 import { Abas, PainelLateral } from "../ui/painel";
@@ -249,6 +250,14 @@ export function Notas() {
     <>
       <Titulo titulo="Notas fiscais" descricao="NFC-e, NF-e e NFS-e: situação, XML, devolução e cancelamento." acao={
           <div className="flex flex-wrap gap-2">
+            <Exportar
+              dados={() => ({
+                nome: "Notas fiscais",
+                subtitulo: [filtro && `Situação: ${filtro}`, busca.q && `busca "${busca.q}"`].filter(Boolean).join(" · ") || undefined,
+                colunas: ["Data", "Modelo", "Série", "Número", "Situação", "Total (R$)", "Chave de acesso", "Protocolo", "Motivo"],
+                linhas: (lista.data ?? []).map((n) => [new Date(n.momento).toLocaleString("pt-BR"), n.modelo === 65 ? "NFC-e" : n.modelo === 55 ? "NF-e" : "NFS-e", n.serie, n.numero, n.status, n.total / 100, n.chave ?? "", n.protocolo ?? "", n.motivo ?? ""]),
+              })}
+            />
             <Botao variante="secundario" onClick={() => setInutilizando(true)}>
               Inutilizar numeração
             </Botao>

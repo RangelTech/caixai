@@ -6,6 +6,7 @@ import { CheckCircle2, Phone } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Cartao, Selo, Titulo, cn } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 import { CaixaBusca, Interruptor, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -223,7 +224,20 @@ export function Receber() {
 
   return (
     <>
-      <Titulo titulo="Contas a receber" descricao="Quem comprou no crediário e quanto falta receber." />
+      <Titulo
+        titulo="Contas a receber"
+        descricao="Quem comprou no crediário e quanto falta receber."
+        acao={
+          <Exportar
+            dados={() => ({
+              nome: "Contas a receber",
+              subtitulo: [vencidos && "só vencidos", termo && `busca "${termo}"`].filter(Boolean).join(" · ") || undefined,
+              colunas: ["Cliente", "Telefone", "Em aberto (R$)", "Vencido (R$)", "Próximo vencimento", "Dias de atraso"],
+              linhas: (r.data?.clientes ?? []).map((c) => [c.nome, c.telefone ?? "", c.em_aberto / 100, c.vencido / 100, c.proximo ? c.proximo.split("-").reverse().join("/") : "", c.atraso]),
+            })}
+          />
+        }
+      />
       <RemessaRetorno />
       <AvisosAutomaticos />
       <div className="mb-8 grid gap-4 sm:grid-cols-2">

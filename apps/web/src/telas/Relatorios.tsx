@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { BarChart3, Boxes, FileText, Landmark, UserRound, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { Aviso, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Vazio } from "../ui/busca";
 import { reais } from "../ui/numeros";
+import { Exportar, type DadosExportar } from "../ui/Exportar";
 import { useContextoIa } from "../ia/contexto";
 
 const PERIODOS = [
@@ -13,6 +14,8 @@ const PERIODOS = [
   ["30d", "30 dias"],
   ["mes", "Este mês"],
   ["mes_passado", "Mês passado"],
+  ["90d", "90 dias"],
+  ["ano", "Este ano"],
 ] as const;
 type Periodo = (typeof PERIODOS)[number][0];
 
@@ -27,6 +30,8 @@ export function intervalo(p: Periodo, agora = Date.now()): { de: number; ate: nu
   if (p === "7d") return { de: dia(y, m, d - 6), ate: agora };
   if (p === "30d") return { de: dia(y, m, d - 29), ate: agora };
   if (p === "mes") return { de: dia(y, m, 1), ate: agora };
+  if (p === "90d") return { de: dia(y, m, d - 89), ate: agora };
+  if (p === "ano") return { de: dia(y, 0, 1), ate: agora };
   return { de: dia(y, m - 1, 1), ate: dia(y, m, 1) - 1 };
 }
 
@@ -37,15 +42,6 @@ export function paraCsv(cabecalho: string[], linhas: (string | number | null)[][
     return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
   return "﻿" + [cabecalho, ...linhas].map((l) => l.map(cel).join(";")).join("\r\n");
-}
-
-function baixarCsv(nome: string, csv: string) {
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = nome;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 const din = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2).replace(".", ","));
@@ -66,8 +62,21 @@ function Barras({ linhas }: { linhas: { nome: string; total: number; extra?: str
   );
 }
 
+type Aba = "vendas" | "abc" | "melhores" | "sumidos" | "devem" | "posicao" | "parado" | "financeiro" | "fiscal" | "comissao";
+
+/** Catálogo por assunto (spec 73 §8.3): cada relatório com o que mostra, em uma frase. */
+const CATALOGO: { assunto: string; icone: typeof BarChart3; itens: [Aba, string, string][] }[] = [
+  { assunto: "Vendas", icone: BarChart3, itens: [["vendas", "Vendas do período", "Total, ticket e evolução por dia, produto, forma, vendedor, hora ou canal"], ["abc", "Mais vendidos e margem", "Curva ABC: o que faz 80% do faturamento e quanto sobra de cada"]] },
+  { assunto: "Clientes", icone: Users, itens: [["melhores", "Melhores clientes", "Quem mais comprou no período e o ticket de cada um"], ["sumidos", "Clientes sumidos", "Compravam e não voltam há mais de 60 dias"], ["devem", "Quem deve", "Parcelas e boletos vencidos por cliente"]] },
+  { assunto: "Estoque", icone: Boxes, itens: [["posicao", "Posição do estoque", "Quanto vale o estoque, o que está abaixo do mínimo e zerado"], ["parado", "Estoque parado", "Com saldo e sem venda nos últimos 60 dias"]] },
+  { assunto: "Financeiro", icone: Landmark, itens: [["financeiro", "Entradas e saídas", "O que entrou, o que saiu por categoria e o que vence em 30 dias"]] },
+  { assunto: "Fiscal", icone: FileText, itens: [["fiscal", "Notas do período", "NFC-e, NF-e e NFS-e por situação, com os valores"]] },
+  { assunto: "Equipe", icone: UserRound, itens: [["comissao", "Comissão", "Vendido e comissão de cada vendedor"]] },
+];
+const COM_PERIODO: Aba[] = ["vendas", "abc", "melhores", "financeiro", "fiscal", "comissao"];
+
 export function Relatorios() {
-  const [aba, setAba] = useState<"vendas" | "abc" | "posicao" | "parado" | "devem" | "comissao">("vendas");
+  const [aba, setAba] = useState<Aba>("vendas");
   const [filtroPos, setFiltroPos] = useState<"todos" | "baixo" | "zerado" | "sem_custo">("todos");
   const [periodo, setPeriodo] = useState<Periodo>("30d");
   const [agrupar, setAgrupar] = useState<"dia" | "produto" | "forma" | "operador" | "hora" | "canal">("dia");
@@ -78,41 +87,79 @@ export function Relatorios() {
   const vendas = useQuery({ queryKey: ["rel-vendas", q, agrupar], queryFn: () => api<{ resumo: { total: number; vendas: number; ticket_medio: number; canceladas: number; descontos: number }; linhas: { chave: string; nome: string; quantidade?: number; vendas?: number; total: number }[] }>("GET", `/v1/relatorios/vendas?${q}&agrupar=${agrupar}`), enabled: aba === "vendas" });
   const abc = useQuery({ queryKey: ["rel-abc", q], queryFn: () => api<{ descricao: string; quantidade: number; faturamento: number; margem: number | null; percentual: number; acumulado: number; classe: string }[]>("GET", `/v1/relatorios/abc?${q}`), enabled: aba === "abc" });
   const parado = useQuery({ queryKey: ["rel-parado"], queryFn: () => api<{ dias: number; itens: { descricao: string; saldo: number; valor_custo: number | null; valor_venda: number; ultima_venda: number | null }[] }>("GET", "/v1/relatorios/estoque-parado?dias=60"), enabled: aba === "parado" });
+  type LinhaCli = { cliente_id: string; nome: string; telefone: string | null; compras: number; total: number; ticket_medio: number; ultima_compra: number; compras_total: number; total_historico: number };
   type ItemPos = { produto_id: string; codigo: string; descricao: string; categoria: string | null; unidade: string; por_peso: boolean; localizacao: string | null; saldo: number; estoque_minimo: number | null; abaixo_minimo: boolean; custo: number | null; valor_custo: number | null; valor_venda: number };
   const posicao = useQuery({ queryKey: ["rel-posicao"], queryFn: () => api<{ totais: { produtos: number; valor_custo: number; valor_venda: number; abaixo_minimo: number; zerados: number; sem_custo: number }; itens: ItemPos[] }>("GET", "/v1/relatorios/estoque-posicao"), enabled: aba === "posicao" });
   const itensPos = (posicao.data?.itens ?? []).filter((l) => (filtroPos === "baixo" ? l.abaixo_minimo : filtroPos === "zerado" ? l.saldo <= 0 : filtroPos === "sem_custo" ? l.custo === null && l.saldo > 0 : true));
   const devem = useQuery({ queryKey: ["rel-devem"], queryFn: () => api<{ nome: string; telefone: string | null; titulos: number; devido: number; mais_antigo: string; dias_atraso: number }[]>("GET", "/v1/relatorios/inadimplencia"), enabled: aba === "devem" });
+  const clientes = useQuery({
+    queryKey: ["rel-clientes", q],
+    queryFn: () => api<{ dias_sumido: number; identificadas: number; melhores: LinhaCli[]; sumidos: (LinhaCli & { dias_sem_comprar: number })[] }>("GET", `/v1/relatorios/clientes?${q}&dias_sumido=60`),
+    enabled: aba === "melhores" || aba === "sumidos",
+  });
+  const fin = useQuery({
+    queryKey: ["rel-fin", q],
+    queryFn: () => api<{ entradas: { origem: string; total: number }[]; saidas: { categoria: string; total: number }[]; resumo: { entradas: number; saidas: number; saldo: number; vendido_a_prazo: number }; previsto: { receber_vencido: number; receber_30_dias: number; pagar_vencido: number; pagar_30_dias: number } }>("GET", `/v1/relatorios/financeiro?${q}`),
+    enabled: aba === "financeiro",
+    retry: false,
+  });
+  const fiscal = useQuery({
+    queryKey: ["rel-fiscal", q],
+    queryFn: () => api<{ linhas: { modelo: string; status: string; quantidade: number; total: number }[]; resumo: { notas: number; autorizadas: number; valor_autorizado: number; canceladas: number; rejeitadas: number } }>("GET", `/v1/relatorios/fiscal?${q}`),
+    enabled: aba === "fiscal",
+  });
   const comissao = useQuery({ queryKey: ["rel-comissao", q, pct], queryFn: () => api<{ linhas: { nome: string; vendas: number; total: number; comissao: number }[] }>("GET", `/v1/relatorios/comissao?${q}&percentual_bp=${pct * 100}`), enabled: aba === "comissao" });
-  useContextoIa({ tela: "relatorios", titulo: "Relatórios", dados: { aba, periodo, resumo: vendas.data?.resumo ?? null }, sugestoes: ["O que mais vendeu e o que dá mais margem?", "Quanto dinheiro está parado no estoque?", "Quem está me devendo há mais tempo?"] });
+  useContextoIa({ tela: "relatorios", titulo: "Relatórios", dados: { aba, periodo, resumo: vendas.data?.resumo ?? null }, sugestoes: ["O que mais vendeu e o que dá mais margem?", "Quais clientes sumiram e o que eles compravam?", "Me gera um Excel com os clientes que mais compraram"] });
   const chip = (ativo: boolean) => cn("h-11 rounded-xl border px-4 text-sm font-medium", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700");
-  const exportar = () => {
-    if (aba === "vendas" && vendas.data) baixarCsv(`vendas-${agrupar}.csv`, paraCsv(["Item", "Quantidade/Vendas", "Total (R$)"], vendas.data.linhas.map((l) => [l.nome, l.quantidade !== undefined ? l.quantidade / 1000 : (l.vendas ?? ""), din(l.total)])));
-    if (aba === "abc" && abc.data) baixarCsv("curva-abc.csv", paraCsv(["Produto", "Classe", "Quantidade", "Faturamento (R$)", "Margem (R$)", "% do total", "% acumulado"], abc.data.map((l) => [l.descricao, l.classe, l.quantidade / 1000, din(l.faturamento), din(l.margem), l.percentual, l.acumulado])));
-    if (aba === "posicao" && posicao.data) baixarCsv("posicao-estoque.csv", paraCsv(["Código", "Produto", "Categoria", "Onde fica", "Saldo", "Mínimo", "Custo unit. (R$)", "Valor de custo (R$)", "Valor de venda (R$)"], itensPos.map((l) => [l.codigo, l.descricao, l.categoria, l.localizacao, l.saldo / 1000, l.estoque_minimo === null ? "" : l.estoque_minimo / 1000, din(l.custo), din(l.valor_custo), din(l.valor_venda)])));
-    if (aba === "parado" && parado.data) baixarCsv("estoque-parado.csv", paraCsv(["Produto", "Saldo", "Valor de custo (R$)", "Valor de venda (R$)"], parado.data.itens.map((l) => [l.descricao, l.saldo / 1000, din(l.valor_custo), din(l.valor_venda)])));
-    if (aba === "devem" && devem.data) baixarCsv("quem-deve.csv", paraCsv(["Cliente", "Telefone", "Títulos", "Devido (R$)", "Vencido desde", "Dias de atraso"], devem.data.map((l) => [l.nome, l.telefone, l.titulos, din(l.devido), l.mais_antigo, l.dias_atraso])));
-    if (aba === "comissao" && comissao.data) baixarCsv("comissao.csv", paraCsv(["Vendedor", "Vendas", "Vendido (R$)", "Comissão (R$)"], comissao.data.linhas.map((l) => [l.nome, l.vendas, din(l.total), din(l.comissao)])));
+  const nomePeriodo = PERIODOS.find(([v]) => v === periodo)?.[1] ?? "";
+  const dataBr = (t: number) => new Date(t).toLocaleDateString("pt-BR");
+  const exportar = (): DadosExportar => {
+    const sub = COM_PERIODO.includes(aba) ? `Período: ${nomePeriodo} (${dataBr(de)} a ${dataBr(ate)})` : undefined;
+    const r = (c: number | null) => (c === null ? null : c / 100);
+    switch (aba) {
+      case "vendas":
+        return { nome: `Vendas por ${agrupar}`, subtitulo: sub, colunas: ["Item", "Quantidade/Vendas", "Total (R$)"], linhas: (vendas.data?.linhas ?? []).map((l) => [agrupar === "forma" ? (NOME_FORMA[l.nome] ?? l.nome) : l.nome, l.quantidade !== undefined ? l.quantidade / 1000 : (l.vendas ?? null), r(l.total)]) };
+      case "abc":
+        return { nome: "Curva ABC", subtitulo: sub, colunas: ["Produto", "Classe", "Quantidade", "Faturamento (R$)", "Margem (R$)", "% do total", "% acumulado"], linhas: (abc.data ?? []).map((l) => [l.descricao, l.classe, l.quantidade / 1000, r(l.faturamento), r(l.margem), l.percentual, l.acumulado]) };
+      case "melhores":
+        return { nome: "Melhores clientes", subtitulo: sub, colunas: ["Cliente", "Telefone", "Compras", "Total (R$)", "Ticket médio (R$)", "Última compra"], linhas: (clientes.data?.melhores ?? []).map((l) => [l.nome, l.telefone ?? "", l.compras, r(l.total), r(l.ticket_medio), dataBr(l.ultima_compra)]) };
+      case "sumidos":
+        return { nome: "Clientes sumidos", subtitulo: "Sem comprar há mais de 60 dias", colunas: ["Cliente", "Telefone", "Última compra", "Dias sem comprar", "Compras no total", "Total histórico (R$)"], linhas: (clientes.data?.sumidos ?? []).map((l) => [l.nome, l.telefone ?? "", dataBr(l.ultima_compra), l.dias_sem_comprar, l.compras_total, r(l.total_historico)]) };
+      case "devem":
+        return { nome: "Quem deve", colunas: ["Cliente", "Telefone", "Títulos", "Devido (R$)", "Vencido desde", "Dias de atraso"], linhas: (devem.data ?? []).map((l) => [l.nome, l.telefone ?? "", l.titulos, r(l.devido), l.mais_antigo.split("-").reverse().join("/"), l.dias_atraso]) };
+      case "posicao":
+        return { nome: "Posição do estoque", colunas: ["Código", "Produto", "Categoria", "Onde fica", "Saldo", "Mínimo", "Custo unit. (R$)", "Valor de custo (R$)", "Valor de venda (R$)"], linhas: itensPos.map((l) => [l.codigo, l.descricao, l.categoria ?? "", l.localizacao ?? "", l.saldo / 1000, l.estoque_minimo === null ? null : l.estoque_minimo / 1000, r(l.custo), r(l.valor_custo), r(l.valor_venda)]) };
+      case "parado":
+        return { nome: "Estoque parado", subtitulo: "Sem venda nos últimos 60 dias", colunas: ["Produto", "Saldo", "Última venda", "Valor de custo (R$)", "Valor de venda (R$)"], linhas: (parado.data?.itens ?? []).map((l) => [l.descricao, l.saldo / 1000, l.ultima_venda ? dataBr(l.ultima_venda) : "nunca", r(l.valor_custo), r(l.valor_venda)]) };
+      case "financeiro": {
+        const f = fin.data;
+        return { nome: "Entradas e saídas", subtitulo: sub, colunas: ["Tipo", "Origem / categoria", "Valor (R$)"], linhas: [...(f?.entradas ?? []).map((e) => ["Entrada", e.origem, r(e.total)]), ...(f?.saidas ?? []).map((x) => ["Saída", x.categoria, r(x.total)]), ["Saldo", "Entradas menos saídas", r(f?.resumo.saldo ?? 0)]] };
+      }
+      case "fiscal":
+        return { nome: "Notas do período", subtitulo: sub, colunas: ["Modelo", "Situação", "Quantidade", "Valor (R$)"], linhas: (fiscal.data?.linhas ?? []).map((l) => [l.modelo, l.status, l.quantidade, r(l.total)]) };
+      case "comissao":
+        return { nome: `Comissão de ${pct}%`, subtitulo: sub, colunas: ["Vendedor", "Vendas", "Vendido (R$)", "Comissão (R$)"], linhas: (comissao.data?.linhas ?? []).map((l) => [l.nome, l.vendas, r(l.total), r(l.comissao)]) };
+    }
   };
   return (
     <>
-      <Titulo titulo="Relatórios" descricao="Como a loja está indo, em números." acao={<button type="button" onClick={exportar} className="flex h-11 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-medium active:bg-zinc-50"><Download className="size-4" aria-hidden /> Exportar CSV</button>} />
-      <div className="mb-4 flex flex-wrap gap-1 rounded-2xl bg-zinc-100 p-1">
-        {(
-          [
-            ["vendas", "Vendas"],
-            ["abc", "Mais vendidos"],
-            ["posicao", "Estoque"],
-            ["parado", "Estoque parado"],
-            ["devem", "Quem deve"],
-            ["comissao", "Comissão"],
-          ] as const
-        ).map(([v, n]) => (
-          <button key={v} type="button" onClick={() => setAba(v)} className={cn("h-11 flex-1 rounded-xl px-4 text-sm font-medium", aba === v ? "bg-white shadow-sm" : "text-zinc-600")}>
-            {n}
-          </button>
+      <Titulo titulo="Relatórios" descricao="Como a empresa está indo, por assunto. Escolha o relatório, o período e exporte em Excel ou PDF." acao={<Exportar dados={exportar} />} />
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {CATALOGO.map((g) => (
+          <div key={g.assunto} className="rounded-2xl border border-zinc-200 bg-white p-3">
+            <div className="mb-2 flex items-center gap-2 px-2 pt-1 text-xs font-bold uppercase tracking-wide text-zinc-500">
+              <g.icone className="size-4" aria-hidden /> {g.assunto}
+            </div>
+            {g.itens.map(([v, n, d]) => (
+              <button key={v} type="button" onClick={() => setAba(v)} aria-pressed={aba === v} className={cn("flex w-full flex-col rounded-xl px-3 py-2.5 text-left transition", aba === v ? "bg-zinc-900 text-white" : "hover:bg-zinc-50")}>
+                <span className="text-[15px] font-semibold">{n}</span>
+                <span className={cn("text-xs leading-snug", aba === v ? "text-zinc-300" : "text-zinc-500")}>{d}</span>
+              </button>
+            ))}
+          </div>
         ))}
       </div>
-      {(aba === "vendas" || aba === "abc" || aba === "comissao") && (
+      {COM_PERIODO.includes(aba) && (
         <div className="mb-6 flex flex-wrap gap-2">
           {PERIODOS.map(([v, n]) => (
             <button key={v} type="button" onClick={() => setPeriodo(v)} className={chip(periodo === v)}>{n}</button>
@@ -120,7 +167,8 @@ export function Relatorios() {
         </div>
       )}
 
-      {[vendas, abc, parado, devem, comissao].some((x) => x.isError) && <Aviso>Não foi possível carregar o relatório. Tente de novo.</Aviso>}
+      {[vendas, abc, parado, devem, comissao, clientes, fiscal].some((x) => x.isError) && <Aviso>Não foi possível carregar o relatório. Tente de novo.</Aviso>}
+      {fin.isError && aba === "financeiro" && <Aviso>Esse relatório precisa do acesso a Contas a pagar. Peça ao dono.</Aviso>}
       {aba === "vendas" && vendas.data && (
         <div className="flex flex-col gap-6">
           <div className="grid gap-4 sm:grid-cols-4">
@@ -252,6 +300,87 @@ export function Relatorios() {
             </div>
           ))}
           {devem.isSuccess && !devem.data.length && <Vazio>Ninguém atrasado.</Vazio>}
+        </div>
+      )}
+
+      {(aba === "melhores" || aba === "sumidos") && clientes.data && (
+        <div className="flex flex-col gap-2">
+          <p className="text-[15px] text-zinc-500">
+            {aba === "melhores" ? `Vendas com o cliente identificado no período: ${clientes.data.identificadas}. Identifique o cliente no caixa (F4) para este relatório ficar completo.` : `Clientes que compravam e não voltam há mais de ${clientes.data.dias_sumido} dias. Bons para uma mensagem ou uma oferta.`}
+          </p>
+          {(aba === "melhores" ? clientes.data.melhores : clientes.data.sumidos).map((l, i) => (
+            <div key={l.cliente_id} className="flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3">
+              {aba === "melhores" && <span className="grid size-8 shrink-0 place-items-center rounded-full bg-zinc-100 text-sm font-bold tabular-nums">{i + 1}</span>}
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{l.nome}</div>
+                <div className="text-sm text-zinc-500">
+                  {aba === "melhores" ? `${l.compras} compra(s) · ticket ${reais(l.ticket_medio)}` : `última compra ${dataBr(l.ultima_compra)} · ${"dias_sem_comprar" in l ? l.dias_sem_comprar : 0} dias`}
+                  {l.telefone ? ` · ${l.telefone}` : ""}
+                </div>
+              </div>
+              <div className="text-right font-semibold tabular-nums">{reais(aba === "melhores" ? l.total : l.total_historico)}</div>
+            </div>
+          ))}
+          {!(aba === "melhores" ? clientes.data.melhores : clientes.data.sumidos).length && <Vazio>{aba === "melhores" ? "Nenhuma venda com cliente identificado no período." : "Nenhum cliente sumido. Ótimo!"}</Vazio>}
+        </div>
+      )}
+
+      {aba === "financeiro" && fin.data && (
+        <div className="flex flex-col gap-6">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Cartao><div className="text-sm text-zinc-500">Entrou</div><div className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">{reais(fin.data.resumo.entradas)}</div></Cartao>
+            <Cartao><div className="text-sm text-zinc-500">Saiu</div><div className="mt-1 text-2xl font-bold tabular-nums text-red-700">{reais(fin.data.resumo.saidas)}</div></Cartao>
+            <Cartao><div className="text-sm text-zinc-500">Saldo do período</div><div className="mt-1 text-2xl font-bold tabular-nums">{reais(fin.data.resumo.saldo)}</div>{fin.data.resumo.vendido_a_prazo > 0 && <div className="text-sm text-zinc-500">+ {reais(fin.data.resumo.vendido_a_prazo)} vendido a prazo</div>}</Cartao>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Cartao>
+              <div className="mb-4 font-semibold">De onde veio</div>
+              {fin.data.entradas.length ? <Barras linhas={fin.data.entradas.map((e) => ({ nome: e.origem.replace(/^Vendas: (\w+)/, (_, f: string) => `Vendas: ${NOME_FORMA[f] ?? f}`), total: e.total }))} /> : <Vazio>Nada entrou no período.</Vazio>}
+            </Cartao>
+            <Cartao>
+              <div className="mb-4 font-semibold">Para onde foi</div>
+              {fin.data.saidas.length ? <Barras linhas={fin.data.saidas.map((x) => ({ nome: x.categoria, total: x.total }))} /> : <Vazio>Nenhuma conta paga no período.</Vazio>}
+            </Cartao>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {(
+              [
+                ["A receber vencido", fin.data.previsto.receber_vencido, "text-red-700"],
+                ["A receber em 30 dias", fin.data.previsto.receber_30_dias, ""],
+                ["A pagar vencido", fin.data.previsto.pagar_vencido, "text-red-700"],
+                ["A pagar em 30 dias", fin.data.previsto.pagar_30_dias, ""],
+              ] as const
+            ).map(([t, v, cor]) => (
+              <div key={t} className="rounded-2xl border border-zinc-200 bg-white p-4">
+                <div className="text-sm text-zinc-500">{t}</div>
+                <div className={cn("text-xl font-bold tabular-nums", v > 0 ? cor : "")}>{reais(v)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {aba === "fiscal" && fiscal.data && (
+        <div className="flex flex-col gap-6">
+          <div className="grid gap-4 sm:grid-cols-4">
+            <Cartao><div className="text-sm text-zinc-500">Notas emitidas</div><div className="mt-1 text-2xl font-bold tabular-nums">{fiscal.data.resumo.notas}</div></Cartao>
+            <Cartao><div className="text-sm text-zinc-500">Autorizadas</div><div className="mt-1 text-2xl font-bold tabular-nums">{fiscal.data.resumo.autorizadas}</div><div className="text-sm text-zinc-500">{reais(fiscal.data.resumo.valor_autorizado)}</div></Cartao>
+            <Cartao><div className="text-sm text-zinc-500">Canceladas</div><div className="mt-1 text-2xl font-bold tabular-nums">{fiscal.data.resumo.canceladas}</div></Cartao>
+            <Cartao><div className="text-sm text-zinc-500">Rejeitadas</div><div className={cn("mt-1 text-2xl font-bold tabular-nums", fiscal.data.resumo.rejeitadas ? "text-red-700" : "")}>{fiscal.data.resumo.rejeitadas}</div></Cartao>
+          </div>
+          <div className="flex flex-col gap-2">
+            {fiscal.data.linhas.map((l) => (
+              <div key={`${l.modelo}-${l.status}`} className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <Selo tom={l.status === "autorizada" ? "marca" : l.status === "rejeitada" ? "alerta" : "neutro"}>{l.status}</Selo>
+                  <span className="font-medium">{l.modelo}</span>
+                  <span className="text-sm text-zinc-500">{l.quantidade} nota(s)</span>
+                </div>
+                <div className="font-semibold tabular-nums">{reais(l.total)}</div>
+              </div>
+            ))}
+            {!fiscal.data.linhas.length && <Vazio>Nenhuma nota no período.</Vazio>}
+          </div>
         </div>
       )}
 

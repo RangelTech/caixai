@@ -8,6 +8,7 @@ import { useSessao } from "../app";
 import { enviarPendentes, guardar, lerFila } from "../pedidos/fila";
 import { PinAutorizacao } from "../pdv/modais";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 import { BuscaDaLista, Interruptor, Linha, Seletor, Vazio, useBusca } from "../ui/busca";
 import { qtd, reais } from "../ui/numeros";
 import { TelaCheia } from "../ui/painel";
@@ -121,6 +122,17 @@ export function Pedidos({ empresa }: { empresa: string }) {
         descricao="Orçamento vira pedido, pedido vira venda."
         acao={
           <div className="flex flex-wrap gap-2">
+            <Exportar
+              dados={() => ({
+                nome: "Pedidos e orçamentos",
+                subtitulo: busca.q ? `Busca: "${busca.q}"` : undefined,
+                colunas: ["Tipo", "Número", "Data", "Cliente", "Vendedor", "Situação", "Entrega", "Total (R$)"],
+                linhas: [
+                  ...(pedidos.data ?? []).map((p) => ["Pedido", p.numero, new Date(p.momento).toLocaleString("pt-BR"), p.cliente ?? "", p.vendedor ?? "", p.status, p.entrega ? "Sim" : "Não", p.total / 100]),
+                  ...(orcamentos.data ?? []).map((p) => ["Orçamento", p.numero, new Date(p.momento).toLocaleString("pt-BR"), p.cliente ?? "", p.vendedor ?? "", p.status, p.entrega ? "Sim" : "Não", p.total / 100]),
+                ],
+              })}
+            />
             <Botao variante="secundario" onClick={() => novo("orcamento")}>
               <Plus className="size-4" aria-hidden /> Orçamento
             </Botao>

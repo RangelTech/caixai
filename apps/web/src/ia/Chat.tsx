@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, CircleCheck, Loader2, Sparkles, Square } from "lucide-react";
+import { ArrowUp, CircleCheck, FileSpreadsheet, Loader2, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
@@ -73,6 +73,10 @@ export function Chat({
             setMsgs((m) => m.map((x) => (x.id === idIa ? { ...x, feitos: [...(x.feitos ?? []), f] } : x)));
             void qc.invalidateQueries();
           }
+          else if (e.tipo === "consulta" && e.resumo.startsWith("arquivo: ")) {
+            const [nome = "planilha.xlsx", url = ""] = e.resumo.slice(9).split("|");
+            setMsgs((m) => m.map((x) => (x.id === idIa ? { ...x, arquivos: [...(x.arquivos ?? []), { nome, url }] } : x)));
+          }
           else if (e.tipo === "erro") anexar(e.mensagem, true);
         },
       });
@@ -132,7 +136,12 @@ export function Chat({
                     <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> {f}
                   </div>
                 ))}
-                {m.texto ? m.erro ? m.texto : <TextoIa texto={m.texto} /> : !m.feitos?.length && <Loader2 className="size-4 animate-spin text-zinc-400" aria-label="Pensando" />}
+                {m.arquivos?.map((f) => (
+                  <a key={f.url} href={f.url} download={f.nome} className="mb-2 flex w-fit items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-medium text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50">
+                    <FileSpreadsheet className="size-5 text-emerald-600" aria-hidden /> Baixar {f.nome}
+                  </a>
+                ))}
+                {m.texto ? m.erro ? m.texto : <TextoIa texto={m.texto} /> : !m.feitos?.length && !m.arquivos?.length && <Loader2 className="size-4 animate-spin text-zinc-400" aria-label="Pensando" />}
               </div>
             ),
           )}
