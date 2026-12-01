@@ -21,3 +21,4 @@ export * from "./boleto.js";
 
 /** Versão dos termos de uso e da política de privacidade do Caixaí (mudou: o dono aceita de novo). */
 export const TERMOS_VERSAO = "2026-11-30";
+export * from "./planilha.js";

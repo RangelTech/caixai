@@ -1,6 +1,6 @@
 /**
  * Conteúdo das páginas por ramo (spec 73 §7): cada ramo conta o dia de cada pessoa do negócio, passo a passo, com print real
- * do sistema (cases de demonstração em produção). Imagens em /site/c/<ramo>/<print>.webp; clínica vem de /site/j.
+ * do sistema (cases de demonstração em produção). Prints em /site/c/<ramo>/<print>.webp; fotos de ambiente em /site/amb/<ramo>.webp, geradas por IA (sem crédito a dar).
  */
 import { Bike, Car, ChefHat, Laptop, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
 
@@ -38,7 +38,7 @@ export const RAMOS: Ramo[] = [
     nome: "Restaurante, bar e delivery",
     curto: "Food",
     icone: ChefHat,
-    fotos: [a("food1"), a("food2"), a("food3"), a("food4")],
+    fotos: [a("food")],
     titulo: "Sexta à noite, casa cheia, e tudo no lugar.",
     chamada: "Do QR na mesa à moto na rua: garçom, cozinha, bar, caixa e delivery falando a mesma língua, sem papel e sem comissão por pedido.",
     pessoas: [
@@ -91,7 +91,7 @@ export const RAMOS: Ramo[] = [
     nome: "Supermercado, mercearia e conveniência",
     curto: "Mercado",
     icone: ShoppingBasket,
-    fotos: [a("mercado1"), a("mercado2"), a("mercado3")],
+    fotos: [a("mercado")],
     titulo: "Fila andando, gaveta batendo, estoque certo.",
     chamada: "Três caixas, troca de turno, sangria, fechamento conferido e nota fiscal em cada venda. Mesmo quando a internet cai.",
     pessoas: [
@@ -142,7 +142,7 @@ export const RAMOS: Ramo[] = [
     nome: "Distribuidora e atacado",
     curto: "Atacado",
     icone: Truck,
-    fotos: [a("atacado1"), a("atacado2"), a("atacado3")],
+    fotos: [a("atacado")],
     titulo: "Compra no fardo, vende na unidade, recebe no boleto.",
     chamada: "Força de vendas na rua, escritório faturando NF-e e boleto, financeiro sabendo quem pagou. Tudo no mesmo sistema.",
     pessoas: [
@@ -195,7 +195,7 @@ export const RAMOS: Ramo[] = [
     nome: "Oficina e revenda de veículos",
     curto: "Automotivo",
     icone: Car,
-    fotos: [a("auto1"), a("auto2"), a("auto3")],
+    fotos: [a("auto")],
     titulo: "Do carro no elevador ao cliente aprovando no celular.",
     chamada: "Ordem de serviço com foto e laudo, orçamento aprovado pelo WhatsApp, agenda dos mecânicos, NFS-e e estoque de veículos com FIPE.",
     pessoas: [
@@ -245,7 +245,7 @@ export const RAMOS: Ramo[] = [
     nome: "Clínica, salão e serviços",
     curto: "Serviços",
     icone: Stethoscope,
-    fotos: [a("salao1"), a("salao2")],
+    fotos: [a("clinica")],
     titulo: "Agenda cheia, sem ninguém preso ao telefone.",
     chamada: "Agenda da equipe em tempo real, link para o cliente marcar sozinho e a IA confirmando horário pelo WhatsApp.",
     pessoas: [
@@ -284,7 +284,7 @@ export const RAMOS: Ramo[] = [
     nome: "Loja de roupas e calçados",
     curto: "Moda",
     icone: Shirt,
-    fotos: [a("moda1"), a("moda2")],
+    fotos: [a("moda")],
     titulo: "Loja física e loja online com o mesmo estoque.",
     chamada: "Grade de cor e tamanho, crediário próprio, vendedoras e uma loja online pronta para vender no Instagram.",
     pessoas: [
@@ -320,7 +320,7 @@ export const RAMOS: Ramo[] = [
     nome: "Eletrônicos e assistência técnica",
     curto: "Eletrônicos",
     icone: Laptop,
-    fotos: [a("tech1"), a("tech2")],
+    fotos: [a("eletronicos")],
     titulo: "Venda de valor alto e assistência no mesmo balcão.",
     chamada: "Produtos com foto e garantia, cartão parcelado, nota em toda venda, OS de assistência e loja online.",
     pessoas: [

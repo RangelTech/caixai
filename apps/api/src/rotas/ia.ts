@@ -264,6 +264,11 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
             } else pedidas.push(pedaco);
           }
           if (!pedidas.length) break;
+          // o texto desta rodada ("vou consultar…") e o da próxima ficam em parágrafos separados
+          if (texto.trim() && !texto.endsWith("\n\n")) {
+            texto += "\n\n";
+            await sse.writeSSE({ data: JSON.stringify({ tipo: "texto", t: "\n\n" }) });
+          }
           mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
           for (const [i, p] of pedidas.entries()) {
             const r = NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);

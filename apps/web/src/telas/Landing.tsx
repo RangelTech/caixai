@@ -2,30 +2,20 @@ import { OFERTAS_PLANO, PLANOS as PLANOS_CORE, type PlanoId } from "@caixai/core
 import {
   ArrowRight,
   Bike,
-  Bot,
-  Building2,
   Check,
   CircleCheck,
   Code2,
   FileCheck2,
   Globe,
   Headphones,
-  Landmark,
-  MessageCircle,
   Minus,
   MonitorSmartphone,
-  MousePointerClick,
-  Plug,
   QrCode,
-  Receipt,
   ScanBarcode,
   ShieldCheck,
   Sparkles,
-  TrendingUp,
   Truck,
   Users,
-  Wallet,
-  Wrench,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -33,6 +23,7 @@ import { cn } from "../ui/base";
 import { ANIMACOES, Carrossel } from "../site/Carrossel";
 import { BotaoDemo, Cabecalho, Celular, irPara, LARANJA, Rodape, Tela, WHATS_DEMO } from "../site/Moldura";
 import { RAMOS } from "../site/ramos";
+import { ANIMACOES_HOME, SecaoBancos, SecaoIa, SecaoSobre, SecaoSuporte } from "../site/SecoesHome";
 
 /** Links diretos da Cakto (usados por quem já está logado: Assinar e Meu plano). A página de venda usa o checkout transparente. */
 const CHECKOUT_PLANO = Object.fromEntries(Object.entries(OFERTAS_PLANO).map(([k, v]) => [k, { mensal: `https://pay.cakto.com.br/${v.mensal}`, anual: `https://pay.cakto.com.br/${v.anual}` }])) as Record<PlanoId, { mensal: string; anual: string }>;
@@ -87,7 +78,6 @@ const SEM_COM = [
   ["Cliente esperando resposta no WhatsApp.", "A IA responde, anota o pedido e manda o link de pagamento na hora."],
 ] as const;
 
-const BANCOS = ["Banco do Brasil", "Bradesco", "Itaú", "Santander", "Caixa", "Inter", "Sicoob", "Sicredi", "Banrisul", "Safra", "Unicred", "Cresol", "Ailos"];
 
 const FISCAL = [
   ["Cupom fiscal (NFC-e)", "Direto na SEFAZ, inclusive em contingência quando a internet cai."],
@@ -155,33 +145,12 @@ function JornadaHome() {
   );
 }
 
-/** IA: um print real por ramo (simulador de atendimento com o cadastro da empresa de demonstração). */
-function IaPorRamo() {
-  const [i, setI] = useState(0);
-  const r = RAMOS[i]!;
-  return (
-    <div>
-      <div className="flex flex-wrap gap-2">
-        {RAMOS.map((x, k) => (
-          <button key={x.id} type="button" onClick={() => setI(k)} className={cn("flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition", k === i ? "bg-[#FF6B1A] text-white" : "bg-white/10 text-zinc-300 hover:bg-white/15")}>
-            <x.icone className="size-3.5" aria-hidden /> {x.curto}
-          </button>
-        ))}
-      </div>
-      <div key={r.id} className="mt-5 animate-[surgir_.35s_ease-out]">
-        <Tela src={r.ia.atendimento} alt={`IA atendendo um cliente de ${r.nome.toLowerCase()}`} />
-        <p className="mt-3 text-sm text-zinc-400">{r.ia.frase}</p>
-      </div>
-    </div>
-  );
-}
-
 /** Página de venda do Caixaí (quem não está logado cai aqui). */
 export function Landing() {
   const [anual, setAnual] = useState(false);
   return (
     <div className="min-h-dvh bg-white pb-20 text-[#0B2A36] sm:pb-0">
-      <style>{ANIMACOES}</style>
+      <style>{ANIMACOES + ANIMACOES_HOME}</style>
       <Cabecalho />
 
       {/* HERO */}
@@ -305,94 +274,9 @@ export function Landing() {
         </div>
       </section>
 
-      {/* IA */}
-      <section id="ia" className="relative overflow-hidden bg-[#061A22] text-white">
-        <div className="pointer-events-none absolute -right-40 top-0 size-[520px] rounded-full bg-[#FF6B1A]/10 blur-3xl" />
-        <div className="relative mx-auto grid max-w-7xl items-start gap-14 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:py-28">
-          <div>
-            <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-              <Bot className="size-3.5" aria-hidden /> Inteligência artificial em todo o sistema
-            </span>
-            <h2 className="mt-5 text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-              Uma IA que não só responde.
-              <br />
-              <span className="text-[#FF6B1A]">Ela faz.</span>
-            </h2>
-            <p className="mt-5 text-lg leading-relaxed text-zinc-300">Não sabe onde fica a tela? Ficou com dúvida em algum imposto? Peça em português. Ela lança a conta, cadastra o cliente, marca o horário, gera o link de pagamento e acerta a tributação do produto. Você só confirma.</p>
-            <div className="mt-8 grid gap-4 sm:grid-cols-2">
-              {[
-                { icone: CircleCheck, t: "Executa por você", d: "Não mostra o caminho: faz, dentro das permissões do seu usuário." },
-                { icone: TrendingUp, t: "Guia o seu negócio", d: "Quanto vendeu, o que está parado, quem está devendo e o que repor." },
-                { icone: MessageCircle, t: "Atende os seus clientes", d: "WhatsApp e Instagram: preço, pedido, agendamento e link de pagamento." },
-                { icone: Plug, t: "Ou conecte a sua", d: "IA da casa inclusa e sem limite, ou use o seu Claude, ChatGPT ou Gemini." },
-              ].map((x) => (
-                <div key={x.t} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-                  <x.icone className="size-5 text-[#FF6B1A]" aria-hidden />
-                  <div className="mt-3 font-bold">{x.t}</div>
-                  <p className="mt-1 text-sm leading-relaxed text-zinc-400">{x.d}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="mb-4 text-sm font-semibold text-zinc-300">A IA atendendo clientes em cada ramo (telas reais):</div>
-            <IaPorRamo />
-          </div>
-        </div>
-      </section>
+      <SecaoIa />
 
-      {/* BANCOS E PIX */}
-      <section id="bancos" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
-        <div className="max-w-3xl">
-          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Financeiro ligado ao seu banco</span>
-          <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">O dinheiro cai na sua conta. E se confere sozinho.</h2>
-          <p className="mt-4 text-lg text-zinc-600">Nada de intermediário segurando o seu dinheiro. Escolha como receber em cada lugar do sistema.</p>
-        </div>
-        <div className="mt-12 grid gap-4 lg:grid-cols-3">
-          {[
-            { icone: QrCode, t: "Pix pela sua chave", tag: "Sem taxa", d: "O QR Code sai na tela do caixa com o valor certo, gerado com a sua chave Pix. O cliente paga, o operador confirma que caiu. Custo zero." },
-            { icone: Landmark, t: "Pix pela API do seu banco", tag: "Baixa automática", d: "Conectado ao seu banco, o Pix confirma sozinho e a venda fecha sem ninguém conferir o extrato." },
-            { icone: Wallet, t: "Mercado Pago nativo", tag: "Pix, maquininha e link", d: "Pix, maquininha Point integrada ao caixa e link de pagamento enviado ao cliente em um toque." },
-          ].map((x) => (
-            <div key={x.t} className="rounded-3xl border border-zinc-200 p-7">
-              <div className="flex items-center justify-between">
-                <span className="grid size-12 place-items-center rounded-2xl bg-[#0B2A36]">
-                  <x.icone className="size-5 text-white" aria-hidden />
-                </span>
-                <span className="rounded-full bg-[#FF6B1A]/10 px-3 py-1 text-xs font-bold text-[#FF6B1A]">{x.tag}</span>
-              </div>
-              <div className="mt-5 text-xl font-bold">{x.t}</div>
-              <p className="mt-2 text-[15px] leading-relaxed text-zinc-600">{x.d}</p>
-            </div>
-          ))}
-        </div>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[
-            { icone: Receipt, t: "Boleto por API, enviado ao cliente", d: "Gere o boleto sem entrar no banco e mande por WhatsApp e e-mail. Pagou, a baixa entra sozinha." },
-            { icone: Landmark, t: "Conciliação automática", d: "O extrato entra três vezes ao dia e casa com o que você recebeu." },
-            { icone: Truck, t: "Pague fornecedores em lote", d: "Boletos, Pix e TED num arquivo só. Você aprova no banco e o retorno dá baixa nas contas." },
-          ].map((x) => (
-            <div key={x.t} className="flex gap-4 rounded-3xl bg-[#F3F6F7] p-6">
-              <x.icone className="mt-0.5 size-5 shrink-0 text-[#FF6B1A]" aria-hidden />
-              <div>
-                <div className="font-bold">{x.t}</div>
-                <p className="mt-1 text-sm leading-relaxed text-zinc-600">{x.d}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="mt-10 rounded-3xl bg-[#0B2A36] p-7 text-white">
-          <div className="text-sm font-bold uppercase tracking-wider text-[#FFB184]">Bancos conectados</div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {BANCOS.map((b) => (
-              <span key={b} className="rounded-full bg-white/10 px-4 py-2 text-sm font-semibold">
-                {b}
-              </span>
-            ))}
-          </div>
-          <p className="mt-4 text-sm text-zinc-400">Pix e boleto por API nos bancos com integração; pagamento de fornecedores por arquivo em todos eles. Seu banco não está na lista? Fale com a gente.</p>
-        </div>
-      </section>
+      <SecaoBancos />
 
       {/* FISCAL */}
       <section id="fiscal" className="bg-[#F3F6F7]">
@@ -504,30 +388,7 @@ export function Landing() {
         </div>
       </section>
 
-      {/* SUPORTE */}
-      <section id="suporte" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
-        <div className="mx-auto max-w-3xl text-center">
-          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Gente de verdade do seu lado</span>
-          <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Suporte do tamanho da sua empresa.</h2>
-          <p className="mt-4 text-lg text-zinc-600">Uma loja de bairro e uma rede de lojas não precisam do mesmo atendimento. Por isso o plano acompanha o seu porte.</p>
-        </div>
-        <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { icone: MessageCircle, t: "Chat e WhatsApp", d: "Gente que conhece o sistema respondendo no WhatsApp, em todos os planos." },
-            { icone: MousePointerClick, t: "Acesso remoto", d: "O especialista conecta no seu computador e resolve com você vendo." },
-            { icone: Wrench, t: "Implantação agendada", d: "Cadastro, impressora, balança e treinamento da equipe, com data marcada." },
-            { icone: Building2, t: "Suporte presencial", d: "Para empresas grandes, a nossa equipe vai até você." },
-          ].map((x) => (
-            <div key={x.t} className="rounded-3xl bg-[#F3F6F7] p-7">
-              <span className="grid size-12 place-items-center rounded-2xl bg-[#0B2A36]">
-                <x.icone className="size-5 text-white" aria-hidden />
-              </span>
-              <div className="mt-5 text-lg font-bold">{x.t}</div>
-              <p className="mt-2 text-[15px] leading-relaxed text-zinc-600">{x.d}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+      <SecaoSuporte />
 
       {/* SOB MEDIDA + RANGEL TECH */}
       <section className="bg-[#0B2A36] text-white">
@@ -572,6 +433,8 @@ export function Landing() {
           </div>
         </div>
       </section>
+
+      <SecaoSobre />
 
       {/* COMPARATIVO */}
       <section className="bg-[#F3F6F7]">

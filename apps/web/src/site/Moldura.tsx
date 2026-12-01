@@ -57,6 +57,7 @@ const NAV: [string, string][] = [
   ["fiscal", "Fiscal"],
   ["planos", "Planos"],
   ["suporte", "Suporte"],
+  ["sobre", "Onde estamos"],
 ];
 
 export function Cabecalho() {
@@ -155,6 +156,7 @@ export function Rodape() {
             Caixaí
           </div>
           <p className="mt-3 text-sm leading-relaxed">Um produto da Rangel Tech, software house com mais de 12 anos construindo sistemas para negócios.</p>
+          <p className="mt-3 text-sm leading-relaxed">Av. Rio Grande do Sul, 343, sala 03, Setor Campinas, Goiânia, GO</p>
         </div>
         <div>
           <div className="text-sm font-bold text-white">Soluções</div>
