@@ -11,6 +11,7 @@ import { ReceberDoCliente } from "../telas/Receber";
 import { carrinhoVazio, corpoVenda, lerEntrada, precoDoItem, reduzir, totais, type Carrinho, type ProdutoCaixa } from "./carrinho";
 import { AdicionaisCaixa, BuscaProduto, Desconto, EscolherCliente, FecharCaixa, Modal, Pagamento, PinAutorizacao, Quantidade, type ResultadoPagamento } from "./modais";
 import { comAdicionais } from "../food/sacola";
+import { ReceitaModal, type ReceitaCaixa } from "./receita";
 import { CaixaPausado, MovimentoCaixa, pausaGravada, pausar, TrocarOperador, useTemPin } from "./operadores";
 
 const CHAVE = "caixai.pdv.carrinho";
@@ -53,6 +54,7 @@ type Janela =
   | { tipo: "cliente" }
   | { tipo: "pagamento"; forma: Forma }
   | { tipo: "pin"; pagamento: ResultadoPagamento; erro: string | null }
+  | { tipo: "receita"; pagamento: ResultadoPagamento; produtoId: string; produto: string; erro: string | null; receitas: ReceitaCaixa[] }
   | { tipo: "fechar" }
   | { tipo: "operador" }
   | { tipo: "sangria" }
@@ -235,11 +237,11 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
     }
   }
 
-  async function concluir(pag: ResultadoPagamento, autorizacao?: { usuario_id: string; pin: string }) {
+  async function concluir(pag: ResultadoPagamento, autorizacao?: { usuario_id: string; pin: string }, receitas: ReceitaCaixa[] = []) {
     setEnviando(true);
     setErroPagamento(null);
     try {
-      const v = await api<VendaFeita>("POST", "/v1/vendas", corpoVenda(carrinho, pag.pagamentos, { ...(pag.crediario ? { crediario: pag.crediario } : {}), ...(autorizacao ? { autorizacao } : {}) }));
+      const v = await api<VendaFeita>("POST", "/v1/vendas", corpoVenda(carrinho, pag.pagamentos, { ...(pag.crediario ? { crediario: pag.crediario } : {}), ...(autorizacao ? { autorizacao } : {}), ...(receitas.length ? { receitas } : {}) }));
       setFeita({ ...v, crediario: !!pag.crediario });
       setUltima(v.id);
       void depoisDaVenda(v.id, !!pag.crediario);
@@ -249,6 +251,11 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
     } catch (err) {
       if (err instanceof ErroApi && (err.codigo === "autorizacao_necessaria" || err.codigo === "autorizacao_invalida")) {
         setJanela({ tipo: "pin", pagamento: pag, erro: err.codigo === "autorizacao_invalida" ? err.message : null });
+      } else if (err instanceof ErroApi && (err.codigo === "receita_obrigatoria" || err.codigo === "receita_invalida")) {
+        // farmácia: pede a receita do medicamento e reenvia a venda (spec 73 §8.5)
+        const produtoId = String((err.detalhe as { produto_id?: string } | undefined)?.produto_id ?? "");
+        const produto = carrinho.itens.find((i) => i.produto.id === produtoId)?.produto.descricao ?? "Medicamento";
+        setJanela({ tipo: "receita", pagamento: pag, produtoId, produto, erro: err.codigo === "receita_invalida" ? err.message : null, receitas: receitas.filter((r) => r.produto_id !== produtoId) });
       } else setErroPagamento(err instanceof Error ? err.message : "Não foi possível concluir.");
     } finally {
       setEnviando(false);
@@ -498,6 +505,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
         />
       )}
       {janela?.tipo === "pagamento" && t && <Pagamento total={t.total} cliente={carrinho.cliente} formaInicial={janela.forma} formasCaixa={caixa.data?.formas ?? null} enviando={enviando} erro={erroPagamento} aoFechar={() => setJanela(null)} aoConfirmar={(p) => void concluir(p)} />}
+      {janela?.tipo === "receita" && <ReceitaModal key={`${janela.produtoId}-${janela.erro ?? ""}`} produtoId={janela.produtoId} produto={janela.produto} erro={janela.erro} aoFechar={() => setJanela(null)} aoConfirmar={(r) => void concluir(janela.pagamento, undefined, [...janela.receitas, r])} />}
       {janela?.tipo === "pin" && <PinAutorizacao motivo="Desconto acima de 10% precisa da autorização de um gerente." erro={janela.erro} aoFechar={() => setJanela(null)} aoConfirmar={(a) => void concluir(janela.pagamento, a)} />}
       {janela?.tipo === "operador" && <TrocarOperador atual={eu.usuario.id} aoFechar={() => setJanela(null)} />}
       {(janela?.tipo === "sangria" || janela?.tipo === "suprimento") && <MovimentoCaixa tipo={janela.tipo} aoFechar={(feito) => (setJanela(null), feito && setRecado(feito))} />}

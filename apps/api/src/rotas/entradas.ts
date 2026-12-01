@@ -178,10 +178,26 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
             .execute();
         }
         const { quantidade, custo } = custoUnitario(item, x.fator);
-        await tx
-          .insertInto("estoque_mov")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: en.loja_id, produto_id: produtoId, tipo: "entrada", quantidade, custo_unitario: custo, origem_tipo: "entrada_nota", origem_id: en.id, motivo: `NF-e ${n.numero} ${forn?.nome ?? ""}`.trim(), usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() })
-          .execute();
+        // lote e validade da nota (rastro): o estoque entra por lote; o que a nota não detalhou entra sem lote
+        const partes: { lote_id: string | null; quantidade: number }[] = [];
+        let restante = quantidade;
+        for (const r of item.rastros ?? []) {
+          const q = Math.min(restante, Math.round((r.quantidade * (x.fator ?? 1000)) / 1000));
+          if (q <= 0) continue;
+          let lote = await tx.selectFrom("estoque_lote").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", en.loja_id).where("produto_id", "=", produtoId).where("lote", "=", r.lote).executeTakeFirst();
+          if (!lote) {
+            lote = { id: uuidv7() };
+            await tx.insertInto("estoque_lote").values({ id: lote.id, tenant_id: s.tenantId, loja_id: en.loja_id, produto_id: produtoId, lote: r.lote.slice(0, 30), fabricacao: r.fabricacao ?? null, validade: r.validade!, momento: a.agora(), ...a.controle() }).execute();
+          }
+          partes.push({ lote_id: lote.id, quantidade: q });
+          restante -= q;
+        }
+        if (restante > 0) partes.push({ lote_id: null, quantidade: restante });
+        for (const p of partes)
+          await tx
+            .insertInto("estoque_mov")
+            .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: en.loja_id, produto_id: produtoId, tipo: "entrada", quantidade: p.quantidade, custo_unitario: custo, origem_tipo: "entrada_nota", origem_id: en.id, motivo: `NF-e ${n.numero} ${forn?.nome ?? ""}`.trim(), usuario_id: s.usuarioId, momento: a.agora(), lote_id: p.lote_id, ...a.controle() })
+            .execute();
         const ctl = a.controle();
         const atual = await tx.selectFrom("produto").select(["ncm", "cest"]).where("id", "=", produtoId).executeTakeFirstOrThrow();
         await tx

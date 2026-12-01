@@ -15,6 +15,7 @@ import type { Contexto, Env, Guarda, PerifericosLocais, Sessao } from "./context
 import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
 import { registrarComposicao } from "./rotas/composicao.js";
+import { registrarFarmacia } from "./rotas/farmacia.js";
 import { gerarRecorrenciasDeTodos, registrarRecorrencia } from "./rotas/recorrencia.js";
 import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
@@ -797,6 +798,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarVeiculos(ctx);
   registrarEstoque(ctx);
   registrarComposicao(ctx);
+  registrarFarmacia(ctx);
   registrarRecorrencia(ctx);
   registrarEntradas(ctx);
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id

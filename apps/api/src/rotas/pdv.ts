@@ -290,6 +290,25 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
     pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.min(1), detalhe: z.string().max(100).optional() })).min(1).max(10),
     crediario: z.object({ parcelas: z.number().int().min(1).max(24), primeiro_vencimento: z.string(), intervalo: z.union([z.literal("mensal"), z.number().int().min(1).max(90)]).default("mensal") }).optional(),
     autorizacao: Autorizacao,
+    /** Farmácia (spec 73 §8.5): receita de cada medicamento que retém receita. */
+    receitas: z
+      .array(
+        z.object({
+          produto_id: z.uuid(),
+          prescritor: z.string().trim().max(120),
+          conselho: z.string().trim().toUpperCase().max(6),
+          numero_conselho: z.string().trim().max(12),
+          uf_conselho: z.string().trim().toUpperCase().max(2),
+          data_receita: z.string().max(10),
+          tipo_receita: z.string().max(40).optional(),
+          paciente: z.string().trim().max(120),
+          paciente_documento: z.string().max(20).nullable().optional(),
+          comprador: z.string().trim().max(120).nullable().optional(),
+          comprador_documento: z.string().max(20).nullable().optional(),
+        }),
+      )
+      .max(50)
+      .optional(),
   });
 
   rota("POST", "/v1/vendas", { tela: "pdv" }, async (c) => {
@@ -346,6 +365,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
         clienteId: e.cliente_id ?? null,
         cpfNota: e.cpf_nota || null,
         crediario: e.crediario,
+        receitas: e.receitas,
         autorizarDesconto: (t) => (exigeAutorizacaoDesconto(t, TETO_DESCONTO_PB) ? autorizar(tx, s, loja, e.autorizacao, "Desconto acima de 10%") : Promise.resolve(null)),
       });
       return { venda, nova: true };
@@ -398,11 +418,12 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
       const ctl = a.controle();
       await tx.updateTable("venda").set({ status: "cancelada", cancelada_em: a.agora(), cancelada_por: s.usuarioId, motivo_cancelamento: e.motivo, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
       // devolve ao estoque o que a venda tirou
-      const saidas = await tx.selectFrom("estoque_mov").select(["produto_id", "quantidade", "loja_id"]).where("tenant_id", "=", s.tenantId).where("origem_id", "=", id).where("tipo", "=", "venda").execute();
+      const saidas = await tx.selectFrom("estoque_mov").select(["produto_id", "quantidade", "loja_id", "lote_id"]).where("tenant_id", "=", s.tenantId).where("origem_id", "=", id).where("tipo", "=", "venda").execute();
       for (const m of saidas) {
+        // volta para o mesmo lote de onde saiu (farmácia)
         await tx
           .insertInto("estoque_mov")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: m.loja_id, produto_id: m.produto_id, tipo: "cancelamento", quantidade: -m.quantidade, custo_unitario: null, origem_tipo: "venda", origem_id: id, motivo: e.motivo, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: m.loja_id, produto_id: m.produto_id, tipo: "cancelamento", quantidade: -m.quantidade, custo_unitario: null, origem_tipo: "venda", origem_id: id, motivo: e.motivo, usuario_id: s.usuarioId, momento: a.agora(), lote_id: m.lote_id ?? null, ...a.controle() })
           .execute();
       }
       const t2 = a.controle();

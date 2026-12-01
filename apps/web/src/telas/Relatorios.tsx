@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Boxes, FileText, Landmark, UserRound, Users } from "lucide-react";
+import { BarChart3, Boxes, FileText, Landmark, Pill, UserRound, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { Aviso, Cartao, Selo, Titulo, cn } from "../ui/base";
@@ -62,18 +62,19 @@ function Barras({ linhas }: { linhas: { nome: string; total: number; extra?: str
   );
 }
 
-type Aba = "vendas" | "abc" | "melhores" | "sumidos" | "devem" | "posicao" | "parado" | "financeiro" | "fiscal" | "comissao";
+type Aba = "vendas" | "abc" | "melhores" | "sumidos" | "devem" | "posicao" | "parado" | "vencendo" | "financeiro" | "fiscal" | "controlados" | "comissao";
 
 /** Catálogo por assunto (spec 73 §8.3): cada relatório com o que mostra, em uma frase. */
 const CATALOGO: { assunto: string; icone: typeof BarChart3; itens: [Aba, string, string][] }[] = [
   { assunto: "Vendas", icone: BarChart3, itens: [["vendas", "Vendas do período", "Total, ticket e evolução por dia, produto, forma, vendedor, hora ou canal"], ["abc", "Mais vendidos e margem", "Curva ABC: o que faz 80% do faturamento e quanto sobra de cada"]] },
   { assunto: "Clientes", icone: Users, itens: [["melhores", "Melhores clientes", "Quem mais comprou no período e o ticket de cada um"], ["sumidos", "Clientes sumidos", "Compravam e não voltam há mais de 60 dias"], ["devem", "Quem deve", "Parcelas e boletos vencidos por cliente"]] },
-  { assunto: "Estoque", icone: Boxes, itens: [["posicao", "Posição do estoque", "Quanto vale o estoque, o que está abaixo do mínimo e zerado"], ["parado", "Estoque parado", "Com saldo e sem venda nos últimos 60 dias"]] },
+  { assunto: "Estoque", icone: Boxes, itens: [["posicao", "Posição do estoque", "Quanto vale o estoque, o que está abaixo do mínimo e zerado"], ["parado", "Estoque parado", "Com saldo e sem venda nos últimos 60 dias"], ["vencendo", "Vencendo", "Lotes que vencem nos próximos 90 dias e os já vencidos"]] },
   { assunto: "Financeiro", icone: Landmark, itens: [["financeiro", "Entradas e saídas", "O que entrou, o que saiu por categoria e o que vence em 30 dias"]] },
   { assunto: "Fiscal", icone: FileText, itens: [["fiscal", "Notas do período", "NFC-e, NF-e e NFS-e por situação, com os valores"]] },
+  { assunto: "Farmácia", icone: Pill, itens: [["controlados", "Livro de controlados", "Entradas e saídas dos controlados com lote e receita (SNGPC)"]] },
   { assunto: "Equipe", icone: UserRound, itens: [["comissao", "Comissão", "Vendido e comissão de cada vendedor"]] },
 ];
-const COM_PERIODO: Aba[] = ["vendas", "abc", "melhores", "financeiro", "fiscal", "comissao"];
+const COM_PERIODO: Aba[] = ["vendas", "abc", "melhores", "financeiro", "fiscal", "controlados", "comissao"];
 
 export function Relatorios() {
   const [aba, setAba] = useState<Aba>("vendas");
@@ -108,6 +109,17 @@ export function Relatorios() {
     queryFn: () => api<{ linhas: { modelo: string; status: string; quantidade: number; total: number }[]; resumo: { notas: number; autorizadas: number; valor_autorizado: number; canceladas: number; rejeitadas: number } }>("GET", `/v1/relatorios/fiscal?${q}`),
     enabled: aba === "fiscal",
   });
+  const vencendo = useQuery({
+    queryKey: ["rel-vencendo"],
+    queryFn: () => api<{ dias: number; vencidos: number; itens: { produto: string; lote: string; validade: string; dias: number; saldo: number; valor_custo: number | null; valor_venda: number }[] }>("GET", "/v1/relatorios/vencendo?dias=90"),
+    enabled: aba === "vencendo",
+    retry: false,
+  });
+  const controlados = useQuery({
+    queryKey: ["rel-controlados", q],
+    queryFn: () => api<{ produtos: number; linhas: { momento: number; produto: string; registro_ms: string | null; lista: string | null; movimento: string; tipo: string; quantidade: number; lote: string | null; validade: string | null; prescritor: string | null; data_receita: string | null; paciente: string | null; comprador: string | null }[] }>("GET", `/v1/farmacia/livro?${q}`),
+    enabled: aba === "controlados",
+  });
   const comissao = useQuery({ queryKey: ["rel-comissao", q, pct], queryFn: () => api<{ linhas: { nome: string; vendas: number; total: number; comissao: number }[] }>("GET", `/v1/relatorios/comissao?${q}&percentual_bp=${pct * 100}`), enabled: aba === "comissao" });
   useContextoIa({ tela: "relatorios", titulo: "Relatórios", dados: { aba, periodo, resumo: vendas.data?.resumo ?? null }, sugestoes: ["O que mais vendeu e o que dá mais margem?", "Quais clientes sumiram e o que eles compravam?", "Me gera um Excel com os clientes que mais compraram"] });
   const chip = (ativo: boolean) => cn("h-11 rounded-xl border px-4 text-sm font-medium", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700");
@@ -131,6 +143,10 @@ export function Relatorios() {
         return { nome: "Posição do estoque", colunas: ["Código", "Produto", "Categoria", "Onde fica", "Saldo", "Mínimo", "Custo unit. (R$)", "Valor de custo (R$)", "Valor de venda (R$)"], linhas: itensPos.map((l) => [l.codigo, l.descricao, l.categoria ?? "", l.localizacao ?? "", l.saldo / 1000, l.estoque_minimo === null ? null : l.estoque_minimo / 1000, r(l.custo), r(l.valor_custo), r(l.valor_venda)]) };
       case "parado":
         return { nome: "Estoque parado", subtitulo: "Sem venda nos últimos 60 dias", colunas: ["Produto", "Saldo", "Última venda", "Valor de custo (R$)", "Valor de venda (R$)"], linhas: (parado.data?.itens ?? []).map((l) => [l.descricao, l.saldo / 1000, l.ultima_venda ? dataBr(l.ultima_venda) : "nunca", r(l.valor_custo), r(l.valor_venda)]) };
+      case "vencendo":
+        return { nome: "Vencendo", subtitulo: "Lotes que vencem em até 90 dias e vencidos", colunas: ["Produto", "Lote", "Validade", "Dias", "Saldo", "Valor de custo (R$)", "Valor de venda (R$)"], linhas: (vencendo.data?.itens ?? []).map((l) => [l.produto, l.lote, l.validade.split("-").reverse().join("/"), l.dias, l.saldo / 1000, r(l.valor_custo), r(l.valor_venda)]) };
+      case "controlados":
+        return { nome: "Livro de controlados", subtitulo: sub, colunas: ["Data", "Produto", "Registro MS", "Lista", "Movimento", "Quantidade", "Lote", "Validade", "Prescritor", "Data da receita", "Paciente", "Comprador"], linhas: (controlados.data?.linhas ?? []).map((l) => [new Date(l.momento).toLocaleString("pt-BR"), l.produto, l.registro_ms ?? "", l.lista ?? "", l.movimento, l.quantidade / 1000, l.lote ?? "", l.validade ? l.validade.split("-").reverse().join("/") : "", l.prescritor ?? "", l.data_receita ? l.data_receita.split("-").reverse().join("/") : "", l.paciente ?? "", l.comprador ?? ""]) };
       case "financeiro": {
         const f = fin.data;
         return { nome: "Entradas e saídas", subtitulo: sub, colunas: ["Tipo", "Origem / categoria", "Valor (R$)"], linhas: [...(f?.entradas ?? []).map((e) => ["Entrada", e.origem, r(e.total)]), ...(f?.saidas ?? []).map((x) => ["Saída", x.categoria, r(x.total)]), ["Saldo", "Entradas menos saídas", r(f?.resumo.saldo ?? 0)]] };
@@ -322,6 +338,50 @@ export function Relatorios() {
             </div>
           ))}
           {!(aba === "melhores" ? clientes.data.melhores : clientes.data.sumidos).length && <Vazio>{aba === "melhores" ? "Nenhuma venda com cliente identificado no período." : "Nenhum cliente sumido. Ótimo!"}</Vazio>}
+        </div>
+      )}
+
+      {aba === "vencendo" && vencendo.data && (
+        <div className="flex flex-col gap-2">
+          <p className="text-[15px] text-zinc-500">
+            Lotes com saldo que vencem nos próximos {vencendo.data.dias} dias{vencendo.data.vencidos ? `; ${vencendo.data.vencidos} já vencido(s): separe e não venda (o caixa bloqueia)` : ""}. A entrada com lote fica em Estoque.
+          </p>
+          {vencendo.data.itens.map((l) => (
+            <div key={`${l.produto}-${l.lote}`} className={cn("flex items-center justify-between gap-3 rounded-2xl border bg-white px-4 py-3", l.dias < 0 ? "border-red-200" : l.dias <= 30 ? "border-amber-200" : "border-zinc-200")}>
+              <div className="min-w-0">
+                <div className="truncate font-medium">{l.produto}</div>
+                <div className="text-sm text-zinc-500">
+                  Lote {l.lote} · vence {l.validade.split("-").reverse().join("/")} · {(l.saldo / 1000).toLocaleString("pt-BR")} em estoque
+                </div>
+              </div>
+              <div className={cn("text-right font-semibold tabular-nums", l.dias < 0 ? "text-red-700" : l.dias <= 30 ? "text-amber-700" : "")}>{l.dias < 0 ? `vencido há ${-l.dias} d` : `${l.dias} dias`}</div>
+            </div>
+          ))}
+          {!vencendo.data.itens.length && <Vazio>Nada vencendo nos próximos {vencendo.data.dias} dias.</Vazio>}
+        </div>
+      )}
+      {aba === "vencendo" && vencendo.isError && <Aviso>Esse relatório precisa do acesso ao Estoque.</Aviso>}
+
+      {aba === "controlados" && controlados.data && (
+        <div className="flex flex-col gap-2">
+          <p className="text-[15px] text-zinc-500">{controlados.data.produtos ? `${controlados.data.produtos} medicamento(s) controlado(s). Exporte em Excel para a escrituração; cada saída traz o lote e a receita.` : "Nenhum medicamento marcado como controlado. Marque em Produtos › Medicamento."}</p>
+          {controlados.data.linhas.slice(0, 300).map((l, i) => (
+            <div key={i} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3">
+              <div className="min-w-0">
+                <div className="truncate font-medium">
+                  {l.produto} <span className="text-sm font-normal text-zinc-500">· {l.lista}</span>
+                </div>
+                <div className="text-sm text-zinc-500">
+                  {new Date(l.momento).toLocaleDateString("pt-BR")} · lote {l.lote ?? "sem lote"}
+                  {l.paciente ? ` · ${l.paciente} · ${l.prescritor}` : ""}
+                </div>
+              </div>
+              <Selo tom={l.movimento === "Entrada" ? "marca" : "neutro"}>
+                {l.movimento} {(l.quantidade / 1000).toLocaleString("pt-BR")}
+              </Selo>
+            </div>
+          ))}
+          {controlados.isSuccess && controlados.data.produtos > 0 && !controlados.data.linhas.length && <Vazio>Sem movimento de controlados no período.</Vazio>}
         </div>
       )}
 

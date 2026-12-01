@@ -25,3 +25,4 @@ export * from "./planilha.js";
 export * from "./filtros.js";
 export * from "./composicao.js";
 export * from "./recorrencia.js";
+export * from "./farmacia.js";

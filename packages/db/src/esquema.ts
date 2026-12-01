@@ -226,8 +226,39 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, produto_id: c.uuid, tipo: c.texto, quantidade: c.inteiro,
       custo_unitario: c.inteiroNulo, origem_tipo: c.textoNulo, origem_id: c.uuidNulo, motivo: c.textoNulo,
       usuario_id: c.uuidNulo, momento: c.momento,
+      /** Farmácia (spec 73 §8.5): o lote que entrou ou saiu (nulo = produto sem controle de lote). */
+      lote_id: c.uuidNulo,
     },
-    indices: [["tenant_id", "loja_id", "produto_id"], ["tenant_id", "produto_id", "momento"]],
+    indices: [["tenant_id", "loja_id", "produto_id"], ["tenant_id", "produto_id", "momento"], ["tenant_id", "lote_id"]],
+  },
+  estoque_lote: {
+    // farmácia e alimentos: lote e validade de cada entrada; o saldo do lote é a soma dos movimentos com esse lote_id
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, produto_id: c.uuid, lote: c.texto, fabricacao: c.textoNulo, validade: c.texto, momento: c.momento },
+    indices: [["tenant_id", "loja_id", "produto_id", "validade"]],
+    unicos: [["tenant_id", "loja_id", "produto_id", "lote"]],
+  },
+  produto_farmacia: {
+    // medicamento (spec 73 §8.5): registro na ANVISA, preço máximo (PMC/CMED), tarja, receita e lista da Portaria 344
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, registro_ms: c.textoNulo, pmc: c.inteiroNulo, tarja: c.texto,
+      retem_receita: c.nao, lista_344: c.textoNulo, controla_lote: c.sim, principio_ativo: c.textoNulo,
+    },
+    unicos: [["tenant_id", "produto_id"]],
+  },
+  venda_receita: {
+    // receita retida na venda de medicamento controlado/antibiótico (escrituração e SNGPC)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, venda_id: c.uuid, produto_id: c.uuid, lote_id: c.uuidNulo, quantidade: c.inteiro,
+      prescritor: c.texto, conselho: c.texto, numero_conselho: c.texto, uf_conselho: c.texto, data_receita: c.texto, tipo_receita: c.texto,
+      paciente: c.texto, paciente_documento: c.textoNulo, comprador: c.textoNulo, comprador_documento: c.textoNulo, momento: c.momento,
+    },
+    indices: [["tenant_id", "momento"], ["venda_id"]],
   },
   recorrencia: {
     // cobrança recorrente de um cliente (spec 73 §9.6): academia, mensalidade, plano. Gera um título por período.

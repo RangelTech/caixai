@@ -110,7 +110,7 @@ export function lerEntrada(texto: string, quantidadePadrao = 1000): { codigo: st
 export function corpoVenda(
   c: Carrinho,
   pagamentos: { forma: string; valor: number }[],
-  extras: { crediario?: { parcelas: number; primeiro_vencimento: string }; autorizacao?: { usuario_id: string; pin: string } } = {},
+  extras: { crediario?: { parcelas: number; primeiro_vencimento: string }; autorizacao?: { usuario_id: string; pin: string }; receitas?: unknown[] } = {},
 ) {
   return {
     id: c.id,

@@ -1,4 +1,5 @@
 import { insumosDaVenda } from "../rotas/composicao.js";
+import { conferirReceitasVenda, regrasFarmacia, saidasPorLote, type ReceitaVenda } from "./farmaciaVenda.js";
 import { ErroVenda, calcularVenda, conferirCrediario, conferirPagamentos, parcelasCrediario, uuidv7, type Forma, type ItemEntrada, type Totais, parcelasPorPrazos } from "@caixai/core";
 import { travarSequencia } from "./trava.js";
 import type { Armazem, Tx } from "@caixai/db";
@@ -52,6 +53,8 @@ export interface NovaVenda {
   autorizarDesconto?: (t: Totais) => Promise<string | null>;
   /** De onde veio (pedido), para a trilha orçamento → pedido → venda → nota. */
   origem?: { tipo: "pedido"; id: string };
+  /** Farmácia (spec 73 §8.5): receita de cada item que retém receita. */
+  receitas?: ReceitaVenda[] | undefined;
 }
 
 const erroVenda = (e: unknown): never => {
@@ -130,12 +133,29 @@ export async function gravarVenda(a: Armazem, tx: Tx, n: NovaVenda) {
       .values({ id: uuidv7(), tenant_id: n.tenantId, venda_id: n.id, ordem: i + 1, produto_id: it.produto.id, codigo: it.produto.codigo, descricao: it.produto.descricao, unidade: it.produto.unidade, quantidade: it.quantidade, preco_unitario: it.precoUnitario, desconto: calc.descontoItem + calc.descontoRateado, total: calc.total, ...a.controle() })
       .execute();
   }
-  // baixa de estoque: produto com receita baixa os insumos (spec 73 §9.3); os outros, o próprio produto
+  // baixa de estoque: produto com receita baixa os insumos (spec 73 §9.3); os outros, o próprio produto.
+  // Farmácia (§8.5): produto com lote sai do lote que vence primeiro; lote vencido bloqueia; receita retida é gravada.
   const baixas = await insumosDaVenda(tx, n.tenantId, n.itens.map((it) => ({ produto_id: it.produto.id, descricao: it.produto.descricao, quantidade: it.quantidade, controla_estoque: it.produto.controla_estoque })));
+  const regras = await regrasFarmacia(tx, n.tenantId, [...baixas.map((b) => b.produto_id), ...n.itens.map((i) => i.produto.id)]);
+  const hojeBr = new Date(agora - 3 * 3_600_000).toISOString().slice(0, 10);
+  conferirReceitasVenda(n.itens.map((i) => ({ produto_id: i.produto.id, descricao: i.produto.descricao })), regras, n.receitas, hojeBr);
+  const lotesDoItem = new Map<string, string | null>();
   for (const b of baixas) {
+    const descricao = n.itens.find((i) => i.produto.id === b.produto_id)?.produto.descricao ?? "Produto";
+    const partes = regras.get(b.produto_id)?.controla_lote ? await saidasPorLote(tx, n.tenantId, n.loja, b.produto_id, descricao, b.quantidade, hojeBr) : [{ lote_id: null, quantidade: b.quantidade }];
+    if (!lotesDoItem.has(b.produto_id)) lotesDoItem.set(b.produto_id, partes[0]?.lote_id ?? null);
+    for (const p of partes)
+      await tx
+        .insertInto("estoque_mov")
+        .values({ id: uuidv7(), tenant_id: n.tenantId, loja_id: n.loja, produto_id: b.produto_id, tipo: "venda", quantidade: -p.quantidade, custo_unitario: null, origem_tipo: n.origem?.tipo ?? "venda", origem_id: n.id, motivo: b.motivo, usuario_id: n.usuarioId, momento: agora, lote_id: p.lote_id, ...a.controle() })
+        .execute();
+  }
+  for (const r of n.receitas ?? []) {
+    const it = n.itens.find((i) => i.produto.id === r.produto_id);
+    if (!it || !regras.get(r.produto_id)?.retem_receita) continue;
     await tx
-      .insertInto("estoque_mov")
-      .values({ id: uuidv7(), tenant_id: n.tenantId, loja_id: n.loja, produto_id: b.produto_id, tipo: "venda", quantidade: -b.quantidade, custo_unitario: null, origem_tipo: n.origem?.tipo ?? "venda", origem_id: n.id, motivo: b.motivo, usuario_id: n.usuarioId, momento: agora, ...a.controle() })
+      .insertInto("venda_receita")
+      .values({ id: uuidv7(), tenant_id: n.tenantId, venda_id: n.id, produto_id: r.produto_id, lote_id: lotesDoItem.get(r.produto_id) ?? null, quantidade: it.quantidade, prescritor: r.prescritor.trim(), conselho: r.conselho, numero_conselho: r.numero_conselho.replace(/\D/g, ""), uf_conselho: r.uf_conselho, data_receita: r.data_receita, tipo_receita: r.tipo_receita ?? regras.get(r.produto_id)?.lista_344 ?? "", paciente: r.paciente.trim(), paciente_documento: r.paciente_documento ?? null, comprador: r.comprador ?? null, comprador_documento: r.comprador_documento ?? null, momento: agora, ...a.controle() })
       .execute();
   }
   for (const p of n.pagamentos) await tx.insertInto("pagamento").values({ id: uuidv7(), tenant_id: n.tenantId, venda_id: n.id, forma: p.forma, valor: p.valor, detalhe: p.detalhe ?? null, ...a.controle() }).execute();
