@@ -44,8 +44,13 @@ export interface OpcoesBanco {
 export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsapp, ganchos }: Contexto, o: OpcoesPagamentos | null, bancoOp: OpcoesBanco | null = null, ctefOp: OpcoesConnectTef | null = null) {
   /** Smart POS (ConnectTEF): a loja é o "cliente" pelo CNPJ dela; o resultado chega pelo webhook. */
   const ctef = ctefOp ? clienteConnectTef(ctefOp) : null;
-  /** Liberada para a empresa? (CAIXAI_CONNECTTEF_TENANTS restringe enquanto a chave for a de homologação.) */
-  const ctefDe = (tenantId: string) => (ctef && (!ctefOp?.tenants?.length || ctefOp.tenants.includes(tenantId)) ? ctef : null);
+  /** Empresas de demonstração usam a chave de homologação (maquininhas simuladas); as demais, a de produção. */
+  const ctefTeste = ctefOp?.teste ? clienteConnectTef({ ...ctefOp, apiKey: ctefOp.teste.apiKey, documentoFixo: ctefOp.teste.documentoFixo, tenants: null }) : null;
+  const emTeste = (tenantId: string) => !!ctefTeste && !!ctefOp?.teste?.tenants.includes(tenantId);
+  /** Liberada para a empresa? (CAIXAI_CONNECTTEF_TENANTS restringe a chave principal, se preciso.) */
+  const ctefDe = (tenantId: string) => (emTeste(tenantId) ? ctefTeste : ctef && (!ctefOp?.tenants?.length || ctefOp.tenants.includes(tenantId)) ? ctef : null);
+  /** Documento fixo do cliente de teste, quando a empresa está na homologação. */
+  const docFixo = (tenantId: string) => (emTeste(tenantId) ? ctefOp?.teste?.documentoFixo : ctefOp?.documentoFixo) || null;
   const docDa = async (tx: Tx, tenantId: string) => (await tx.selectFrom("tenant").select("documento").where("id", "=", tenantId).executeTakeFirst())?.documento ?? "";
   const erroCtef = (err: unknown): never => {
     if (err instanceof ErroConnectTef) throw new ErroApi(err.status === 404 ? 409 : 422, "smartpos", err.message);
@@ -1205,7 +1210,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     return c.json({
       disponivel: true,
       conectada,
-      teste: !!ctefOp?.documentoFixo,
+      teste: !!docFixo(s.tenantId),
       maquininhas: lista.map((m) => ({ ...m, smartpos_id: smartPosDoId(m.point_id), adquirente: remotas.find((p) => idSmartPos(p.smartposId) === m.point_id)?.adquirente ?? null, ativa: remotas.some((p) => idSmartPos(p.smartposId) === m.point_id) })),
       caixas: local.caixas,
     });
@@ -1218,8 +1223,8 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const ctefT = ctefDe(s.tenantId) ?? semSmartPos();
     const emp = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("tenant").select(["documento", "nome"]).where("id", "=", s.tenantId).executeTakeFirst());
     const doc = (emp?.documento ?? "").replace(/\D/g, "");
-    if (!ctefOp?.documentoFixo && doc.length !== 14 && doc.length !== 11) throw new ErroApi(422, "sem_documento", "Cadastre o CNPJ da empresa antes de conectar.");
-    if (!ctefOp?.documentoFixo) {
+    if (!docFixo(s.tenantId) && doc.length !== 14 && doc.length !== 11) throw new ErroApi(422, "sem_documento", "Cadastre o CNPJ da empresa antes de conectar.");
+    if (!docFixo(s.tenantId)) {
       await ctefT.cadastrarCliente(doc, emp?.nome ?? "Empresa").catch((err) => {
         // já cadastrada: segue
         if (err instanceof ErroConnectTef && (err.status === 409 || /JA_|EXIST/i.test(err.codigo))) return null;

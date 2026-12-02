@@ -173,3 +173,30 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     });
   });
 }
+
+describe("Smart POS ConnectTEF: chave de produção e empresas de demonstração no simulador", () => {
+  it("demonstração usa a chave de homologação com o CNPJ de teste; as demais, a de produção com o próprio CNPJ", async () => {
+    const a = await bancos.SQLite!();
+    const usadas: { chave: string | null; caminho: string }[] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      usadas.push({ chave: new Headers(init?.headers).get("x-api-key"), caminho: new URL(url).pathname });
+      return new Response(JSON.stringify({ smartpos: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const nova = async (app: AppCaixai, email: string) =>
+      (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: email, nome: "Ana", email, senha: "senha-forte-1" }) })).json()) as { token: string };
+    // a empresa de demonstração é criada primeiro para saber o id dela
+    const app0 = criarApp(a, { permiteCadastro: true });
+    await nova(app0, "demo@m.com");
+    const demo = (await a.semTenant((tx) => tx.selectFrom("tenant").select("id").execute()))[0]!.id;
+    const app = criarApp(a, { permiteCadastro: true, connecttef: { apiKey: "ctef_prod", webhookToken: WEBHOOK, fetch: f, teste: { apiKey: "ctef_hml", documentoFixo: CNPJ, tenants: [demo] } } });
+    const real = await nova(app, "real@m.com");
+    await a.semTenant((tx) => tx.updateTable("tenant").set({ documento: "11222333000181" }).where("id", "!=", demo).execute());
+    const tkDemo = (await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "demo@m.com", senha: "senha-forte-1" }) })).json()) as { token: string };
+    const ver = async (tk: string) => (await app.request("/v1/pagamentos/smartpos", { headers: { authorization: `Bearer ${tk}` } })).json();
+    expect(await ver(tkDemo.token)).toMatchObject({ disponivel: true, teste: true });
+    expect(usadas.at(-1)).toEqual({ chave: "ctef_hml", caminho: `/v1/customers/${CNPJ}/smartpos` });
+    expect(await ver(real.token)).toMatchObject({ disponivel: true, teste: false });
+    expect(usadas.at(-1)).toEqual({ chave: "ctef_prod", caminho: "/v1/customers/11222333000181/smartpos" });
+    await a.fechar();
+  });
+});

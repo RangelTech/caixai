@@ -14,6 +14,8 @@ export interface OpcoesConnectTef {
   fetch?: typeof fetch;
   /** Só estas empresas usam (homologação); vazio = todas. */
   tenants?: string[] | null;
+  /** Chave de homologação para empresas de demonstração (simulador da ConnectTEF), ao lado da chave de produção. */
+  teste?: { apiKey: string; documentoFixo: string; tenants: string[] } | null;
 }
 
 export type FormaSmartPos = "credito" | "debito" | "pix" | "voucher";

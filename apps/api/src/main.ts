@@ -137,6 +137,10 @@ const connecttef = process.env.CAIXAI_CONNECTTEF_KEY
       documentoFixo: process.env.CAIXAI_CONNECTTEF_DOC || null,
       tenants: (process.env.CAIXAI_CONNECTTEF_TENANTS ?? "").split(",").map((x) => x.trim()).filter(Boolean),
       ...(process.env.CAIXAI_CONNECTTEF_URL ? { base: process.env.CAIXAI_CONNECTTEF_URL } : {}),
+      // empresas de demonstração seguem no simulador com a chave de homologação
+      teste: process.env.CAIXAI_CONNECTTEF_TESTE_KEY && process.env.CAIXAI_CONNECTTEF_TESTE_DOC
+        ? { apiKey: process.env.CAIXAI_CONNECTTEF_TESTE_KEY, documentoFixo: process.env.CAIXAI_CONNECTTEF_TESTE_DOC, tenants: (process.env.CAIXAI_CONNECTTEF_TESTE_TENANTS ?? "").split(",").map((x) => x.trim()).filter(Boolean) }
+        : null,
     }
   : null;
 // Servidor exclusivo (spec 74): credenciais da Contabo (CONTABO_*), imagem de cada versão em CAIXAI_ARTEFATOS.
