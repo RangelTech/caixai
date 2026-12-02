@@ -60,7 +60,7 @@ for (const [nomeBanco, fabrica] of Object.entries(bancos)) {
       expect(eu.json.telas).toEqual([...TODAS_TELAS].sort());
       expect(eu.json.lojas).toEqual([e.lojaId]);
       const perfis = await req("GET", "/v1/perfis", undefined, e.token);
-      expect(perfis.json.map((p: { nome: string }) => p.nome).sort()).toEqual(["Caixa", "Cozinha", "Dono", "Financeiro", "Garçom", "Gerente", "Profissional", "Recepção", "Técnico", "Vendedor"]);
+      expect(perfis.json.map((p: { nome: string }) => p.nome).sort()).toEqual(["Balcão / farmacêutico", "Caixa", "Cozinha", "Dono", "Financeiro", "Garçom", "Gerente", "Profissional", "Recepção", "Técnico", "Vendedor"]);
     });
 
     it("login: senha errada, senha certa, sem token", async () => {

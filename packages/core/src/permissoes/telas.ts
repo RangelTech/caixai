@@ -25,6 +25,7 @@ interface DefTela {
 
 export const TELAS = {
   pdv: { nome: "Frente de caixa", grupo: "vendas", descricao: "Vender no balcão, receber e imprimir" },
+  balcao: { nome: "Balcão (pré-venda)", grupo: "vendas", descricao: "Lançar os itens e a receita no balcão e mandar ao caixa pelo número" },
   caixa_sessao: { nome: "Caixa do dia", grupo: "vendas", descricao: "Abrir, suprir e fechar o caixa" },
   vendas: { nome: "Vendas", grupo: "vendas", descricao: "Histórico, reimpressão e cancelamento de venda" },
   autorizacoes_caixa: { nome: "Autorizações do caixa", grupo: "vendas", descricao: "Liberar desconto acima do limite e sangria com o próprio PIN" },

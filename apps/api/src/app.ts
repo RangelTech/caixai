@@ -16,6 +16,8 @@ import { registrarCadastros } from "./rotas/cadastros.js";
 import { registrarEstoque } from "./rotas/estoque.js";
 import { registrarComposicao } from "./rotas/composicao.js";
 import { registrarFarmacia } from "./rotas/farmacia.js";
+import { registrarSngpc, type OpcoesSngpc } from "./rotas/sngpc.js";
+import { registrarPrevenda } from "./rotas/prevenda.js";
 import { gerarRecorrenciasDeTodos, registrarRecorrencia } from "./rotas/recorrencia.js";
 import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
@@ -78,6 +80,8 @@ export interface OpcoesApp {
   aoGravar?: () => void;
   /** Emissão de notas (chave de cifra dos segredos fiscais). Sem ela, as rotas fiscais respondem 503. */
   fiscal?: OpcoesFiscal;
+  /** SNGPC (ANVISA): endereço e fetch injetáveis (testes). */
+  sngpc?: OpcoesSngpc;
   /** Liga a cobrança (produção): sem assinatura o sistema trava; no teste da Cakto, sem IA e sem nota. */
   cobranca?: boolean;
   /** E-mail automático ao cliente (só quem tem e-mail no cadastro). */
@@ -209,6 +213,17 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
         const s = await autenticar(c);
         if (!SEM_TRAVA.has(caminho)) await exigirLiberado(s.tenantId);
         if ("tela" in guarda) exigirTela(s.acesso, guarda.tela);
+        if ("telas" in guarda) {
+          const tem = guarda.telas.find((t) => {
+            try {
+              exigirTela(s.acesso, t);
+              return true;
+            } catch {
+              return false;
+            }
+          });
+          if (!tem) exigirTela(s.acesso, guarda.telas[0]!);
+        }
         c.set("sessao", s);
       }
       return fn(c);
@@ -803,6 +818,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarEstoque(ctx);
   registrarComposicao(ctx);
   registrarFarmacia(ctx);
+  registrarSngpc(ctx, o.fiscal ?? null, o.sngpc ?? null);
+  registrarPrevenda(ctx);
   registrarRecorrencia(ctx);
   registrarEntradas(ctx);
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id

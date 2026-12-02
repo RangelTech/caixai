@@ -3,6 +3,7 @@ import { GRUPOS, TELAS, type Grupo, type Tela } from "@caixai/core";
 /** Telas que já têm página nesta versão, e o caminho de cada uma. */
 export const ROTAS_PRONTAS: Partial<Record<Tela, string>> = {
   pdv: "/pdv",
+  balcao: "/balcao",
   vendas: "/vendas",
   fechamentos_caixa: "/fechamentos",
   pedidos: "/pedidos",

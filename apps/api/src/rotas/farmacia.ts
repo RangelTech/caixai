@@ -26,7 +26,7 @@ export function registrarFarmacia({ a, rota, corpo }: Contexto) {
     const s = c.get("sessao");
     const id = idDe(c);
     const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("produto_farmacia").selectAll().where("tenant_id", "=", s.tenantId).where("produto_id", "=", id).where("apagado_em", "is", null).executeTakeFirst());
-    return c.json(r ? { registro_ms: r.registro_ms, pmc: r.pmc, tarja: r.tarja, retem_receita: r.retem_receita === 1, lista_344: r.lista_344, controla_lote: r.controla_lote === 1, principio_ativo: r.principio_ativo } : null);
+    return c.json(r ? { registro_ms: r.registro_ms, pmc: r.pmc, tarja: r.tarja, retem_receita: r.retem_receita === 1, lista_344: r.lista_344, controla_lote: r.controla_lote === 1, principio_ativo: r.principio_ativo, unidade_sngpc: r.unidade_sngpc } : null);
   });
 
   rota("PUT", "/v1/produtos/:id/farmacia", { tela: "produtos" }, async (c) => {
@@ -42,6 +42,7 @@ export function registrarFarmacia({ a, rota, corpo }: Contexto) {
         lista_344: z.string().refine((x) => x in LISTAS_344, "Lista da Portaria 344 inválida.").nullable().default(null),
         controla_lote: z.boolean().default(true),
         principio_ativo: z.string().trim().max(120).nullable().default(null),
+        unidade_sngpc: z.enum(["1", "2"]).nullable().default(null),
       }),
     );
     // controlado (lista 344 ou antimicrobiano) sempre retém receita e controla lote
@@ -49,7 +50,7 @@ export function registrarFarmacia({ a, rota, corpo }: Contexto) {
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const p = await tx.selectFrom("produto").select(["preco", "descricao"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!p) throw naoEncontrado("Produto");
-      const valores = { registro_ms: e.registro_ms || null, pmc: e.pmc, tarja: e.tarja, retem_receita: controlado || e.retem_receita ? 1 : 0, lista_344: e.lista_344, controla_lote: controlado || e.controla_lote ? 1 : 0, principio_ativo: e.principio_ativo };
+      const valores = { registro_ms: e.registro_ms || null, pmc: e.pmc, tarja: e.tarja, retem_receita: controlado || e.retem_receita ? 1 : 0, lista_344: e.lista_344, controla_lote: controlado || e.controla_lote ? 1 : 0, principio_ativo: e.principio_ativo, unidade_sngpc: e.unidade_sngpc };
       const ja = await tx.selectFrom("produto_farmacia").select("id").where("tenant_id", "=", s.tenantId).where("produto_id", "=", id).executeTakeFirst();
       const ctl = a.controle();
       if (ja) await tx.updateTable("produto_farmacia").set({ ...valores, apagado_em: null, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", ja.id).execute();

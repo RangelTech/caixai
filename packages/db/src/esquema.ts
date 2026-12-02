@@ -246,6 +246,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, produto_id: c.uuid, registro_ms: c.textoNulo, pmc: c.inteiroNulo, tarja: c.texto,
       retem_receita: c.nao, lista_344: c.textoNulo, controla_lote: c.sim, principio_ativo: c.textoNulo,
+      /** SNGPC: unidade da embalagem (1 caixa, 2 frasco). */
+      unidade_sngpc: c.textoNulo,
     },
     unicos: [["tenant_id", "produto_id"]],
   },
@@ -257,8 +259,43 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, venda_id: c.uuid, produto_id: c.uuid, lote_id: c.uuidNulo, quantidade: c.inteiro,
       prescritor: c.texto, conselho: c.texto, numero_conselho: c.texto, uf_conselho: c.texto, data_receita: c.texto, tipo_receita: c.texto,
       paciente: c.texto, paciente_documento: c.textoNulo, comprador: c.textoNulo, comprador_documento: c.textoNulo, momento: c.momento,
+      // SNGPC: número da notificação (receita A/B/especial), documento de quem comprou, uso e paciente (antimicrobiano)
+      numero_notificacao: c.textoNulo, comprador_tipo_doc: c.textoNulo, comprador_orgao: c.textoNulo, comprador_uf: c.textoNulo,
+      veterinario: c.inteiroNulo, uso_prolongado: c.inteiroNulo, paciente_idade: c.inteiroNulo, paciente_unidade_idade: c.inteiroNulo,
+      paciente_sexo: c.inteiroNulo, cid: c.textoNulo,
     },
     indices: [["tenant_id", "momento"], ["venda_id"]],
+  },
+  sngpc_config: {
+    // SNGPC por loja (cada farmácia tem o seu CNPJ e o seu farmacêutico responsável): login da ANVISA cifrado
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, cpf_rt: c.texto, nome_rt: c.textoNulo, email: c.textoNulo, usuario: c.textoNulo,
+      senha_cifrada: c.textoNulo, inicio: c.textoNulo,
+    },
+    unicos: [["tenant_id", "loja_id"]],
+  },
+  sngpc_envio: {
+    // cada arquivo mandado à ANVISA: inventário ou movimentação, o hash que ela devolve e a validação
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, tipo: c.texto, inicio: c.texto, fim: c.texto, hash: c.textoNulo, status: c.texto,
+      mensagem: c.textoNulo, xml: c.texto, usuario_id: c.uuidNulo, momento: c.momento, validado_em: c.momentoNulo,
+    },
+    indices: [["tenant_id", "loja_id", "momento"]],
+  },
+  prevenda: {
+    // pré-venda do balcão (farmácia, loja de peças): o atendente lança os itens (e a receita), o caixa puxa pelo número e fecha
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, numero: c.inteiro, status: c.texto, itens: c.texto, receitas: c.textoNulo,
+      cliente_id: c.uuidNulo, observacao: c.textoNulo, total: c.inteiro, usuario_id: c.uuid, venda_id: c.uuidNulo, momento: c.momento,
+      fechada_em: c.momentoNulo,
+    },
+    indices: [["tenant_id", "loja_id", "status", "numero"]],
   },
   recorrencia: {
     // cobrança recorrente de um cliente (spec 73 §9.6): academia, mensalidade, plano. Gera um título por período.

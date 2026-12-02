@@ -41,6 +41,7 @@ export const PERFIS_PADRAO: readonly Perfil[] = [
   P("padrao:dono", "Dono", [...TODAS_TELAS]),
   P("padrao:gerente", "Gerente", TODAS_TELAS.filter((t) => !["usuarios_perfis", "assinatura", "config_fiscal", "config_pagamentos"].includes(t))),
   P("padrao:caixa", "Caixa", ["pdv", "caixa_sessao"]),
+  P("padrao:balcao", "Balcão / farmacêutico", ["balcao", "clientes"]),
   P("padrao:garcom", "Garçom", ["mesas_comandas"]),
   P("padrao:cozinha", "Cozinha", ["cozinha"]),
   P("padrao:vendedor", "Vendedor", ["forca_vendas", "pedidos", "clientes", "agenda"]),

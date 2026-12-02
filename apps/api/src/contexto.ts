@@ -15,7 +15,7 @@ export interface Sessao {
 export type Env = { Variables: { sessao: Sessao } };
 
 /** Quem pode chamar a rota: pública, qualquer usuário logado, ou quem tem a tela. */
-export type Guarda = { publica: true } | { autenticado: true } | { tela: Tela };
+export type Guarda = { publica: true } | { autenticado: true } | { tela: Tela } | { telas: readonly Tela[] };
 
 export type Metodo = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 

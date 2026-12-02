@@ -96,7 +96,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
 
   // ================= produto no caixa =================
   /** Código lido no caixa: código interno, código de barras ou etiqueta da balança. */
-  rota("GET", "/v1/pdv/produto", { tela: "pdv" }, async (c) => {
+  rota("GET", "/v1/pdv/produto", { telas: ["pdv", "balcao"] }, async (c) => {
     const s = c.get("sessao");
     const codigo = normalizarCodigo(c.req.query("codigo") ?? "");
     if (!codigo) throw new ErroApi(422, "codigo", "Informe o código.");
@@ -128,7 +128,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
     return c.json({ ...r.produto, por_peso: r.produto.por_peso === 1, controla_estoque: r.produto.controla_estoque === 1, etiqueta: r.etiqueta, codigo_lido: codigo, adicionais });
   });
 
-  rota("GET", "/v1/pdv/produtos", { tela: "pdv" }, async (c) => {
+  rota("GET", "/v1/pdv/produtos", { telas: ["pdv", "balcao"] }, async (c) => {
     const s = c.get("sessao");
     const palavras = palavrasDaBusca(c.req.query("q"));
     if (!palavras.length) return c.json([]);
@@ -145,7 +145,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
     return c.json(r.map((p) => ({ ...p, por_peso: p.por_peso === 1 })));
   });
 
-  rota("GET", "/v1/pdv/clientes", { tela: "pdv" }, async (c) => {
+  rota("GET", "/v1/pdv/clientes", { telas: ["pdv", "balcao"] }, async (c) => {
     const s = c.get("sessao");
     const palavras = palavrasDaBusca(c.req.query("q"));
     if (!palavras.length) return c.json([]);
@@ -290,6 +290,8 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
     pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.min(1), detalhe: z.string().max(100).optional() })).min(1).max(10),
     crediario: z.object({ parcelas: z.number().int().min(1).max(24), primeiro_vencimento: z.string(), intervalo: z.union([z.literal("mensal"), z.number().int().min(1).max(90)]).default("mensal") }).optional(),
     autorizacao: Autorizacao,
+    /** Pré-venda do balcão que esta venda fecha (o caixa puxou pelo número). */
+    prevenda_id: z.uuid().optional(),
     /** Farmácia (spec 73 §8.5): receita de cada medicamento que retém receita. */
     receitas: z
       .array(
@@ -305,6 +307,17 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
           paciente_documento: z.string().max(20).nullable().optional(),
           comprador: z.string().trim().max(120).nullable().optional(),
           comprador_documento: z.string().max(20).nullable().optional(),
+          // SNGPC
+          numero_notificacao: z.string().trim().max(10).nullable().optional(),
+          comprador_tipo_doc: z.string().max(3).nullable().optional(),
+          comprador_orgao: z.string().trim().toUpperCase().max(6).nullable().optional(),
+          comprador_uf: z.string().trim().toUpperCase().max(2).nullable().optional(),
+          veterinario: z.boolean().optional(),
+          uso_prolongado: z.boolean().nullable().optional(),
+          paciente_idade: z.number().int().min(0).max(150).nullable().optional(),
+          paciente_unidade_idade: z.union([z.literal(1), z.literal(2)]).nullable().optional(),
+          paciente_sexo: z.union([z.literal(1), z.literal(2)]).nullable().optional(),
+          cid: z.string().trim().toUpperCase().max(4).nullable().optional(),
         }),
       )
       .max(50)
@@ -321,6 +334,11 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
 
       const sessao = await sessaoAberta(tx, s, loja);
       if (!sessao) throw new ErroApi(409, "caixa_fechado", "Abra o caixa antes de vender.");
+      if (e.prevenda_id) {
+        const pv = await tx.selectFrom("prevenda").select(["status", "loja_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.prevenda_id).executeTakeFirst();
+        if (!pv || pv.loja_id !== loja) throw new ErroApi(404, "prevenda_inexistente", "Pré-venda não encontrada nesta loja.");
+        if (pv.status !== "aberta") throw new ErroApi(409, "prevenda_fechada", "Essa pré-venda já foi paga ou cancelada.");
+      }
       // forma desligada neste caixa não entra (spec 73 §3.2)
       const ligadas = new Set(formasLigadas(await formasEfetivas(tx, s.tenantId, loja, terminalLocal())));
       const fora = e.pagamentos.find((p) => !ligadas.has(p.forma));
@@ -368,6 +386,10 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
         receitas: e.receitas,
         autorizarDesconto: (t) => (exigeAutorizacaoDesconto(t, TETO_DESCONTO_PB) ? autorizar(tx, s, loja, e.autorizacao, "Desconto acima de 10%") : Promise.resolve(null)),
       });
+      if (e.prevenda_id) {
+        const ctl = a.controle();
+        await tx.updateTable("prevenda").set({ status: "fechada", venda_id: e.id, fechada_em: a.agora(), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", e.prevenda_id).execute();
+      }
       return { venda, nova: true };
     });
     if (r.nova) void avisarCrediario(s.tenantId, e.id).catch(() => null);

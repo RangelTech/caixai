@@ -195,6 +195,18 @@ function Raiz() {
     );
   }
 
+  // balcão (pré-venda): mesma tela do caixa, sem receber; manda ao caixa pelo número
+  if (caminho.startsWith("/balcao") && (ctx.eu.telas.includes("balcao") || ctx.eu.telas.includes("pdv"))) {
+    return (
+      <Sessao.Provider value={ctx}>
+        <ProvedorIa>
+          {faixa}
+          <Pdv status={local.data ?? null} modo="balcao" />
+        </ProvedorIa>
+      </Sessao.Provider>
+    );
+  }
+
   // a frente de caixa ocupa a tela inteira (sem menu lateral)
   if (caminho.startsWith("/pdv") && ctx.eu.telas.includes("pdv")) {
     return (

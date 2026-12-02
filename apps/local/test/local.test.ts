@@ -96,7 +96,7 @@ describe("servidor local do instalado", () => {
     const naWeb = await naNuvem("GET", "/v1/terminais", undefined, dono.token);
     expect(naWeb.json.map((t: { nome: string; sistema: string }) => t.nome)).toEqual(["Caixa 1"]);
     const perfis = await localArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("perfil").select("id").execute());
-    expect(perfis).toHaveLength(10);
+    expect(perfis).toHaveLength(11);
     expect((await noLocal("POST", "/local/ativar", { nuvem_url: "http://nuvem.test", email: "joana@pao.com", senha: "senha-forte-1" })).status).toBe(409);
   });
 

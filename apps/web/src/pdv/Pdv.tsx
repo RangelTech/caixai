@@ -54,7 +54,9 @@ type Janela =
   | { tipo: "cliente" }
   | { tipo: "pagamento"; forma: Forma }
   | { tipo: "pin"; pagamento: ResultadoPagamento; erro: string | null }
-  | { tipo: "receita"; pagamento: ResultadoPagamento; produtoId: string; produto: string; erro: string | null; receitas: ReceitaCaixa[] }
+  | { tipo: "receita"; pagamento: ResultadoPagamento | null; produtoId: string; produto: string; erro: string | null; receitas: ReceitaCaixa[] }
+  | { tipo: "puxar" }
+  | { tipo: "prevenda_ok"; numero: number; total: number }
   | { tipo: "fechar" }
   | { tipo: "operador" }
   | { tipo: "sangria" }
@@ -71,12 +73,34 @@ const ATALHOS = [
   ["F7", "Reimprimir"],
   ["F8", "Tirar item"],
   ["F9", "Consultar preço"],
+  ["F5", "Pré-venda"],
   ["F10", "Finalizar"],
   ["F11", "Receber crediário"],
   ["F12", "Pix"],
 ] as const;
 
-export function Pdv({ status }: { status: StatusLocal | null }) {
+const ATALHOS_BALCAO = [
+  ["F2", "Buscar"],
+  ["F3", "Quantidade"],
+  ["F4", "Cliente"],
+  ["F8", "Tirar item"],
+  ["F9", "Consultar preço"],
+  ["F10", "Enviar ao caixa"],
+] as const;
+
+/** Pré-venda puxada pelo caixa: a receita já veio conferida do balcão. */
+interface PrevendaCarregada {
+  id: string;
+  numero: number;
+  receitas: ReceitaCaixa[];
+}
+
+/**
+ * Caixa (modo "caixa") ou balcão (modo "balcao"): no balcão o atendente lança os itens e a receita e envia ao caixa
+ * (pré-venda numerada); não precisa de caixa aberto nem recebe dinheiro.
+ */
+export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; modo?: "caixa" | "balcao" }) {
+  const balcao = modo === "balcao";
   const { eu } = useSessao();
   const qc = useQueryClient();
   const caixa = useQuery({ queryKey: ["caixa-atual"], queryFn: () => api<CaixaAtual>("GET", "/v1/caixa/atual") });
@@ -113,6 +137,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   const [nota, setNota] = useState<{ estado: "emitindo" | "ok" | "erro"; texto: string } | null>(null);
   /** Documentos já emitidos para a venda concluída (spec 67 §26: toda venda sai com cupom fiscal ou comprovante). */
   const [emitidos, setEmitidos] = useState<Documento[]>([]);
+  const [prevenda, setPrevenda] = useState<PrevendaCarregada | null>(null);
   const docs = caixa.data?.documentos ?? { nfce_auto: false, comprovante_auto: false };
 
   const imprimir = useCallback(async (vendaId: string, documento: Documento | "auto" = "auto", segundaVia = false) => {
@@ -248,7 +273,9 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
     setEnviando(true);
     setErroPagamento(null);
     try {
-      const v = await api<VendaFeita>("POST", "/v1/vendas", corpoVenda(carrinho, pag.pagamentos, { ...(pag.crediario ? { crediario: pag.crediario } : {}), ...(autorizacao ? { autorizacao } : {}), ...(receitas.length ? { receitas } : {}) }));
+      const todas = [...(prevenda?.receitas ?? []), ...receitas.filter((r) => !prevenda?.receitas.some((x) => x.produto_id === r.produto_id))];
+      const v = await api<VendaFeita>("POST", "/v1/vendas", { ...corpoVenda(carrinho, pag.pagamentos, { ...(pag.crediario ? { crediario: pag.crediario } : {}), ...(autorizacao ? { autorizacao } : {}), ...(todas.length ? { receitas: todas } : {}) }), ...(prevenda ? { prevenda_id: prevenda.id } : {}) });
+      setPrevenda(null);
       setFeita({ ...v, crediario: !!pag.crediario });
       setUltima(v.id);
       void depoisDaVenda(v.id, !!pag.crediario);
@@ -266,6 +293,39 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
       } else setErroPagamento(err instanceof Error ? err.message : "Não foi possível concluir.");
     } finally {
       setEnviando(false);
+    }
+  }
+
+  /** Balcão: manda os itens (e a receita) ao caixa como pré-venda numerada. */
+  async function enviarAoCaixa(receitas: ReceitaCaixa[] = []) {
+    if (!carrinho.itens.length) return;
+    setEnviando(true);
+    try {
+      const r = await api<{ numero: number; total: number }>("POST", "/v1/prevendas", { itens: carrinho.itens.map((i) => ({ produto_id: i.produto.id, quantidade: i.quantidade })), ...(receitas.length ? { receitas } : {}), ...(carrinho.cliente ? { cliente_id: carrinho.cliente.id } : {}) });
+      setJanela({ tipo: "prevenda_ok", numero: r.numero, total: r.total });
+      despachar({ tipo: "nova", id: uuidv7() });
+    } catch (err) {
+      if (err instanceof ErroApi && (err.codigo === "receita_obrigatoria" || err.codigo === "receita_invalida")) {
+        const produtoId = String((err.detalhe as { produto_id?: string } | undefined)?.produto_id ?? "");
+        const produto = carrinho.itens.find((i) => i.produto.id === produtoId)?.produto.descricao ?? "Medicamento";
+        setJanela({ tipo: "receita", pagamento: null, produtoId, produto, erro: err.codigo === "receita_invalida" ? err.message : null, receitas: receitas.filter((r) => r.produto_id !== produtoId) });
+      } else setAviso(err instanceof Error ? err.message : "Não foi possível enviar ao caixa.");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  /** Caixa: puxa a pré-venda do balcão pelo número e junta no carrinho (o cliente pode trazer mais coisas). */
+  async function puxarPrevenda(numero: number) {
+    try {
+      const r = await api<{ id: string; numero: number; itens: { produto: ProdutoCaixa; quantidade: number }[]; receitas: ReceitaCaixa[] }>("GET", `/v1/prevendas/numero/${numero}`);
+      for (const i of r.itens) despachar({ tipo: "adicionar", produto: i.produto, quantidade: i.quantidade });
+      setPrevenda({ id: r.id, numero: r.numero, receitas: r.receitas });
+      setJanela(null);
+      setRecado(`Pré-venda ${r.numero} no caixa${r.receitas.length ? " (receita conferida no balcão)" : ""}.`);
+    } catch (err) {
+      setAviso(err instanceof Error ? err.message : "Pré-venda não encontrada.");
+      setJanela(null);
     }
   }
 
@@ -295,9 +355,10 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
         },
         F7: () => ultima && void imprimir(ultima, "auto", true),
         F9: () => (setConsultando(true), focar()),
-        F11: () => podeReceber && carrinho.itens.length === 0 && setJanela({ tipo: "receber" }),
-        F10: () => t && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" })),
-        F12: () => t && pixLigado && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "pix" })),
+        F5: () => !balcao && !prevenda && setJanela({ tipo: "puxar" }),
+        F11: () => !balcao && podeReceber && carrinho.itens.length === 0 && setJanela({ tipo: "receber" }),
+        F10: () => (balcao ? t && void enviarAoCaixa() : t && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" }))),
+        F12: () => !balcao && t && pixLigado && (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "pix" })),
       };
       const acao = mapa[e.key];
       if (acao) {
@@ -307,10 +368,10 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
     };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
-  }, [janela, feita, t, carrinho.itens, selecionado, focar, ultima, imprimir, podeReceber, encerrar, emitirFiscal, comprovante, emitidos]);
+  }, [janela, feita, t, carrinho.itens, selecionado, focar, ultima, imprimir, podeReceber, encerrar, emitirFiscal, comprovante, emitidos, balcao, prevenda]);
 
   // ---- caixa fechado ----
-  if (caixa.isSuccess && !caixa.data.sessao) {
+  if (!balcao && caixa.isSuccess && !caixa.data.sessao) {
     return (
       <Tela status={status} operador={eu.usuario.nome}>
         <div className="flex flex-1 items-center justify-center">
@@ -347,7 +408,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
       operador={eu.usuario.nome}
       acoes={
         <div className="flex items-center gap-1.5">
-          {podeFecharCaixa && (
+          {podeFecharCaixa && !balcao && (
             <>
               <Botao variante="secundario" onClick={() => setJanela({ tipo: "sangria" })} disabled={carrinho.itens.length > 0}>
                 Sangria
@@ -363,7 +424,7 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
           <Botao variante="secundario" disabled={!temPin} title={temPin ? "Travar a tela até o PIN" : "Defina seu PIN em Meu PIN para poder pausar"} onClick={() => (pausar(), setPausado(true))}>
             Pausar
           </Botao>
-          {podeFecharCaixa && (
+          {podeFecharCaixa && !balcao && (
             <Botao variante="secundario" onClick={() => setJanela({ tipo: "fechar" })} disabled={carrinho.itens.length > 0}>
               Fechar caixa
             </Botao>
@@ -462,16 +523,28 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">
-            {ATALHOS.map(([tecla, nome]) => (
+            {(balcao ? ATALHOS_BALCAO : ATALHOS).map(([tecla, nome]) => (
               <div key={tecla} className="flex items-center gap-2 rounded-xl border border-zinc-200/80 bg-white px-3 py-2 text-sm">
                 <kbd className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-700">{tecla}</kbd>
                 <span className="text-zinc-700">{nome}</span>
               </div>
             ))}
           </div>
-          <Botao tamanho="lg" className="mt-auto h-16 text-lg" disabled={!t} onClick={() => (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" }))}>
-            Finalizar (F10)
-          </Botao>
+          {prevenda && (
+            <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+              <span>Pré-venda nº {prevenda.numero} do balcão</span>
+              {prevenda.receitas.length > 0 && <span>receita conferida</span>}
+            </div>
+          )}
+          {balcao ? (
+            <Botao tamanho="lg" className="mt-auto h-16 text-lg" disabled={!t || enviando} onClick={() => void enviarAoCaixa()}>
+              Enviar ao caixa (F10)
+            </Botao>
+          ) : (
+            <Botao tamanho="lg" className="mt-auto h-16 text-lg" disabled={!t} onClick={() => (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" }))}>
+              Finalizar (F10)
+            </Botao>
+          )}
         </aside>
       </div>
 
@@ -520,7 +593,30 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
         />
       )}
       {janela?.tipo === "pagamento" && t && <Pagamento total={t.total} cliente={carrinho.cliente} formaInicial={janela.forma} formasCaixa={caixa.data?.formas ?? null} enviando={enviando} erro={erroPagamento} aoFechar={() => setJanela(null)} aoConfirmar={(p) => void concluir(p)} />}
-      {janela?.tipo === "receita" && <ReceitaModal key={`${janela.produtoId}-${janela.erro ?? ""}`} produtoId={janela.produtoId} produto={janela.produto} erro={janela.erro} aoFechar={() => setJanela(null)} aoConfirmar={(r) => void concluir(janela.pagamento, undefined, [...janela.receitas, r])} />}
+      {janela?.tipo === "receita" && (
+        <ReceitaModal
+          key={`${janela.produtoId}-${janela.erro ?? ""}`}
+          produtoId={janela.produtoId}
+          produto={janela.produto}
+          erro={janela.erro}
+          aoFechar={() => setJanela(null)}
+          aoConfirmar={(r) => (janela.pagamento ? void concluir(janela.pagamento, undefined, [...janela.receitas, r]) : void enviarAoCaixa([...janela.receitas, r]))}
+        />
+      )}
+      {janela?.tipo === "puxar" && <PuxarPrevenda aoFechar={() => setJanela(null)} aoPuxar={(n) => void puxarPrevenda(n)} />}
+      {janela?.tipo === "prevenda_ok" && (
+        <Modal titulo="Enviado ao caixa" aoFechar={() => setJanela(null)}>
+          <div className="flex flex-col items-center text-center">
+            <CheckCircle2 className="size-12 text-emerald-600" />
+            <div className="mt-4 text-sm font-medium uppercase tracking-wide text-zinc-500">Pré-venda</div>
+            <div className="text-7xl font-bold tabular-nums">{janela.numero}</div>
+            <div className="mt-2 text-zinc-500">Total {reais(janela.total)} · o cliente passa no caixa com este número</div>
+            <Botao tamanho="lg" className="mt-6 w-full" autoFocus onClick={() => setJanela(null)}>
+              Próximo cliente
+            </Botao>
+          </div>
+        </Modal>
+      )}
       {janela?.tipo === "pin" && <PinAutorizacao motivo="Desconto acima de 10% precisa da autorização de um gerente." erro={janela.erro} aoFechar={() => setJanela(null)} aoConfirmar={(a) => void concluir(janela.pagamento, a)} />}
       {janela?.tipo === "operador" && <TrocarOperador atual={eu.usuario.id} aoFechar={() => setJanela(null)} />}
       {(janela?.tipo === "sangria" || janela?.tipo === "suprimento") && <MovimentoCaixa tipo={janela.tipo} aoFechar={(feito) => (setJanela(null), feito && setRecado(feito))} />}
@@ -617,5 +713,41 @@ function Tela({ children, status, operador, acoes }: { children: React.ReactNode
       </header>
       {children}
     </div>
+  );
+}
+
+function PuxarPrevenda({ aoFechar, aoPuxar }: { aoFechar: () => void; aoPuxar: (numero: number) => void }) {
+  const [n, setN] = useState("");
+  const abertas = useQuery({ queryKey: ["prevendas"], queryFn: () => api<{ id: string; numero: number; total: number; atendente: string | null; momento: number }[]>("GET", "/v1/prevendas"), refetchInterval: 10_000 });
+  return (
+    <Modal titulo="Pré-venda do balcão" aoFechar={aoFechar}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (Number(n) > 0) aoPuxar(Number(n));
+        }}
+      >
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-zinc-800">
+          Número da pré-venda
+          <input autoFocus inputMode="numeric" value={n} onChange={(e) => setN(e.target.value.replace(/\D/g, ""))} className="h-14 rounded-2xl border border-zinc-200 px-4 text-2xl tabular-nums focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+        </label>
+        <Botao tamanho="lg" type="submit" disabled={!n}>
+          Puxar para o caixa
+        </Botao>
+        {(abertas.data?.length ?? 0) > 0 && (
+          <div className="flex flex-col gap-1">
+            <div className="text-sm text-zinc-500">Esperando no caixa</div>
+            {abertas.data!.map((p) => (
+              <button key={p.id} type="button" onClick={() => aoPuxar(p.numero)} className="flex items-center justify-between rounded-xl px-3 py-2 text-left hover:bg-zinc-50">
+                <span className="font-medium tabular-nums">nº {p.numero}</span>
+                <span className="text-sm text-zinc-500">{p.atendente ?? ""}</span>
+                <span className="tabular-nums">{reais(p.total)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </form>
+    </Modal>
   );
 }

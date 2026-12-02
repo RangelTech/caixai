@@ -19,6 +19,16 @@ export interface ReceitaVenda extends DadosReceita {
   paciente_documento?: string | null | undefined;
   comprador?: string | null | undefined;
   comprador_documento?: string | null | undefined;
+  numero_notificacao?: string | null | undefined;
+  comprador_tipo_doc?: string | null | undefined;
+  comprador_orgao?: string | null | undefined;
+  comprador_uf?: string | null | undefined;
+  veterinario?: boolean | undefined;
+  uso_prolongado?: boolean | null | undefined;
+  paciente_idade?: number | null | undefined;
+  paciente_unidade_idade?: 1 | 2 | null | undefined;
+  paciente_sexo?: 1 | 2 | null | undefined;
+  cid?: string | null | undefined;
 }
 
 export async function regrasFarmacia(tx: Tx, tenantId: string, produtoIds: readonly string[]): Promise<Map<string, RegraFarmacia>> {

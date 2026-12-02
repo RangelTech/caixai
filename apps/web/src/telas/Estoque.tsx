@@ -5,7 +5,7 @@ import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo } from "../ui/base";
 import { Exportar } from "../ui/Exportar";
 import { DesmontarPainel } from "./Composicao";
-import { EntradaLote } from "./Farmacia";
+import { EntradaLote, SngpcPainel } from "./Farmacia";
 import { CaixaBusca, Linha, Vazio } from "../ui/busca";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
@@ -43,6 +43,7 @@ type Painel = { tipo: "entrada"; linhas: LinhaEntrada[] } | { tipo: "ajuste"; it
 export function Estoque() {
   const [desmontar, setDesmontar] = useState(false);
   const [entradaLote, setEntradaLote] = useState(false);
+  const [sngpc, setSngpc] = useState(false);
   const qc = useQueryClient();
   const [busca, setBusca] = useState("");
   const [soAlerta, setSoAlerta] = useState(false);
@@ -113,6 +114,7 @@ export function Estoque() {
     <>
       {desmontar && <DesmontarPainel aoFechar={() => setDesmontar(false)} />}
       {entradaLote && <EntradaLote aoFechar={() => setEntradaLote(false)} />}
+      {sngpc && <SngpcPainel aoFechar={() => setSngpc(false)} />}
       <Titulo
         titulo="Estoque"
         descricao="Saldo de cada produto. Vendas descontam sozinhas."
@@ -137,6 +139,9 @@ export function Estoque() {
             </Botao>
             <Botao variante="secundario" onClick={() => setEntradaLote(true)}>
               <CalendarClock className="size-4" aria-hidden /> Entrada com lote
+            </Botao>
+            <Botao variante="secundario" onClick={() => setSngpc(true)}>
+              <ClipboardList className="size-4" aria-hidden /> SNGPC
             </Botao>
             <Botao variante="secundario" onClick={() => setDesmontar(true)}>
               <Scissors className="size-4" aria-hidden /> Desmontar
