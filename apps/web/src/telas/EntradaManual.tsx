@@ -7,7 +7,7 @@ import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
 import { TelaCheia } from "../ui/painel";
 
-export type Item = { produto: { id: string; descricao: string; unidade: string; por_peso: boolean; custo: number | null }; quantidade: string; custo: number | null };
+export type Item = { produto: { id: string; descricao: string; unidade: string; por_peso: boolean; custo: number | null }; quantidade: string; custo: number | null; lote?: string; validade?: string };
 const hoje = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 
 /**
@@ -46,7 +46,7 @@ export function EntradaManual({ aoFechar, inicial, compraId }: { aoFechar: () =>
         serie: Number(serie) || 1,
         emissao,
         ...(chave.replace(/\D/g, "").length === 44 ? { chave: chave.replace(/\D/g, "") } : {}),
-        itens: itens.map((i) => ({ produto_id: i.produto.id, quantidade: lerQuantidade(i.quantidade) ?? 0, custo_unitario: i.custo ?? 0 })),
+        itens: itens.map((i) => ({ produto_id: i.produto.id, quantidade: lerQuantidade(i.quantidade) ?? 0, custo_unitario: i.custo ?? 0, ...(i.lote?.trim() ? { lote: i.lote.trim(), validade: i.validade } : {}) })),
         acrescimos: acrescimos ?? 0,
         parcelas: parcelas.map((p) => ({ vencimento: p.vencimento, valor: p.valor })),
       }),
@@ -103,6 +103,10 @@ export function EntradaManual({ aoFechar, inicial, compraId }: { aoFechar: () =>
                 <button type="button" aria-label={`Tirar ${i.produto.descricao}`} className="mb-2 flex size-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-red-50 hover:text-red-600" onClick={() => setItens(itens.filter((_, k) => k !== n))}>
                   <Trash2 className="size-4" />
                 </button>
+                <div className="col-span-4 grid grid-cols-2 gap-2">
+                  <Campo rotulo="Lote (medicamento, alimento)" aria-label={`Lote de ${i.produto.descricao}`} value={i.lote ?? ""} onChange={(e) => setItens(itens.map((x, k) => (k === n ? { ...x, lote: e.target.value.toUpperCase() } : x)))} />
+                  <Campo rotulo="Validade do lote" aria-label={`Validade de ${i.produto.descricao}`} type="date" value={i.validade ?? ""} onChange={(e) => setItens(itens.map((x, k) => (k === n ? { ...x, validade: e.target.value } : x)))} />
+                </div>
               </div>
             ))}
             {!itens.length && <p className="text-sm text-zinc-500">Busque e adicione cada produto da nota com a quantidade e o custo.</p>}

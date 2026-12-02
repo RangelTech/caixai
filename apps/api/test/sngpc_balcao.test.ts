@@ -131,4 +131,29 @@ describe("farmácia: balcão -> caixa -> SNGPC", () => {
     expect(pr.pendencias[0]).toMatchObject({ produto: "Clonazepam 2mg 30 comp", falta: ["documento de quem comprou"] });
     expect((await req("POST", "/v1/farmacia/sngpc/enviar", { inicio: "2026-12-01", fim: "2026-12-07" })).json.erro).toBe("sngpc_pendente");
   });
+
+  it("casos ruins: receita vencida, número que não existe, pré-venda cancelada, balconista não recebe", async () => {
+    const amox = (await req("POST", "/v1/produtos", { descricao: "Amoxicilina 500mg", preco: 2590, ncm: "30042099" })).json.id;
+    await req("PUT", `/v1/produtos/${amox}/farmacia`, { registro_ms: "1057301230015", tarja: "vermelha_retencao", lista_344: "ANTIMICROBIANO" });
+    const venc = await req("POST", "/v1/prevendas", { itens: [{ produto_id: amox, quantidade: 1_000 }], receitas: [{ ...receita, produto_id: amox, data_receita: "2026-11-10" }] });
+    expect(venc.json.erro).toBe("receita_invalida");
+    expect(venc.json.mensagem).toMatch(/10 dias/);
+    expect((await req("GET", "/v1/prevendas/numero/999")).status).toBe(404);
+    const pv = (await req("POST", "/v1/prevendas", { itens: [{ produto_id: shampoo, quantidade: 1_000 }] })).json;
+    expect((await req("POST", `/v1/prevendas/${pv.id}/cancelar`)).status).toBe(200);
+    expect((await req("GET", `/v1/prevendas/numero/${pv.numero}`)).json.erro).toBe("prevenda_fechada");
+    expect((await req("POST", "/v1/vendas", { id: uuidv7(), prevenda_id: pv.id, itens: [{ produto_id: shampoo, quantidade: 1_000 }], pagamentos: [{ forma: "dinheiro", valor: 2490 }] })).json.erro).toBe("prevenda_fechada");
+    // balconista: lança pré-venda, mas não vende nem abre o caixa
+    const perfis = (await req("GET", "/v1/perfis")).json as { id: string; nome: string }[];
+    const balc = perfis.find((p) => p.nome.startsWith("Balcão"))!;
+    expect((await req("POST", "/v1/usuarios", { nome: "Paulo", email: "paulo@d.com", senha: "Balcao#2026x", perfis: [balc.id], lojas: [loja] })).status).toBe(201);
+    const dono = tk;
+    tk = (await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "paulo@d.com", senha: "Balcao#2026x" }) })).json()).token;
+    expect((await req("GET", "/v1/pdv/produto?codigo=" + encodeURIComponent((await a.semTenant((tx) => tx.selectFrom("produto").select("codigo").where("id", "=", shampoo).executeTakeFirstOrThrow())).codigo))).status).toBe(200);
+    expect((await req("POST", "/v1/prevendas", { itens: [{ produto_id: shampoo, quantidade: 2_000 }] })).status).toBe(201);
+    expect((await req("POST", "/v1/vendas", { id: uuidv7(), itens: [{ produto_id: shampoo, quantidade: 1_000 }], pagamentos: [{ forma: "dinheiro", valor: 2490 }] })).status).toBe(403);
+    expect((await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 })).status).toBe(403);
+    expect((await req("GET", "/v1/farmacia/sngpc/config")).status).toBe(403);
+    tk = dono;
+  });
 });

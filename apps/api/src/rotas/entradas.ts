@@ -251,7 +251,8 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
         emissao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         /** chave de 44 números, se a nota tiver (sem XML em mãos) */
         chave: z.string().regex(/^\d{44}$/).optional(),
-        itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1), custo_unitario: z.number().int().min(0) })).min(1).max(300),
+        // lote e validade (medicamento e alimento): entram no estoque por lote e vão para o SNGPC
+        itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1), custo_unitario: z.number().int().min(0), lote: z.string().trim().min(1).max(30).optional(), validade: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })).min(1).max(300),
         /** outros valores da nota (frete, IPI, ST) que entram no total a pagar */
         acrescimos: z.number().int().min(0).default(0),
         parcelas: z.array(z.object({ vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), valor: z.number().int().min(1) })).max(24).default([]),
@@ -275,10 +276,18 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
       const ctl = a.controle();
       for (const it of e.itens) {
         const p = prods.find((x) => x.id === it.produto_id)!;
-        if (p.controla_estoque === 1)
+        let loteId: string | null = null;
+        if (it.lote) {
+          if (!it.validade) throw new ErroApi(422, "validade_obrigatoria", `Informe a validade do lote ${it.lote}.`);
+          const ja = await tx.selectFrom("estoque_lote").select(["id", "validade"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("produto_id", "=", it.produto_id).where("lote", "=", it.lote).executeTakeFirst();
+          if (ja && ja.validade !== it.validade) throw new ErroApi(409, "lote_outra_validade", `O lote ${it.lote} já entrou com validade ${ja.validade.split("-").reverse().join("/")}. Confira a nota.`);
+          loteId = ja?.id ?? uuidv7();
+          if (!ja) await tx.insertInto("estoque_lote").values({ id: loteId, tenant_id: s.tenantId, loja_id: loja, produto_id: it.produto_id, lote: it.lote, fabricacao: null, validade: it.validade, momento: a.agora(), ...a.controle() }).execute();
+        }
+        if (p.controla_estoque === 1 || loteId)
           await tx
             .insertInto("estoque_mov")
-            .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, produto_id: it.produto_id, tipo: "entrada", quantidade: it.quantidade, custo_unitario: it.custo_unitario, origem_tipo: "entrada_nota", origem_id: id, motivo: `Nota ${e.numero} ${forn.nome}`, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() })
+            .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, produto_id: it.produto_id, tipo: "entrada", quantidade: it.quantidade, custo_unitario: it.custo_unitario, origem_tipo: "entrada_nota", origem_id: id, motivo: `Nota ${e.numero} ${forn.nome}`, usuario_id: s.usuarioId, momento: a.agora(), lote_id: loteId, ...a.controle() })
             .execute();
         await tx.updateTable("produto").set({ custo: it.custo_unitario, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", it.produto_id).execute();
       }
