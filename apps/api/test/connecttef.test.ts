@@ -35,7 +35,8 @@ function ctefFalsa() {
       return resp(201, { documentoCliente: corpo!.documentoCliente });
     }
     const m = /^\/v1\/customers\/(\d+)\/smartpos$/.exec(caminho);
-    if (m) return clientes.has(m[1]!) ? resp(200, { documentoCliente: m[1], smartpos: pos[m[1]!] ?? [] }) : resp(404, { erro: { codigo: "CLIENTE_NAO_ENCONTRADO", mensagem: "Cliente não encontrado." } });
+    // como a produção: cliente que não existe volta 400 DOCUMENTO_CLIENTE_INVALIDO (a homologação dava 404)
+    if (m) return clientes.has(m[1]!) ? resp(200, { documentoCliente: m[1], smartpos: pos[m[1]!] ?? [] }) : resp(400, { erro: { codigo: "DOCUMENTO_CLIENTE_INVALIDO", mensagem: "Cliente nao encontrado.", campo: "documentoCliente" } });
     if (caminho === "/v1/payments") {
       if (!(pos[String(corpo!.documentoCliente)] ?? []).some((p) => p.smartposId === corpo!.smartposId)) return resp(404, { erro: { codigo: "SMARTPOS_NAO_ENCONTRADO", mensagem: "Smart POS não encontrado para o cliente." } });
       if (ganchos.aoPagar) await ganchos.aoPagar(corpo!);

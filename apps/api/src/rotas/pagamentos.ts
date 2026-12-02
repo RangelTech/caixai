@@ -1202,7 +1202,9 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       remotas = (await ctefT.listarSmartPos(local.doc)).smartpos ?? [];
       conectada = true;
     } catch (err) {
-      if (!(err instanceof ErroConnectTef) || err.status !== 404) erroCtef(err);
+      // empresa ainda não cadastrada: a homologação responde 404; a produção, 400 DOCUMENTO_CLIENTE_INVALIDO
+      const naoCadastrada = err instanceof ErroConnectTef && (err.status === 404 || /CLIENTE_NAO_ENCONTRADO|DOCUMENTO_CLIENTE_INVALIDO/.test(err.codigo));
+      if (!naoCadastrada) erroCtef(err);
     }
     // as que a ConnectTEF já conhece entram sozinhas na lista da loja
     if (remotas.length) await a.emTenant(s.tenantId, async (tx) => { for (const p of remotas) await guardarSmartPos(tx, s.tenantId, loja, p.smartposId, p.adquirente ?? null); });
