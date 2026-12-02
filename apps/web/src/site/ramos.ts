@@ -369,7 +369,7 @@ export const RAMOS: Ramo[] = [
       {
         quem: "O seu aluno",
         frase: "Ele treina com o app da academia no celular.",
-        passos: [{ titulo: "App Shape", texto: "Treino, dieta e evolução no celular de cada aluno, com a marca da sua academia. Um valor pequeno por aluno, que a academia repassa na mensalidade.", img: c("academia", "mensalidades_shape") }],
+        passos: [{ titulo: "App Shape", texto: "Matriculou, o aluno ganha o app: o Caixaí cria o acesso e manda o link no WhatsApp ou no e-mail. Treino, dieta e evolução com IA no celular, liberados enquanto a mensalidade está em dia. Um valor pequeno por aluno, que a academia repassa na mensalidade.", img: c("academia", "mensalidades_shape") }],
       },
       {
         quem: "Os professores",

@@ -157,13 +157,13 @@ export const CONTEUDO: Record<string, Conteudo> = {
     capa: { tela: c("academia", "mensalidades_shape"), cel: c("equipe", "ponto_celular"), legenda: "As mensalidades com o app Shape e o ponto do professor pelo celular." },
     numeros: [
       ["Sem internet", "a catraca continua liberando quem está em dia"],
-      ["R$ 9,90 a 19,90", "por aluno no app Shape, conforme a quantidade"],
+      ["1 clique", "na matrícula o aluno ganha o app Shape de treino e dieta"],
       ["0 planilha", "mensalidade, ponto e folha no mesmo sistema"],
     ],
     recursos: [
       { grupo: "Alunos e mensalidades", icone: Users, itens: ["Plano recorrente por aluno", "Boleto, link e Pix da mensalidade", "Quem está em dia e quem atrasou", "Bloqueio automático depois da tolerância"] },
       { grupo: "Catraca", icone: DoorOpen, itens: ["Control iD, Topdata, Henry e Toletus", "Lista dentro da catraca (funciona sem o computador)", "Modo online pelo caixa instalado", "Registro de cada passagem"] },
-      { grupo: "App Shape", icone: Dumbbell, itens: ["Treino e dieta no celular do aluno", "Evolução e metas", "Marca da sua academia", "Valor por aluno que cabe na mensalidade"] },
+      { grupo: "App Shape", icone: Dumbbell, itens: ["Acesso criado na matrícula, link no WhatsApp ou e-mail", "Treino e dieta com IA no celular do aluno", "Evolução, check-ins e ranking", "Atrasou a mensalidade, o app pausa junto com a catraca"] },
       FISCAL,
       DINHEIRO,
       EQUIPE,
