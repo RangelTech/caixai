@@ -19,7 +19,8 @@ import { registrarFarmacia } from "./rotas/farmacia.js";
 import { registrarSngpc, type OpcoesSngpc } from "./rotas/sngpc.js";
 import { registrarPrevenda } from "./rotas/prevenda.js";
 import { registrarEquipe } from "./rotas/equipe.js";
-import { gerarRecorrenciasDeTodos, registrarRecorrencia } from "./rotas/recorrencia.js";
+import { criarSincronizacaoShape, gerarRecorrenciasDeTodos, registrarRecorrencia } from "./rotas/recorrencia.js";
+import type { OpcoesShape } from "./servicos/shape.js";
 import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFood } from "./rotas/food.js";
@@ -106,6 +107,8 @@ export interface OpcoesApp {
   banco?: OpcoesBanco | null;
   /** Smart POS de várias adquirentes pela ConnectTEF (chave de parceiro da Rangel Tech). */
   connecttef?: OpcoesConnectTef | null;
+  /** App Shape dos alunos da academia (spec 76 §3): o Caixaí cria a conta e libera o plano até a mensalidade paga. */
+  shape?: OpcoesShape | null;
   /** WhatsApp/Instagram pelo gateway de canais da casa (sem isto: só o teste do atendimento). */
   canais?: OpcoesCanais;
   /** Links dos instaladores do app desktop (publicados pelo CI). */
@@ -825,7 +828,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarSngpc(ctx, o.fiscal ?? null, o.sngpc ?? null);
   registrarPrevenda(ctx);
   registrarEquipe(ctx);
-  registrarRecorrencia(ctx);
+  const shapeSync = criarSincronizacaoShape(ctx, o.shape ?? null);
+  registrarRecorrencia(ctx, shapeSync);
   registrarEntradas(ctx);
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id
   registrarReceber(ctx);
@@ -870,7 +874,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const envios = registrarEnvios(ctx, { pdfComercial: comercial.pdf });
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

@@ -69,6 +69,8 @@ export const ESQUEMA = {
       geo_lat: c.inteiroNulo, geo_lng: c.inteiroNulo, ponto_raio_m: c.inteiroNulo,
       /** Academia: usa o app Shape para os alunos (spec 75 §2.1). */
       shape_ativo: c.inteiroNulo,
+      /** Plano do Shape que a academia dá ao aluno (spec 76 §3): "pro" ou "elite". Nulo = pro. */
+      shape_plano: c.textoNulo,
     },
     indices: [["tenant_id"]],
   },
@@ -373,6 +375,8 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, cliente_id: c.uuid, descricao: c.texto, valor: c.inteiro,
       periodicidade: c.texto, dia_vencimento: c.inteiro, forma: c.texto, status: c.texto, inicio: c.texto, fim: c.textoNulo,
       proximo_vencimento: c.texto, produto_id: c.uuidNulo, observacao: c.textoNulo, cancelada_em: c.momentoNulo,
+      /** App Shape (spec 76 §3): 1 = o aluno ganha o acesso; até quando foi liberado (AAAA-MM-DD) e o link de entrada. */
+      shape: c.inteiroNulo, shape_ate: c.textoNulo, shape_link: c.textoNulo,
     },
     indices: [["tenant_id", "status", "proximo_vencimento"], ["tenant_id", "cliente_id"]],
   },

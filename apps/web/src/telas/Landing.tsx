@@ -65,7 +65,6 @@ export const PLANOS = PLANOS_CORE.map((p) => ({
     `${Number.isFinite(p.limites.lojas) ? qtd(p.limites.lojas, "loja", "lojas") : "Lojas ilimitadas"}`,
     `${Number.isFinite(p.limites.caixas) ? qtd(p.limites.caixas, "caixa", "caixas") : "Caixas ilimitados"}`,
     Number.isFinite(p.limites.usuarios) ? `Até ${p.limites.usuarios} usuários` : "Usuários ilimitados",
-    `Loja a mais: ${(LOJA_ADICIONAL[p.id].mensal / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/mês (80%)`,
   ],
   suporte: SUPORTE[p.id],
   itens: [...SUPORTE[p.id].itens],
@@ -208,7 +207,7 @@ const FAQ = [
   ["Tem controle de ponto e folha?", "Tem. A equipe bate o ponto pelo celular, com foto e localização, ou num tablet na loja, com o PIN. O sistema monta o espelho do mês com horas extras, faltas e feriados, calcula a folha com comissão e vales e manda os salários para Contas a pagar."],
   ["Funciona para farmácia e academia?", "Funciona. Na farmácia, o farmacêutico lança a receita no balcão e o caixa só puxa o número; o SNGPC vai direto para a ANVISA. Na academia, a mensalidade cobra sozinha, a catraca libera quem está em dia mesmo sem internet e o aluno ganha o app Shape de treino e dieta."],
   ["Vocês fazem a implantação?", "Fazemos. Do cadastro dos produtos à impressora e à balança, com treinamento da equipe. Cada loja é uma implantação, orçada conforme o tamanho da operação (número de caixas, balanças, migração de dados). Fale com a gente pelo WhatsApp. No Essencial e no Pro você também pode se implantar sozinho, sem custo, com o nosso suporte remoto."],
-  ["E se eu tiver mais lojas ou caixas que o plano?", "Essencial e Pro atendem 1 loja. Avançado e Empresa atendem 2 lojas, com até 5 e 10 caixas somados. Passou disso, cada loja a mais custa 80% do valor do seu plano por mês e já traz os caixas dela. Da 10ª loja em diante, a loja a mais sai com 60% de desconto na mensalidade. Você contrata em Meu plano e uso, sem trocar de sistema."],
+  ["E se eu tiver mais lojas ou caixas que o plano?", "Essencial e Pro atendem 1 loja. Avançado e Empresa atendem 2 lojas, com até 5 e 10 caixas somados. Passou disso, cada loja a mais custa 80% do plano que você assina e já traz os caixas dela; no anual, os 80% saem do preço anual (desconto em cima do desconto). Da 10ª loja em diante, a loja a mais sai com 60% de desconto na mensalidade. Você contrata em Meu plano e uso, sem trocar de sistema."],
   ["Posso ter o Caixaí num servidor só da minha empresa?", "Pode. Com o adicional Servidor exclusivo, o Caixaí roda numa instalação só sua, com acesso ao seu banco de dados e à API, backup diário e horas de ajuste no mês para adaptar o sistema ao seu processo, entregues em até 7 dias depois de uma análise rápida. Vale para qualquer plano."],
   ["Preciso de algo que o sistema não tem. E agora?", "Somos uma software house. No Caixaí Sob Medida desenvolvemos o que a sua empresa precisa, integrado ao Caixaí ou fora dele, com orçamento à parte."],
   ["Posso cancelar quando quiser?", "Sim. Sem fidelidade: a assinatura mensal pode ser cancelada a qualquer momento. A anual sai com 2 meses de desconto."],
@@ -432,6 +431,27 @@ export function Landing() {
                 </ul>
               </div>
             ))}
+          </div>
+          {/* extras: loja a mais fica fora do card; 80% sobre o que ele assina (no anual, sobre o anual: desconto sobre desconto) */}
+          <div className="mx-auto mt-10 max-w-5xl rounded-3xl border border-white/10 bg-white/[0.03] p-6 sm:p-8">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#FFB184]">Extra · cresceu, abriu outra loja?</div>
+              <div className="text-sm text-zinc-400">{anual ? "Preços no anual, por mês" : "Preços no mensal"}</div>
+            </div>
+            <p className="mt-2 text-[15px] text-zinc-300">
+              Cada loja a mais custa <span className="font-semibold text-white">80% do plano que você assina</span>, já com os caixas dela. {anual ? "No anual, os 80% saem do preço anual: desconto em cima do desconto." : "No anual, os 80% saem do preço anual, com 2 meses grátis."} Da 10ª loja em diante, 60% de desconto.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {PLANOS.map((p) => (
+                <div key={p.id} className="rounded-2xl bg-white/5 px-4 py-3">
+                  <div className="text-xs text-zinc-400">{p.nome}</div>
+                  <div className="text-lg font-bold">
+                    {reais(anual ? Math.round(LOJA_ADICIONAL[p.id].anual / 12) : LOJA_ADICIONAL[p.id].mensal)}
+                    <span className="text-xs font-normal text-zinc-400">/mês por loja</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
           <div className="mt-8 flex flex-col items-center gap-3 text-center">
             <p className="flex flex-wrap items-center justify-center gap-2 text-sm text-zinc-400">

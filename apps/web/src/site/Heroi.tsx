@@ -25,17 +25,21 @@ const ORDEM = ["mercado", "food", "atacado", "auto", "farmacia", "moda", "academ
 /** Gênero do artigo: "o seu mercado" / "a sua farmácia". */
 const FEMININO = new Set(["oficina", "farmácia", "loja", "academia"]);
 
+/** Primeira tela, antes do carrossel: título genérico ("o seu negócio") e um painel que serve a qualquer ramo. */
+const GERAL = { palavra: "negócio", tela: "/site/c/supermercado/16_relatorios.webp", legenda: "Relatórios de vendas por dia, produto, pagamento e vendedor." };
+
 export function Heroi() {
-  const [i, setI] = useState(0);
+  // -1 = abertura genérica; depois gira pelos ramos
+  const [i, setI] = useState(-1);
   const [parado, setParado] = useState(false);
   useEffect(() => {
     if (parado || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const t = setInterval(() => setI((x) => (x + 1) % ORDEM.length), 3200);
-    return () => clearInterval(t);
-  }, [parado]);
-  const id = ORDEM[i]!;
-  const palavra = NO_TITULO[id]!;
-  const ramo = RAMOS.find((r) => r.id === id)!;
+    const t = setTimeout(() => setI((x) => (x + 1) % ORDEM.length), i === -1 ? 4000 : 3200);
+    return () => clearTimeout(t);
+  }, [parado, i]);
+  const id = i >= 0 ? ORDEM[i]! : null;
+  const palavra = id ? NO_TITULO[id]! : GERAL.palavra;
+  const ramo = id ? RAMOS.find((r) => r.id === id)! : null;
   const fem = FEMININO.has(palavra);
 
   return (
@@ -90,6 +94,9 @@ export function Heroi() {
             })}
           </div>
           <div className="relative">
+            <div className={cn("transition-all duration-500", i === -1 ? "relative opacity-100" : "pointer-events-none absolute inset-0 translate-y-2 opacity-0")} aria-hidden={i !== -1}>
+              <Tela src={GERAL.tela} alt={GERAL.legenda} />
+            </div>
             {ORDEM.map((r, k) => (
               <div key={r} className={cn("transition-all duration-500", k === i ? "relative opacity-100" : "pointer-events-none absolute inset-0 translate-y-2 opacity-0")} aria-hidden={k !== i}>
                 <Tela src={CONTEUDO[r]!.capa.tela} alt={CONTEUDO[r]!.capa.legenda} />
@@ -114,8 +121,8 @@ export function Heroi() {
               </div>
             </div>
           </div>
-          <a href={`#/solucoes/${ramo.id}`} className="mt-12 inline-flex text-sm font-semibold text-zinc-300 underline-offset-4 hover:text-white hover:underline">
-            Ver o Caixaí para {ramo.nome.toLowerCase()} →
+          <a href={`#/solucoes/${(ramo ?? RAMOS.find((r) => r.id === ORDEM[0])!).id}`} className={cn("mt-12 inline-flex text-sm font-semibold text-zinc-300 underline-offset-4 hover:text-white hover:underline", !ramo && "invisible")}>
+            Ver o Caixaí para {(ramo?.nome ?? "").toLowerCase()} →
           </a>
         </div>
       </div>

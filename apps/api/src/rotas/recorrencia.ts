@@ -9,6 +9,8 @@ import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
+import { enviarEmSegundoPlano } from "../servicos/email.js";
+import { clienteShape, fimDoDia, SHAPE_TOLERANCIA_DIAS, type OpcoesShape } from "../servicos/shape.js";
 
 const ANTECEDENCIA_DIAS = 10;
 const hojeBr = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
@@ -73,7 +75,71 @@ function lojaDa(s: Sessao, pedida: string | undefined): string {
   return loja;
 }
 
-export function registrarRecorrencia({ a, rota, corpo }: Contexto) {
+const REVOGADO = "revogado";
+
+/**
+ * App Shape (spec 76 §3): manda ao Shape até quando cada aluno com acesso pode usar o app. Só fala com o Shape quando a
+ * data mudou (pagou a mensalidade, atrasou, cancelou). Na primeira liberação, manda o link ao aluno.
+ */
+export function criarSincronizacaoShape({ a, correio, whatsapp }: Pick<Contexto, "a" | "correio" | "whatsapp">, op: OpcoesShape | null) {
+  const shape = op ? clienteShape(op) : null;
+  async function sincronizar(tenantId: string, filtro: { recorrenciaId?: string; reenviar?: boolean } = {}): Promise<{ enviados: number; erros: string[] }> {
+    const out = { enviados: 0, erros: [] as string[] };
+    if (!shape) return out;
+    const dados = await a.emTenant(tenantId, async (tx) => {
+      // quem tem o app marcado e quem já teve (para revogar ao desmarcar ou cancelar)
+      let q = tx.selectFrom("recorrencia").selectAll().where("tenant_id", "=", tenantId).where("apagado_em", "is", null).where((eb) => eb.or([eb("shape", "=", 1), eb("shape_ate", "is not", null)]));
+      if (filtro.recorrenciaId) q = q.where("id", "=", filtro.recorrenciaId);
+      const rs = await q.execute();
+      if (!rs.length) return null;
+      const lojas = new Map((await tx.selectFrom("loja").select(["id", "nome", "shape_ativo", "shape_plano"]).where("tenant_id", "=", tenantId).execute()).map((l) => [l.id, l]));
+      const cls = new Map((await tx.selectFrom("cliente").select(["id", "nome", "email", "telefone"]).where("tenant_id", "=", tenantId).where("id", "in", [...new Set(rs.map((r) => r.cliente_id))]).execute()).map((x) => [x.id, x]));
+      const abertos = await tx.selectFrom("titulo_receber").select(["origem_id", "vencimento"]).where("tenant_id", "=", tenantId).where("origem_tipo", "=", "recorrencia").where("status", "=", "aberto").where("origem_id", "in", rs.map((r) => r.id)).execute();
+      const maisAntigo = new Map<string, string>();
+      for (const t of abertos) if (t.origem_id && (!maisAntigo.has(t.origem_id) || t.vencimento < maisAntigo.get(t.origem_id)!)) maisAntigo.set(t.origem_id, t.vencimento);
+      return { rs, lojas, cls, maisAntigo };
+    });
+    if (!dados) return out;
+    for (const r of dados.rs) {
+      const loja = dados.lojas.get(r.loja_id);
+      const cl = dados.cls.get(r.cliente_id);
+      const vale = r.shape === 1 && r.status === "ativa" && loja?.shape_ativo === 1;
+      // até: o vencimento em aberto mais antigo (ou o próximo a gerar) + a tolerância da catraca
+      const ate = vale ? somaDias(dados.maisAntigo.get(r.id) ?? r.proximo_vencimento, SHAPE_TOLERANCIA_DIAS) : REVOGADO;
+      if (!filtro.reenviar && (ate === r.shape_ate || (ate === REVOGADO && !r.shape_ate))) continue;
+      if (!cl || (!cl.email && !cl.telefone)) {
+        out.erros.push(`${cl?.nome ?? "?"}: sem e-mail nem WhatsApp`);
+        continue;
+      }
+      try {
+        const res = await shape.liberar({ academia: tenantId, email: cl.email, whatsapp: cl.email ? null : cl.telefone, plano: loja?.shape_plano === "elite" ? "elite" : "pro", ate: ate === REVOGADO ? Math.floor(a.agora() / 1000) - 1 : fimDoDia(ate) });
+        const primeira = !r.shape_link;
+        await a.emTenant(tenantId, (tx) => tx.updateTable("recorrencia").set({ shape_ate: ate, shape_link: res.link }).where("tenant_id", "=", tenantId).where("id", "=", r.id).execute());
+        if (ate !== REVOGADO && (primeira || filtro.reenviar)) {
+          const nomeLoja = loja?.nome ?? "Sua academia";
+          const texto = `${nomeLoja}: o seu app Shape está liberado. Treino, dieta e evolução no celular, por conta da academia. Entre por aqui: ${res.link}`;
+          const foi = await whatsapp.avisar(tenantId, cl.id, cl.telefone, texto).catch(() => false);
+          if (cl.email) enviarEmSegundoPlano(correio, { para: cl.email, loja: nomeLoja, assunto: "Seu app Shape está liberado", titulo: `Olá, ${cl.nome.split(" ")[0]}! O seu Shape chegou.`, linhas: ["A academia liberou para você o Shape: treino da semana, dieta e evolução no celular.", "Toque no botão para entrar. No primeiro acesso, crie a sua senha."], botao: { texto: "Entrar no Shape", url: res.link } });
+          if (foi || cl.email) out.enviados++;
+        }
+      } catch (e) {
+        out.erros.push(`${cl.nome}: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+    return out;
+  }
+  /** Rotina de hora em hora: todas as academias com alunos no Shape. */
+  async function deTodos(): Promise<number> {
+    if (!shape) return 0;
+    const ts = await a.semTenant((tx) => tx.selectFrom("recorrencia").select("tenant_id").where("apagado_em", "is", null).where((eb) => eb.or([eb("shape", "=", 1), eb("shape_ate", "is not", null)])).groupBy("tenant_id").execute());
+    let n = 0;
+    for (const t of ts) n += (await sincronizar(t.tenant_id)).enviados;
+    return n;
+  }
+  return { sincronizar, deTodos, ligado: !!shape };
+}
+
+export function registrarRecorrencia({ a, rota, corpo }: Contexto, shapeSync: ReturnType<typeof criarSincronizacaoShape>) {
   const Entrada = z.object({
     loja_id: z.uuid().optional(),
     cliente_id: z.uuid(),
@@ -85,6 +151,8 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto) {
     inicio: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     fim: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     observacao: z.string().trim().max(500).optional(),
+    /** Dar o app Shape ao aluno (academia com Shape ligado). Padrão: sim. */
+    shape: z.boolean().optional(),
   });
 
   /** Lista com a situação de pagamento (em dia / atrasado / bloqueado) e o total recorrente do mês. */
@@ -94,23 +162,27 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto) {
     const loja = c.req.query("loja") ?? s.acesso.lojas[0]!;
     exigirTela(s.acesso, "contas_receber", loja);
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      const l = await tx.selectFrom("loja").select(["shape_ativo"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const l = await tx.selectFrom("loja").select(["shape_ativo", "shape_plano"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
       const n = await tx.selectFrom("recorrencia").select((x) => x.fn.count<number>("cliente_id").distinct().as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "ativa").where("apagado_em", "is", null).executeTakeFirst();
-      return { ativo: l?.shape_ativo === 1, alunos: Number(n?.n ?? 0) };
+      const comApp = await tx.selectFrom("recorrencia").select((x) => x.fn.count<number>("cliente_id").distinct().as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "ativa").where("shape", "=", 1).where("apagado_em", "is", null).executeTakeFirst();
+      return { ativo: l?.shape_ativo === 1, plano: l?.shape_plano === "elite" ? "elite" : "pro", alunos: Number(n?.n ?? 0), com_app: Number(comApp?.n ?? 0) };
     });
-    return c.json({ ...r, ...precoShape(r.alunos), link: `${SHAPE_URL}/?academia=${s.tenantId}` });
+    // o cobrado é quem tem o app liberado (antes da integração: todos os alunos ativos)
+    return c.json({ ...r, ...precoShape(r.com_app || r.alunos), automatico: shapeSync.ligado, link: `${SHAPE_URL}/?academia=${s.tenantId}` });
   });
 
   rota("PUT", "/v1/academia/shape", { tela: "contas_receber" }, async (c) => {
     const s = c.get("sessao");
-    const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), ativo: z.boolean() }));
+    const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), ativo: z.boolean(), plano: z.enum(["pro", "elite"]).optional() }));
     const loja = e.loja_id ?? s.acesso.lojas[0]!;
     exigirTela(s.acesso, "contas_receber", loja);
     await a.emTenant(s.tenantId, async (tx) => {
       const ctl = a.controle();
-      await tx.updateTable("loja").set({ shape_ativo: e.ativo ? 1 : 0, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", loja).execute();
-      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "contas_receber", acao: "shape", entidade: "loja", entidadeId: loja, depois: { ativo: e.ativo } });
+      await tx.updateTable("loja").set({ shape_ativo: e.ativo ? 1 : 0, ...(e.plano ? { shape_plano: e.plano } : {}), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", loja).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "contas_receber", acao: "shape", entidade: "loja", entidadeId: loja, depois: { ativo: e.ativo, plano: e.plano } });
     });
+    // desligou: os alunos perdem o acesso; ligou: quem já estava marcado recebe
+    void shapeSync.sincronizar(s.tenantId).catch(() => undefined);
     return c.json({ ok: true });
   });
 
@@ -137,17 +209,38 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto) {
     if (e.fim && e.fim < e.inicio) throw new ErroApi(422, "fim_invalido", "O fim do contrato vem antes do início.");
     const id = uuidv7();
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      const cl = await tx.selectFrom("cliente").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.cliente_id).where("apagado_em", "is", null).executeTakeFirst();
+      const cl = await tx.selectFrom("cliente").select(["id", "email", "telefone"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.cliente_id).where("apagado_em", "is", null).executeTakeFirst();
       if (!cl) throw naoEncontrado("Cliente");
+      const l = await tx.selectFrom("loja").select("shape_ativo").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const comShape = l?.shape_ativo === 1 && e.shape !== false;
+      if (comShape && e.shape === true && !cl.email && !cl.telefone) throw new ErroApi(422, "shape_sem_contato", "Para dar o app Shape, cadastre o e-mail ou o WhatsApp do aluno.");
       await tx
         .insertInto("recorrencia")
-        .values({ id, tenant_id: s.tenantId, loja_id: loja, cliente_id: e.cliente_id, descricao: e.descricao, valor: e.valor, periodicidade: e.periodicidade, dia_vencimento: e.dia_vencimento, forma: e.forma, status: "ativa", inicio: e.inicio, fim: e.fim ?? null, proximo_vencimento: primeiroVencimento(e.inicio, e.dia_vencimento), produto_id: null, observacao: e.observacao ?? null, cancelada_em: null, ...a.controle() })
+        .values({ id, tenant_id: s.tenantId, loja_id: loja, cliente_id: e.cliente_id, descricao: e.descricao, valor: e.valor, periodicidade: e.periodicidade, dia_vencimento: e.dia_vencimento, forma: e.forma, status: "ativa", inicio: e.inicio, fim: e.fim ?? null, proximo_vencimento: primeiroVencimento(e.inicio, e.dia_vencimento), produto_id: null, observacao: e.observacao ?? null, cancelada_em: null, shape: comShape && (cl.email || cl.telefone) ? 1 : null, shape_ate: null, shape_link: null, ...a.controle() })
         .execute();
       const gerados = await gerarTitulosRecorrentes(a, tx, s.tenantId, id);
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "contas_receber", acao: "criar_recorrencia", entidade: "recorrencia", entidadeId: id, depois: { valor: e.valor, periodicidade: e.periodicidade } });
       return { id, titulos_gerados: gerados };
     });
-    return c.json(r, 201);
+    const sh = c.req.header("x-caixai-sincrono") ? await shapeSync.sincronizar(s.tenantId, { recorrenciaId: id }) : (void shapeSync.sincronizar(s.tenantId, { recorrenciaId: id }).catch(() => undefined), null);
+    return c.json({ ...r, ...(sh ? { shape: sh } : {}) }, 201);
+  });
+
+  /** App Shape de um aluno: ligar, desligar ou mandar o link de novo. */
+  rota("POST", "/v1/recorrencias/:id/shape", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const id = z.uuid().parse(c.req.param("id"));
+    const e = await corpo(c, z.object({ acao: z.enum(["ligar", "desligar", "reenviar"]) }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const r = await tx.selectFrom("recorrencia as r").innerJoin("cliente as c", "c.id", "r.cliente_id").select(["r.loja_id", "c.email", "c.telefone"]).where("r.tenant_id", "=", s.tenantId).where("r.id", "=", id).where("r.apagado_em", "is", null).executeTakeFirst();
+      if (!r) throw naoEncontrado("Recorrência");
+      exigirTela(s.acesso, "contas_receber", r.loja_id);
+      if (e.acao === "ligar" && !r.email && !r.telefone) throw new ErroApi(422, "shape_sem_contato", "Para dar o app Shape, cadastre o e-mail ou o WhatsApp do aluno.");
+      if (e.acao !== "reenviar") await tx.updateTable("recorrencia").set({ shape: e.acao === "ligar" ? 1 : 0 }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: r.loja_id, tela: "contas_receber", acao: `shape_${e.acao}`, entidade: "recorrencia", entidadeId: id });
+    });
+    const res = await shapeSync.sincronizar(s.tenantId, { recorrenciaId: id, reenviar: e.acao === "reenviar" });
+    return c.json(res);
   });
 
   /** Pausar, retomar ou cancelar. Cancelar não apaga os títulos já gerados (o que venceu continua devido). */
@@ -173,6 +266,8 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto) {
       if (acao === "retomar") await gerarTitulosRecorrentes(a, tx, s.tenantId, id);
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: r.loja_id, tela: "contas_receber", acao: `${acao}_recorrencia`, entidade: "recorrencia", entidadeId: id });
     });
+    // pausou ou cancelou: o app Shape do aluno acompanha
+    void shapeSync.sincronizar(s.tenantId, { recorrenciaId: id }).catch(() => undefined);
     return c.json({ ok: true });
   });
 
