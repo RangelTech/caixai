@@ -335,7 +335,9 @@ function SmartPos({ loja }: { loja: string }) {
             <p className="text-sm text-zinc-500">Stone, Cielo, Rede, Getnet, PagBank, Mercado Pago, Sicredi e outras. O valor sai do caixa direto para a maquininha, sem digitar, e a venda fecha quando o cartão aprova.</p>
           </div>
         </div>
-        <Selo tom={d.conectada && qtd > 0 ? "marca" : "neutro"}>{!d.conectada ? "Não conectada" : qtd ? `${qtd} ligada${qtd > 1 ? "s" : ""}` : "Conectada"}</Selo>
+        <span className="shrink-0 whitespace-nowrap">
+          <Selo tom={d.conectada && qtd > 0 ? "marca" : "neutro"}>{!d.conectada ? "Não conectada" : qtd ? `${qtd} ligada${qtd > 1 ? "s" : ""}` : "Conectada"}</Selo>
+        </span>
       </div>
       {d.teste && <Aviso tipo="info">Ambiente de homologação: as maquininhas são simuladas (uma aprova, a outra recusa).</Aviso>}
       {!d.conectada ? (

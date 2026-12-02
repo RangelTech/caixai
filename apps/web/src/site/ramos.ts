@@ -102,6 +102,7 @@ export const RAMOS: Ramo[] = [
           { titulo: "Abre o caixa com o troco", texto: "Começa o turno informando o troco da gaveta. Cada operadora tem o próprio caixa e o próprio PIN.", img: c("supermercado", "18_abrir_caixa") },
           { titulo: "Passa as compras sem travar", texto: "Leitor, balança e atalhos de teclado. \"6*\" antes do código para seis unidades. O item aparece em menos de 100 ms.", img: c("supermercado", "06_caixa") },
           { titulo: "Recebe do jeito que a loja quer", texto: "Só as formas que você ligou: Pix com QR na tela, cartão na maquininha, vale-alimentação, crediário. Atalho de 1 a 9.", img: c("supermercado", "07_pagamento") },
+          { titulo: "Cartão direto na maquininha", texto: "Crédito ou débito vai sozinho para a maquininha do caixa, seja Stone, Cielo, Rede, Getnet ou PagBank. Aprovou, a venda fecha; ninguém digita valor.", img: c("supermercado", "smartpos_pdv_credito") },
           { titulo: "Troca de turno pelo PIN", texto: "Saiu para o almoço? Pausa o caixa. Chegou a outra? Ela entra com o PIN dela, sem fechar nada.", img: c("supermercado", "09_trocar_operador") },
           { titulo: "Sangria com autorização", texto: "Tirou dinheiro da gaveta para o cofre? Registra a sangria e o gerente autoriza com o PIN dele.", img: c("supermercado", "08_sangria") },
           { titulo: "Fecha contando a gaveta", texto: "Fechamento cego: ela digita o que contou antes de ver o esperado. Diferença aparece na hora e sai no comprovante.", img: c("supermercado", "10_fechar") },
@@ -162,6 +163,7 @@ export const RAMOS: Ramo[] = [
         passos: [
           { titulo: "Todos os pedidos por etapa", texto: "Em aberto, em separação, prontos, em rota, faturados e entregues. Orçamentos na aba ao lado.", img: c("distribuidora", "escritorio_pedidos") },
           { titulo: "Fatura com NF-e e boleto", texto: "Um clique fatura: baixa o estoque, emite a NF-e e gera as parcelas do boleto 15/30 no seu banco.", img: c("distribuidora", "escritorio_pedido") },
+          { titulo: "Recebe o pedido na maquininha", texto: "No faturamento, o valor vai direto para a maquininha do balcão ou do entregador. Aprovou, o pedido fatura sozinho, com a nota.", img: c("distribuidora", "smartpos_faturar_aguardando") },
           { titulo: "As notas de saída", texto: "NF-e autorizadas e canceladas, com XML e DANFE, prontas para o contador.", img: c("distribuidora", "escritorio_notas") },
         ],
       },

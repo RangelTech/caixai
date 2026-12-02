@@ -153,7 +153,7 @@ export function SecaoIa() {
 }
 
 const TELAS_FINANCEIRO: ItemVitrine[] = [
-  { icone: Settings2, titulo: "Cada caixa recebe do seu jeito", texto: "Pix pelo banco, pelo Mercado Pago ou pela sua chave; cartão na maquininha ou na Point. A ordem vira atalho no caixa.", img: c("supermercado", "05_formas") },
+  { icone: Settings2, titulo: "Cada caixa recebe do seu jeito", texto: "Pix pelo banco, pelo Mercado Pago ou pela sua chave; cartão direto na maquininha que você já tem (Stone, Cielo, Rede, Getnet, PagBank) ou na Point. A ordem vira atalho no caixa.", img: c("supermercado", "05_formas") },
   { icone: QrCode, titulo: "Pix na tela do caixa", texto: "O operador escolhe Pix e o cliente paga no QR com o valor certo. Pela API do banco a venda fecha sozinha.", img: c("supermercado", "07_pagamento") },
   { icone: Receipt, titulo: "Boleto e contas a receber", texto: "Boletos pela API do seu banco, por cliente: a vencer, vencidos e pagos. O retorno do banco dá baixa sozinho.", img: c("distribuidora", "financeiro_receber") },
   { icone: Truck, titulo: "Contas a pagar em lote", texto: "Fornecedores e despesas por vencimento. Um arquivo para o banco paga tudo e o retorno baixa as contas.", img: c("distribuidora", "financeiro_pagar") },
@@ -189,11 +189,12 @@ export function SecaoBancos() {
           <p className="text-lg leading-relaxed text-zinc-600">Sem intermediário segurando o seu dinheiro e sem taxa nossa por transação. Pix pela sua chave é de graça; pela API do banco, a baixa é automática.</p>
         </div>
 
-        <div className="mt-12 grid gap-4 md:grid-cols-3">
+        <div className="mt-12 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {[
             { icone: QrCode, t: "Pix pela sua chave", tag: "Sem taxa", d: "QR Code com o valor certo na tela do caixa, gerado com a sua chave. O operador confirma que caiu. Quantos quiser, sem limite." },
             { icone: Landmark, t: "Pix e boleto pela API do banco", tag: "Baixa automática", d: "Conectado ao seu banco: o Pix confirma sozinho, o boleto vai por WhatsApp e o retorno dá baixa." },
             { icone: Wallet, t: "Mercado Pago integrado", tag: "Pix, Point e link", d: "Pix, maquininha Point ligada ao caixa e link de pagamento enviado ao cliente em um toque." },
+            { icone: Plug, t: "A maquininha que você já tem", tag: "Stone, Cielo, Rede e mais", d: "Smart POS de qualquer adquirente ligada ao caixa e ao faturamento: o valor vai sozinho e a venda fecha quando aprova. A taxa continua a do seu contrato." },
           ].map((x) => (
             <div key={x.t} className="rounded-3xl border border-zinc-200 bg-white p-7">
               <div className="flex items-center justify-between">
