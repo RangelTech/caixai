@@ -88,3 +88,37 @@ export async function criarEmpresa(a: Armazem, entrada: z.infer<typeof EntradaCa
 
   return { tenantId, lojaId, usuarioId };
 }
+
+/**
+ * Perfis prontos que nasceram antes de uma tela ou perfil novo (ex.: Balcão, Equipe, Ponto, Folha): na partida do
+ * servidor, cria o perfil que falta e acrescenta as telas novas aos perfis prontos. Só acrescenta; nunca tira tela.
+ */
+export async function atualizarPerfisPadrao(a: Armazem): Promise<{ empresas: number; perfis: number; telas: number }> {
+  const tenants = await a.semTenant((tx) => tx.selectFrom("tenant").select("id").execute());
+  let perfis = 0;
+  let telas = 0;
+  for (const t of tenants) {
+    await a.emTenant(t.id, async (tx) => {
+      const ja = await tx.selectFrom("perfil").select(["id", "nome"]).where("tenant_id", "=", t.id).where("padrao", "=", 1).where("apagado_em", "is", null).execute();
+      for (const p of PERFIS_PADRAO) {
+        const achou = ja.find((x) => x.nome === p.nome);
+        if (!achou) {
+          const outro = await tx.selectFrom("perfil").select("id").where("tenant_id", "=", t.id).where("nome", "=", p.nome).executeTakeFirst();
+          if (outro) continue; // a empresa já tem um perfil próprio com esse nome
+          const id = uuidv7();
+          await tx.insertInto("perfil").values({ id, tenant_id: t.id, nome: p.nome, padrao: 1, ...a.controle() }).execute();
+          await gravarTelas(a, tx, t.id, id, p.telas);
+          perfis++;
+          continue;
+        }
+        // conta também a tela tirada de propósito (apagada): não volta
+        const tem = new Set((await tx.selectFrom("perfil_tela").select("tela").where("perfil_id", "=", achou.id).execute()).map((x) => x.tela));
+        for (const tela of p.telas.filter((x) => !tem.has(x))) {
+          await tx.insertInto("perfil_tela").values({ id: uuidv7(), tenant_id: t.id, perfil_id: achou.id, tela, ...a.controle() }).execute();
+          telas++;
+        }
+      }
+    });
+  }
+  return { empresas: tenants.length, perfis, telas };
+}

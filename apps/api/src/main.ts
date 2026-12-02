@@ -13,6 +13,7 @@ import { criarArmazem, gerarDdl, kyselyPglite, kyselyPostgres, migrarPostgres, t
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { Readable } from "node:stream";
 import { join, resolve } from "node:path";
+import { atualizarPerfisPadrao } from "./servicos/empresa.js";
 import { criarApp } from "./app.js";
 import { modeloOpenAi } from "./servicos/ia.js";
 import { servirEstaticos } from "./estaticos.js";
@@ -145,6 +146,8 @@ const exclusivo = {
   dnsChave: process.env.CAIXAI_HOSTINGER_API_KEY ?? null,
 };
 const app = criarApp(armazem, { exclusivo, ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
+// perfis prontos de empresas antigas ganham as telas e perfis novos (só acrescenta)
+void atualizarPerfisPadrao(armazem).then((r) => console.log(`perfis prontos: ${r.perfis} criados, ${r.telas} telas novas em ${r.empresas} empresas`)).catch((e) => console.error("perfis prontos:", e));
 // servidor exclusivo: cria a máquina paga, acompanha a instalação, desliga quem parou de pagar (a cada minuto)
 if (contabo) setInterval(() => void app.exclusivo.ciclo().catch((e) => console.error("exclusivo:", e instanceof Error ? e.message : e)), 60_000);
 // régua de cobrança: de hora em hora entre 8h e 20h de Brasília (cada parcela recebe cada etapa uma vez só)
