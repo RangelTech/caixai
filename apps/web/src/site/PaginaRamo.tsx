@@ -2,9 +2,10 @@
  * Página de um ramo (spec 73 §7b): de cara, a copy com a tela real ao lado e tudo o que o sistema já faz naquele negócio;
  * depois a jornada interativa pessoa por pessoa; a IA trabalhando no ramo; e a chamada para falar com um especialista.
  */
-import { ArrowRight, Check, MessageCircle, Sparkles } from "lucide-react";
+import { ArrowRight, Check, CreditCard, MessageCircle, Sparkles } from "lucide-react";
+import { MAQUININHAS_COMPATIVEIS } from "../ui/maquininhasCompativeis";
 import { useEffect } from "react";
-import { Celular, BotaoDemo, Cabecalho, Rodape, Tela } from "./Moldura";
+import { Celular, BotaoDemo, Cabecalho, Rodape, Tela, irPara } from "./Moldura";
 import { CONTEUDO } from "./conteudoRamo";
 import { Jornada } from "./Jornada";
 import { RAMOS } from "./ramos";
@@ -104,6 +105,8 @@ export function PaginaRamo({ id }: { id: string }) {
 
       <Jornada pessoas={r.pessoas} curto={r.curto} />
 
+      <MaquininhaNoRamo id={r.id} />
+
       {/* a IA neste ramo */}
       <section className="bg-[#061A22] text-white">
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:py-28">
@@ -162,5 +165,45 @@ export function PaginaRamo({ id }: { id: string }) {
       </section>
       <Rodape />
     </div>
+  );
+}
+
+/** Onde a maquininha entra no dia a dia de cada ramo. */
+const MAQUININHA_RAMO: Record<string, string> = {
+  food: "Na conta da mesa, no balcão e no totem: o valor vai para a maquininha e a comanda fecha quando aprova.",
+  mercado: "Cada caixa com a sua maquininha. Crédito ou débito sai do caixa direto para ela, sem a operadora digitar valor.",
+  atacado: "No faturamento do pedido, o valor vai para a maquininha do balcão. Aprovou, o pedido fatura com a nota.",
+  auto: "Fechou a OS ou a venda do veículo, o valor vai para a maquininha, com as parcelas que o cliente escolheu.",
+  clinica: "Terminou o atendimento, a recepção cobra na maquininha e o agendamento fica pago.",
+  moda: "Na venda e no crediário: o valor e as parcelas vão para a maquininha, e a troca devolve pelo mesmo caminho.",
+  farmacia: "A pré-venda do balcão chega ao caixa e o cartão vai direto para a maquininha, sem redigitar.",
+  academia: "Mensalidade na recepção: o valor vai para a maquininha e o aluno já fica em dia na catraca.",
+  eletronicos: "Venda parcelada e OS da assistência cobradas na maquininha, com as parcelas certas.",
+};
+
+function MaquininhaNoRamo({ id }: { id: string }) {
+  const frase = MAQUININHA_RAMO[id] ?? MAQUININHA_RAMO.mercado!;
+  return (
+    <section className="bg-[#F3F6F7]">
+      <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-20 sm:px-6 lg:grid-cols-[1fr_1fr] lg:py-24">
+        <div>
+          <span className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">
+            <CreditCard className="size-4" aria-hidden /> Maquininha integrada
+          </span>
+          <h2 className="mt-3 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">A maquininha que você já tem, ligada ao sistema.</h2>
+          <p className="mt-5 text-lg leading-relaxed text-zinc-600">{frase} A taxa do cartão continua a do seu contrato e o dinheiro cai na sua conta.</p>
+          <a href="#maquininhas" onClick={irPara("maquininhas")} className="mt-7 inline-flex items-center gap-2 text-[15px] font-bold text-[#0B2A36] hover:text-[#FF6B1A]">
+            Ver todos os modelos compatíveis <ArrowRight className="size-4" aria-hidden />
+          </a>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {MAQUININHAS_COMPATIVEIS.map((a) => (
+            <span key={a.nome} className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-semibold text-[#0B2A36]">
+              <Check className="size-3.5 text-emerald-600" aria-hidden /> {a.nome}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }

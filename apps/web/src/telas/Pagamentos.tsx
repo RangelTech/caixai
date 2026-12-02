@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ComoRecebePix } from "./PixConfig";
 import { MeuBanco } from "./MeuBanco";
-import { CreditCard, Plus, QrCode, ShieldCheck, Trash2, Wallet } from "lucide-react";
+import { Check, ChevronDown, CreditCard, Plus, QrCode, Search, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi, type LojaApi } from "../api";
 import { useSessao } from "../app";
@@ -10,6 +10,7 @@ import { Modal } from "../pdv/modais";
 import { CobrancaNaTela, QrDoTexto } from "../ui/Pix";
 import { Abas } from "../ui/painel";
 import { ABAS_PAGAMENTOS } from "./FormasCaixa";
+import { ADQUIRENTES_EM_BREVE, MAQUININHAS_COMPATIVEIS, procurarMaquininha } from "../ui/maquininhasCompativeis";
 
 interface Config {
   modo: "mercadopago" | "simulado";
@@ -290,7 +291,6 @@ type SmartPosLista = {
   caixas: { id: string; nome: string }[];
 };
 
-const ADQUIRENTES = ["Stone", "Cielo", "Rede", "Getnet", "PagBank", "Mercado Pago", "Sicredi", "Sicoob/Sipag", "Vero", "Fiserv", "Caixa", "Outra"];
 
 /**
  * Smart POS de qualquer adquirente (ConnectTEF): a loja conecta o CNPJ, pede a liberação do aplicativo na maquininha
@@ -397,6 +397,7 @@ function SmartPos({ loja }: { loja: string }) {
         </>
       )}
       {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+      <Compativeis />
       <p className="text-xs text-zinc-400">As taxas do cartão continuam as do seu contrato com a adquirente. O Caixaí não passa a mão no dinheiro: ele cai direto na sua conta.</p>
       {pedir && <PedirLiberacao loja={loja} aoFechar={(ok) => (setPedir(false), ok && setMsg({ tipo: "ok", texto: "Pedido enviado. Avisamos quando o aplicativo estiver liberado na sua maquininha." }))} />}
       {testar && (
@@ -408,31 +409,99 @@ function SmartPos({ loja }: { loja: string }) {
   );
 }
 
+/**
+ * Maquininhas que funcionam com o Caixaí, por adquirente, com busca pelo modelo da etiqueta. Fechada por padrão:
+ * quem já tem a maquininha ligada não precisa dela; quem vai comprar ou trocar confere antes.
+ */
+function Compativeis() {
+  const [aberta, setAberta] = useState(false);
+  const [busca, setBusca] = useState("");
+  const lista = procurarMaquininha(busca);
+  return (
+    <div className="rounded-2xl border border-zinc-200">
+      <button type="button" aria-expanded={aberta} onClick={() => setAberta(!aberta)} className="flex min-h-12 w-full items-center justify-between gap-3 px-4 text-left text-sm font-medium text-zinc-800">
+        <span>Quais maquininhas funcionam com o Caixaí?</span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-200", aberta && "rotate-180")} aria-hidden />
+      </button>
+      {aberta && (
+        <div className="flex flex-col gap-4 border-t border-zinc-200 p-4">
+          <p className="text-sm text-zinc-500">Precisa ser uma maquininha smart, com tela e loja de aplicativos. O modelo vem na etiqueta atrás dela. Vai comprar ou trocar? Confira aqui antes.</p>
+          <label className="relative block">
+            <span className="sr-only">Procurar adquirente ou modelo</span>
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden />
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Procure: Stone, P2, L400…" className="h-11 w-full rounded-xl border border-zinc-200 bg-white pr-3 pl-9 text-[15px] outline-none focus:border-zinc-400 focus:ring-4 focus:ring-zinc-100" />
+          </label>
+          {lista.length ? (
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {lista.map((a) => (
+                <li key={a.nome} className="flex flex-col gap-2 rounded-xl bg-zinc-50 p-3">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
+                    <Check className="h-4 w-4 text-emerald-600" aria-hidden /> {a.nome}
+                  </span>
+                  <span className="flex flex-wrap gap-1.5">
+                    {a.modelos.map((m) => (
+                      <span key={m} className="rounded-lg border border-zinc-200 bg-white px-2 py-0.5 text-xs text-zinc-700">
+                        {m}
+                      </span>
+                    ))}
+                  </span>
+                  {a.passos && <span className="text-xs text-zinc-500">Na instalação, {a.passos}.</span>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Aviso tipo="info">Esse modelo não está na lista. Peça a liberação mesmo assim: a gente confere com a adquirente e responde antes de você comprar.</Aviso>
+          )}
+          <p className="text-xs text-zinc-400">Chegando em breve: {ADQUIRENTES_EM_BREVE.join(", ")}.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PedirLiberacao({ loja, aoFechar }: { loja: string; aoFechar: (ok: boolean) => void }) {
   const [adq, setAdq] = useState("Stone");
   const [modelo, setModelo] = useState("");
   const [qtd, setQtd] = useState("1");
   const [contato, setContato] = useState("");
   const enviar = useMutation({ mutationFn: () => api("POST", "/v1/pagamentos/smartpos/liberacao", { loja, adquirente: adq, modelo, quantidade: Math.max(1, Number(qtd) || 1), contato }), onSuccess: () => aoFechar(true) });
+  const daAdq = MAQUININHAS_COMPATIVEIS.find((a) => a.nome === adq);
+  const opcao = (ativo: boolean) => cn("h-11 rounded-xl border px-4 text-sm font-medium transition-colors", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300");
   return (
     <Modal titulo="Liberar o aplicativo na maquininha" aoFechar={() => aoFechar(false)}>
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-zinc-500">Cada adquirente libera o aplicativo ConnectTEF na sua maquininha. A gente faz o pedido por você e avisa quando estiver pronto.</p>
+        <p className="text-sm text-zinc-500">Cada adquirente libera o aplicativo ConnectTEF na sua maquininha. A gente faz o pedido por você e avisa quando estiver pronto. O prazo depende da adquirente.</p>
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-zinc-800">Adquirente</span>
           <div className="flex flex-wrap gap-2">
-            {ADQUIRENTES.map((a) => (
-              <button key={a} type="button" aria-pressed={adq === a} onClick={() => setAdq(a)} className={cn("h-11 rounded-xl border px-4 text-sm font-medium", adq === a ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
+            {[...MAQUININHAS_COMPATIVEIS.map((a) => a.nome), "Outra"].map((a) => (
+              <button key={a} type="button" aria-pressed={adq === a} onClick={() => (setAdq(a), setModelo(""))} className={opcao(adq === a)}>
                 {a}
               </button>
             ))}
           </div>
         </div>
-        <Campo rotulo="Modelo da maquininha" placeholder="Ex.: P2, L400, DX8000" value={modelo} onChange={(e) => setModelo(e.target.value)} ajuda="Aparece na etiqueta atrás da maquininha." />
+        {daAdq ? (
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-zinc-800">Modelo da maquininha</span>
+            <div className="flex flex-wrap gap-2">
+              {daAdq.modelos.map((m) => (
+                <button key={m} type="button" aria-pressed={modelo === m} onClick={() => setModelo(m)} className={opcao(modelo === m)}>
+                  {m}
+                </button>
+              ))}
+            </div>
+            <span className="text-xs text-zinc-500">O modelo vem na etiqueta atrás da maquininha.{daAdq.passos ? ` Na ${daAdq.nome}, a instalação ${daAdq.passos}.` : ""}</span>
+          </div>
+        ) : (
+          <>
+            <Campo rotulo="Adquirente e modelo" placeholder="Ex.: PicPay, Q92" value={modelo} onChange={(e) => setModelo(e.target.value)} ajuda="Conferimos com a ConnectTEF e respondemos antes de você comprar." />
+          </>
+        )}
         <Campo rotulo="Quantas maquininhas" inputMode="numeric" value={qtd} onChange={(e) => setQtd(e.target.value.replace(/\D/g, ""))} />
         <Campo rotulo="WhatsApp para avisarmos" placeholder="(62) 99999-0000" value={contato} onChange={(e) => setContato(e.target.value)} autoComplete="tel" />
         {enviar.isError && <Aviso>{enviar.error instanceof ErroApi ? enviar.error.message : "Não foi possível enviar."}</Aviso>}
-        <Botao tamanho="lg" carregando={enviar.isPending} onClick={() => enviar.mutate()}>
+        <Botao tamanho="lg" carregando={enviar.isPending} disabled={!modelo.trim()} onClick={() => enviar.mutate()}>
           Pedir a liberação
         </Botao>
       </div>

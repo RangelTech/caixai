@@ -1,10 +1,11 @@
 /** Peças comuns do site (home e páginas por ramo): cabeçalho com menu sanduíche, rodapé, chamadas e molduras dos prints. */
-import { ChevronDown, Menu, MessageCircle, Store, X } from "lucide-react";
+import { ChevronDown, CreditCard, Dumbbell, Landmark, Menu, MessageCircle, Receipt, Server, Sparkles, Store, X, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "../ui/base";
 import { RAMOS } from "./ramos";
 
 export const WHATS_DEMO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero uma demonstração do Caixaí para o meu negócio.");
+export const WHATS_ORCAMENTO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero um orçamento do Caixaí para o meu negócio.");
 export const LARANJA = "bg-[#FF6B1A] text-white hover:bg-[#FF8240]";
 
 /** Vai para uma âncora da home (de qualquer página do site). */
@@ -51,65 +52,103 @@ export function Celular({ src, alt, className }: { src: string; alt: string; cla
   );
 }
 
-const NAV: [string, string][] = [
-  ["ia", "IA"],
-  ["bancos", "Bancos e Pix"],
-  ["fiscal", "Fiscal"],
-  ["planos", "Planos"],
-  ["suporte", "Suporte"],
-  ["sobre", "Onde estamos"],
+/** Recursos (menu do topo): âncoras da home ou páginas. */
+const RECURSOS: { href: string; nome: string; texto: string; icone: LucideIcon }[] = [
+  { href: "#ia", nome: "IA que faz por você", texto: "Relatório, lançamento e atendimento no WhatsApp", icone: Sparkles },
+  { href: "#maquininhas", nome: "Maquininha integrada", texto: "Stone, Cielo, Rede, Getnet, PagBank e mais", icone: CreditCard },
+  { href: "#bancos", nome: "Bancos e Pix", texto: "Pix e boleto com baixa automática", icone: Landmark },
+  { href: "#fiscal", nome: "Nota fiscal", texto: "NFC-e, NF-e e reforma tributária", icone: Receipt },
+  { href: "#/solucoes/academia", nome: "App do aluno", texto: "Treino e dieta para os alunos da academia", icone: Dumbbell },
+  { href: "#exclusivo", nome: "Servidor exclusivo", texto: "O Caixaí só da sua empresa", icone: Server },
 ];
+
+/** Links simples do topo e do rodapé. */
+const NAV: [string, string][] = [
+  ["planos", "Preços"],
+  ["suporte", "Suporte"],
+  ["sobre", "Contato"],
+];
+
+/** Âncora (#id) rola na home; rota (#/...) navega. */
+function linkRecurso(href: string, depois?: () => void) {
+  return (e: React.MouseEvent) => {
+    depois?.();
+    if (href.startsWith("#/")) return;
+    irPara(href.slice(1))(e);
+  };
+}
+
+function Suspenso({ rotulo, aberto, mudar, largura, children }: { rotulo: string; aberto: boolean; mudar: (v: boolean) => void; largura: string; children: ReactNode }) {
+  return (
+    <div className="relative" onMouseLeave={() => mudar(false)}>
+      <button type="button" onClick={() => mudar(!aberto)} onMouseEnter={() => mudar(true)} className={cn("flex items-center gap-1 whitespace-nowrap transition-colors hover:text-white", aberto && "text-white")} aria-expanded={aberto}>
+        {rotulo} <ChevronDown className={cn("size-4 transition-transform duration-200", aberto && "rotate-180")} aria-hidden />
+      </button>
+      {aberto && (
+        <div className={cn("absolute left-1/2 top-full -translate-x-1/2 pt-3", largura)}>
+          <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#0B2A36] p-2 shadow-2xl">{children}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ItemSuspenso({ href, icone: Icone, nome, texto, onClick }: { href: string; icone: LucideIcon; nome: string; texto: string; onClick?: (e: React.MouseEvent) => void }) {
+  return (
+    <a href={href} onClick={onClick} className="flex items-start gap-3 rounded-xl p-3 transition-colors hover:bg-white/5">
+      <Icone className="mt-0.5 size-5 shrink-0 text-[#FF6B1A]" aria-hidden />
+      <span>
+        <span className="block font-semibold text-white">{nome}</span>
+        <span className="mt-0.5 block text-xs leading-snug text-zinc-400">{texto}</span>
+      </span>
+    </a>
+  );
+}
 
 export function Cabecalho() {
   const [aberto, setAberto] = useState(false);
-  const [solucoes, setSolucoes] = useState(false);
+  const [menu, setMenu] = useState<"solucoes" | "recursos" | null>(null);
   useEffect(() => {
-    const f = () => (setAberto(false), setSolucoes(false));
+    const f = () => (setAberto(false), setMenu(null));
     window.addEventListener("hashchange", f);
     return () => window.removeEventListener("hashchange", f);
   }, []);
+  const fecha = () => (setAberto(false), setMenu(null));
   return (
     <header className="sticky top-0 z-40 border-b border-white/5 bg-[#061A22]/95 text-white backdrop-blur">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-        <a href="#/" className="flex items-center gap-2 text-lg font-bold tracking-tight">
+      <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+        <a href="#/" className="flex shrink-0 items-center gap-2 text-lg font-bold tracking-tight">
           <span className="flex size-8 items-center justify-center rounded-lg bg-[#FF6B1A] text-white">
             <Store className="size-4" aria-hidden />
           </span>
           Caixaí
         </a>
-        <nav className="hidden items-center gap-7 text-sm text-zinc-300 lg:flex">
-          <div className="relative" onMouseLeave={() => setSolucoes(false)}>
-            <button type="button" onClick={() => setSolucoes(!solucoes)} onMouseEnter={() => setSolucoes(true)} className="flex items-center gap-1 hover:text-white" aria-expanded={solucoes}>
-              Soluções <ChevronDown className="size-4" aria-hidden />
-            </button>
-            {solucoes && (
-              <div className="absolute left-1/2 top-full w-[560px] -translate-x-1/2 pt-3">
-                <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#0B2A36] p-2 shadow-2xl">
-                  {RAMOS.map((r) => (
-                    <a key={r.id} href={`#/solucoes/${r.id}`} className="flex items-start gap-3 rounded-xl p-3 hover:bg-white/5">
-                      <r.icone className="mt-0.5 size-5 shrink-0 text-[#FF6B1A]" aria-hidden />
-                      <span>
-                        <span className="block font-semibold text-white">{r.nome}</span>
-                        <span className="mt-0.5 block text-xs leading-snug text-zinc-400">{r.destaques.slice(0, 2).join(" · ")}</span>
-                      </span>
-                    </a>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+        <nav className="hidden items-center gap-6 text-sm font-medium text-zinc-300 lg:flex xl:gap-8" aria-label="Principal">
+          <Suspenso rotulo="Soluções" aberto={menu === "solucoes"} mudar={(v) => setMenu(v ? "solucoes" : null)} largura="w-[560px]">
+            {RAMOS.map((r) => (
+              <ItemSuspenso key={r.id} href={`#/solucoes/${r.id}`} icone={r.icone} nome={r.nome} texto={r.destaques.slice(0, 2).join(" · ")} />
+            ))}
+          </Suspenso>
+          <Suspenso rotulo="Recursos" aberto={menu === "recursos"} mudar={(v) => setMenu(v ? "recursos" : null)} largura="w-[540px]">
+            {RECURSOS.map((r) => (
+              <ItemSuspenso key={r.href} href={r.href} icone={r.icone} nome={r.nome} texto={r.texto} onClick={linkRecurso(r.href, fecha)} />
+            ))}
+          </Suspenso>
           {NAV.map(([id, nome]) => (
-            <a key={id} href={`#${id}`} onClick={irPara(id)} className="hover:text-white">
+            <a key={id} href={`#${id}`} onClick={irPara(id)} className="whitespace-nowrap transition-colors hover:text-white">
               {nome}
             </a>
           ))}
         </nav>
-        <div className="flex items-center gap-2">
-          <a href="#/entrar" className="hidden rounded-xl px-4 py-2 text-sm font-medium text-zinc-300 hover:text-white sm:block">
+        <div className="flex shrink-0 items-center gap-2">
+          <a href="#/entrar" className="hidden whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-zinc-300 transition-colors hover:text-white sm:block">
             Entrar
           </a>
-          <a href={WHATS_DEMO} target="_blank" rel="noreferrer" className={cn("hidden rounded-xl px-4 py-2 text-sm font-semibold sm:block", LARANJA)}>
-            Pedir demonstração
+          <a href="#planos" onClick={irPara("planos")} className="whitespace-nowrap rounded-xl border border-white/15 px-3 py-2 text-sm font-semibold text-white lg:hidden">
+            Preços
+          </a>
+          <a href={WHATS_ORCAMENTO} target="_blank" rel="noreferrer" className={cn("hidden whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold transition sm:block", LARANJA)}>
+            Pedir orçamento
           </a>
           <button type="button" className="grid size-10 place-items-center rounded-xl border border-white/15 lg:hidden" aria-label={aberto ? "Fechar menu" : "Abrir menu"} aria-expanded={aberto} onClick={() => setAberto(!aberto)}>
             {aberto ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
@@ -126,10 +165,18 @@ export function Cabecalho() {
               </a>
             ))}
           </div>
+          <div className="mt-4 text-xs font-bold uppercase tracking-wider text-zinc-500">Recursos</div>
+          <div className="mt-2 flex flex-col">
+            {RECURSOS.map((r) => (
+              <a key={r.href} href={r.href} onClick={linkRecurso(r.href, fecha)} className="flex items-center gap-3 rounded-xl px-2 py-3 text-[15px] hover:bg-white/5">
+                <r.icone className="size-5 text-[#FF6B1A]" aria-hidden /> {r.nome}
+              </a>
+            ))}
+          </div>
           <div className="mt-4 text-xs font-bold uppercase tracking-wider text-zinc-500">Caixaí</div>
           <div className="mt-2 flex flex-col">
             {NAV.map(([id, nome]) => (
-              <a key={id} href={`#${id}`} onClick={(e) => (setAberto(false), irPara(id)(e))} className="rounded-xl px-2 py-3 text-[15px] hover:bg-white/5">
+              <a key={id} href={`#${id}`} onClick={(e) => (fecha(), irPara(id)(e))} className="rounded-xl px-2 py-3 text-[15px] hover:bg-white/5">
                 {nome}
               </a>
             ))}
@@ -137,7 +184,9 @@ export function Cabecalho() {
               Entrar
             </a>
           </div>
-          <BotaoDemo className="mt-4 w-full" />
+          <a href={WHATS_ORCAMENTO} target="_blank" rel="noreferrer" className={cn("mt-4 flex w-full items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold", LARANJA)}>
+            <MessageCircle className="size-4" aria-hidden /> Pedir orçamento
+          </a>
         </div>
       )}
     </header>
@@ -173,6 +222,13 @@ export function Rodape() {
         <div>
           <div className="text-sm font-bold text-white">Caixaí</div>
           <ul className="mt-3 flex flex-col gap-2 text-sm">
+            {RECURSOS.map((r) => (
+              <li key={r.href}>
+                <a href={r.href} onClick={linkRecurso(r.href)} className="hover:text-white">
+                  {r.nome}
+                </a>
+              </li>
+            ))}
             {NAV.map(([id, nome]) => (
               <li key={id}>
                 <a href={`#${id}`} onClick={irPara(id)} className="hover:text-white">
@@ -209,7 +265,7 @@ export function Rodape() {
       {/* celular: chamada fixa no rodapé */}
       <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-white/10 bg-[#061A22]/95 p-3 backdrop-blur sm:hidden">
         <a href="#planos" onClick={irPara("planos")} className="flex-1 rounded-xl border border-white/15 py-3 text-center text-[15px] font-bold text-white">
-          Ver planos
+          Ver preços
         </a>
         <a href={WHATS_DEMO} target="_blank" rel="noreferrer" className={cn("flex-1 rounded-xl py-3 text-center text-[15px] font-bold", LARANJA)}>
           Pedir demonstração

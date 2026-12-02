@@ -2,11 +2,12 @@
  * Seções da home que viraram experiência (spec 73 §7b): a IA ajudando o dono (cenários com a tela real), o financeiro
  * ligado aos bancos (vitrine de telas + logos), o suporte com a equipe e onde a empresa fica (mapa).
  */
-import { BarChart3, Building2, CalendarCheck, CircleCheck, Clock, HandCoins, Landmark, Lightbulb, MapPin, MessageCircle, MousePointerClick, Plug, QrCode, Receipt, Settings2, Store, TrendingUp, Truck, Wallet, Wrench, type LucideIcon } from "lucide-react";
+import { BarChart3, Building2, CalendarCheck, CircleCheck, Clock, CreditCard, HandCoins, Landmark, Lightbulb, MapPin, MessageCircle, MousePointerClick, Plug, QrCode, Receipt, Settings2, Store, TrendingUp, Truck, Wallet, Wrench, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../ui/base";
 import { BotaoDemo, Tela, WHATS_DEMO } from "./Moldura";
 import { RAMOS } from "./ramos";
+import { ADQUIRENTES_EM_BREVE, MAQUININHAS_COMPATIVEIS } from "../ui/maquininhasCompativeis";
 
 interface ItemVitrine {
   icone: LucideIcon;
@@ -234,6 +235,72 @@ export function SecaoBancos() {
             ))}
           </div>
           <p className="mt-6 text-sm text-zinc-500">Pix e boleto por API nos bancos com integração; pagamento de fornecedores por arquivo. Marcas pertencem aos seus donos e aparecem só para indicar compatibilidade.</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Maquininha integrada (Smart POS pela ConnectTEF): o valor vai do caixa para a maquininha que o cliente já tem. */
+export function SecaoMaquininhas() {
+  const passos = [
+    { n: "1", t: "O caixa escolhe cartão", d: "No caixa, no faturamento do pedido ou no contas a receber. Escolhe a maquininha, crédito ou débito e as parcelas." },
+    { n: "2", t: "O valor aparece na maquininha", d: "Ninguém digita nada. O cliente só aproxima ou insere o cartão." },
+    { n: "3", t: "Aprovou, a venda fecha", d: "O Caixaí recebe a resposta e conclui a venda, emite a nota e dá baixa. Recusou, o motivo aparece na tela." },
+  ];
+  return (
+    <section id="maquininhas" className="bg-[#061A22] text-white">
+      <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
+        <div className="grid items-center gap-12 lg:grid-cols-[1fr_1.1fr]">
+          <div>
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#FF6B1A]/30 bg-[#FF6B1A]/10 px-3 py-1 text-xs font-bold text-[#FF8240]">
+              <CreditCard className="size-3.5" aria-hidden /> Maquininha integrada
+            </span>
+            <h2 className="mt-4 text-4xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl">
+              Fique com a sua maquininha. <span className="text-[#FF6B1A]">O Caixaí conversa com ela.</span>
+            </h2>
+            <p className="mt-5 text-lg leading-relaxed text-zinc-300">Smart POS da Stone, Cielo, Rede, Getnet, PagBank, Mercado Pago e mais 11 adquirentes ligada direto ao sistema. Sem trocar de contrato: a taxa do cartão continua a que você já negociou e o dinheiro cai na sua conta, como hoje.</p>
+            <ol className="mt-8 flex flex-col gap-5">
+              {passos.map((p) => (
+                <li key={p.n} className="flex gap-4">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#FF6B1A] text-sm font-extrabold">{p.n}</span>
+                  <span>
+                    <span className="block font-bold">{p.t}</span>
+                    <span className="mt-1 block text-[15px] leading-relaxed text-zinc-400">{p.d}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <BotaoDemo className="mt-9">Ver funcionando com a minha maquininha</BotaoDemo>
+          </div>
+          <Tela src="/site/c/supermercado/smartpos_pdv_credito.webp" alt="Caixa do supermercado mandando o valor para a maquininha" />
+        </div>
+
+        <div className="mt-20 rounded-[28px] border border-white/10 bg-white/[0.03] p-7 sm:p-10">
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+            <div>
+              <div className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Maquininhas compatíveis</div>
+              <div className="mt-1 text-xl font-extrabold">Confira o modelo na etiqueta atrás da sua.</div>
+            </div>
+            <span className="text-sm text-zinc-400">Em breve: {ADQUIRENTES_EM_BREVE.join(", ")}</span>
+          </div>
+          <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {MAQUININHAS_COMPATIVEIS.map((a) => (
+              <div key={a.nome} className="rounded-2xl border border-white/10 bg-[#0B2A36]/60 p-4">
+                <div className="flex items-center gap-2 font-bold">
+                  <CircleCheck className="size-4 text-emerald-400" aria-hidden /> {a.nome}
+                </div>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {a.modelos.map((m) => (
+                    <span key={m} className="rounded-lg bg-white/5 px-2 py-0.5 text-xs text-zinc-300">
+                      {m}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-6 text-sm text-zinc-500">Precisa ser maquininha smart (com tela e loja de aplicativos). A liberação do aplicativo é pedida por nós à adquirente; o prazo depende dela. Marcas pertencem aos seus donos e aparecem só para indicar compatibilidade.</p>
         </div>
       </div>
     </section>

@@ -31,7 +31,7 @@ import { cn } from "../ui/base";
 import { ANIMACOES, Carrossel } from "../site/Carrossel";
 import { BotaoDemo, Cabecalho, Celular, irPara, LARANJA, Rodape, Tela, WHATS_DEMO } from "../site/Moldura";
 import { RAMOS } from "../site/ramos";
-import { ANIMACOES_HOME, SecaoBancos, SecaoIa, SecaoSobre, SecaoSuporte } from "../site/SecoesHome";
+import { ANIMACOES_HOME, SecaoBancos, SecaoMaquininhas, SecaoIa, SecaoSobre, SecaoSuporte } from "../site/SecoesHome";
 
 /** Links diretos da Cakto (usados por quem já está logado: Assinar e Meu plano). A página de venda usa o checkout transparente. */
 const CHECKOUT_PLANO = Object.fromEntries(Object.entries(OFERTAS_PLANO).map(([k, v]) => [k, { mensal: `https://pay.cakto.com.br/${v.mensal}`, anual: `https://pay.cakto.com.br/${v.anual}` }])) as Record<PlanoId, { mensal: string; anual: string }>;
@@ -372,6 +372,8 @@ export function Landing() {
       <SecaoIa />
 
       <SecaoBancos />
+
+      <SecaoMaquininhas />
 
       {/* FISCAL */}
       <section id="fiscal" className="bg-[#F3F6F7]">
