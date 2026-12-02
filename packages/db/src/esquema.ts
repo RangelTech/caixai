@@ -1131,9 +1131,18 @@ export const ESQUEMA = {
       token_hash: c.texto,
       versao: c.textoNulo, ultimo_erro: c.textoNulo, valido_ate: c.momentoNulo,
       criado_em: c.momento, atualizado_em: c.momento, pronto_em: c.momentoNulo, suspenso_em: c.momentoNulo,
+      /** <subdominio>.caixai.rangeltech.net (nome da loja escolhido no checkout). */
+      subdominio: c.textoNulo,
     },
     unicos: [["token_hash"], ["nome_maquina"]],
-    indices: [["email"], ["status"]],
+    indices: [["email"], ["status"], ["subdominio"]],
+  },
+  servidor_exclusivo_reserva: {
+    // nome da loja escolhido no checkout, antes do pagamento: o webhook usa para o endereço do servidor
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, email: c.texto, nome_loja: c.texto, subdominio: c.texto, criado_em: c.momento },
+    indices: [["email"], ["subdominio"]],
   },
   servidor_exclusivo_evento: {
     // linha do tempo do servidor exclusivo (comprado, criando, instalando, pronto, suspenso, erro...)

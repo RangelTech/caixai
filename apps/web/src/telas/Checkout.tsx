@@ -68,7 +68,18 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
   const [exclusivo, setExclusivo] = useState(servidorInicial || periodoInicial === "exclusivo");
   const anual = periodo === "anual";
   const [metodo, setMetodo] = useState<"pix" | "credit_card">("pix");
-  const [f, setF] = useState({ nome: "", email: "", whatsapp: "", documento: "", cnum: "", cnome: "", cval: "", ccvv: "" });
+  const [f, setF] = useState({ nome: "", email: "", whatsapp: "", documento: "", cnum: "", cnome: "", cval: "", ccvv: "", loja: "" });
+  // servidor exclusivo: o nome da loja vira o endereço (<loja>.caixai.rangeltech.net); confere se está livre
+  const [endereco, setEndereco] = useState<{ endereco: string | null; ajustado?: boolean; mensagem?: string } | null>(null);
+  useEffect(() => {
+    if (!exclusivo || f.loja.trim().length < 3) return setEndereco(null);
+    const t = setTimeout(() => {
+      chamar<{ valido: boolean; endereco: string | null; ajustado?: boolean; mensagem?: string }>("GET", `/v1/exclusivo/subdominio?nome=${encodeURIComponent(f.loja.trim())}&email=${encodeURIComponent(f.email.trim())}`)
+        .then((r) => setEndereco({ endereco: r.endereco, ...(r.ajustado !== undefined ? { ajustado: r.ajustado } : {}), ...(r.mensagem ? { mensagem: r.mensagem } : {}) }))
+        .catch(() => setEndereco(null));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [exclusivo, f.loja, f.email]);
   const [parcelas, setParcelas] = useState(1);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -123,9 +134,10 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) return setErro("Confira o e-mail.");
     if (dig(f.whatsapp).length < 10) return setErro("Confira o WhatsApp com DDD.");
     if (![11, 14].includes(dig(f.documento).length)) return setErro("Confira o CPF ou CNPJ.");
+    if (exclusivo && !endereco?.endereco) return setErro("Escreva o nome da loja: ele vira o endereço do seu Caixaí.");
     setEnviando(true);
     try {
-      const corpo: Record<string, unknown> = { periodo, servidor: exclusivo, metodo, cliente: { nome: f.nome.trim(), email: f.email.trim(), whatsapp: f.whatsapp, documento: f.documento }, fingerprint: fingerprint(), parcelas };
+      const corpo: Record<string, unknown> = { periodo, servidor: exclusivo, ...(exclusivo ? { loja: f.loja.trim() } : {}), metodo, cliente: { nome: f.nome.trim(), email: f.email.trim(), whatsapp: f.whatsapp, documento: f.documento }, fingerprint: fingerprint(), parcelas };
       if (metodo === "credit_card") {
         if (!sdk.current) throw new Error("O pagamento com cartão não carregou. Recarregue a página ou pague com Pix.");
         const [mm, aa] = f.cval.split("/");
@@ -271,6 +283,21 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
                 <Campo rotulo="WhatsApp" inputMode="tel" placeholder="(62) 99999-9999" value={f.whatsapp} onChange={mudar("whatsapp", mTel)} />
                 <Campo rotulo="CPF ou CNPJ" inputMode="numeric" value={f.documento} onChange={mudar("documento", mDoc)} />
               </div>
+              {exclusivo && (
+                <div>
+                  <Campo rotulo="Nome da loja (vira o endereço do seu Caixaí)" placeholder="Ex.: Mercado Bom Preço" value={f.loja} onChange={mudar("loja")} />
+                  <p className="mt-1.5 text-sm text-zinc-500">
+                    {endereco?.endereco ? (
+                      <>
+                        Seu endereço: <b className="text-[#0B2A36]">{endereco.endereco}</b>
+                        {endereco.ajustado ? " (esse nome já estava em uso)" : ""}
+                      </>
+                    ) : (
+                      endereco?.mensagem ?? "Ex.: mercado-bom-preco.caixai.rangeltech.net"
+                    )}
+                  </p>
+                </div>
+              )}
               <div className="mt-2 grid grid-cols-2 gap-2 rounded-2xl bg-[#F3F6F7] p-1" role="group" aria-label="Forma de pagamento">
                 {(
                   [

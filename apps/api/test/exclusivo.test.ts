@@ -16,13 +16,14 @@ const emails: { para: string; assunto: string; botao?: { url: string } | null }[
 const maquinas = new Map<string, { displayName: string; status: string; ip: string | null; userData: string; productId: string; region: string }>();
 const acoes: string[] = [];
 let saudeOk = false;
+const dns: { name: string; type: string; records: { content: string }[] }[] = [];
 let proximoId = 900000001;
 const contaboFalsa: typeof fetch = async (url, init) => {
   const u = String(url);
   const json = (j: unknown, s = 200) => new Response(JSON.stringify(j), { status: s, headers: { "content-type": "application/json" } });
   if (u.includes("auth.contabo.com")) return json({ access_token: "tok", expires_in: 300 });
   const rid = (init?.headers as Record<string, string> | undefined)?.["x-request-id"];
-  if (!u.includes("auth.contabo.com") && !u.endsWith("/v1/saude") && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(rid ?? "")) return json({ statusCode: 400, message: "x-request-id header not valid" }, 400);
+  if (!u.includes("auth.contabo.com") && !u.endsWith("/v1/saude") && !u.includes("hostinger") && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(rid ?? "")) return json({ statusCode: 400, message: "x-request-id header not valid" }, 400);
   if (u.endsWith("/v1/compute/instances") && init?.method === "POST") {
     const b = JSON.parse(String(init.body));
     const id = String(proximoId++);
@@ -39,6 +40,10 @@ const contaboFalsa: typeof fetch = async (url, init) => {
     const m = maquinas.get(um[1]!);
     if (!m) return json({ data: [] });
     return json({ data: [{ instanceId: Number(um[1]), displayName: m.displayName, status: m.status, ipConfig: { v4: { ip: m.ip } } }] });
+  }
+  if (u.includes("developers.hostinger.com")) {
+    dns.push(JSON.parse(String(init?.body)).zone[0]);
+    return json({ message: "Request accepted" });
   }
   if (u.endsWith("/v1/saude")) return saudeOk ? json({ ok: true }) : new Response("", { status: 502 });
   throw new Error(`chamada inesperada: ${u}`);
@@ -67,7 +72,7 @@ describe("servidor exclusivo: da compra ao link", () => {
       permiteCadastro: true,
       caktoSegredo: "seg",
       correio: { enviar: async (m) => void emails.push(m) },
-      exclusivo: { contabo: { client_id: "c", client_secret: "s", api_user: "u", api_password: "p" }, auto: true, produto: { pro: "V154" }, regiao: "US-east", chaveSsh: 535368, urlPublica: "https://caixai.test", artefatos, avisoDono: "dono@rangeltech.test", fetch: contaboFalsa },
+      exclusivo: { contabo: { client_id: "c", client_secret: "s", api_user: "u", api_password: "p" }, auto: true, produto: { pro: "V154" }, regiao: "US-east", chaveSsh: 535368, urlPublica: "https://caixai.test", artefatos, avisoDono: "dono@rangeltech.test", dnsChave: "chave-dns", fetch: contaboFalsa },
     });
   });
   afterAll(async () => a.fechar());
@@ -118,12 +123,14 @@ describe("servidor exclusivo: da compra ao link", () => {
     const s0 = await servidor("maria@loja.test");
     Object.assign(maquinas.get(s0.contabo_id!)!, { status: "running", ip: "203.0.113.7" });
     await app.exclusivo.ciclo();
-    expect(await servidor("maria@loja.test")).toMatchObject({ status: "instalando", ip: "203.0.113.7", endereco: "https://203-0-113-7.sslip.io" });
+    // o nome da loja vira o endereço: DNS só do registro A da loja, apontando para o IP da máquina
+    expect(await servidor("maria@loja.test")).toMatchObject({ status: "instalando", ip: "203.0.113.7", subdominio: "maria-silva", endereco: "https://maria-silva.caixai.rangeltech.net" });
+    expect(dns.at(-1)).toEqual({ name: "maria-silva.caixai", type: "A", ttl: 300, records: [{ content: "203.0.113.7" }] });
     saudeOk = true;
     expect((await app.exclusivo.ciclo()).prontos).toBe(1);
     expect(await servidor("maria@loja.test")).toMatchObject({ status: "pronto" });
     const pronto = emails.find((e) => e.assunto === "O seu Caixaí exclusivo está pronto");
-    expect(pronto?.botao?.url).toBe("https://203-0-113-7.sslip.io/#/criar-empresa");
+    expect(pronto?.botao?.url).toBe("https://maria-silva.caixai.rangeltech.net/#/criar-empresa");
     // o aviso do próprio servidor (com a versão) não manda o e-mail de novo
     const token = /t=([0-9a-f]{64})/.exec(maquinas.get(s0.contabo_id!)!.userData)![1]!;
     const n = emails.length;
@@ -147,6 +154,20 @@ describe("servidor exclusivo: da compra ao link", () => {
     // cancelou: desliga na hora
     await aviso("subscription_canceled", "maria@loja.test");
     expect((await app.exclusivo.ciclo()).suspensos).toBe(1);
+  });
+
+  it("nome da loja do checkout vira o endereço; nome já em uso ganha -2; a máquina pergunta o endereço e o DNS aponta para ela", async () => {
+    expect(await (await app.request("/v1/exclusivo/subdominio?nome=Maria%20Silva")).json()).toMatchObject({ valido: true, endereco: "maria-silva-2.caixai.rangeltech.net", ajustado: true });
+    expect(await (await app.request("/v1/exclusivo/subdominio?nome=ab")).json()).toMatchObject({ valido: false });
+    await a.semTenant((tx) => tx.insertInto("servidor_exclusivo_reserva").values({ id: "01a00000-0000-7000-8000-000000000001", email: "joana@loja.test", nome_loja: "Mercado Bom Preço", subdominio: "mercado-bom-preco", criado_em: agora }).execute());
+    await aviso("purchase_approved", "joana@loja.test");
+    expect((await servidor("joana@loja.test")).subdominio).toBe("mercado-bom-preco");
+    await app.exclusivo.ciclo();
+    const s = await servidor("joana@loja.test");
+    const token = /t=([0-9a-f]{64})/.exec(maquinas.get(s.contabo_id!)!.userData)![1]!;
+    const r = await app.request("/v1/exclusivo/endereco", { headers: { authorization: `Bearer ${token}`, "x-real-ip": "198.51.100.9" } });
+    expect(await r.json()).toEqual({ host: "mercado-bom-preco.caixai.rangeltech.net" });
+    expect(dns.at(-1)).toMatchObject({ name: "mercado-bom-preco.caixai", records: [{ content: "198.51.100.9" }] });
   });
 
   it("assinatura criada sem pagamento não cria máquina; plano comum não abre servidor", async () => {

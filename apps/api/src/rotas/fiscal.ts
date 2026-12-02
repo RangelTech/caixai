@@ -474,6 +474,18 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     const padrao = modelos.find((m) => m.padrao === 1);
     const pags = (await tx.selectFrom("pagamento").select(["forma", "valor"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).execute()).map((p) => ({ ...p, valor: parteMercadoria === 1 ? p.valor : Math.ceil(p.valor * parteMercadoria) }));
 
+    // farmácia: grupo med (registro ANVISA + PMC) e rastro (lotes que saíram nesta venda, com fabricação e validade)
+    const farm = await tx.selectFrom("produto_farmacia").select(["produto_id", "registro_ms", "pmc"]).where("tenant_id", "=", s.tenantId).where("produto_id", "in", itens.map((i) => i.produto_id)).where("apagado_em", "is", null).execute();
+    const movLotes = farm.length
+      ? await tx
+          .selectFrom("estoque_mov as m")
+          .innerJoin("estoque_lote as l", "l.id", "m.lote_id")
+          .select(["m.produto_id", "m.quantidade", "l.lote", "l.fabricacao", "l.validade", "l.momento"])
+          .where("m.tenant_id", "=", s.tenantId)
+          .where("m.origem_id", "=", vendaId)
+          .where("m.tipo", "=", "venda")
+          .execute()
+      : [];
     const pendencias: string[] = [];
     const itensNota = itens.map((it) => {
       const p = prods.find((x) => x.id === it.produto_id);
@@ -486,6 +498,15 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
         descricao: it.descricao,
         unidade: it.unidade,
         entrada: { ncm: (p?.ncm ?? "").replace(/\D/g, ""), cest: p?.cest ?? null, origem: perfil.origem ?? 0, quantidade: it.quantidade, valor_unitario: it.preco_unitario, desconto: it.desconto, perfil },
+        ...(() => {
+          const f = farm.find((x) => x.produto_id === it.produto_id);
+          if (!f) return {};
+          // sem data de fabricação no lote, vale a data em que o lote entrou (o leiaute exige dFab)
+          const lotes = movLotes
+            .filter((m) => m.produto_id === it.produto_id)
+            .map((m) => ({ lote: m.lote, quantidade: Math.abs(Number(m.quantidade)), fabricacao: m.fabricacao ?? new Date(Number(m.momento) - 3 * 3_600_000).toISOString().slice(0, 10), validade: m.validade }));
+          return { medicamento: { registro: f.registro_ms, pmc: f.pmc }, ...(lotes.length ? { lotes } : {}) };
+        })(),
       };
     });
     if (pendencias.length) throw new ErroApi(422, "produto_sem_fiscal", `Falta dado fiscal: ${pendencias.slice(0, 5).join("; ")}.`);

@@ -46,6 +46,8 @@ export interface OpcoesExclusivo {
   artefatos: string | null;
   /** E-mail que recebe o aviso de cada máquina criada (custo). */
   avisoDono: string | null;
+  /** Chave da API da Hostinger (DNS do rangeltech.net). Sem ela, o endereço fica no sslip.io de reserva. */
+  dnsChave?: string | null;
   fetch?: typeof fetch;
 }
 
@@ -54,8 +56,42 @@ export class ErroContabo extends Error {}
 export const sha256 = (t: string) => createHash("sha256").update(t).digest("hex");
 export const novoToken = () => randomBytes(32).toString("hex");
 
-/** Endereço público do servidor sem depender de DNS próprio: 1-2-3-4.sslip.io resolve para 1.2.3.4 (HTTPS pelo Caddy). */
+/** Reserva técnica (só se o DNS próprio falhar): 1-2-3-4.sslip.io resolve para 1.2.3.4. O endereço do cliente é o subdomínio. */
 export const enderecoDoIp = (ip: string) => `https://${ip.replace(/\./g, "-")}.sslip.io`;
+
+/** Domínio dos servidores exclusivos: <loja>.caixai.rangeltech.net */
+export const DOMINIO_EXCLUSIVO = "caixai.rangeltech.net";
+export const enderecoDoSubdominio = (sub: string) => `https://${sub}.${DOMINIO_EXCLUSIVO}`;
+/** Nomes que não podem virar loja (usados pela casa ou confundem o cliente). */
+const RESERVADOS = new Set(["www", "api", "app", "admin", "painel", "mail", "email", "smtp", "ftp", "demo", "teste", "loja", "lojas", "caixai", "rangel", "rangeltech", "suporte", "ajuda", "status", "dns", "ns1", "ns2", "cdn", "static", "assets", "baixar", "download", "nuvem", "servidor"]);
+
+/** Nome da loja -> subdomínio: minúsculas sem acento, letras, números e hífen (3 a 40). null se não der um nome válido. */
+export function subdominioDe(nome: string): string | null {
+  const s = nome
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " e ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
+  return s.length >= 3 && !RESERVADOS.has(s) ? s : null;
+}
+
+/**
+ * DNS do rangeltech.net na Hostinger. Cria/troca SÓ o registro A do nome pedido (overwrite troca apenas o que tem o mesmo
+ * nome e tipo; testado em 02/12/2026: a zona inteira continua igual).
+ */
+export async function apontarDns(chave: string, sub: string, ip: string, f: typeof fetch = fetch): Promise<void> {
+  if (!/^[a-z0-9-]{3,40}$/.test(sub) || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error("subdomínio ou IP inválido para o DNS");
+  const r = await f("https://developers.hostinger.com/api/dns/v1/zones/rangeltech.net", {
+    method: "PUT",
+    headers: { authorization: `Bearer ${chave}`, "content-type": "application/json", "user-agent": "caixai/1.0" },
+    body: JSON.stringify({ overwrite: true, zone: [{ name: `${sub}.caixai`, type: "A", ttl: 300, records: [{ content: ip }] }] }),
+  });
+  if (r.status >= 300) throw new Error(`DNS da Hostinger recusou (HTTP ${r.status}): ${(await r.text()).slice(0, 160)}`);
+}
 
 /** Versão mais nova da imagem guardada (compara número, não texto: v0.1.92 > v0.1.9). */
 export function imagemMaisNova(pasta: string | null): { versao: string; arquivo: string } | null {
@@ -167,7 +203,10 @@ export function scriptInstalador(urlPublica: string, token: string): string {
     "fi",
     "systemctl enable --now docker",
     "IP=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i==\"src\"){print $(i+1); exit}}')",
-    'HOST="$(echo "$IP" | tr . -).sslip.io"',
+    // endereço da loja (<loja>.caixai.rangeltech.net): a nuvem aponta o DNS para este IP e devolve o nome
+    'RESERVA="$(echo "$IP" | tr . -).sslip.io"',
+    "HOST=$(curl -fsS --retry 10 --retry-delay 10 -H \"Authorization: Bearer $TOKEN\" \"$CENTRAL/v1/exclusivo/endereco\" | sed -n 's/.*\"host\":\"\\([^\"]*\\)\".*/\\1/p' || true)",
+    '[ -n "$HOST" ] || HOST="$RESERVA"',
     'printf "%s" "https://$HOST" > endereco',
     "if [ ! -f caixai.env ]; then",
     "  PGS=$(openssl rand -hex 24)",
@@ -181,7 +220,9 @@ export function scriptInstalador(urlPublica: string, token: string): string {
     '    echo "CAIXAI_EXCLUSIVO_CENTRAL=$CENTRAL"',
     "  } > caixai.env",
     "fi",
-    'printf "%s {\\n\\treverse_proxy web:8080\\n}\\n" "$HOST" > Caddyfile',
+    'sed -i "s#^CAIXAI_URL_PUBLICA=.*#CAIXAI_URL_PUBLICA=https://$HOST#" caixai.env',
+    'if [ "$HOST" = "$RESERVA" ]; then NOMES="$HOST"; else NOMES="$HOST, $RESERVA"; fi',
+    'printf "%s {\\n\\treverse_proxy web:8080\\n}\\n" "$NOMES" > Caddyfile',
     "cat > compose.yml <<'YML'",
     "name: caixai",
     "services:",

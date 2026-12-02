@@ -230,3 +230,17 @@ describe("cBenef (GO exige no CST com benefício)", () => {
     expect(() => gerarNota(nfce({ itens: [arroz()], pagamentos: [{ tPag: "01", valor: 2500 }] }))).not.toThrow();
   });
 });
+
+describe("medicamento (farmácia): grupos rastro e med", () => {
+  const amox = { codigo: "AMX", descricao: "Amoxicilina 500 mg 21 capsulas", unidade: "un", entrada: { ncm: "30041019", origem: 0, quantidade: 2000, valor_unitario: 2890, perfil: { icms: "tributado" as const, aliq_icms_bp: 1900, pis_cofins: "tributado" as const } }, medicamento: { registro: "1234567890123", pmc: 3290 }, lotes: [{ lote: "AX2401", quantidade: 1000, fabricacao: "2025-01-10", validade: "2026-12-20" }, { lote: "AX2405", quantidade: 1000, fabricacao: "2025-05-02", validade: "2027-09-01" }] };
+  it("lote, fabricação e validade de cada lote e o registro ANVISA com o PMC, depois de indTot", () => {
+    const { xml } = gerarNota(nfce({ itens: [amox], pagamentos: [{ tPag: "17", valor: 5780 }] }));
+    expect(xml).toContain("<indTot>1</indTot><rastro><nLote>AX2401</nLote><qLote>1.000</qLote><dFab>2025-01-10</dFab><dVal>2026-12-20</dVal></rastro><rastro><nLote>AX2405</nLote>");
+    expect(xml).toContain("</rastro><med><cProdANVISA>1234567890123</cProdANVISA><vPMC>32.90</vPMC></med></prod>");
+  });
+  it("sem registro na ANVISA sai ISENTO com o motivo; sem PMC usa o preço de venda", () => {
+    const { xml } = gerarNota(nfce({ itens: [{ ...amox, medicamento: { registro: null, pmc: null }, lotes: null }], pagamentos: [{ tPag: "17", valor: 5780 }] }));
+    expect(xml).toContain("<indTot>1</indTot><med><cProdANVISA>ISENTO</cProdANVISA><xMotivoIsencao>");
+    expect(xml).toContain("<vPMC>28.90</vPMC></med>");
+  });
+});

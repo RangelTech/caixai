@@ -78,6 +78,10 @@ export interface ItemNota {
   unidade: string;
   entrada: ItemEntrada;
   infAdProd?: string | null;
+  /** Medicamento (grupo med): registro na ANVISA (13 dígitos; sem registro sai ISENTO) e preço máximo ao consumidor, em centavos. */
+  medicamento?: { registro: string | null; pmc: number | null } | null;
+  /** Rastreabilidade (grupo rastro): lotes que saíram neste item. Quantidade em milésimos; datas AAAA-MM-DD. */
+  lotes?: { lote: string; quantidade: number; fabricacao: string; validade: string }[] | null;
 }
 
 /** tPag: 01 dinheiro, 03 crédito, 04 débito, 05 crédito loja, 15 boleto, 17 Pix, 90 sem pagamento, 99 outros. */
@@ -352,6 +356,16 @@ export function gerarNota(d: DadosNota) {
         c.vDesc ? tag("vDesc", v2(c.vDesc)) : "",
         c.vOutro ? tag("vOutro", v2(c.vOutro)) : "",
         tag("indTot", 1),
+        // rastro e med vêm depois de indTot (leiaute 4.00): lote/validade do medicamento e registro ANVISA + PMC
+        (it.lotes ?? []).slice(0, 500).map((l) => grupo("rastro", tag("nLote", limpar(l.lote, 20)), tag("qLote", (l.quantidade / 1000).toFixed(3)), tag("dFab", l.fabricacao), tag("dVal", l.validade))).join(""),
+        it.medicamento
+          ? grupo(
+              "med",
+              tag("cProdANVISA", /^\d{13}$/.test(it.medicamento.registro ?? "") ? it.medicamento.registro : "ISENTO"),
+              /^\d{13}$/.test(it.medicamento.registro ?? "") ? "" : tag("xMotivoIsencao", "Produto sem registro na ANVISA informado no cadastro"),
+              tag("vPMC", ((it.medicamento.pmc ?? it.entrada.valor_unitario) / 100).toFixed(2)),
+            )
+          : "",
       );
       const ipi = c.ipi ? grupo("IPI", tag("cEnq", "999"), grupo("IPITrib", tag("CST", c.ipi.cst), tag("vBC", v2(c.ipi.vBC)), tag("pIPI", p2(c.ipi.pIPI)), tag("vIPI", v2(c.ipi.vIPI)))) : "";
       const imposto = grupo("imposto", c.vTotTrib ? tag("vTotTrib", v2(c.vTotTrib)) : "", grupo("ICMS", icmsXml(c.icms)), ipi, pisCofinsXml("PIS", c.pis), pisCofinsXml("COFINS", c.cofins), ibscbsXml(c.ibscbs));

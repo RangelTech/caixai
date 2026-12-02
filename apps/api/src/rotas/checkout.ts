@@ -4,7 +4,8 @@
  * volta como copia-e-cola. A liberação do plano continua pelo webhook da Cakto (/v1/webhooks/cakto), como antes.
  * Docs: https://docs.cakto.com.br/api-reference/payments/create-pix e create-card.
  */
-import { documentoValido, OFERTAS_PLANO, PLANOS, SERVIDOR_EXCLUSIVO, type PlanoId } from "@caixai/core";
+import { documentoValido, OFERTAS_PLANO, PLANOS, SERVIDOR_EXCLUSIVO, uuidv7, type PlanoId } from "@caixai/core";
+import { subdominioDe } from "../servicos/exclusivo.js";
 import { z } from "zod";
 import type { Contexto } from "../contexto.js";
 import { ErroApi } from "../erros.js";
@@ -91,6 +92,8 @@ export function registrarCheckout({ a, rota, corpo }: Contexto, o: OpcoesCheckou
         periodo: Periodo.default("anual"),
         /** Assinatura com servidor exclusivo (instalação só da empresa), mensal ou anual. */
         servidor: z.boolean().default(false),
+        /** Servidor exclusivo: nome da loja (vira <loja>.caixai.rangeltech.net). */
+        loja: z.string().trim().max(80).optional(),
         metodo: z.enum(["pix", "credit_card"]),
         cliente: z.object({
           nome: z.string().trim().min(3).max(120).refine((n) => n.split(/\s+/).length >= 2, "Escreva o nome completo."),
@@ -106,6 +109,11 @@ export function registrarCheckout({ a, rota, corpo }: Contexto, o: OpcoesCheckou
     );
     if (e.metodo === "credit_card" && (!e.card_token || !e.antifraude)) throw new ErroApi(422, "cartao", "Não deu para validar o cartão. Confira os dados e tente de novo.");
     const servidor = e.servidor || e.periodo === "exclusivo";
+    if (servidor) {
+      const sub = subdominioDe(e.loja ?? "");
+      if (!sub) throw new ErroApi(422, "loja", "Escreva o nome da loja (vira o endereço do seu Caixaí).");
+      await a.semTenant((tx) => tx.insertInto("servidor_exclusivo_reserva").values({ id: uuidv7(), email: e.cliente.email, nome_loja: e.loja!, subdominio: sub, criado_em: a.agora() }).execute());
+    }
     const periodo = e.periodo === "exclusivo" ? "mensal" : e.periodo;
     const ex = SERVIDOR_EXCLUSIVO[p.id as PlanoId];
     const oferta = servidor ? (periodo === "anual" ? ex.ofertaAnual : ex.oferta) : OFERTAS_PLANO[p.id as PlanoId][periodo];

@@ -9,7 +9,7 @@ import { Readable } from "node:stream";
 import { PLANOS, uuidv7, type PlanoId } from "@caixai/core";
 import type { Contexto } from "../contexto.js";
 import { enviarEmSegundoPlano } from "../servicos/email.js";
-import { Contabo, ErroContabo, enderecoDoIp, imagemMaisNova, novoToken, PREFIXO_VM, scriptInstalador, sha256, userData, type OpcoesExclusivo } from "../servicos/exclusivo.js";
+import { apontarDns, Contabo, enderecoDoIp, enderecoDoSubdominio, ErroContabo, imagemMaisNova, novoToken, PREFIXO_VM, scriptInstalador, sha256, subdominioDe, userData, type OpcoesExclusivo } from "../servicos/exclusivo.js";
 
 const DIA = 86_400_000;
 /** Folga depois do vencimento antes de desligar (a Cakto tenta cobrar de novo). */
@@ -38,6 +38,37 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
   }
   const contabo = () => (o?.contabo ? new Contabo(o.contabo, o.fetch ?? fetch) : null);
 
+  /** O nome está livre? (outro servidor ativo ou reserva de outro e-mail o ocupa) */
+  async function livre(sub: string, email: string | null) {
+    const s = await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo").select("id").where("subdominio", "=", sub).where("status", "!=", "cancelado").executeTakeFirst());
+    if (s) return false;
+    const r = await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo_reserva").select("email").where("subdominio", "=", sub).execute());
+    return r.every((x) => x.email === email);
+  }
+  /** Primeiro nome livre a partir do nome da loja: loja, loja-2, loja-3... */
+  async function subdominioLivre(nome: string, email: string | null): Promise<string | null> {
+    const base = subdominioDe(nome);
+    if (!base) return null;
+    for (let i = 1; i < 50; i++) {
+      const sub = i === 1 ? base : `${base.slice(0, 36)}-${i}`;
+      if (await livre(sub, email)) return sub;
+    }
+    return null;
+  }
+
+  /** Aponta <loja>.caixai.rangeltech.net para o IP da máquina. Falhou: o endereço fica no sslip.io de reserva e o erro aparece. */
+  async function dnsDo(id: string, sub: string | null, ip: string): Promise<string> {
+    if (!sub || !o?.dnsChave) return enderecoDoIp(ip);
+    try {
+      await apontarDns(o.dnsChave, sub, ip, o.fetch ?? fetch);
+      await evento(id, "dns", `${sub}.caixai.rangeltech.net -> ${ip}`);
+      return enderecoDoSubdominio(sub);
+    } catch (e) {
+      await mudar(id, { ultimo_erro: `DNS: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) });
+      return enderecoDoIp(ip);
+    }
+  }
+
   /** Webhook da Cakto: só pagamento abre pedido de máquina (criar custa dinheiro). */
   async function registrarCompra(d: DadosCompraExclusivo) {
     const agora = a.agora();
@@ -50,19 +81,22 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
         return ja.id;
       }
       const id = uuidv7();
+      // nome da loja escolhido no checkout (reserva); sem ele, o nome de quem comprou
+      const reserva = await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo_reserva").select(["nome_loja", "subdominio"]).where("email", "=", d.email).orderBy("criado_em", "desc").executeTakeFirst());
+      const subdominio = (reserva && (await livre(reserva.subdominio, d.email)) ? reserva.subdominio : null) ?? (await subdominioLivre(reserva?.nome_loja ?? d.nome ?? d.email.split("@")[0]!, d.email)) ?? `loja-${id.slice(-6)}`;
       await a.semTenant((tx) =>
         tx
           .insertInto("servidor_exclusivo")
-          .values({ id, email: d.email, nome: d.nome, telefone: d.telefone, plano: d.plano, pedido: d.pedido, status: "pago", cobranca: "ativa", contabo_id: null, nome_maquina: `${PREFIXO_VM}${id.slice(-12)}`, ip: null, endereco: null, token_hash: sha256(novoToken()), versao: null, ultimo_erro: null, valido_ate: validoAte, criado_em: agora, atualizado_em: agora, pronto_em: null, suspenso_em: null })
+          .values({ id, subdominio, email: d.email, nome: d.nome, telefone: d.telefone, plano: d.plano, pedido: d.pedido, status: "pago", cobranca: "ativa", contabo_id: null, nome_maquina: `${PREFIXO_VM}${id.slice(-12)}`, ip: null, endereco: null, token_hash: sha256(novoToken()), versao: null, ultimo_erro: null, valido_ate: validoAte, criado_em: agora, atualizado_em: agora, pronto_em: null, suspenso_em: null })
           .execute(),
       );
-      await evento(id, "comprado", `pagamento confirmado na Cakto (${d.pedido ?? "sem pedido"}), plano ${nomePlano(d.plano)}`);
+      await evento(id, "comprado", `pagamento confirmado na Cakto (${d.pedido ?? "sem pedido"}), plano ${nomePlano(d.plano)}, endereço ${subdominio}.caixai.rangeltech.net`);
       enviarEmSegundoPlano(correio, {
         para: d.email,
         loja: "Caixaí",
         assunto: "Estamos preparando o seu servidor exclusivo",
         titulo: "Pagamento recebido. O seu Caixaí está sendo instalado.",
-        linhas: [`Olá${d.nome ? `, ${d.nome.split(" ")[0]}` : ""}!`, `Obrigado por assinar o Caixaí ${nomePlano(d.plano)} com servidor exclusivo. Estamos criando um servidor só da sua empresa e instalando o sistema nele.`, "Leva em média 20 minutos. Assim que terminar, mandamos outro e-mail com o endereço do seu Caixaí e o link para criar o acesso."],
+        linhas: [`Olá${d.nome ? `, ${d.nome.split(" ")[0]}` : ""}!`, `Obrigado por assinar o Caixaí ${nomePlano(d.plano)} com servidor exclusivo. Estamos criando um servidor só da sua empresa e instalando o sistema nele.`, `O endereço do seu Caixaí vai ser ${enderecoDoSubdominio(subdominio).replace("https://", "")}. Leva em média 20 minutos; assim que terminar, mandamos outro e-mail com o link para criar o acesso.`],
       });
       return id;
     }
@@ -83,9 +117,10 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
     // o servidor pode avisar antes de a nuvem ler o IP na Contabo: vale o endereço que ele informou (formato sslip do IP)
     if (!s.endereco && endereco) {
       const ip = /^https:\/\/(\d+)-(\d+)-(\d+)-(\d+)\.sslip\.io$/.exec(endereco)?.slice(1, 5).join(".") ?? null;
-      if (ip) {
-        await mudar(id, { endereco, ip });
-        s = { ...s, endereco, ip };
+      const doSub = s.subdominio && endereco === enderecoDoSubdominio(s.subdominio);
+      if (ip || doSub) {
+        await mudar(id, { endereco, ...(ip ? { ip } : {}) });
+        s = { ...s, endereco, ip: ip ?? s.ip };
       }
     }
     const primeira = !s.pronto_em;
@@ -158,7 +193,7 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
             continue;
           }
           if (s.status === "criando" && i.status === "running" && ip) {
-            await mudar(s.id, { status: "instalando", ip, endereco: enderecoDoIp(ip) });
+            await mudar(s.id, { status: "instalando", ip, endereco: s.endereco ?? (await dnsDo(s.id, s.subdominio, ip)) });
             await evento(s.id, "instalando", `ligada (${ip}); o instalador roda agora`);
             continue;
           }
@@ -200,6 +235,25 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
     await evento(s.id, "instalador", "a máquina baixou o instalador");
     return new Response(scriptInstalador(o.urlPublica, t!.toLowerCase()), { headers: { "content-type": "text/x-shellscript; charset=utf-8", "cache-control": "no-store" } });
   });
+  /** O instalador pergunta o endereço: a nuvem aponta o DNS da loja para o IP de quem chamou e devolve o nome. */
+  rota("GET", "/v1/exclusivo/endereco", { publica: true }, async (c) => {
+    const s = await doToken(bearer(c.req.header("authorization")));
+    if (!s) return recusa();
+    const ipChamada = (c.req.header("x-real-ip") ?? c.req.header("x-forwarded-for") ?? "").split(",")[0]!.trim();
+    const ip = s.ip ?? (/^\d{1,3}(\.\d{1,3}){3}$/.test(ipChamada) ? ipChamada : null);
+    if (!ip) return c.json({ host: null });
+    const endereco = s.endereco?.includes(".caixai.rangeltech.net") ? s.endereco : await dnsDo(s.id, s.subdominio, ip);
+    await mudar(s.id, { ip, endereco });
+    return c.json({ host: endereco.replace("https://", "") });
+  });
+  /** Checkout: o nome da loja vira o endereço; diz se está livre (e sugere o próximo). */
+  rota("GET", "/v1/exclusivo/subdominio", { publica: true }, async (c) => {
+    const nome = (c.req.query("nome") ?? "").slice(0, 80);
+    const base = subdominioDe(nome);
+    if (!base) return c.json({ valido: false, mensagem: "Use pelo menos 3 letras ou números." });
+    const sub = await subdominioLivre(nome, (c.req.query("email") ?? "").toLowerCase() || null);
+    return c.json({ valido: !!sub, subdominio: sub, endereco: sub ? `${sub}.caixai.rangeltech.net` : null, ajustado: sub !== base });
+  });
   rota("GET", "/v1/exclusivo/versao", { publica: true }, async (c) => {
     const s = await doToken(bearer(c.req.header("authorization")));
     if (!s) return recusa();
@@ -224,5 +278,5 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
     return c.json({ ok: true });
   });
 
-  return { registrarCompra, ciclo, marcarPronto };
+  return { registrarCompra, ciclo, marcarPronto, subdominioLivre };
 }

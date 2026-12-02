@@ -57,9 +57,10 @@ describe("checkout transparente (Cakto pela API, na nossa página)", () => {
     const oferta = () => (enviados.filter((e) => e.url.endsWith("/payments/")).at(-1)!.corpo as { items: { offerId: string }[] }).items[0]!.offerId;
     await pagar({ metodo: "pix", cliente, fingerprint: "fp-12345678" }, "essencial");
     expect(oferta()).toBe("is27evt");
-    await pagar({ metodo: "pix", servidor: true, cliente, fingerprint: "fp-12345678" }, "essencial");
+    expect((await pagar({ metodo: "pix", servidor: true, cliente, fingerprint: "fp-12345678" }, "essencial")).status).toBe(422); // sem o nome da loja
+    await pagar({ metodo: "pix", servidor: true, loja: "Mercado Bom Preço", cliente, fingerprint: "fp-12345678" }, "essencial");
     expect(oferta()).toBe("h9bhunf");
-    await pagar({ periodo: "mensal", metodo: "pix", servidor: true, cliente, fingerprint: "fp-12345678" }, "pro");
+    await pagar({ periodo: "mensal", metodo: "pix", servidor: true, loja: "Mercado Bom Preço", cliente, fingerprint: "fp-12345678" }, "pro");
     expect(oferta()).toBe("8mwmcum");
     const info = await (await app.request("/v1/checkout/pro")).json();
     expect(info.plano).toMatchObject({ exclusivo: 59990, exclusivo_anual: 599900, servidor: 25000 });

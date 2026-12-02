@@ -79,7 +79,7 @@ const WHATS_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent(
 const WHATS_AGENDA_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero agendar uma demonstração do Caixaí com servidor exclusivo.");
 
 const EXCLUSIVO = [
-  { icone: Server, titulo: "Instalação só sua", texto: "O Caixaí roda num servidor da sua empresa, sem dividir máquina nem banco de dados com ninguém." },
+  { icone: Server, titulo: "Instalação só sua", texto: "O Caixaí roda num servidor da sua empresa, no endereço com o nome da sua loja (sualoja.caixai.rangeltech.net), sem dividir máquina nem banco de dados com ninguém." },
   { icone: Wrench, titulo: "Ajustes em até 7 dias*", texto: "Precisa de um campo, uma regra ou um relatório diferente? A gente ajusta o sistema para o seu jeito de trabalhar." },
   { icone: Database, titulo: "Seu banco de dados", texto: "Acesso direto aos seus dados para Power BI, Metabase, planilhas e integrações." },
   { icone: KeyRound, titulo: "API do Caixaí", texto: "Chave própria para ligar o Caixaí aos outros sistemas da empresa." },
