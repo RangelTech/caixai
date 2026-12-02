@@ -199,7 +199,12 @@ export interface ContextoCalculo {
   reforma?: { cbs_bp: number; ibs_uf_bp: number; ibs_mun_bp: number } | null;
   /** tpRegimeIBSCBS (NT 2026.005): opção do Simples pelo regime regular, ou regime normal com opção pendente. */
   tpRegimeIBSCBS?: TipoRegimeIbsCbs | null;
+  /** Estado que já valida o grupo IBS/CBS em toda nota, inclusive do Simples (AM, medido em homologação em 02/12/2026). */
+  exigeIbscbs?: boolean;
 }
+
+/** Estados cuja SEFAZ recusa nota sem o grupo IBS/CBS mesmo no Simples (rejeição 1115 em homologação). */
+export const UF_EXIGE_IBSCBS = new Set(["AM"]);
 
 /** 1 Simples com regime regular do IBS/CBS; 2 e 3 regime normal com opção pendente pelo Simples (sem regime regular); 4 idem, com regime regular. */
 export type TipoRegimeIbsCbs = 1 | 2 | 3 | 4;
@@ -281,8 +286,8 @@ export function calcularItem(ctx: ContextoCalculo, i: ItemEntrada): ItemCalculad
 
   // IBS/CBS (informativo em 2026, regime normal)
   let ibscbs: ItemCalculado["ibscbs"] = null;
-  if (ctx.reforma && ibscbsRegular(ctx.regime, ctx.tpRegimeIBSCBS)) {
-    const r = ctx.reforma;
+  if ((ctx.reforma || ctx.exigeIbscbs) && (ibscbsRegular(ctx.regime, ctx.tpRegimeIBSCBS) || ctx.exigeIbscbs)) {
+    const r = ctx.reforma ?? REFORMA_2026;
     // base: valor da operação sem ICMS, PIS e COFINS (transição, LC 214/2025; conferir com a regra de validação da NT vigente)
     // CST 4xx (imunidade, não incidência): sem base nem valor
     const semIncidencia = (p.cst_ibscbs ?? "000").startsWith("4");

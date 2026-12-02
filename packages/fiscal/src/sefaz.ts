@@ -143,6 +143,13 @@ export async function statusServico(c: ClienteSefaz) {
  * Envia a nota assinada (envio síncrono, um XML por lote). Autorizada = cStat 100 no protNFe;
  * devolve o nfeProc (NFe + protNFe) pronto para guardar.
  */
+/** SEFAZ que devolve soap:Fault (erro interno dela, ex.: banco fora do ar) vira um motivo legível. */
+export function motivoDaFalha(r: string): string | null {
+  const t = valorTag(r, "Text") ?? valorTag(r, "faultstring");
+  if (!t) return null;
+  return `SEFAZ com erro interno (${t.replace(/&gt;/g, ">").replace(/\s+/g, " ").slice(0, 120)}). Tente de novo em alguns minutos ou emita em contingência.`;
+}
+
 export function autorizar(c: ClienteSefaz, nfeAssinada: string, idLote: number) {
   return comRepeticao999(c, () => autorizarUmaVez(c, nfeAssinada, idLote));
 }
@@ -153,7 +160,7 @@ async function autorizarUmaVez(c: ClienteSefaz, nfeAssinada: string, idLote: num
   const prot = /<protNFe[\s\S]*?<\/protNFe>/.exec(r)?.[0] ?? null;
   const cStatLote = valorTag(r, "cStat");
   const cStat = prot ? valorTag(prot, "cStat") : cStatLote;
-  const xMotivo = prot ? valorTag(prot, "xMotivo") : valorTag(r, "xMotivo");
+  const xMotivo = prot ? valorTag(prot, "xMotivo") : (valorTag(r, "xMotivo") ?? motivoDaFalha(r));
   const autorizada = cStat === "100" || cStat === "150";
   return {
     autorizada,

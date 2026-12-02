@@ -272,3 +272,21 @@ describe("atendimento nacional: endereço da SEFAZ de cada estado", () => {
     expect(modeloDoCorpo("<consStatServ/>")).toBeNull();
   });
 });
+
+describe("IBS/CBS por estado", () => {
+  it("AM: Simples leva o grupo IBS/CBS (a SEFAZ-AM recusa sem ele); GO segue sem", () => {
+    const am = gerarNota(nfce({ emitente: { ...emitente, endereco: { ...emitente.endereco, uf: "AM", cMun: "1302603", municipio: "Manaus" } } }));
+    expect(am.xml).toContain("<IBSCBS>");
+    expect(am.xml).toContain("<IBSCBSTot>");
+    const go = gerarNota(nfce());
+    expect(go.xml).not.toContain("<IBSCBS>");
+  });
+});
+
+describe("SEFAZ com erro interno", () => {
+  it("soap:Fault vira motivo legível", async () => {
+    const { motivoDaFalha } = await import("../src/sefaz.js");
+    expect(motivoDaFalha('<soap:Envelope><soap:Body><soap:Fault><soap:Reason><soap:Text xml:lang="en">Server was unable to process request. ---&gt; 2997 - Erro</soap:Text></soap:Reason></soap:Fault></soap:Body></soap:Envelope>')).toMatch(/^SEFAZ com erro interno \(Server was unable/);
+    expect(motivoDaFalha("<retEnviNFe><cStat>104</cStat></retEnviNFe>")).toBeNull();
+  });
+});

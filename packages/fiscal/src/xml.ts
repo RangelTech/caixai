@@ -3,7 +3,7 @@
  * Sai compacto (sem espaço entre tags), na ordem do XSD, pronto para assinar.
  */
 import { CODIGO_UF, montarChave, type ModeloNota, type TipoEmissao } from "./chave.js";
-import { CRT, calcularNota, conferirTipoRegime, type TipoRegimeIbsCbs, type Destino, type ItemCalculado, type ItemEntrada, type Operacao, type Regime } from "./tributacao.js";
+import { CRT, calcularNota, conferirTipoRegime, UF_EXIGE_IBSCBS, type TipoRegimeIbsCbs, type Destino, type ItemCalculado, type ItemEntrada, type Operacao, type Regime } from "./tributacao.js";
 
 export const NS_NFE = "http://www.portalfiscal.inf.br/nfe";
 /** xProd do 1º item da NFC-e em homologação. */
@@ -256,7 +256,7 @@ export function gerarNota(d: DadosNota) {
   if (d.contingencia && (d.contingencia.xJust.length < 15 || d.contingencia.xJust.length > 256)) throw new ErroNota("justificativa da contingência precisa ter de 15 a 256 caracteres");
   const erroRegime = conferirTipoRegime(d.emitente.regime, d.emitente.tpRegimeIBSCBS);
   if (erroRegime) throw new ErroNota(erroRegime);
-  const calc = calcularNota({ regime: d.emitente.regime, operacao, destino, reforma: d.reforma ?? null, tpRegimeIBSCBS: d.emitente.tpRegimeIBSCBS ?? null }, d.itens.map((i) => i.entrada));
+  const calc = calcularNota({ regime: d.emitente.regime, operacao, destino, reforma: d.reforma ?? null, tpRegimeIBSCBS: d.emitente.tpRegimeIBSCBS ?? null, exigeIbscbs: UF_EXIGE_IBSCBS.has(d.emitente.endereco.uf) }, d.itens.map((i) => i.entrada));
   // GO, PR, RJ, RS, SC e DF recusam (rejeição 930) CST com benefício sem o código cBenef: avisa antes de transmitir
   if (UF_EXIGE_CBENEF.has(d.emitente.endereco.uf)) {
     calc.itens.forEach((c, n) => {
