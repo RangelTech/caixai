@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "../ui/base";
 import { RAMOS } from "./ramos";
 
-export const WHATS_DEMO = "https://wa.me/5562985613482?text=" + encodeURIComponent("Olá! Quero uma demonstração do Caixaí para o meu negócio.");
+export const WHATS_DEMO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero uma demonstração do Caixaí para o meu negócio.");
 export const LARANJA = "bg-[#FF6B1A] text-white hover:bg-[#FF8240]";
 
 /** Vai para uma âncora da home (de qualquer página do site). */

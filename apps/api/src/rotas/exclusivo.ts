@@ -101,7 +101,7 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
         `Olá${s.nome ? `, ${s.nome.split(" ")[0]}` : ""}!`,
         `O Caixaí da sua empresa já está no ar, num servidor só seu: ${s.endereco}`,
         "Clique no botão para criar a sua senha e cadastrar a empresa. Guarde esse endereço: é por ele que você e a sua equipe entram, e é nele que os computadores de caixa são ativados.",
-        "Precisa de um ajuste no sistema? Fale com a gente pelo WhatsApp (62) 98561-3482.",
+        "Precisa de um ajuste no sistema? Fale com a gente pelo WhatsApp (62) 9967-1998.",
       ],
       botao: { texto: "Criar o acesso da empresa", url: `${s.endereco}/#/criar-empresa` },
     });

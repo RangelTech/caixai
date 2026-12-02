@@ -47,10 +47,22 @@ describe("checkout transparente (Cakto pela API, na nossa página)", () => {
 
   it("cartão: só com o token do SDK e o antifraude; CNPJ vira docType cnpj", async () => {
     expect((await pagar({ metodo: "credit_card", cliente, fingerprint: "fp-12345678" })).status).toBe(422);
-    const r = await pagar({ metodo: "credit_card", cliente: { ...cliente, documento: "11.222.333/0001-81" }, fingerprint: "fp-12345678", card_token: "tok_cartao", antifraude: "af-1" }, "essencial");
+    const r = await pagar({ periodo: "mensal", metodo: "credit_card", cliente: { ...cliente, documento: "11.222.333/0001-81" }, fingerprint: "fp-12345678", card_token: "tok_cartao", antifraude: "af-1" }, "essencial");
     expect(await r.json()).toMatchObject({ pago: true });
     const p = enviados.filter((e) => e.url.endsWith("/payments/")).at(-1)!;
     expect(p.corpo).toMatchObject({ items: [{ offerId: "copquj9" }], card: { token: "tok_cartao" }, customer: { docType: "cnpj" }, installments: 1 });
+  });
+
+  it("sem período escolhido vale o anual; com servidor exclusivo usa a oferta do plano com servidor (mensal ou anual)", async () => {
+    const oferta = () => (enviados.filter((e) => e.url.endsWith("/payments/")).at(-1)!.corpo as { items: { offerId: string }[] }).items[0]!.offerId;
+    await pagar({ metodo: "pix", cliente, fingerprint: "fp-12345678" }, "essencial");
+    expect(oferta()).toBe("is27evt");
+    await pagar({ metodo: "pix", servidor: true, cliente, fingerprint: "fp-12345678" }, "essencial");
+    expect(oferta()).toBe("h9bhunf");
+    await pagar({ periodo: "mensal", metodo: "pix", servidor: true, cliente, fingerprint: "fp-12345678" }, "pro");
+    expect(oferta()).toBe("8mwmcum");
+    const info = await (await app.request("/v1/checkout/pro")).json();
+    expect(info.plano).toMatchObject({ exclusivo: 59990, exclusivo_anual: 599900, servidor: 25000 });
   });
 
   it("dados errados voltam em português e sem chamar a Cakto", async () => {

@@ -71,10 +71,12 @@ export const PLANOS = PLANOS_CORE.map((p) => ({
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 /** Valor redondo sem centavos (R$ 150 em vez de R$ 150,00): o menor número possível à vista. */
+/** Adicional do servidor exclusivo por mês: no anual, (anual com servidor - anual do plano) / 12. */
+const adicionalServidor = (id: PlanoId, anual: boolean) => (anual ? Math.round((SERVIDOR_EXCLUSIVO[id].totalAnual - (PLANOS_CORE.find((p) => p.id === id)?.anual ?? 0)) / 12) : SERVIDOR_EXCLUSIVO[id].mensal);
 const reaisCurto = (c: number) => (c % 100 === 0 ? `R$ ${(c / 100).toLocaleString("pt-BR")}` : reais(c));
 
-const WHATS_EXCLUSIVO = "https://wa.me/5562985613482?text=" + encodeURIComponent("Olá! Quero falar com um especialista sobre o Caixaí com servidor exclusivo.");
-const WHATS_AGENDA_EXCLUSIVO = "https://wa.me/5562985613482?text=" + encodeURIComponent("Olá! Quero agendar uma demonstração do Caixaí com servidor exclusivo.");
+const WHATS_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero falar com um especialista sobre o Caixaí com servidor exclusivo.");
+const WHATS_AGENDA_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero agendar uma demonstração do Caixaí com servidor exclusivo.");
 
 const EXCLUSIVO = [
   { icone: Server, titulo: "Instalação só sua", texto: "O Caixaí roda num servidor da sua empresa, sem dividir máquina nem banco de dados com ninguém." },
@@ -93,7 +95,7 @@ function SecaoServidorExclusivo() {
         <div className="grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:items-start">
           <div>
             <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-              <Server className="size-3.5" aria-hidden /> Servidor exclusivo · a partir de + {reaisCurto(SERVIDOR_EXCLUSIVO.essencial.mensal)}/mês
+              <Server className="size-3.5" aria-hidden /> Servidor exclusivo · a partir de + {reaisCurto(adicionalServidor("essencial", true))}/mês
             </span>
             <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Seu Caixaí, no seu servidor. O sistema se adapta a você.</h2>
             <p className="mt-5 text-lg leading-relaxed text-zinc-300">Sistema engessado obriga a empresa a mudar o jeito de trabalhar. Com o servidor exclusivo, o Caixaí roda numa instalação só da sua empresa e a nossa equipe ajusta o sistema ao seu processo. Vale para qualquer plano.</p>
@@ -105,14 +107,14 @@ function SecaoServidorExclusivo() {
                     <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
                       <div className="font-semibold">{p.nome}</div>
                       <div className="text-sm text-zinc-400">
-                        até {x.horasAjuste} h de ajustes no mês · com o plano: {reais(x.total)}/mês
+                        no plano anual · até {x.horasAjuste} h de ajustes no mês · no mensal: + {reaisCurto(x.mensal)}
                       </div>
                     </div>
                     <div className="flex-1 whitespace-nowrap sm:flex-none">
-                      <span className="text-2xl font-extrabold">+ {reaisCurto(x.mensal)}</span>
+                      <span className="text-2xl font-extrabold">+ {reaisCurto(adicionalServidor(p.id, true))}</span>
                       <span className="text-sm text-zinc-400">/mês</span>
                     </div>
-                    <a href={`#/checkout/${p.id}?periodo=exclusivo`} className="whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#0B2A36] transition hover:bg-zinc-200">
+                    <a href={`#/checkout/${p.id}?periodo=anual&servidor=1`} className="whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#0B2A36] transition hover:bg-zinc-200">
                       Assinar
                     </a>
                   </div>
@@ -142,7 +144,7 @@ function SecaoServidorExclusivo() {
           </div>
         </div>
         <p className="mt-10 max-w-4xl text-xs leading-relaxed text-zinc-500">
-          * Ajustes pontuais dentro das horas do plano, entregues em até 7 dias depois de uma análise rápida da nossa equipe. Pedidos maiores recebem orçamento e cronograma. Horas acima da franquia são cobradas à parte e não acumulam de um mês para o outro. O acesso ao banco de dados é de leitura; alterações de dados são feitas pela API. O acesso administrativo ao servidor é exclusivo da equipe do Caixaí. Assinatura mensal com o plano e o servidor juntos, sem teste grátis (o servidor é criado na hora).
+          * Ajustes pontuais dentro das horas do plano, entregues em até 7 dias depois de uma análise rápida da nossa equipe. Pedidos maiores recebem orçamento e cronograma. Horas acima da franquia são cobradas à parte e não acumulam de um mês para o outro. O acesso ao banco de dados é de leitura; alterações de dados são feitas pela API. O acesso administrativo ao servidor é exclusivo da equipe do Caixaí. A assinatura do plano com servidor exclusivo pode ser mensal ou anual (valores por mês no anual: total do ano dividido por 12), sem teste grátis: o servidor é criado na hora.
         </p>
       </div>
     </section>
@@ -234,7 +236,7 @@ function JornadaHome() {
 
 /** Página de venda do Caixaí (quem não está logado cai aqui). */
 export function Landing() {
-  const [anual, setAnual] = useState(false);
+  const [anual, setAnual] = useState(true); // abre no anual (o menor valor por mês)
   return (
     <div className="min-h-dvh bg-white pb-20 text-[#0B2A36] sm:pb-0">
       <style>{ANIMACOES + ANIMACOES_HOME}</style>
@@ -422,7 +424,7 @@ export function Landing() {
             <h2 className="text-3xl font-extrabold tracking-tight sm:text-5xl">Todo plano vem com tudo.</h2>
             <p className="max-w-3xl text-lg text-zinc-300">Caixa, nota fiscal, estoque, financeiro, delivery, mesas, força de vendas, OS, agenda, loja online e IA estão em todos os planos. O que muda é o tamanho da sua operação (lojas, caixas e usuários) e o suporte que uma empresa desse porte precisa.</p>
             <div className="flex rounded-2xl border border-white/10 bg-white/5 p-1" role="group" aria-label="Período">
-              {[false, true].map((a) => (
+              {[true, false].map((a) => (
                 <button key={String(a)} type="button" onClick={() => setAnual(a)} className={cn("rounded-xl px-5 py-2 text-sm font-semibold transition", anual === a ? "bg-white text-[#0B2A36]" : "text-zinc-400 hover:text-white")}>
                   {a ? "Anual · 2 meses grátis" : "Mensal"}
                 </button>
@@ -440,11 +442,11 @@ export function Landing() {
                   <span className="text-zinc-400">/mês</span>
                 </div>
                 <div className="mt-1 h-5 text-sm text-zinc-500">{anual ? `${reais(p.anual)} por ano, em até 12x` : ""}</div>
-                <a href={`#/checkout/${p.id}${anual ? "?periodo=anual" : ""}`} className={cn("mt-6 rounded-2xl px-5 py-3.5 text-center text-[15px] font-bold transition", p.destaque ? LARANJA : "bg-white text-[#0B2A36] hover:bg-zinc-200")}>
+                <a href={`#/checkout/${p.id}?periodo=${anual ? "anual" : "mensal"}`} className={cn("mt-6 rounded-2xl px-5 py-3.5 text-center text-[15px] font-bold transition", p.destaque ? LARANJA : "bg-white text-[#0B2A36] hover:bg-zinc-200")}>
                   {`Assinar o ${p.nome}`}
                 </a>
-                <a href={`#/checkout/${p.id}?periodo=exclusivo`} className="mt-3 text-center text-[13px] text-zinc-400 underline-offset-4 hover:text-white hover:underline">
-                  ou com servidor exclusivo por <span className="whitespace-nowrap font-semibold text-zinc-200">+ {reaisCurto(SERVIDOR_EXCLUSIVO[p.id].mensal)}/mês</span>
+                <a href={`#/checkout/${p.id}?periodo=${anual ? "anual" : "mensal"}&servidor=1`} className="mt-3 text-center text-[13px] text-zinc-400 underline-offset-4 hover:text-white hover:underline">
+                  ou com servidor exclusivo por <span className="whitespace-nowrap font-semibold text-zinc-200">+ {reaisCurto(adicionalServidor(p.id, anual))}/mês</span>
                 </a>
                 <div className="mt-6 grid grid-cols-3 gap-2 rounded-2xl bg-white/5 p-3 text-center">
                   {p.capacidade.map((x) => (

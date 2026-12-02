@@ -2,7 +2,7 @@
  * Checkout transparente (pedido do Lucas 01/12): assina o plano aqui mesmo, com Pix ou cartão, pela API da Cakto.
  * O cartão vira token no navegador pelo SDK da Cakto: número e CVV nunca passam pelo Caixaí.
  */
-import { Check, CreditCard, Lock, QrCode, ShieldCheck, Store } from "lucide-react";
+import { Check, Cloud, CreditCard, Lock, QrCode, Server, ShieldCheck, Store } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
 import { BASE } from "../api";
@@ -21,6 +21,7 @@ declare global {
 }
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const reaisCurto = (c: number) => (c % 100 === 0 ? `R$ ${(c / 100).toLocaleString("pt-BR")}` : reais(c));
 const dig = (s: string) => s.replace(/\D/g, "");
 const LARANJA = "bg-[#FF6B1A] text-white hover:bg-[#FF8240]";
 const ITENS_EXCLUSIVO = ["Servidor só da sua empresa, criado na hora", "Ajustes no sistema em até 7 dias*", "Acesso ao seu banco de dados e à API", "Backup todo dia"];
@@ -58,18 +59,14 @@ function Campo({ rotulo, ...p }: React.InputHTMLAttributes<HTMLInputElement> & {
   );
 }
 
-type Periodo = "mensal" | "anual" | "exclusivo";
-const PERIODOS: readonly [Periodo, string][] = [
-  ["mensal", "Mensal"],
-  ["anual", "Anual · 2 meses grátis"],
-  ["exclusivo", "Servidor exclusivo"],
-];
+type Periodo = "mensal" | "anual";
 
-export function Checkout({ plano, periodoInicial }: { plano: string; periodoInicial: string | null }) {
-  const [dados, setDados] = useState<{ plano: { id: string; nome: string; para: string; mensal: number; anual: number; exclusivo: number; servidor: number; horas_ajuste: number }; sdk_client_id: string | null; ativo: boolean } | null>(null);
-  const [periodo, setPeriodo] = useState<Periodo>(periodoInicial === "anual" || periodoInicial === "exclusivo" ? periodoInicial : "mensal");
+/** Duas escolhas independentes: o período da assinatura (abre no anual) e onde o Caixaí roda (nuvem ou servidor exclusivo). */
+export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: string; periodoInicial: string | null; servidorInicial: boolean }) {
+  const [dados, setDados] = useState<{ plano: { id: string; nome: string; para: string; mensal: number; anual: number; exclusivo: number; exclusivo_anual: number; servidor: number; horas_ajuste: number }; sdk_client_id: string | null; ativo: boolean } | null>(null);
+  const [periodo, setPeriodo] = useState<Periodo>(periodoInicial === "mensal" ? "mensal" : "anual");
+  const [exclusivo, setExclusivo] = useState(servidorInicial || periodoInicial === "exclusivo");
   const anual = periodo === "anual";
-  const exclusivo = periodo === "exclusivo";
   const [metodo, setMetodo] = useState<"pix" | "credit_card">("pix");
   const [f, setF] = useState({ nome: "", email: "", whatsapp: "", documento: "", cnum: "", cnome: "", cval: "", ccvv: "" });
   const [parcelas, setParcelas] = useState(1);
@@ -128,7 +125,7 @@ export function Checkout({ plano, periodoInicial }: { plano: string; periodoInic
     if (![11, 14].includes(dig(f.documento).length)) return setErro("Confira o CPF ou CNPJ.");
     setEnviando(true);
     try {
-      const corpo: Record<string, unknown> = { periodo, metodo, cliente: { nome: f.nome.trim(), email: f.email.trim(), whatsapp: f.whatsapp, documento: f.documento }, fingerprint: fingerprint(), parcelas };
+      const corpo: Record<string, unknown> = { periodo, servidor: exclusivo, metodo, cliente: { nome: f.nome.trim(), email: f.email.trim(), whatsapp: f.whatsapp, documento: f.documento }, fingerprint: fingerprint(), parcelas };
       if (metodo === "credit_card") {
         if (!sdk.current) throw new Error("O pagamento com cartão não carregou. Recarregue a página ou pague com Pix.");
         const [mm, aa] = f.cval.split("/");
@@ -154,7 +151,9 @@ export function Checkout({ plano, periodoInicial }: { plano: string; periodoInic
   }
 
   const p = dados?.plano;
-  const valor = p ? (anual ? p.anual : exclusivo ? p.exclusivo : p.mensal) : 0;
+  const valor = p ? (exclusivo ? (anual ? p.exclusivo_anual : p.exclusivo) : anual ? p.anual : p.mensal) : 0;
+  /** O que aparece grande: sempre o valor por mês (no anual, o total dividido por 12). */
+  const porMes = anual ? Math.round(valor / 12) : valor;
   return (
     <div className="min-h-dvh bg-[#F3F6F7] text-[#0B2A36]">
       <header className="bg-[#061A22] text-white">
@@ -176,27 +175,40 @@ export function Checkout({ plano, periodoInicial }: { plano: string; periodoInic
             <div className="text-sm font-semibold text-[#FFB184]">Você está assinando</div>
             <h1 className="mt-1 text-4xl font-extrabold tracking-tight">Caixaí {p?.nome ?? ""}</h1>
             <p className="mt-1 text-zinc-300">{p?.para}</p>
-            <div className="mt-6 grid grid-cols-3 gap-1 rounded-2xl bg-white/10 p-1 sm:w-fit" role="group" aria-label="Período">
-              {PERIODOS.map(([v, nome]) => (
-                <button key={v} type="button" aria-pressed={periodo === v} onClick={() => (setPeriodo(v), setParcelas(1))} className={cn("rounded-xl px-4 py-2 text-sm font-semibold leading-tight transition", periodo === v ? "bg-white text-[#0B2A36]" : "text-zinc-300 hover:text-white")}>
-                  {nome}
+            <div className="mt-6 grid grid-cols-2 gap-1 rounded-2xl bg-white/10 p-1 sm:w-fit" role="group" aria-label="Período da assinatura">
+              {(["anual", "mensal"] as const).map((v) => (
+                <button key={v} type="button" aria-pressed={periodo === v} onClick={() => (setPeriodo(v), setParcelas(1))} className={cn("rounded-xl px-5 py-2 text-sm font-semibold transition", periodo === v ? "bg-white text-[#0B2A36]" : "text-zinc-300 hover:text-white")}>
+                  {v === "anual" ? "Anual · 2 meses grátis" : "Mensal"}
                 </button>
               ))}
             </div>
-            {/* o número grande é sempre o menor: no anual, o valor por mês; o total cobrado aparece embaixo e no botão de pagar */}
+            <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Onde o Caixaí roda">
+              {([false, true] as const).map((v) => (
+                <button key={String(v)} type="button" aria-pressed={exclusivo === v} onClick={() => setExclusivo(v)} className={cn("rounded-2xl border p-3 text-left transition", exclusivo === v ? "border-[#FF6B1A] bg-[#FF6B1A]/10" : "border-white/15 hover:border-white/30")}>
+                  <span className="flex items-center gap-2 text-sm font-bold">
+                    {v ? <Server className="size-4 text-[#FF8240]" aria-hidden /> : <Cloud className="size-4 text-[#FF8240]" aria-hidden />}
+                    {v ? "Servidor exclusivo" : "Nuvem Caixaí"}
+                  </span>
+                  <span className="mt-1 block text-xs leading-snug text-zinc-300">
+                    {v ? <>Instalação só sua, ajustes no sistema · <b className="whitespace-nowrap text-white">+ {p ? reaisCurto(anual ? Math.round((p.exclusivo_anual - p.anual) / 12) : p.servidor) : "…"}/mês</b></> : "Incluso no plano"}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {/* o número grande é sempre o menor: valor por mês; o total cobrado aparece embaixo e no botão de pagar */}
             <div className="mt-6 flex items-baseline gap-2">
-              <span className="text-5xl font-extrabold tracking-tight">{p ? reais(anual ? Math.round(p.anual / 12) : valor) : "…"}</span>
+              <span className="text-5xl font-extrabold tracking-tight">{p ? reais(porMes) : "…"}</span>
               <span className="text-zinc-300">por mês</span>
             </div>
             {p && (
               <div className="mt-2 w-fit rounded-full bg-[#FF6B1A]/15 px-3 py-1 text-sm font-semibold text-[#FFB184]">
-                menos de {reais(Math.floor((anual ? p.anual / 365 : (valor * 12) / 365) / 10) * 10 + 10)} por dia
+                menos de {reais(Math.floor((anual ? valor / 365 : (valor * 12) / 365) / 10) * 10 + 10)} por dia
               </div>
             )}
-            {anual && p && <div className="mt-2 text-sm text-zinc-300">{reais(p.anual)} por ano, em até 12x de {reais(Math.round(p.anual / 12))} no cartão</div>}
-            {exclusivo && p && (
+            {p && (
               <div className="mt-2 text-sm text-zinc-300">
-                o plano {reais(p.mensal)} + só {reais(p.servidor)} pelo servidor da sua empresa · até {p.horas_ajuste} h de ajustes no sistema por mês
+                {anual ? `${reais(valor)} por ano, em até 12x de ${reais(Math.round(valor / 12))} no cartão` : "cobrado todo mês, cancela quando quiser"}
+                {exclusivo && ` · servidor só da sua empresa com até ${p.horas_ajuste} h de ajustes no sistema por mês`}
               </div>
             )}
             <ul className="mt-8 flex flex-col gap-3">

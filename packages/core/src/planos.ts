@@ -75,14 +75,16 @@ export const PLANOS: readonly Plano[] = [
 
 /**
  * Servidor exclusivo (spec 74): adicional por plano. Instalação só da empresa, horas de ajuste no mês, acesso de
- * leitura ao banco e chave de API. Vendido na Cakto como produto próprio (plano + servidor, mensal, sem teste grátis):
+ * leitura ao banco e chave de API. Vendido na Cakto como produto próprio (assinatura do plano com servidor, mensal ou
+ * anual, sem teste grátis):
  * a compra paga cria a máquina sozinha. Centavos; horas por mês.
  */
-export const SERVIDOR_EXCLUSIVO: Record<PlanoId, { mensal: number; total: number; horasAjuste: number; produtoCakto: string; oferta: string }> = {
-  essencial: { mensal: 15000, total: 27990, horasAjuste: 4, produtoCakto: "93275fde-3c93-4829-9962-2f08f6ea3d75", oferta: "3czn7pq" },
-  pro: { mensal: 25000, total: 59990, horasAjuste: 8, produtoCakto: "3a3a9608-3608-4395-a3f5-54b4388e9d1c", oferta: "8mwmcum" },
-  avancado: { mensal: 38000, total: 122990, horasAjuste: 16, produtoCakto: "079195d6-aa07-4a2c-bd6f-79fb71a17234", oferta: "67htrip" },
-  empresa: { mensal: 50000, total: 179990, horasAjuste: 30, produtoCakto: "4b3a39d3-af35-4a6e-a457-595c81f321dc", oferta: "d3qddsf" },
+export const SERVIDOR_EXCLUSIVO: Record<PlanoId, { mensal: number; total: number; totalAnual: number; horasAjuste: number; produtoCakto: string; oferta: string; ofertaAnual: string }> = {
+  // total = plano mensal + servidor; totalAnual = 10x o total (os mesmos 2 meses grátis do plano anual)
+  essencial: { mensal: 15000, total: 27990, totalAnual: 279900, horasAjuste: 4, produtoCakto: "93275fde-3c93-4829-9962-2f08f6ea3d75", oferta: "3czn7pq", ofertaAnual: "h9bhunf" },
+  pro: { mensal: 25000, total: 59990, totalAnual: 599900, horasAjuste: 8, produtoCakto: "3a3a9608-3608-4395-a3f5-54b4388e9d1c", oferta: "8mwmcum", ofertaAnual: "3eb9tw9" },
+  avancado: { mensal: 38000, total: 122990, totalAnual: 1229900, horasAjuste: 16, produtoCakto: "079195d6-aa07-4a2c-bd6f-79fb71a17234", oferta: "67htrip", ofertaAnual: "36zhkn2" },
+  empresa: { mensal: 50000, total: 179990, totalAnual: 1799900, horasAjuste: 30, produtoCakto: "4b3a39d3-af35-4a6e-a457-595c81f321dc", oferta: "d3qddsf", ofertaAnual: "3ezvueu" },
 };
 
 /** Plano do produto "plano + servidor exclusivo" da Cakto (null se não for um deles). */

@@ -60,7 +60,7 @@ export function criarCakto(o: OpcoesCheckout) {
   };
 }
 
-// exclusivo = plano + servidor exclusivo (spec 74), mensal, produto próprio na Cakto
+// "exclusivo" = nome antigo de mensal com servidor exclusivo (spec 74)
 const Periodo = z.enum(["mensal", "anual", "exclusivo"]);
 const planoDe = (id: string) => {
   const p = PLANOS.find((x) => x.id === id);
@@ -74,7 +74,7 @@ export function registrarCheckout({ a, rota, corpo }: Contexto, o: OpcoesCheckou
 
   rota("GET", "/v1/checkout/:plano", { publica: true }, async (c) => {
     const p = planoDe(c.req.param("plano") ?? "");
-    return c.json({ plano: { id: p.id, nome: p.nome, para: p.para, mensal: p.mensal, anual: p.anual, exclusivo: SERVIDOR_EXCLUSIVO[p.id as PlanoId].total, servidor: SERVIDOR_EXCLUSIVO[p.id as PlanoId].mensal, horas_ajuste: SERVIDOR_EXCLUSIVO[p.id as PlanoId].horasAjuste }, sdk_client_id: o?.clientId ?? null, ativo: !!cakto });
+    return c.json({ plano: { id: p.id, nome: p.nome, para: p.para, mensal: p.mensal, anual: p.anual, exclusivo: SERVIDOR_EXCLUSIVO[p.id as PlanoId].total, exclusivo_anual: SERVIDOR_EXCLUSIVO[p.id as PlanoId].totalAnual, servidor: SERVIDOR_EXCLUSIVO[p.id as PlanoId].mensal, horas_ajuste: SERVIDOR_EXCLUSIVO[p.id as PlanoId].horasAjuste }, sdk_client_id: o?.clientId ?? null, ativo: !!cakto });
   });
 
   rota("POST", "/v1/checkout/:plano/pagar", { publica: true }, async (c) => {
@@ -88,7 +88,9 @@ export function registrarCheckout({ a, rota, corpo }: Contexto, o: OpcoesCheckou
     const e = await corpo(
       c,
       z.object({
-        periodo: Periodo.default("mensal"),
+        periodo: Periodo.default("anual"),
+        /** Assinatura com servidor exclusivo (instalação só da empresa), mensal ou anual. */
+        servidor: z.boolean().default(false),
         metodo: z.enum(["pix", "credit_card"]),
         cliente: z.object({
           nome: z.string().trim().min(3).max(120).refine((n) => n.split(/\s+/).length >= 2, "Escreva o nome completo."),
@@ -103,16 +105,19 @@ export function registrarCheckout({ a, rota, corpo }: Contexto, o: OpcoesCheckou
       }),
     );
     if (e.metodo === "credit_card" && (!e.card_token || !e.antifraude)) throw new ErroApi(422, "cartao", "Não deu para validar o cartão. Confira os dados e tente de novo.");
-    const oferta = e.periodo === "exclusivo" ? SERVIDOR_EXCLUSIVO[p.id as PlanoId].oferta : OFERTAS_PLANO[p.id as PlanoId][e.periodo];
+    const servidor = e.servidor || e.periodo === "exclusivo";
+    const periodo = e.periodo === "exclusivo" ? "mensal" : e.periodo;
+    const ex = SERVIDOR_EXCLUSIVO[p.id as PlanoId];
+    const oferta = servidor ? (periodo === "anual" ? ex.ofertaAnual : ex.oferta) : OFERTAS_PLANO[p.id as PlanoId][periodo];
     const pedido = {
       paymentMethod: e.metodo,
       items: [{ offerId: oferta, quantity: 1 }],
       customer: { name: e.cliente.nome, email: e.cliente.email, phone: `55${e.cliente.whatsapp}`, fingerprint: e.fingerprint, docType: e.cliente.documento.length === 14 ? "cnpj" : "cpf", docNumber: e.cliente.documento, ...(ip ? { ip } : {}) },
-      ...(e.metodo === "credit_card" ? { card: { token: e.card_token }, antifraud_profiling_attempt_reference: e.antifraude, installments: e.periodo === "anual" ? e.parcelas : 1 } : { pixExpiresIn: 30 * 60 }),
+      ...(e.metodo === "credit_card" ? { card: { token: e.card_token }, antifraud_profiling_attempt_reference: e.antifraude, installments: periodo === "anual" ? e.parcelas : 1 } : { pixExpiresIn: 30 * 60 }),
     };
     const r = await cakto.criar(pedido);
     const pix = (r.pix ?? null) as { qrCode?: string; expirationDate?: string } | null;
-    console.log(`checkout: ${p.id}/${e.periodo} ${e.metodo} -> ${String(r.status)}`);
+    console.log(`checkout: ${p.id}/${periodo}${servidor ? "+servidor" : ""} ${e.metodo} -> ${String(r.status)}`);
     return c.json({ id: r.id, status: r.status, pago: PAGO.includes(String(r.status)), recusado: RECUSADO.includes(String(r.status)), pix: pix?.qrCode ? { copia_e_cola: pix.qrCode, expira: pix.expirationDate ?? null } : null });
   });
 
