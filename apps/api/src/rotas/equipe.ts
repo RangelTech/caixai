@@ -263,7 +263,7 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
     const hoje = diaBr(a.agora());
     const ms = await a.emTenant(tenantId, (tx) => marcacoes(tx, tenantId, f.id, inicioDia(hoje), a.agora()));
     const j = jornadaDe(f.jornada_json);
-    return c.json({ nome: f.nome, empresa: f.empresa, loja: f.loja, proxima: proximaMarcacao(ms.length, j.intervalo_min > 0), hoje: ms.map((m) => ({ momento: m.momento, tipo: m.tipo, situacao: m.situacao })), exige_local: f.geo_lat != null });
+    return c.json({ nome: f.nome, empresa: f.empresa, loja: f.loja, proxima: proximaMarcacao(ms.length, j.intervalo_min > 0), hoje: ms.map((m, i) => ({ momento: m.momento, tipo: proximaMarcacao(i, j.intervalo_min > 0), situacao: m.situacao })), exige_local: f.geo_lat != null });
   });
 
   rota("POST", "/v1/ponto/link/:token/bater", { publica: true }, async (c) => {

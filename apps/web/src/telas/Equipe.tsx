@@ -635,7 +635,7 @@ export function PontoCelular({ token }: { token: string }) {
     <TelaCheia>
       <div className="flex w-full max-w-sm flex-col items-center gap-5 rounded-3xl bg-white p-6 text-center shadow-sm">
         <div>
-          <div className="text-sm text-zinc-500">{d ? `${d.empresa} · ${d.loja}` : "…"}</div>
+          <div className="text-sm text-zinc-500">{d ? `${d.empresa}${d.loja !== d.empresa ? ` · ${d.loja}` : ""}` : "…"}</div>
           <h1 className="text-2xl font-bold">{d?.nome ?? "Ponto"}</h1>
         </div>
         <div className="relative size-56 overflow-hidden rounded-full bg-zinc-100">
@@ -714,7 +714,7 @@ export function PontoTotem({ token: doLink }: { token: string }) {
     <TelaCheia>
       <div className="flex w-full max-w-md flex-col items-center gap-5 rounded-3xl bg-white p-6 text-center shadow-sm">
         <div>
-          <div className="text-sm text-zinc-500">{info.data ? `${info.data.empresa} · ${info.data.loja}` : "…"}</div>
+          <div className="text-sm text-zinc-500">{info.data ? `${info.data.empresa}${info.data.loja !== info.data.empresa ? ` · ${info.data.loja}` : ""}` : "…"}</div>
           <h1 className="text-2xl font-bold">Bater o ponto</h1>
           <div className="text-4xl font-bold tabular-nums">{hora(Date.now())}</div>
         </div>

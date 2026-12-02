@@ -2,7 +2,7 @@
  * O que cada página de ramo mostra "de cara" (spec 73 §7b): o print do topo (tela grande + celular por cima), três números
  * e a grade de tudo que o sistema já faz naquele negócio. A jornada passo a passo continua em ramos.ts.
  */
-import { Banknote, Bot, Boxes, CalendarClock, ChefHat, ClipboardList, FileText, Globe, Landmark, ReceiptText, Store, Truck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Banknote, Bot, Boxes, CalendarClock, ChefHat, ClipboardList, Clock, DoorOpen, Dumbbell, FileText, Globe, Landmark, Pill, ReceiptText, Store, Truck, Users, Wrench, type LucideIcon } from "lucide-react";
 
 export interface Recurso {
   grupo: string;
@@ -19,8 +19,9 @@ export interface Conteudo {
 const c = (ramo: string, n: string) => `/site/c/${ramo}/${n}.webp`;
 
 /** Grupos que todo ramo tem (todo plano leva tudo). */
-const FISCAL: Recurso = { grupo: "Fiscal e reforma", icone: FileText, itens: ["NFC-e, NF-e e NFS-e", "Simples, MEI, presumido e lucro real", "IBS, CBS e cClassTrib sugeridos pelo NCM", "Contingência sem internet", "XML e DANFE para o contador", "Cancelamento e inutilização"] };
+const FISCAL: Recurso = { grupo: "Fiscal e reforma", icone: FileText, itens: ["NFC-e e NF-e em todos os estados", "NFS-e pelo emissor nacional", "Simples, MEI, presumido e lucro real", "IBS, CBS e cClassTrib sugeridos pelo NCM", "Contingência sem internet", "Situação da SEFAZ do seu estado na tela", "XML e DANFE para o contador"] };
 const DINHEIRO: Recurso = { grupo: "Dinheiro e bancos", icone: Landmark, itens: ["Pix pela sua chave, sem taxa", "Pix e boleto pela API de 13 bancos", "Mercado Pago e maquininha Point", "Link de pagamento no WhatsApp", "Contas a pagar e a receber", "Conciliação do extrato"] };
+const EQUIPE: Recurso = { grupo: "Equipe e ponto", icone: Clock, itens: ["Ponto pelo celular com foto e localização", "Tablet de ponto com PIN e foto", "Espelho do mês com extra, falta e feriado", "Folha com salário, comissão e vales", "Custo da equipe por mês"] };
 const IA: Recurso = { grupo: "IA que trabalha", icone: Bot, itens: ["Atende no WhatsApp e no Instagram", "Responde com os números da sua empresa", "Lança conta, cadastra e marca horário", "Ajusta a tributação da reforma", "Ou conecte o seu Claude, ChatGPT ou Gemini"] };
 
 export const CONTEUDO: Record<string, Conteudo> = {
@@ -38,6 +39,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
       { grupo: "Caixa", icone: Store, itens: ["Formas de pagamento por caixa", "Troca de operador pelo PIN", "Sangria com autorização", "Fechamento cego da gaveta", "Vende sem internet (app instalado)"] },
       FISCAL,
       DINHEIRO,
+      EQUIPE,
       IA,
       { grupo: "Gestão", icone: ClipboardList, itens: ["Vendas por canal, prato e hora", "Ticket médio e comparativos", "Estoque de insumos e compras pelo XML", "Perfis: garçom, cozinha, caixa, gerente", "Várias lojas no mesmo login"] },
     ],
@@ -55,6 +57,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
       { grupo: "Clientes", icone: Users, itens: ["Crediário próprio com limite", "Lembrete de parcela no WhatsApp", "Cliente identificado no cupom", "Entrega com taxa por bairro"] },
       FISCAL,
       DINHEIRO,
+      EQUIPE,
       IA,
       { grupo: "Gestão", icone: ClipboardList, itens: ["Vendas por dia, produto, hora e operadora", "Margem e curva ABC", "Fechamentos conferidos com observação", "Perfis: operadora, gerente, estoque, financeiro", "Várias lojas e caixas"] },
       { grupo: "Venda online", icone: Globe, itens: ["Loja online com seus produtos", "Pedido de entrega pelo WhatsApp", "Pix na hora pelo link"] },
@@ -74,6 +77,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
       { grupo: "Financeiro", icone: Banknote, itens: ["Boleto pela API do seu banco", "Retorno dá baixa sozinho", "Aviso de vencimento no WhatsApp", "Pagamento em lote", "Fluxo de caixa"] },
       FISCAL,
       DINHEIRO,
+      EQUIPE,
       IA,
       { grupo: "Gestão", icone: ReceiptText, itens: ["Vendas por vendedor, cliente e produto", "Inadimplência por cliente", "Comissão calculada", "Perfis: vendedor, faturamento, financeiro"] },
     ],
@@ -92,6 +96,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
       { grupo: "Peças e estoque", icone: Boxes, itens: ["Entrada pelo XML", "Peça sai pela OS", "Estoque mínimo", "Custo e margem por peça"] },
       FISCAL,
       DINHEIRO,
+      EQUIPE,
       IA,
       { grupo: "Gestão", icone: ClipboardList, itens: ["OS por mecânico e por período", "Faturamento de serviço e peça", "Perfis: recepção, mecânico, gerente"] },
     ],
@@ -109,6 +114,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
       { grupo: "Cobrança", icone: Banknote, itens: ["Pix ou link antes do horário", "Recebe no caixa ao fim do atendimento"] },
       FISCAL,
       DINHEIRO,
+      EQUIPE,
       IA,
     ],
   },
@@ -126,6 +132,41 @@ export const CONTEUDO: Record<string, Conteudo> = {
       { grupo: "Clientes", icone: Users, itens: ["Crediário sob controle", "Lembrete no WhatsApp", "Histórico de compras"] },
       FISCAL,
       DINHEIRO,
+      EQUIPE,
+      IA,
+    ],
+  },
+  farmacia: {
+    capa: { tela: c("farmacia", "balcao_receita"), legenda: "A receita preenchida no balcão; o caixa só puxa o número." },
+    numeros: [
+      ["1 vez", "a receita é digitada, no balcão"],
+      ["SNGPC", "enviado direto para a ANVISA"],
+      ["FEFO", "sai primeiro o lote que vence primeiro"],
+    ],
+    recursos: [
+      { grupo: "Balcão e caixa", icone: Pill, itens: ["Pré-venda numerada no balcão", "Receita retida (controlados e antibióticos)", "Caixa puxa pelo número (F5)", "Perfumaria e higiene no mesmo cupom"] },
+      { grupo: "Medicamentos", icone: Boxes, itens: ["Registro na ANVISA, PMC e tarja", "Lote e validade na entrada da nota", "Vence primeiro, sai primeiro", "Aviso do que está vencendo"] },
+      { grupo: "Controlados", icone: ClipboardList, itens: ["Livro de controlados", "SNGPC: inventário e movimentação", "Envio e validação pela API da ANVISA", "Perdas com o motivo da ANVISA"] },
+      FISCAL,
+      DINHEIRO,
+      EQUIPE,
+      IA,
+    ],
+  },
+  academia: {
+    capa: { tela: c("academia", "mensalidades_shape"), cel: c("equipe", "ponto_celular"), legenda: "As mensalidades com o app Shape e o ponto do professor pelo celular." },
+    numeros: [
+      ["Sem internet", "a catraca continua liberando quem está em dia"],
+      ["R$ 9,90 a 19,90", "por aluno no app Shape, conforme a quantidade"],
+      ["0 planilha", "mensalidade, ponto e folha no mesmo sistema"],
+    ],
+    recursos: [
+      { grupo: "Alunos e mensalidades", icone: Users, itens: ["Plano recorrente por aluno", "Boleto, link e Pix da mensalidade", "Quem está em dia e quem atrasou", "Bloqueio automático depois da tolerância"] },
+      { grupo: "Catraca", icone: DoorOpen, itens: ["Control iD, Topdata, Henry e Toletus", "Lista dentro da catraca (funciona sem o computador)", "Modo online pelo caixa instalado", "Registro de cada passagem"] },
+      { grupo: "App Shape", icone: Dumbbell, itens: ["Treino e dieta no celular do aluno", "Evolução e metas", "Marca da sua academia", "Valor por aluno que cabe na mensalidade"] },
+      FISCAL,
+      DINHEIRO,
+      EQUIPE,
       IA,
     ],
   },
@@ -143,6 +184,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
       { grupo: "Loja online", icone: Globe, itens: ["Vitrine com destaques", "Parcelamento e retirada", "Pedido cai no sistema"] },
       FISCAL,
       DINHEIRO,
+      EQUIPE,
       IA,
     ],
   },

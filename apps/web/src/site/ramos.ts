@@ -2,7 +2,7 @@
  * Conteúdo das páginas por ramo (spec 73 §7): cada ramo conta o dia de cada pessoa do negócio, passo a passo, com print real
  * do sistema (cases de demonstração em produção). Prints em /site/c/<ramo>/<print>.webp; fotos de ambiente em /site/amb/<ramo>.webp, geradas por IA (sem crédito a dar).
  */
-import { Bike, Car, ChefHat, Laptop, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
+import { Bike, Car, ChefHat, Dumbbell, Laptop, Pill, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
 
 export interface Passo {
   titulo: string;
@@ -314,6 +314,77 @@ export const RAMOS: Ramo[] = [
     ],
     ia: { atendimento: c("roupas", "ia_atendimento"), chat: c("roupas", "dono_ia"), frase: "A IA responde se tem o tamanho, manda o link e explica o parcelamento." },
     destaques: ["Grade de cor e tamanho", "Crediário próprio", "Loja online pronta", "Vendedoras e comissão", "Troca no caixa", "Lembrete de parcela"],
+  },
+  {
+    id: "farmacia",
+    nome: "Farmácia e drogaria",
+    curto: "Farmácia",
+    icone: Pill,
+    fotos: [a("clinica")],
+    titulo: "Receita no balcão, caixa rápido e SNGPC em dia.",
+    chamada: "O farmacêutico lança o medicamento e a receita no balcão, o caixa só puxa o número e recebe. Lote, validade, PMC e o SNGPC enviado para a ANVISA.",
+    pessoas: [
+      {
+        quem: "O farmacêutico no balcão",
+        frase: "Ele confere a receita uma vez só, no balcão.",
+        passos: [
+          { titulo: "Lança o medicamento", texto: "Passa o código, o sistema sabe se é controlado ou antibiótico e se precisa reter a receita.", img: c("farmacia", "balcao_itens") },
+          { titulo: "Preenche a receita", texto: "Prescritor, notificação, paciente e documento de quem compra: tudo o que o livro de controlados e o SNGPC pedem.", img: c("farmacia", "balcao_receita") },
+          { titulo: "Entrega o número", texto: "Sai a pré-venda numerada. O cliente leva o número ao caixa e aproveita para pegar o que mais precisa.", img: c("farmacia", "balcao_numero") },
+        ],
+      },
+      {
+        quem: "O caixa",
+        frase: "Ele só puxa o número e recebe.",
+        passos: [{ titulo: "Puxa a pré-venda (F5)", texto: "Os medicamentos entram com a receita já conferida. O caixa junta a perfumaria e a higiene e fecha a venda com a NFC-e.", img: c("farmacia", "caixa_prevenda") }],
+      },
+      {
+        quem: "Você, o dono",
+        frase: "A ANVISA recebe o arquivo sem ninguém digitar nada de novo.",
+        passos: [{ titulo: "SNGPC pelo sistema", texto: "Entradas pela nota do distribuidor, vendas com receita e perdas viram o arquivo do SNGPC. O sistema mostra o que falta e envia direto para a ANVISA.", img: c("farmacia", "sngpc") }],
+      },
+    ],
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA responde preço e disponibilidade no WhatsApp e avisa quando o medicamento chega." },
+    destaques: ["Pré-venda no balcão", "Receita retida e livro de controlados", "SNGPC direto para a ANVISA", "Lote, validade e PMC", "Vende o lote que vence primeiro", "NFC-e com dados do medicamento"],
+  },
+  {
+    id: "academia",
+    nome: "Academia e estúdio",
+    curto: "Academia",
+    icone: Dumbbell,
+    fotos: [c("academia", "mensalidades_shape")],
+    titulo: "Mensalidade em dia, catraca que não para e um app para o aluno.",
+    chamada: "Cobrança recorrente sozinha, catraca que libera quem está em dia mesmo sem internet, ponto da equipe e o app Shape de treino e dieta para os seus alunos.",
+    pessoas: [
+      {
+        quem: "A recepção",
+        frase: "Ela vê quem está em dia sem abrir planilha.",
+        passos: [
+          { titulo: "Mensalidades", texto: "Cada aluno com o seu plano. O sistema gera a cobrança, manda o link ou o boleto e mostra quem atrasou.", img: c("academia", "mensalidades_shape") },
+          { titulo: "Catraca", texto: "Control iD, Topdata, Henry ou Toletus. Quem está em dia passa; quem atrasou é chamado na recepção. Sem internet, continua funcionando.", img: c("academia", "catracas") },
+        ],
+      },
+      {
+        quem: "O seu aluno",
+        frase: "Ele treina com o app da academia no celular.",
+        passos: [{ titulo: "App Shape", texto: "Treino, dieta e evolução no celular de cada aluno, com a marca da sua academia. Um valor pequeno por aluno, que a academia repassa na mensalidade.", img: c("academia", "mensalidades_shape") }],
+      },
+      {
+        quem: "Os professores",
+        frase: "Eles batem o ponto pelo celular ou no tablet da recepção.",
+        passos: [
+          { titulo: "Ponto com foto", texto: "Pelo celular, com a localização e uma selfie. Ou no tablet da recepção, com o PIN.", img: c("equipe", "ponto_celular"), cel: true },
+          { titulo: "Espelho do mês", texto: "Horas, extras e faltas de cada professor, com os feriados já descontados.", img: c("equipe", "ponto_espelho") },
+        ],
+      },
+      {
+        quem: "Você, o dono",
+        frase: "A folha sai do ponto, sem conta de cabeça.",
+        passos: [{ titulo: "Folha e custo da equipe", texto: "Salário, hora extra, comissão de personal e vales. Fechou o mês, os salários vão para Contas a pagar.", img: c("equipe", "folha") }],
+      },
+    ],
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA responde horários e planos no WhatsApp e manda o link de pagamento da mensalidade." },
+    destaques: ["Mensalidade recorrente", "Catraca que não para sem internet", "App Shape para o aluno", "Ponto da equipe com foto", "Folha e comissão de personal", "Link e boleto da mensalidade"],
   },
   {
     id: "eletronicos",
