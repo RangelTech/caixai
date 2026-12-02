@@ -23,6 +23,7 @@ declare global {
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dig = (s: string) => s.replace(/\D/g, "");
 const LARANJA = "bg-[#FF6B1A] text-white hover:bg-[#FF8240]";
+const ITENS_EXCLUSIVO = ["Servidor só da sua empresa, criado na hora", "Ajustes no sistema em até 7 dias*", "Acesso ao seu banco de dados e à API", "Backup todo dia"];
 const ITENS = ["Todas as funções, sem módulo extra", "Nota fiscal (NFC-e, NF-e e NFS-e) sem custo por nota", "Pix direto no seu banco e Pix pela chave, sem taxa", "IA que faz por você, sem limite", "Implantação com especialista pelo WhatsApp", "Cancela quando quiser"];
 
 function fingerprint() {
@@ -57,9 +58,18 @@ function Campo({ rotulo, ...p }: React.InputHTMLAttributes<HTMLInputElement> & {
   );
 }
 
-export function Checkout({ plano, anualInicial }: { plano: string; anualInicial: boolean }) {
-  const [dados, setDados] = useState<{ plano: { id: string; nome: string; para: string; mensal: number; anual: number }; sdk_client_id: string | null; ativo: boolean } | null>(null);
-  const [anual, setAnual] = useState(anualInicial);
+type Periodo = "mensal" | "anual" | "exclusivo";
+const PERIODOS: readonly [Periodo, string][] = [
+  ["mensal", "Mensal"],
+  ["anual", "Anual · 2 meses grátis"],
+  ["exclusivo", "Servidor exclusivo"],
+];
+
+export function Checkout({ plano, periodoInicial }: { plano: string; periodoInicial: string | null }) {
+  const [dados, setDados] = useState<{ plano: { id: string; nome: string; para: string; mensal: number; anual: number; exclusivo: number; servidor: number; horas_ajuste: number }; sdk_client_id: string | null; ativo: boolean } | null>(null);
+  const [periodo, setPeriodo] = useState<Periodo>(periodoInicial === "anual" || periodoInicial === "exclusivo" ? periodoInicial : "mensal");
+  const anual = periodo === "anual";
+  const exclusivo = periodo === "exclusivo";
   const [metodo, setMetodo] = useState<"pix" | "credit_card">("pix");
   const [f, setF] = useState({ nome: "", email: "", whatsapp: "", documento: "", cnum: "", cnome: "", cval: "", ccvv: "" });
   const [parcelas, setParcelas] = useState(1);
@@ -118,7 +128,7 @@ export function Checkout({ plano, anualInicial }: { plano: string; anualInicial:
     if (![11, 14].includes(dig(f.documento).length)) return setErro("Confira o CPF ou CNPJ.");
     setEnviando(true);
     try {
-      const corpo: Record<string, unknown> = { periodo: anual ? "anual" : "mensal", metodo, cliente: { nome: f.nome.trim(), email: f.email.trim(), whatsapp: f.whatsapp, documento: f.documento }, fingerprint: fingerprint(), parcelas };
+      const corpo: Record<string, unknown> = { periodo, metodo, cliente: { nome: f.nome.trim(), email: f.email.trim(), whatsapp: f.whatsapp, documento: f.documento }, fingerprint: fingerprint(), parcelas };
       if (metodo === "credit_card") {
         if (!sdk.current) throw new Error("O pagamento com cartão não carregou. Recarregue a página ou pague com Pix.");
         const [mm, aa] = f.cval.split("/");
@@ -144,7 +154,7 @@ export function Checkout({ plano, anualInicial }: { plano: string; anualInicial:
   }
 
   const p = dados?.plano;
-  const valor = p ? (anual ? p.anual : p.mensal) : 0;
+  const valor = p ? (anual ? p.anual : exclusivo ? p.exclusivo : p.mensal) : 0;
   return (
     <div className="min-h-dvh bg-[#F3F6F7] text-[#0B2A36]">
       <header className="bg-[#061A22] text-white">
@@ -166,20 +176,31 @@ export function Checkout({ plano, anualInicial }: { plano: string; anualInicial:
             <div className="text-sm font-semibold text-[#FFB184]">Você está assinando</div>
             <h1 className="mt-1 text-4xl font-extrabold tracking-tight">Caixaí {p?.nome ?? ""}</h1>
             <p className="mt-1 text-zinc-300">{p?.para}</p>
-            <div className="mt-6 flex rounded-2xl bg-white/10 p-1 sm:w-fit" role="group" aria-label="Período">
-              {[false, true].map((a) => (
-                <button key={String(a)} type="button" onClick={() => setAnual(a)} className={cn("flex-1 rounded-xl px-5 py-2 text-sm font-semibold transition", anual === a ? "bg-white text-[#0B2A36]" : "text-zinc-300")}>
-                  {a ? "Anual · 2 meses grátis" : "Mensal"}
+            <div className="mt-6 grid grid-cols-3 gap-1 rounded-2xl bg-white/10 p-1 sm:w-fit" role="group" aria-label="Período">
+              {PERIODOS.map(([v, nome]) => (
+                <button key={v} type="button" aria-pressed={periodo === v} onClick={() => (setPeriodo(v), setParcelas(1))} className={cn("rounded-xl px-4 py-2 text-sm font-semibold leading-tight transition", periodo === v ? "bg-white text-[#0B2A36]" : "text-zinc-300 hover:text-white")}>
+                  {nome}
                 </button>
               ))}
             </div>
+            {/* o número grande é sempre o menor: no anual, o valor por mês; o total cobrado aparece embaixo e no botão de pagar */}
             <div className="mt-6 flex items-baseline gap-2">
-              <span className="text-5xl font-extrabold tracking-tight">{p ? reais(valor) : "…"}</span>
-              <span className="text-zinc-300">{anual ? "por ano" : "por mês"}</span>
+              <span className="text-5xl font-extrabold tracking-tight">{p ? reais(anual ? Math.round(p.anual / 12) : valor) : "…"}</span>
+              <span className="text-zinc-300">por mês</span>
             </div>
-            {anual && p && <div className="mt-1 text-sm text-zinc-300">equivale a {reais(Math.round(p.anual / 12))}/mês · em até 12x no cartão</div>}
+            {p && (
+              <div className="mt-2 w-fit rounded-full bg-[#FF6B1A]/15 px-3 py-1 text-sm font-semibold text-[#FFB184]">
+                menos de {reais(Math.floor((anual ? p.anual / 365 : (valor * 12) / 365) / 10) * 10 + 10)} por dia
+              </div>
+            )}
+            {anual && p && <div className="mt-2 text-sm text-zinc-300">{reais(p.anual)} por ano, em até 12x de {reais(Math.round(p.anual / 12))} no cartão</div>}
+            {exclusivo && p && (
+              <div className="mt-2 text-sm text-zinc-300">
+                o plano {reais(p.mensal)} + só {reais(p.servidor)} pelo servidor da sua empresa · até {p.horas_ajuste} h de ajustes no sistema por mês
+              </div>
+            )}
             <ul className="mt-8 flex flex-col gap-3">
-              {ITENS.map((t) => (
+              {(exclusivo ? [...ITENS_EXCLUSIVO, ...ITENS] : ITENS).map((t) => (
                 <li key={t} className="flex items-start gap-2 text-[15px]">
                   <Check className="mt-0.5 size-4 shrink-0 text-[#FF6B1A]" aria-hidden /> {t}
                 </li>
@@ -187,7 +208,10 @@ export function Checkout({ plano, anualInicial }: { plano: string; anualInicial:
             </ul>
           </div>
           <p className="mt-4 flex items-start gap-2 text-sm text-zinc-600">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> Pago, você recebe o e-mail para criar a conta (use o mesmo e-mail daqui). A assinatura renova sozinha até você cancelar.
+            <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />{" "}
+            {exclusivo
+              ? "Pago, criamos o seu servidor na hora: em cerca de 20 minutos chega no seu e-mail o endereço do seu Caixaí e o link para criar a conta. A assinatura renova sozinha até você cancelar."
+              : "Pago, você recebe o e-mail para criar a conta (use o mesmo e-mail daqui). A assinatura renova sozinha até você cancelar."}
           </p>
         </section>
 
@@ -198,10 +222,18 @@ export function Checkout({ plano, anualInicial }: { plano: string; anualInicial:
                 <Check className="size-8" aria-hidden />
               </div>
               <h2 className="mt-4 text-2xl font-bold">Pagamento aprovado!</h2>
-              <p className="mt-2 text-zinc-600">Agora crie a sua conta com o e-mail <b>{f.email.trim()}</b>. Mandamos o link também por e-mail.</p>
-              <a href="#/criar-empresa" className={cn("mt-6 inline-block rounded-2xl px-7 py-4 font-bold", LARANJA)}>
-                Criar minha conta
-              </a>
+              {exclusivo ? (
+                <p className="mt-2 text-zinc-600">
+                  Estamos criando o servidor só da sua empresa e instalando o Caixaí nele. Em cerca de 20 minutos chega no e-mail <b>{f.email.trim()}</b> o endereço do seu Caixaí e o link para criar a conta.
+                </p>
+              ) : (
+                <>
+                  <p className="mt-2 text-zinc-600">Agora crie a sua conta com o e-mail <b>{f.email.trim()}</b>. Mandamos o link também por e-mail.</p>
+                  <a href="#/criar-empresa" className={cn("mt-6 inline-block rounded-2xl px-7 py-4 font-bold", LARANJA)}>
+                    Criar minha conta
+                  </a>
+                </>
+              )}
             </div>
           ) : pix ? (
             <div className="text-center">

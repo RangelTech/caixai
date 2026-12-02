@@ -8,7 +8,8 @@ import { enviarEmSegundoPlano } from "../servicos/email.js";
  *   subscription_renewal_refused -> recusada (vale até o fim do período + folga; a Cakto tenta de novo)
  *   refund / chargeback / subscription_canceled -> cancelada (trava)
  */
-import { PACOTES, pacoteDoProduto, uuidv7, VALIDADE_PACOTE_DIAS } from "@caixai/core";
+import { PACOTES, pacoteDoProduto, planoExclusivoDoProduto, uuidv7, VALIDADE_PACOTE_DIAS } from "@caixai/core";
+import type { DadosCompraExclusivo } from "./exclusivo.js";
 import type { Contexto } from "../contexto.js";
 import { DIA, DIAS_TESTE, FOLGA_DIAS, type ControleAssinatura } from "../servicos/assinatura.js";
 export { CHECKOUT } from "../servicos/assinatura.js";
@@ -40,7 +41,7 @@ interface DadosCakto {
 
 
 
-export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: string | null, controle: ControleAssinatura, linkConvite: (email: string, nome: string | null) => string | null = () => null) {
+export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: string | null, controle: ControleAssinatura, linkConvite: (email: string, nome: string | null) => string | null = () => null, exclusivo: ((d: DadosCompraExclusivo) => Promise<unknown>) | null = null) {
   /** Põe o plano em todas as empresas em que o e-mail é dono. */
   async function aplicar(email: string) {
     const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", email).orderBy("atualizado_em", "desc").orderBy("id", "desc").executeTakeFirst());
@@ -114,6 +115,18 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
         if (evento === "purchase_approved") await registrarPacote(d.id, email, pacote.id);
         else if (DESLIGA.has(evento)) await estornarPacote(d.id);
         else continue;
+        aplicados++;
+        continue;
+      }
+      // plano + servidor exclusivo (spec 74): sem teste grátis; o pagamento cria a máquina do cliente
+      const planoEx = planoExclusivoDoProduto(d.product?.id);
+      if (planoEx) {
+        const email = (d.customer?.email ?? "").trim().toLowerCase();
+        if (!email || !exclusivo) continue;
+        const tipo = PAGO.has(evento) && (evento !== "purchase_approved" || Number(d.amount ?? 0) > 0) ? "pago" : RECUSA.has(evento) ? "recusado" : DESLIGA.has(evento) ? "cancelado" : null;
+        if (!tipo) continue;
+        const prox = d.subscription?.next_payment_date ? Date.parse(d.subscription.next_payment_date) : NaN;
+        await exclusivo({ evento: tipo, email, nome: d.customer?.name ?? null, telefone: d.customer?.phone ?? null, plano: planoEx, pedido: d.id ?? null, proximaCobranca: Number.isFinite(prox) ? prox : null });
         aplicados++;
         continue;
       }

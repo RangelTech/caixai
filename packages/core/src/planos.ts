@@ -75,14 +75,20 @@ export const PLANOS: readonly Plano[] = [
 
 /**
  * Servidor exclusivo (spec 74): adicional por plano. Instalação só da empresa, horas de ajuste no mês, acesso de
- * leitura ao banco e chave de API. Centavos; horas por mês.
+ * leitura ao banco e chave de API. Vendido na Cakto como produto próprio (plano + servidor, mensal, sem teste grátis):
+ * a compra paga cria a máquina sozinha. Centavos; horas por mês.
  */
-export const SERVIDOR_EXCLUSIVO: Record<PlanoId, { mensal: number; horasAjuste: number }> = {
-  essencial: { mensal: 14990, horasAjuste: 4 },
-  pro: { mensal: 24990, horasAjuste: 8 },
-  avancado: { mensal: 37990, horasAjuste: 16 },
-  empresa: { mensal: 49990, horasAjuste: 30 },
+export const SERVIDOR_EXCLUSIVO: Record<PlanoId, { mensal: number; total: number; horasAjuste: number; produtoCakto: string; oferta: string }> = {
+  essencial: { mensal: 15000, total: 27990, horasAjuste: 4, produtoCakto: "93275fde-3c93-4829-9962-2f08f6ea3d75", oferta: "3czn7pq" },
+  pro: { mensal: 25000, total: 59990, horasAjuste: 8, produtoCakto: "3a3a9608-3608-4395-a3f5-54b4388e9d1c", oferta: "8mwmcum" },
+  avancado: { mensal: 38000, total: 122990, horasAjuste: 16, produtoCakto: "079195d6-aa07-4a2c-bd6f-79fb71a17234", oferta: "67htrip" },
+  empresa: { mensal: 50000, total: 179990, horasAjuste: 30, produtoCakto: "4b3a39d3-af35-4a6e-a457-595c81f321dc", oferta: "d3qddsf" },
 };
+
+/** Plano do produto "plano + servidor exclusivo" da Cakto (null se não for um deles). */
+export function planoExclusivoDoProduto(produtoCakto: string | null | undefined): PlanoId | null {
+  return (Object.entries(SERVIDOR_EXCLUSIVO).find(([, v]) => v.produtoCakto === produtoCakto)?.[0] as PlanoId | undefined) ?? null;
+}
 
 /** Planos antigos que ainda podem estar gravados em `tenant.plano`. */
 const APELIDOS: Record<string, PlanoId> = { negocio: "pro" };

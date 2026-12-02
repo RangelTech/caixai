@@ -138,7 +138,7 @@ function Raiz() {
   // checkout transparente da assinatura: público, sem login
   if (caminho.startsWith("/checkout/")) {
     const [pl, qs] = caminho.slice(10).split("?");
-    return <Checkout plano={pl ?? ""} anualInicial={new URLSearchParams(qs ?? "").get("periodo") === "anual"} />;
+    return <Checkout plano={pl ?? ""} periodoInicial={new URLSearchParams(qs ?? "").get("periodo")} />;
   }
   // termos de uso e política de privacidade: públicos
   if (caminho.startsWith("/termos")) return <TermosUso />;

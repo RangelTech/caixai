@@ -1,0 +1,165 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SERVIDOR_EXCLUSIVO } from "@caixai/core";
+import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { criarApp, type AppCaixai } from "../src/index.js";
+import { imagemMaisNova, scriptInstalador, userData } from "../src/servicos/exclusivo.js";
+
+// Spec 74: compra do "plano + servidor exclusivo" na Cakto -> máquina na Contabo -> instalação -> e-mail com o link.
+const DIA = 86_400_000;
+const emails: { para: string; assunto: string; botao?: { url: string } | null }[] = [];
+
+/** Contabo falsa: guarda as máquinas criadas e as ações; o estado de cada uma muda pelo teste. */
+const maquinas = new Map<string, { displayName: string; status: string; ip: string | null; userData: string; productId: string; region: string }>();
+const acoes: string[] = [];
+let saudeOk = false;
+let proximoId = 900000001;
+const contaboFalsa: typeof fetch = async (url, init) => {
+  const u = String(url);
+  const json = (j: unknown, s = 200) => new Response(JSON.stringify(j), { status: s, headers: { "content-type": "application/json" } });
+  if (u.includes("auth.contabo.com")) return json({ access_token: "tok", expires_in: 300 });
+  if (u.endsWith("/v1/compute/instances") && init?.method === "POST") {
+    const b = JSON.parse(String(init.body));
+    const id = String(proximoId++);
+    maquinas.set(id, { displayName: b.displayName, status: "provisioning", ip: null, userData: b.userData, productId: b.productId, region: b.region });
+    return json({ data: [{ instanceId: Number(id) }] }, 201);
+  }
+  const acao = /\/instances\/(\d+)\/actions\/(\w+)$/.exec(u);
+  if (acao) {
+    acoes.push(`${acao[1]}:${acao[2]}`);
+    return json({ data: [] });
+  }
+  const um = /\/instances\/(\d+)$/.exec(u);
+  if (um) {
+    const m = maquinas.get(um[1]!);
+    if (!m) return json({ data: [] });
+    return json({ data: [{ instanceId: Number(um[1]), displayName: m.displayName, status: m.status, ipConfig: { v4: { ip: m.ip } } }] });
+  }
+  if (u.endsWith("/v1/saude")) return saudeOk ? json({ ok: true }) : new Response("", { status: 502 });
+  throw new Error(`chamada inesperada: ${u}`);
+};
+
+describe("servidor exclusivo: da compra ao link", () => {
+  let a: Armazem;
+  let app: AppCaixai;
+  let agora = Date.UTC(2026, 11, 2, 12, 0);
+  const artefatos = mkdtempSync(join(tmpdir(), "caixai-art-"));
+  const PRO = SERVIDOR_EXCLUSIVO.pro.produtoCakto;
+  const aviso = (event: string, email: string, o: { valor?: number; proxima?: number; produto?: string } = {}) =>
+    app.request("/v1/webhooks/cakto", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ secret: "seg", event, data: { id: "ped-ex", amount: o.valor ?? 599.9, product: { id: o.produto ?? PRO }, offer: { name: "Caixaí Pro + Servidor exclusivo - Mensal" }, customer: { email, name: "Maria Silva", phone: "62999990000" }, subscription: { paid_payments_quantity: 1, next_payment_date: new Date(o.proxima ?? agora + 30 * DIA).toISOString() } } }),
+    });
+  const servidor = (email: string) => a.semTenant((tx) => tx.selectFrom("servidor_exclusivo").selectAll().where("email", "=", email).executeTakeFirstOrThrow());
+
+  beforeAll(async () => {
+    writeFileSync(join(artefatos, "caixai-v0.1.9.tar.gz"), "velha");
+    writeFileSync(join(artefatos, "caixai-v0.1.92.tar.gz"), "imagem-nova");
+    writeFileSync(join(artefatos, "luar-v9.9.9.tar.gz"), "de outro produto");
+    a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => agora });
+    app = criarApp(a, {
+      permiteCadastro: true,
+      caktoSegredo: "seg",
+      correio: { enviar: async (m) => void emails.push(m) },
+      exclusivo: { contabo: { client_id: "c", client_secret: "s", api_user: "u", api_password: "p" }, auto: true, produto: { pro: "V154" }, regiao: "US-east", chaveSsh: 535368, urlPublica: "https://caixai.test", artefatos, avisoDono: "dono@rangeltech.test", fetch: contaboFalsa },
+    });
+  });
+  afterAll(async () => a.fechar());
+
+  it("a imagem servida é a versão mais nova do Caixaí (número, não texto) e nunca a de outro produto", () => {
+    expect(imagemMaisNova(artefatos)?.versao).toBe("v0.1.92");
+    expect(imagemMaisNova(join(artefatos, "nao-existe"))).toBeNull();
+  });
+
+  it("compra paga abre o pedido, cria a máquina e manda o e-mail de 'preparando'", async () => {
+    expect((await aviso("purchase_approved", "maria@loja.test")).status).toBe(200);
+    let s = await servidor("maria@loja.test");
+    expect(s).toMatchObject({ plano: "pro", status: "pago", cobranca: "ativa" });
+    expect(emails.at(-1)).toMatchObject({ para: "maria@loja.test", assunto: "Estamos preparando o seu servidor exclusivo" });
+    // a mesma compra repetida (Cakto reenvia) não abre outro pedido
+    await aviso("purchase_approved", "maria@loja.test");
+    expect(await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo").select("id").where("email", "=", "maria@loja.test").execute())).toHaveLength(1);
+
+    const r = await app.exclusivo.ciclo();
+    expect(r.criados).toBe(1);
+    s = await servidor("maria@loja.test");
+    expect(s.status).toBe("criando");
+    const m = maquinas.get(s.contabo_id!)!;
+    expect(m).toMatchObject({ productId: "V154", region: "US-east" });
+    expect(m.displayName.startsWith("cx-vm-")).toBe(true);
+    expect(m.userData).toContain("https://caixai.test/v1/exclusivo/instalador?t=");
+    expect(emails.some((e) => e.para === "dono@rangeltech.test")).toBe(true);
+    // ciclo de novo não cria outra máquina
+    expect((await app.exclusivo.ciclo()).criados).toBe(0);
+  });
+
+  it("a máquina baixa o instalador, a versão e a imagem com a chave; chave errada é recusada", async () => {
+    const s = await servidor("maria@loja.test");
+    const token = /t=([0-9a-f]{64})/.exec(maquinas.get(s.contabo_id!)!.userData)![1]!;
+    expect((await app.request("/v1/exclusivo/instalador?t=" + "0".repeat(64))).status).toBe(401);
+    const inst = await app.request(`/v1/exclusivo/instalador?t=${token}`);
+    expect(inst.status).toBe(200);
+    const script = await inst.text();
+    expect(script).toContain("CENTRAL='https://caixai.test'");
+    expect(script).toContain(`TOKEN='${token}'`);
+    const auth = { authorization: `Bearer ${token}` };
+    expect(await (await app.request("/v1/exclusivo/versao", { headers: auth })).json()).toMatchObject({ versao: "v0.1.92" });
+    expect(await (await app.request("/v1/exclusivo/imagem", { headers: auth })).text()).toBe("imagem-nova");
+    expect((await app.request("/v1/exclusivo/imagem", { headers: { authorization: `Bearer ${"f".repeat(64)}` } })).status).toBe(401);
+  });
+
+  it("a Contabo liga a máquina: endereço pelo IP; quando o Caixaí responde, e-mail com o link de criar a empresa", async () => {
+    const s0 = await servidor("maria@loja.test");
+    Object.assign(maquinas.get(s0.contabo_id!)!, { status: "running", ip: "203.0.113.7" });
+    await app.exclusivo.ciclo();
+    expect(await servidor("maria@loja.test")).toMatchObject({ status: "instalando", ip: "203.0.113.7", endereco: "https://203-0-113-7.sslip.io" });
+    saudeOk = true;
+    expect((await app.exclusivo.ciclo()).prontos).toBe(1);
+    expect(await servidor("maria@loja.test")).toMatchObject({ status: "pronto" });
+    const pronto = emails.find((e) => e.assunto === "O seu Caixaí exclusivo está pronto");
+    expect(pronto?.botao?.url).toBe("https://203-0-113-7.sslip.io/#/criar-empresa");
+    // o aviso do próprio servidor (com a versão) não manda o e-mail de novo
+    const token = /t=([0-9a-f]{64})/.exec(maquinas.get(s0.contabo_id!)!.userData)![1]!;
+    const n = emails.length;
+    expect((await app.request("/v1/exclusivo/pronto", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ versao: "v0.1.92" }) })).status).toBe(200);
+    expect(emails.length).toBe(n);
+    expect((await servidor("maria@loja.test")).versao).toBe("v0.1.92");
+  });
+
+  it("parou de pagar: desliga depois da folga; voltou a pagar: religa", async () => {
+    const s = await servidor("maria@loja.test");
+    await aviso("subscription_renewal_refused", "maria@loja.test");
+    expect((await app.exclusivo.ciclo()).suspensos).toBe(0); // ainda dentro do período pago + folga
+    agora += 40 * DIA;
+    expect((await app.exclusivo.ciclo()).suspensos).toBe(1);
+    expect(acoes).toContain(`${s.contabo_id}:shutdown`);
+    expect((await servidor("maria@loja.test")).status).toBe("suspenso");
+    await aviso("subscription_renewed", "maria@loja.test", { proxima: agora + 30 * DIA });
+    expect((await app.exclusivo.ciclo()).religados).toBe(1);
+    expect(acoes).toContain(`${s.contabo_id}:start`);
+    expect((await servidor("maria@loja.test")).status).toBe("pronto");
+    // cancelou: desliga na hora
+    await aviso("subscription_canceled", "maria@loja.test");
+    expect((await app.exclusivo.ciclo()).suspensos).toBe(1);
+  });
+
+  it("assinatura criada sem pagamento não cria máquina; plano comum não abre servidor", async () => {
+    await aviso("subscription_created", "joao@loja.test", { valor: 0 });
+    await aviso("purchase_approved", "ana@loja.test", { produto: "80a4af66-d213-41e9-89c8-abe58fa59fb1", valor: 129.9 });
+    expect(await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo").select("email").where("email", "in", ["joao@loja.test", "ana@loja.test"]).execute())).toHaveLength(0);
+  });
+
+  it("o instalador e o cloud-init são bash válido", () => {
+    const tok = "a".repeat(64);
+    const dir = mkdtempSync(join(tmpdir(), "caixai-sh-"));
+    writeFileSync(join(dir, "i.sh"), scriptInstalador("https://caixai.test", tok));
+    const r = spawnSync("bash", ["-n", join(dir, "i.sh")], { encoding: "utf8" });
+    if (r.error) return; // sem bash nesta máquina
+    expect(r.status, r.stderr).toBe(0);
+    expect(userData("https://caixai.test", tok)).toMatch(/^#cloud-config\nruncmd:\n {2}- \[ bash, -c, "curl/);
+  });
+});

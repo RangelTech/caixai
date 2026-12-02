@@ -4,7 +4,7 @@
  * volta como copia-e-cola. A liberação do plano continua pelo webhook da Cakto (/v1/webhooks/cakto), como antes.
  * Docs: https://docs.cakto.com.br/api-reference/payments/create-pix e create-card.
  */
-import { documentoValido, OFERTAS_PLANO, PLANOS, type PlanoId } from "@caixai/core";
+import { documentoValido, OFERTAS_PLANO, PLANOS, SERVIDOR_EXCLUSIVO, type PlanoId } from "@caixai/core";
 import { z } from "zod";
 import type { Contexto } from "../contexto.js";
 import { ErroApi } from "../erros.js";
@@ -60,7 +60,8 @@ export function criarCakto(o: OpcoesCheckout) {
   };
 }
 
-const Periodo = z.enum(["mensal", "anual"]);
+// exclusivo = plano + servidor exclusivo (spec 74), mensal, produto próprio na Cakto
+const Periodo = z.enum(["mensal", "anual", "exclusivo"]);
 const planoDe = (id: string) => {
   const p = PLANOS.find((x) => x.id === id);
   if (!p) throw new ErroApi(404, "plano_inexistente", "Plano não encontrado.");
@@ -73,7 +74,7 @@ export function registrarCheckout({ a, rota, corpo }: Contexto, o: OpcoesCheckou
 
   rota("GET", "/v1/checkout/:plano", { publica: true }, async (c) => {
     const p = planoDe(c.req.param("plano") ?? "");
-    return c.json({ plano: { id: p.id, nome: p.nome, para: p.para, mensal: p.mensal, anual: p.anual }, sdk_client_id: o?.clientId ?? null, ativo: !!cakto });
+    return c.json({ plano: { id: p.id, nome: p.nome, para: p.para, mensal: p.mensal, anual: p.anual, exclusivo: SERVIDOR_EXCLUSIVO[p.id as PlanoId].total, servidor: SERVIDOR_EXCLUSIVO[p.id as PlanoId].mensal, horas_ajuste: SERVIDOR_EXCLUSIVO[p.id as PlanoId].horasAjuste }, sdk_client_id: o?.clientId ?? null, ativo: !!cakto });
   });
 
   rota("POST", "/v1/checkout/:plano/pagar", { publica: true }, async (c) => {
@@ -102,7 +103,7 @@ export function registrarCheckout({ a, rota, corpo }: Contexto, o: OpcoesCheckou
       }),
     );
     if (e.metodo === "credit_card" && (!e.card_token || !e.antifraude)) throw new ErroApi(422, "cartao", "Não deu para validar o cartão. Confira os dados e tente de novo.");
-    const oferta = OFERTAS_PLANO[p.id as PlanoId][e.periodo];
+    const oferta = e.periodo === "exclusivo" ? SERVIDOR_EXCLUSIVO[p.id as PlanoId].oferta : OFERTAS_PLANO[p.id as PlanoId][e.periodo];
     const pedido = {
       paymentMethod: e.metodo,
       items: [{ offerId: oferta, quantity: 1 }],

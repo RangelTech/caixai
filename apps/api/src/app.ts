@@ -31,6 +31,7 @@ import { registrarDelivery } from "./rotas/delivery.js";
 import { registrarInicio } from "./rotas/inicio.js";
 import { registrarVendedor } from "./rotas/vendedor.js";
 import { registrarAssinaturas } from "./rotas/assinaturas.js";
+import { registrarExclusivo } from "./rotas/exclusivo.js";
 import { registrarFinanceiro } from "./rotas/financeiro.js";
 import { registrarFiscal, type OpcoesContingencia, type OpcoesFiscal } from "./rotas/fiscal.js";
 import { registrarIa } from "./rotas/ia.js";
@@ -87,6 +88,8 @@ export interface OpcoesApp {
   contingencia?: OpcoesContingencia;
   /** Modelo de IA (Hermes dos produtos na nuvem). Sem ele, /v1/ia/perguntar responde 503. */
   ia?: ModeloIa;
+  /** Servidor exclusivo (spec 74): cria a máquina do cliente na Contabo depois da compra. Sem isto, a compra só é registrada. */
+  exclusivo?: import("./servicos/exclusivo.js").OpcoesExclusivo | null;
   /** Segredo do webhook da Cakto (assinatura do Caixaí). */
   caktoSegredo?: string;
   /** Checkout transparente: credenciais da API pública da Cakto (conta que vende o Caixaí). */
@@ -793,7 +796,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   // ---------------- módulos ----------------
   const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false }, ganchos: { pedidoPago: () => undefined, notaAutorizada: () => undefined } };
-  const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca, linkConvite);
+  const exclusivo = registrarExclusivo(ctx, o.exclusivo ?? null);
+  const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca, linkConvite, exclusivo.registrarCompra);
   registrarCadastros(ctx);
   registrarVeiculos(ctx);
   registrarEstoque(ctx);
@@ -844,7 +848,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const envios = registrarEnvios(ctx, { pdfComercial: comercial.pdf });
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

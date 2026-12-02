@@ -128,7 +128,24 @@ const banco =
   process.env.CAIXAI_NEXT_CNPJ && process.env.CAIXAI_NEXT_TOKEN && chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre)
     ? { next: { cnpjSh: process.env.CAIXAI_NEXT_CNPJ, tokenSh: process.env.CAIXAI_NEXT_TOKEN, ambiente: (Number(process.env.CAIXAI_NEXT_AMBIENTE ?? 1) || 1) as 1 | 2 | 3 }, chave: Buffer.from(chaveCofre, "hex") }
     : null;
-const app = criarApp(armazem, { ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
+// Servidor exclusivo (spec 74): credenciais da Contabo (CONTABO_*), imagem de cada versão em CAIXAI_ARTEFATOS.
+// Criar máquina só com CAIXAI_EXCLUSIVO_AUTO=1. Produto por plano: CAIXAI_EXCLUSIVO_PRODUTOS="essencial:V153,pro:V153".
+const contabo = process.env.CONTABO_CLIENT_ID && process.env.CONTABO_CLIENT_SECRET && process.env.CONTABO_API_USER && process.env.CONTABO_API_PASSWORD
+  ? { client_id: process.env.CONTABO_CLIENT_ID, client_secret: process.env.CONTABO_CLIENT_SECRET, api_user: process.env.CONTABO_API_USER, api_password: process.env.CONTABO_API_PASSWORD }
+  : null;
+const exclusivo = {
+  contabo,
+  auto: process.env.CAIXAI_EXCLUSIVO_AUTO === "1",
+  produto: Object.fromEntries((process.env.CAIXAI_EXCLUSIVO_PRODUTOS ?? "").split(",").map((x) => x.trim().split(":")).filter((x) => x.length === 2 && x[0] && x[1])),
+  regiao: process.env.CAIXAI_EXCLUSIVO_REGIAO ?? "US-east",
+  chaveSsh: Number(process.env.CAIXAI_EXCLUSIVO_SSH ?? "") || null,
+  urlPublica: (process.env.CAIXAI_URL_PUBLICA ?? "").replace(/\/$/, ""),
+  artefatos: process.env.CAIXAI_ARTEFATOS ?? null,
+  avisoDono: process.env.CAIXAI_EXCLUSIVO_AVISO ?? null,
+};
+const app = criarApp(armazem, { exclusivo, ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}) });
+// servidor exclusivo: cria a máquina paga, acompanha a instalação, desliga quem parou de pagar (a cada minuto)
+if (contabo) setInterval(() => void app.exclusivo.ciclo().catch((e) => console.error("exclusivo:", e instanceof Error ? e.message : e)), 60_000);
 // régua de cobrança: de hora em hora entre 8h e 20h de Brasília (cada parcela recebe cada etapa uma vez só)
 setInterval(() => {
   const h = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }));

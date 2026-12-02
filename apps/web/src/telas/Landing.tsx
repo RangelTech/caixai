@@ -2,6 +2,7 @@ import { OFERTAS_PLANO, PLANOS as PLANOS_CORE, SERVIDOR_EXCLUSIVO, type PlanoId 
 import {
   ArrowRight,
   Bike,
+  CalendarCheck,
   Check,
   CircleCheck,
   Code2,
@@ -11,6 +12,7 @@ import {
   Globe,
   Headphones,
   KeyRound,
+  MessageCircle,
   Minus,
   MonitorSmartphone,
   QrCode,
@@ -68,8 +70,11 @@ export const PLANOS = PLANOS_CORE.map((p) => ({
 }));
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+/** Valor redondo sem centavos (R$ 150 em vez de R$ 150,00): o menor número possível à vista. */
+const reaisCurto = (c: number) => (c % 100 === 0 ? `R$ ${(c / 100).toLocaleString("pt-BR")}` : reais(c));
 
-const WHATS_EXCLUSIVO = "https://wa.me/5562985613482?text=" + encodeURIComponent("Olá! Quero saber do Caixaí com servidor exclusivo.");
+const WHATS_EXCLUSIVO = "https://wa.me/5562985613482?text=" + encodeURIComponent("Olá! Quero falar com um especialista sobre o Caixaí com servidor exclusivo.");
+const WHATS_AGENDA_EXCLUSIVO = "https://wa.me/5562985613482?text=" + encodeURIComponent("Olá! Quero agendar uma demonstração do Caixaí com servidor exclusivo.");
 
 const EXCLUSIVO = [
   { icone: Server, titulo: "Instalação só sua", texto: "O Caixaí roda num servidor da sua empresa, sem dividir máquina nem banco de dados com ninguém." },
@@ -88,30 +93,41 @@ function SecaoServidorExclusivo() {
         <div className="grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:items-start">
           <div>
             <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-              <Server className="size-3.5" aria-hidden /> Servidor exclusivo
+              <Server className="size-3.5" aria-hidden /> Servidor exclusivo · a partir de + {reaisCurto(SERVIDOR_EXCLUSIVO.essencial.mensal)}/mês
             </span>
             <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Seu Caixaí, no seu servidor. O sistema se adapta a você.</h2>
             <p className="mt-5 text-lg leading-relaxed text-zinc-300">Sistema engessado obriga a empresa a mudar o jeito de trabalhar. Com o servidor exclusivo, o Caixaí roda numa instalação só da sua empresa e a nossa equipe ajusta o sistema ao seu processo. Vale para qualquer plano.</p>
             <div className="mt-8 overflow-hidden rounded-3xl border border-white/10">
-              <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 bg-white/5 px-4 py-3 text-xs font-bold uppercase tracking-wide text-zinc-400 sm:grid-cols-[1.2fr_1fr_1fr] sm:px-5">
-                <span>Plano</span>
-                <span>Adicional</span>
-                <span>Ajustes/mês</span>
-              </div>
-              {PLANOS_CORE.map((p) => (
-                <div key={p.id} className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 border-t border-white/10 px-4 py-3.5 text-[15px] sm:grid-cols-[1.2fr_1fr_1fr] sm:px-5">
-                  <span className="font-semibold">{p.nome}</span>
-                  <span className="whitespace-nowrap">
-                    <span className="font-bold">+&nbsp;{reais(SERVIDOR_EXCLUSIVO[p.id].mensal)}</span>
-                    <span className="text-sm text-zinc-400">/mês</span>
-                  </span>
-                  <span className="text-zinc-300">até {SERVIDOR_EXCLUSIVO[p.id].horasAjuste} h</span>
-                </div>
-              ))}
+              {PLANOS_CORE.map((p, i) => {
+                const x = SERVIDOR_EXCLUSIVO[p.id];
+                return (
+                  <div key={p.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:flex-nowrap sm:px-5", i > 0 && "border-t border-white/10")}>
+                    <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
+                      <div className="font-semibold">{p.nome}</div>
+                      <div className="text-sm text-zinc-400">
+                        até {x.horasAjuste} h de ajustes no mês · com o plano: {reais(x.total)}/mês
+                      </div>
+                    </div>
+                    <div className="flex-1 whitespace-nowrap sm:flex-none">
+                      <span className="text-2xl font-extrabold">+ {reaisCurto(x.mensal)}</span>
+                      <span className="text-sm text-zinc-400">/mês</span>
+                    </div>
+                    <a href={`#/checkout/${p.id}?periodo=exclusivo`} className="whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#0B2A36] transition hover:bg-zinc-200">
+                      Assinar
+                    </a>
+                  </div>
+                );
+              })}
             </div>
-            <a href={WHATS_EXCLUSIVO} target="_blank" rel="noreferrer" className={cn("mt-8 inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA)}>
-              Quero o meu servidor exclusivo <ArrowRight className="size-4" aria-hidden />
-            </a>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <a href={WHATS_EXCLUSIVO} target="_blank" rel="noreferrer" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA)}>
+                <MessageCircle className="size-4" aria-hidden /> Fale com um especialista
+              </a>
+              <a href={WHATS_AGENDA_EXCLUSIVO} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold transition hover:bg-white/5">
+                <CalendarCheck className="size-4" aria-hidden /> Agende uma demonstração
+              </a>
+            </div>
+            <p className="mt-4 text-sm text-zinc-400">Assinou? Em cerca de 20 minutos o seu servidor fica pronto e chega no seu e-mail o link para criar o acesso.</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {EXCLUSIVO.map(({ icone: Icone, titulo, texto }) => (
@@ -126,7 +142,7 @@ function SecaoServidorExclusivo() {
           </div>
         </div>
         <p className="mt-10 max-w-4xl text-xs leading-relaxed text-zinc-500">
-          * Ajustes pontuais dentro das horas do plano, entregues em até 7 dias depois de uma análise rápida da nossa equipe. Pedidos maiores recebem orçamento e cronograma. Horas acima da franquia são cobradas à parte e não acumulam de um mês para o outro. O acesso ao banco de dados é de leitura; alterações de dados são feitas pela API. O acesso administrativo ao servidor é exclusivo da equipe do Caixaí. O valor do adicional é somado à mensalidade do plano.
+          * Ajustes pontuais dentro das horas do plano, entregues em até 7 dias depois de uma análise rápida da nossa equipe. Pedidos maiores recebem orçamento e cronograma. Horas acima da franquia são cobradas à parte e não acumulam de um mês para o outro. O acesso ao banco de dados é de leitura; alterações de dados são feitas pela API. O acesso administrativo ao servidor é exclusivo da equipe do Caixaí. Assinatura mensal com o plano e o servidor juntos, sem teste grátis (o servidor é criado na hora).
         </p>
       </div>
     </section>
@@ -426,6 +442,9 @@ export function Landing() {
                 <div className="mt-1 h-5 text-sm text-zinc-500">{anual ? `${reais(p.anual)} por ano, em até 12x` : ""}</div>
                 <a href={`#/checkout/${p.id}${anual ? "?periodo=anual" : ""}`} className={cn("mt-6 rounded-2xl px-5 py-3.5 text-center text-[15px] font-bold transition", p.destaque ? LARANJA : "bg-white text-[#0B2A36] hover:bg-zinc-200")}>
                   {`Assinar o ${p.nome}`}
+                </a>
+                <a href={`#/checkout/${p.id}?periodo=exclusivo`} className="mt-3 text-center text-[13px] text-zinc-400 underline-offset-4 hover:text-white hover:underline">
+                  ou com servidor exclusivo por <span className="whitespace-nowrap font-semibold text-zinc-200">+ {reaisCurto(SERVIDOR_EXCLUSIVO[p.id].mensal)}/mês</span>
                 </a>
                 <div className="mt-6 grid grid-cols-3 gap-2 rounded-2xl bg-white/5 p-3 text-center">
                   {p.capacidade.map((x) => (

@@ -1119,6 +1119,29 @@ export const ESQUEMA = {
     unicos: [["pedido"]],
     indices: [["email"]],
   },
+  servidor_exclusivo: {
+    // sem RLS (spec 74): servidor só do cliente, comprado na Cakto. A nuvem cria na Contabo, instala e acompanha.
+    // status: pago | criando | instalando | pronto | suspenso | cancelado | erro. cobranca: ativa | recusada | cancelada
+    porTenant: false,
+    controle: false,
+    colunas: {
+      id: c.uuid, email: c.texto, nome: c.textoNulo, telefone: c.textoNulo, plano: c.texto, pedido: c.textoNulo, status: c.texto, cobranca: c.texto,
+      contabo_id: c.textoNulo, nome_maquina: c.texto, ip: c.textoNulo, endereco: c.textoNulo,
+      /** sha256 da chave de instalação (o servidor do cliente usa para baixar a imagem e avisar que ficou pronto). */
+      token_hash: c.texto,
+      versao: c.textoNulo, ultimo_erro: c.textoNulo, valido_ate: c.momentoNulo,
+      criado_em: c.momento, atualizado_em: c.momento, pronto_em: c.momentoNulo, suspenso_em: c.momentoNulo,
+    },
+    unicos: [["token_hash"], ["nome_maquina"]],
+    indices: [["email"], ["status"]],
+  },
+  servidor_exclusivo_evento: {
+    // linha do tempo do servidor exclusivo (comprado, criando, instalando, pronto, suspenso, erro...)
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, servidor_id: c.uuid, momento: c.momento, tipo: c.texto, detalhe: c.textoNulo },
+    indices: [["servidor_id", "momento"]],
+  },
   serie_contingencia: {
     // série da NFC-e em contingência de cada computador de caixa (só a nuvem grava; não sincroniza)
     porTenant: true,
