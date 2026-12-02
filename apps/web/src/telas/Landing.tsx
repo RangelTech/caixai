@@ -1,21 +1,27 @@
-import { OFERTAS_PLANO, PLANOS as PLANOS_CORE, type PlanoId } from "@caixai/core";
+import { OFERTAS_PLANO, PLANOS as PLANOS_CORE, SERVIDOR_EXCLUSIVO, type PlanoId } from "@caixai/core";
 import {
   ArrowRight,
   Bike,
   Check,
   CircleCheck,
   Code2,
+  Database,
+  DatabaseBackup,
   FileCheck2,
   Globe,
   Headphones,
+  KeyRound,
   Minus,
   MonitorSmartphone,
   QrCode,
+  RefreshCw,
   ScanBarcode,
+  Server,
   ShieldCheck,
   Sparkles,
   Truck,
   Users,
+  Wrench,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -62,6 +68,70 @@ export const PLANOS = PLANOS_CORE.map((p) => ({
 }));
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+const WHATS_EXCLUSIVO = "https://wa.me/5562985613482?text=" + encodeURIComponent("Olá! Quero saber do Caixaí com servidor exclusivo.");
+
+const EXCLUSIVO = [
+  { icone: Server, titulo: "Instalação só sua", texto: "O Caixaí roda num servidor da sua empresa, sem dividir máquina nem banco de dados com ninguém." },
+  { icone: Wrench, titulo: "Ajustes em até 7 dias*", texto: "Precisa de um campo, uma regra ou um relatório diferente? A gente ajusta o sistema para o seu jeito de trabalhar." },
+  { icone: Database, titulo: "Seu banco de dados", texto: "Acesso direto aos seus dados para Power BI, Metabase, planilhas e integrações." },
+  { icone: KeyRound, titulo: "API do Caixaí", texto: "Chave própria para ligar o Caixaí aos outros sistemas da empresa." },
+  { icone: DatabaseBackup, titulo: "Backup todo dia", texto: "Cópia diária guardada fora do servidor." },
+  { icone: RefreshCw, titulo: "Sempre atualizado", texto: "As novidades do Caixaí chegam de madrugada, sem perder os seus ajustes." },
+] as const;
+
+/** Spec 74: o mesmo Caixaí, numa instalação só do cliente, que se adapta a ele. */
+function SecaoServidorExclusivo() {
+  return (
+    <section id="exclusivo" className="bg-[#0B2A36] text-white">
+      <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
+        <div className="grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:items-start">
+          <div>
+            <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
+              <Server className="size-3.5" aria-hidden /> Servidor exclusivo
+            </span>
+            <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Seu Caixaí, no seu servidor. O sistema se adapta a você.</h2>
+            <p className="mt-5 text-lg leading-relaxed text-zinc-300">Sistema engessado obriga a empresa a mudar o jeito de trabalhar. Com o servidor exclusivo, o Caixaí roda numa instalação só da sua empresa e a nossa equipe ajusta o sistema ao seu processo. Vale para qualquer plano.</p>
+            <div className="mt-8 overflow-hidden rounded-3xl border border-white/10">
+              <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 bg-white/5 px-4 py-3 text-xs font-bold uppercase tracking-wide text-zinc-400 sm:grid-cols-[1.2fr_1fr_1fr] sm:px-5">
+                <span>Plano</span>
+                <span>Adicional</span>
+                <span>Ajustes/mês</span>
+              </div>
+              {PLANOS_CORE.map((p) => (
+                <div key={p.id} className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-4 border-t border-white/10 px-4 py-3.5 text-[15px] sm:grid-cols-[1.2fr_1fr_1fr] sm:px-5">
+                  <span className="font-semibold">{p.nome}</span>
+                  <span className="whitespace-nowrap">
+                    <span className="font-bold">+&nbsp;{reais(SERVIDOR_EXCLUSIVO[p.id].mensal)}</span>
+                    <span className="text-sm text-zinc-400">/mês</span>
+                  </span>
+                  <span className="text-zinc-300">até {SERVIDOR_EXCLUSIVO[p.id].horasAjuste} h</span>
+                </div>
+              ))}
+            </div>
+            <a href={WHATS_EXCLUSIVO} target="_blank" rel="noreferrer" className={cn("mt-8 inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA)}>
+              Quero o meu servidor exclusivo <ArrowRight className="size-4" aria-hidden />
+            </a>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {EXCLUSIVO.map(({ icone: Icone, titulo, texto }) => (
+              <div key={titulo} className="rounded-3xl border border-white/10 bg-white/[0.04] p-6">
+                <span className="grid size-11 place-items-center rounded-2xl bg-[#FF6B1A]/15 text-[#FF8240]">
+                  <Icone className="size-5" aria-hidden />
+                </span>
+                <h3 className="mt-4 text-lg font-bold">{titulo}</h3>
+                <p className="mt-2 text-[15px] leading-relaxed text-zinc-300">{texto}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+        <p className="mt-10 max-w-4xl text-xs leading-relaxed text-zinc-500">
+          * Ajustes pontuais dentro das horas do plano, entregues em até 7 dias depois de uma análise rápida da nossa equipe. Pedidos maiores recebem orçamento e cronograma. Horas acima da franquia são cobradas à parte e não acumulam de um mês para o outro. O acesso ao banco de dados é de leitura; alterações de dados são feitas pela API. O acesso administrativo ao servidor é exclusivo da equipe do Caixaí. O valor do adicional é somado à mensalidade do plano.
+        </p>
+      </div>
+    </section>
+  );
+}
 
 const FATOS = [
   ["+12 anos", "da Rangel Tech construindo software para negócios"],
@@ -114,6 +184,7 @@ const FAQ = [
   ["Está pronto para a reforma tributária?", "Sim. Pelo NCM o sistema sugere a tributação nova (IBS, CBS e cClassTrib) com base na LC 214/2025 e na tabela oficial, além do CEST. Vale para MEI, Simples, Presumido e Real."],
   ["Funciona sem internet?", "Sim. O caixa instalado no computador vende, imprime e emite a nota em contingência. Quando a internet volta, tudo sincroniza com a nuvem."],
   ["Vocês fazem a implantação?", "Fazemos. Do cadastro dos produtos à impressora e à balança, com treinamento da equipe. Nos planos maiores a implantação é agendada e pode ser presencial."],
+  ["Posso ter o Caixaí num servidor só da minha empresa?", "Pode. Com o adicional Servidor exclusivo, o Caixaí roda numa instalação só sua, com acesso ao seu banco de dados e à API, backup diário e horas de ajuste no mês para adaptar o sistema ao seu processo, entregues em até 7 dias depois de uma análise rápida. Vale para qualquer plano."],
   ["Preciso de algo que o sistema não tem. E agora?", "Somos uma software house. No Caixaí Sob Medida desenvolvemos o que a sua empresa precisa, integrado ao Caixaí ou fora dele, com orçamento à parte."],
   ["Posso cancelar quando quiser?", "Sim. Sem fidelidade: a assinatura mensal pode ser cancelada a qualquer momento. A anual sai com 2 meses de desconto."],
 ] as const;
@@ -376,7 +447,11 @@ export function Landing() {
           </div>
           <div className="mt-8 flex flex-col items-center gap-3 text-center">
             <p className="flex flex-wrap items-center justify-center gap-2 text-sm text-zinc-400">
-              <ShieldCheck className="size-4" aria-hidden /> Pague com Pix ou cartão aqui mesmo, sem sair da página. Dúvida sobre o plano?
+              <ShieldCheck className="size-4" aria-hidden /> Pague com Pix ou cartão aqui mesmo, sem sair da página. Quer uma instalação só sua?
+              <a href="#exclusivo" onClick={irPara("exclusivo")} className="font-medium text-white underline-offset-4 hover:underline">
+                Servidor exclusivo
+              </a>
+              · Dúvida sobre o plano?
               <a href={WHATS_DEMO} target="_blank" rel="noreferrer" className="font-medium text-white underline-offset-4 hover:underline">
                 Fale com um especialista
               </a>
@@ -387,6 +462,8 @@ export function Landing() {
           </div>
         </div>
       </section>
+
+      <SecaoServidorExclusivo />
 
       <SecaoSuporte />
 

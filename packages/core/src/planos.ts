@@ -73,6 +73,17 @@ export const PLANOS: readonly Plano[] = [
   },
 ];
 
+/**
+ * Servidor exclusivo (spec 74): adicional por plano. Instalação só da empresa, horas de ajuste no mês, acesso de
+ * leitura ao banco e chave de API. Centavos; horas por mês.
+ */
+export const SERVIDOR_EXCLUSIVO: Record<PlanoId, { mensal: number; horasAjuste: number }> = {
+  essencial: { mensal: 14990, horasAjuste: 4 },
+  pro: { mensal: 24990, horasAjuste: 8 },
+  avancado: { mensal: 37990, horasAjuste: 16 },
+  empresa: { mensal: 49990, horasAjuste: 30 },
+};
+
 /** Planos antigos que ainda podem estar gravados em `tenant.plano`. */
 const APELIDOS: Record<string, PlanoId> = { negocio: "pro" };
 
