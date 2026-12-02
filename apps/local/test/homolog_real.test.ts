@@ -29,14 +29,21 @@ const anotar = (passo: string, x: Record<string, unknown>) => {
 
 type Caixa = { nome: string; arm: Armazem; config: GuardaConfig; srv: ReturnType<typeof criarServidorLocal>; online: boolean; tk: string };
 
-describe.skipIf(!ligado)("SEFAZ GO homologação REAL: dois caixas, contingência e eventos", () => {
+describe.skipIf(!ligado)("SEFAZ GO REAL (homologação ou produção): dois caixas, contingência e eventos", () => {
   let nuvemArm: Armazem;
   let nuvem: AppCaixai;
   let dono: { token: string; tenantId: string; usuarioId: string; lojaId: string };
   let prod: string;
   const caixas: Caixa[] = [];
   // a SEFAZ guarda todo número já usado: cada rodada começa num número novo (senão 539 duplicidade)
-  const base = Math.floor(Date.now() / 1000) % 900_000_000;
+  // PRODUÇÃO (CAIXAI_HOMOLOG_AMBIENTE=1): notas de verdade, numa série só de teste, começando em CAIXAI_HOMOLOG_INICIO;
+  // tudo o que for autorizado é cancelado no fim e o número pulado é inutilizado.
+  const AMB = (E.CAIXAI_HOMOLOG_AMBIENTE === "1" ? 1 : 2) as 1 | 2;
+  const SERIE = Number(E.CAIXAI_HOMOLOG_SERIE ?? (AMB === 1 ? 880 : 1));
+  const SERIE_CONT = Number(E.CAIXAI_HOMOLOG_SERIE_CONT ?? (AMB === 1 ? 870 : 600 + Math.floor(Math.random() * 140) * 2));
+  const PRECO = AMB === 1 ? 100 : 1990;
+  const base = Number(E.CAIXAI_HOMOLOG_INICIO ?? Math.floor(Date.now() / 1000) % 900_000_000);
+  const RT = { documento: "65.505.647/0001-10", nome: "RANGEL TECHNOLOGIA E INFORMACAO LTDA", endereco: { logradouro: "Av Rio Grande do Sul", numero: "343", complemento: "Sala 03", bairro: "Setor Campinas", cMun: "5208707", municipio: "Goiania", uf: "GO", cep: "74520-070" } };
   // falhas de rede com a SEFAZ, de propósito, só na próxima autorização online
   let falha: "nenhuma" | "perde_resposta" | "nao_envia" = "nenhuma";
   const transporte: Transporte = async (url, soap, cert) => {
@@ -61,7 +68,7 @@ describe.skipIf(!ligado)("SEFAZ GO homologação REAL: dois caixas, contingênci
   };
   const vender = async (cx: Caixa, qtd: number) => {
     const id = uuidv7();
-    const r = await noCaixa(cx, "POST", "/v1/vendas", { id, itens: [{ produto_id: prod, quantidade: qtd }], pagamentos: [{ forma: "dinheiro", valor: (1990 * qtd) / 1000 }] });
+    const r = await noCaixa(cx, "POST", "/v1/vendas", { id, itens: [{ produto_id: prod, quantidade: qtd }], pagamentos: [{ forma: "dinheiro", valor: (PRECO * qtd) / 1000 }] });
     expect(r.status, JSON.stringify(r.json)).toBe(201);
     return id;
   };
@@ -88,8 +95,8 @@ describe.skipIf(!ligado)("SEFAZ GO homologação REAL: dois caixas, contingênci
     await Promise.all([nuvemArm?.fechar(), ...caixas.map((c) => c.arm.fechar())]);
     const pasta = resolve(__dirname, "../../../infra/validacoes");
     mkdirSync(pasta, { recursive: true });
-    const arq = join(pasta, `homolog_go_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.json`);
-    writeFileSync(arq, JSON.stringify({ quando: new Date().toISOString(), ambiente: "homologacao SEFAZ GO", cnpj: E.CAIXAI_HOMOLOG_CNPJ, evidencia }, null, 2));
+    const arq = join(pasta, `${AMB === 1 ? "producao" : "homolog"}_go_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.json`);
+    writeFileSync(arq, JSON.stringify({ quando: new Date().toISOString(), ambiente: AMB === 1 ? "PRODUCAO SEFAZ GO" : "homologacao SEFAZ GO", cnpj: E.CAIXAI_HOMOLOG_CNPJ, evidencia }, null, 2));
     console.log("evidência:", arq);
   });
 
@@ -97,13 +104,13 @@ describe.skipIf(!ligado)("SEFAZ GO homologação REAL: dois caixas, contingênci
     const end = { logradouro: "Avenida A", numero: "48", bairro: "Residencial Renata Park", cMun: "5221403", municipio: "Trindade", uf: "GO", cep: "75383-140" };
     const cfg = await naNuvem("PUT", "/v1/fiscal/config", {
       cnpj: E.CAIXAI_HOMOLOG_CNPJ, ie: E.CAIXAI_HOMOLOG_IE, regime: E.CAIXAI_HOMOLOG_REGIME ?? "mei", razao_social: (E.CAIXAI_HOMOLOG_RAZAO ?? "EMPRESA TESTE").slice(0, 60), endereco: end,
-      ambiente: 2, serie_nfce: 1, proximo_nfce: base, serie_nfe: 1, proximo_nfe: base, csc_id: E.CAIXAI_HOMOLOG_CSC_ID ?? "1", csc: E.CAIXAI_HOMOLOG_CSC,
+      ambiente: AMB, serie_nfce: SERIE, proximo_nfce: base, serie_nfe: SERIE, proximo_nfe: Number(E.CAIXAI_HOMOLOG_INICIO_NFE ?? base), csc_id: E.CAIXAI_HOMOLOG_CSC_ID ?? "1", csc: E.CAIXAI_HOMOLOG_CSC,
     });
     expect(cfg.status, JSON.stringify(cfg.json)).toBe(200);
     const cert = await naNuvem("POST", "/v1/fiscal/certificado", { pfx_base64: readFileSync(E.CAIXAI_HOMOLOG_PFX!).toString("base64"), senha: E.CAIXAI_HOMOLOG_SENHA });
     expect(cert.status, JSON.stringify(cert.json)).toBe(200);
     expect((await naNuvem("POST", "/v1/fiscal/modelos", { nome: "Revenda", perfil: { icms: "tributado", aliq_icms_bp: 0, pis_cofins: "tributado" }, padrao: true })).status).toBe(201);
-    prod = (await naNuvem("POST", "/v1/produtos", { descricao: "Fluido de freio DOT4 500ml", preco: 1990, ncm: "38190000", controla_estoque: false })).json.id;
+    prod = (await naNuvem("POST", "/v1/produtos", { descricao: "Fluido de freio DOT4 500ml", preco: PRECO, ncm: "38190000", controla_estoque: false })).json.id;
 
     for (const cx of caixas) {
       await esperar(JANELA_MS + 300);
@@ -112,7 +119,7 @@ describe.skipIf(!ligado)("SEFAZ GO homologação REAL: dois caixas, contingênci
       cx.tk = (await noCaixa(cx, "POST", "/v1/sessoes", { email: "dono@homolog.test", senha: "senha-forte-1" }, "")).json.token;
     }
     // série de contingência nova a cada rodada (homologação guarda os números de rodadas anteriores)
-    const s0 = 600 + Math.floor(Math.random() * 140) * 2;
+    const s0 = SERIE_CONT;
     for (const [i, cx] of caixas.entries()) {
       await nuvemArm.emTenant(dono.tenantId, (tx) => tx.insertInto("serie_contingencia").values({ id: uuidv7(), tenant_id: dono.tenantId, loja_id: dono.lojaId, terminal_id: cx.config.ler()!.terminal_id, serie: s0 + i, criado_em: Date.now() }).execute());
     }
@@ -190,7 +197,7 @@ describe.skipIf(!ligado)("SEFAZ GO homologação REAL: dois caixas, contingênci
   it("resposta perdida na emissão online: a venda fica pendente e a nova tentativa reconhece a nota já autorizada", async () => {
     await naNuvem("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
     const v = uuidv7();
-    expect((await naNuvem("POST", "/v1/vendas", { id: v, itens: [{ produto_id: prod, quantidade: 1000 }], pagamentos: [{ forma: "dinheiro", valor: 1990 }] })).status).toBe(201);
+    expect((await naNuvem("POST", "/v1/vendas", { id: v, itens: [{ produto_id: prod, quantidade: 1000 }], pagamentos: [{ forma: "dinheiro", valor: PRECO }] })).status).toBe(201);
     falha = "perde_resposta";
     const r1 = await naNuvem("POST", `/v1/vendas/${v}/nfce`);
     const r2 = await naNuvem("POST", `/v1/vendas/${v}/nfce`);
@@ -207,10 +214,10 @@ describe.skipIf(!ligado)("SEFAZ GO homologação REAL: dois caixas, contingênci
     const end = { logradouro: "Avenida A", numero: "48", bairro: "Residencial Renata Park", cMun: "5221403", municipio: "Trindade", uf: "GO", cep: "75383-140" };
     const cfg = await naNuvem("PUT", "/v1/fiscal/config", {
       cnpj: E.CAIXAI_HOMOLOG_CNPJ, ie: E.CAIXAI_HOMOLOG_IE, regime: E.CAIXAI_HOMOLOG_REGIME ?? "mei", razao_social: (E.CAIXAI_HOMOLOG_RAZAO ?? "EMPRESA TESTE").slice(0, 60), endereco: end,
-      ambiente: 2, ambiente_nfse: 2, serie_dps: 900, proximo_dps: base, ctribnac_padrao: "140101",
+      ambiente: AMB, ambiente_nfse: AMB, serie_dps: AMB === 1 ? SERIE : 900, proximo_dps: Number(E.CAIXAI_HOMOLOG_INICIO_DPS ?? base), ctribnac_padrao: "140101",
     });
     expect(cfg.status, JSON.stringify(cfg.json)).toBe(200);
-    const r = await naNuvem("POST", "/v1/nfse", { tomador: { documento: "65.505.647/0001-10", nome: "Rangel Tech" }, descricao: "Troca de pastilhas de freio dianteiras e revisao do sistema de freio", valor: 15000 });
+    const r = await naNuvem("POST", "/v1/nfse", { tomador: { documento: RT.documento, nome: RT.nome }, descricao: "Revisao do sistema de freio - teste do sistema emissor, sera cancelada", valor: AMB === 1 ? 100 : 15000 });
     anotar("nfse", { http: r.status, status: r.json.status, motivo: r.json.motivo ?? r.json.mensagem ?? null, chave: r.json.chave ?? null });
     expect(r.status, JSON.stringify(r.json)).toBe(201);
     expect(r.json.status).toBe("autorizada");
@@ -220,10 +227,10 @@ describe.skipIf(!ligado)("SEFAZ GO homologação REAL: dois caixas, contingênci
   }, 300_000);
 
   it("NF-e para cliente, carta de correção, cancelamento e inutilização", async () => {
-    const cli = (await naNuvem("POST", "/v1/clientes", { nome: "Cliente Teste", documento: "529.982.247-25", endereco: { logradouro: "Rua 5", numero: "100", bairro: "Centro", cMun: "5208707", municipio: "Goiania", uf: "GO", cep: "74000-000" } })).json.id;
+    const cli = (await naNuvem("POST", "/v1/clientes", RT)).json.id;
     await naNuvem("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
     const v = uuidv7();
-    expect((await naNuvem("POST", "/v1/vendas", { id: v, cliente_id: cli, itens: [{ produto_id: prod, quantidade: 4000 }], pagamentos: [{ forma: "pix", valor: 7960 }] })).status).toBe(201);
+    expect((await naNuvem("POST", "/v1/vendas", { id: v, cliente_id: cli, itens: [{ produto_id: prod, quantidade: 4000 }], pagamentos: [{ forma: "pix", valor: PRECO * 4 }] })).status).toBe(201);
     const nfe = await naNuvem("POST", `/v1/vendas/${v}/nfe`);
     anotar("nfe", { http: nfe.status, status: nfe.json.status, motivo: nfe.json.motivo ?? null, chave: nfe.json.chave, protocolo: nfe.json.protocolo ?? null });
     expect(nfe.json.status, JSON.stringify(nfe.json)).toBe("autorizada");
@@ -247,5 +254,25 @@ describe.skipIf(!ligado)("SEFAZ GO homologação REAL: dois caixas, contingênci
       return;
     }
     expect(inut.status, JSON.stringify(inut.json)).toBe(201);
+  }, 300_000);
+
+  it("fim: cancela tudo o que ficou autorizado e inutiliza os números pulados", async () => {
+    const restam = await nuvemArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("nota_fiscal").select(["id", "modelo", "serie", "numero", "status"]).where("status", "=", "autorizada").orderBy("modelo").orderBy("numero").execute());
+    const cancel = [];
+    for (const n of restam) {
+      const r = await naNuvem("POST", `/v1/notas/${n.id}/cancelar`, { motivo: "Nota de teste do sistema emissor, sem operacao real" });
+      cancel.push({ modelo: n.modelo, serie: n.serie, numero: n.numero, http: r.status, protocolo: r.json.protocolo ?? null, erro: r.json.mensagem ?? null });
+    }
+    anotar("cancelamento_final", { notas: cancel });
+    const pulados = await nuvemArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("nota_fiscal").select(["modelo", "serie", "numero"]).where("status", "=", "substituida").execute());
+    const inut = [];
+    for (const n of pulados) {
+      const r = await naNuvem("POST", "/v1/fiscal/inutilizacoes", { modelo: n.modelo, serie: n.serie, inicio: n.numero, fim: n.numero, justificativa: "Numero pulado: venda emitida em contingencia" });
+      inut.push({ ...n, http: r.status, ...r.json });
+    }
+    anotar("inutilizacao_pulados", { inut });
+    expect(cancel.filter((c) => c.http !== 200), JSON.stringify(cancel)).toEqual([]);
+    const final = await nuvemArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("nota_fiscal").select(["modelo", "serie", "numero", "status"]).where("status", "=", "autorizada").execute());
+    expect(final).toEqual([]);
   }, 300_000);
 });

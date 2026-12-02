@@ -92,6 +92,8 @@ export interface DadosDps {
   } | null;
   /** Reforma (LC 214/2025): CST e classificação do IBS/CBS; a Sefin calcula os valores. cIndOp = indicador da operação (Anexo VII). */
   ibscbs?: { cst: string; cClassTrib: string; cIndOp?: string | null; indFinal?: 0 | 1 | null } | null;
+  /** Leiaute da reforma (finNFSe, indDest, IBSCBS). Padrão: só na produção restrita, até a Sefin de produção adotar. */
+  leiauteReforma?: boolean;
   verAplic?: string;
 }
 
@@ -152,7 +154,10 @@ export function gerarDps(d: DadosDps): { id: string; xml: string } {
         )
       : "";
   const valores = g("valores", g("vServPrest", tag("vServ", v2(d.valor))), g("trib", tribMun, tribFed, g("totTrib", totTrib)));
-  const ib = d.ibscbs;
+  // A Sefin de PRODUÇÃO ainda aplica o leiaute anterior à reforma (medido em 02/12/2026: recusa finNFSe com E1235 e espera
+  // cMotivoEmisTI/chNFSeRej/cLocEmi); a produção restrita já aplica o da reforma. Os grupos da reforma seguem o ambiente.
+  const rtc = d.leiauteReforma ?? d.ambiente === 2;
+  const ib = rtc ? d.ibscbs : null;
   if (ib && (!/^\d{3}$/.test(ib.cst) || !/^\d{6}$/.test(ib.cClassTrib))) throw new ErroNfse("IBS/CBS: CST tem 3 dígitos e cClassTrib 6");
   const ibscbs = ib
     ? g(
@@ -172,12 +177,12 @@ export function gerarDps(d: DadosDps): { id: string; xml: string } {
     tag("dCompet", d.competencia) +
     tag("tpEmit", 1) +
     // finalidade da NFS-e (reforma): 0 = regular
-    tag("finNFSe", 0) +
+    (rtc ? tag("finNFSe", 0) : "") +
     tag("cLocEmi", d.cMunEmissor) +
     prest +
     toma +
     // destinatário da operação (reforma): 0 = o próprio tomador
-    tag("indDest", 0) +
+    (rtc ? tag("indDest", 0) : "") +
     serv +
     valores +
     ibscbs +

@@ -1,0 +1,28 @@
+{
+  "quando": "2026-12-02T02:51:04.925Z",
+  "ambiente": "PRODUCAO SEFAZ GO",
+  "cnpj": "67650454000189",
+  "evidencia": [
+    {
+      "passo": "nfse",
+      "http": 201,
+      "status": "autorizada",
+      "motivo": null,
+      "chave": "52214032267650454000189000000000000126121156814871"
+    },
+    {
+      "passo": "nfse_cancelamento",
+      "http": 200,
+      "ok": true,
+      "protocolo": null
+    },
+    {
+      "passo": "cancelamento_final",
+      "notas": []
+    },
+    {
+      "passo": "inutilizacao_pulados",
+      "inut": []
+    }
+  ]
+}
