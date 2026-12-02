@@ -8,13 +8,15 @@ import { reais } from "./numeros";
 
 export interface Cobranca {
   id: string;
-  modo: "mercadopago" | "simulado" | "chave" | "banco";
+  modo: "mercadopago" | "simulado" | "chave" | "banco" | "connecttef";
   tipo: "pix" | "link" | "point";
   valor: number;
-  status: "pendente" | "pago" | "cancelado" | "expirado";
+  status: "pendente" | "pago" | "cancelado" | "expirado" | "estornando" | "estornado" | "estorno_falhou";
   qr_code: string | null;
   qr_base64: string | null;
   link: string | null;
+  /** Smart POS: o que a maquininha disse ao recusar (ex.: SALDO INSUFICIENTE). */
+  motivo?: string | null;
 }
 
 export interface PedidoCobranca {
@@ -28,9 +30,15 @@ export interface PedidoCobranca {
   point_id?: string;
   /** Canal (spec 72 §5): o totem manda "totem" e lá nunca sai Pix pela chave. */
   canal?: "caixa" | "mesa" | "pedido" | "delivery_entrega" | "receber" | "totem";
+  /** Smart POS: a forma já escolhida no caixa vai junto (a maquininha não pergunta de novo). */
+  forma_cartao?: "credito" | "debito" | "pix" | "voucher";
+  parcelas?: number;
 }
 
-function QrDoTexto({ texto, base64 }: { texto: string | null; base64: string | null }) {
+/** Forma do caixa → forma da Smart POS. */
+export const formaParaMaquininha = (f: string | null | undefined): PedidoCobranca["forma_cartao"] => (f === "cartao_credito" ? "credito" : f === "cartao_debito" ? "debito" : f === "pix" ? "pix" : f === "vale_alimentacao" || f === "vale_refeicao" ? "voucher" : undefined);
+
+export function QrDoTexto({ texto, base64 }: { texto: string | null; base64: string | null }) {
   const [svg, setSvg] = useState("");
   useEffect(() => {
     let vivo = true;
@@ -139,12 +147,15 @@ Só confirme se o dinheiro já está na conta.`)) return;
         {cob.modo === "simulado" && <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">Modo teste</span>}
         {cob.modo === "chave" && <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-800">Pix pela chave</span>}
         {cob.modo === "banco" && <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">Pix pelo banco</span>}
+        {cob.modo === "connecttef" && <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-700">Smart POS</span>}
       </div>
       <div className={cn("relative rounded-2xl border border-zinc-200 bg-white p-4 transition-opacity", pago && "opacity-30")}>
         {cob.tipo === "pix" ? <QrDoTexto texto={cob.qr_code} base64={cob.qr_base64} /> : cob.tipo === "point" ? <CreditCard className="m-16 h-20 w-20 text-zinc-400" aria-hidden /> : <Link2 className="m-16 h-20 w-20 text-zinc-300" aria-hidden />}
       </div>
       {status === "cancelado" || status === "expirado" ? (
-        <p className="text-lg font-semibold text-red-700">{status === "expirado" ? "A maquininha não recebeu a tempo." : "Cobrança cancelada na maquininha."} Escolha outra forma.</p>
+        <p className="text-lg font-semibold text-red-700">
+          {status === "expirado" ? "A maquininha não recebeu a tempo." : situacao.data?.motivo ? `Recusado na maquininha: ${situacao.data.motivo}.` : "Cobrança cancelada na maquininha."} Escolha outra forma.
+        </p>
       ) : pago ? (
         <p className="flex items-center gap-2 text-lg font-semibold text-emerald-700">
           <Check className="h-6 w-6" aria-hidden /> Pagamento recebido

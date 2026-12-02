@@ -1176,6 +1176,9 @@ export const ESQUEMA = {
       pago_em: c.momentoNulo, usuario_id: c.uuid, momento: c.momento,
       /** Conta que gerou a cobrança (o aviso confere nela, mesmo se a loja trocar de conta depois). */
       conta_pagamento_id: c.uuidNulo,
+      /** Smart POS (ConnectTEF): autorização devolvida pela maquininha (estorno precisa dela) e o motivo da recusa. */
+      autorizacao_json: { tipo: "json", nulo: true },
+      motivo: c.textoNulo,
     },
     unicos: [["token"]],
     indices: [["tenant_id", "loja_id", "status"], ["provedor_id"]],

@@ -171,7 +171,7 @@ export function FormasCaixaTela() {
               aoMudar={(cartao) => setRascunho({ ...f, cartao })}
               opcoes={[
                 { v: "maquininha", titulo: "Maquininha separada", texto: "Você passa o cartão na sua maquininha (qualquer banco) e o caixa só registra crédito ou débito." },
-                { v: "point", titulo: "Mercado Pago Point integrada", texto: "O valor vai sozinho para a Point ligada a este caixa e a venda fecha quando aprova. Sem Point, o caixa só registra." },
+                { v: "point", titulo: "Maquininha integrada", texto: "Mercado Pago Point ou Smart POS (Stone, Rede, Cielo, Getnet e outras). O valor vai sozinho para a maquininha deste caixa e a venda fecha quando aprova. Sem maquininha ligada, o caixa só registra." },
               ]}
             />
           </div>

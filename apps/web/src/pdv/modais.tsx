@@ -11,6 +11,7 @@ import { CartaoDigitado } from "../ui/Cartao";
 import { comAdicionais } from "../food/sacola";
 import type { ProdutoCaixa } from "./carrinho";
 import { CobrarNaPoint } from "../ui/Maquininha";
+import { formaParaMaquininha } from "../ui/Pix";
 
 export function Modal({ titulo, aoFechar, children, largura = "md" }: { titulo: string; aoFechar: () => void; children: ReactNode; largura?: "md" | "lg" }) {
   useEffect(() => {
@@ -395,7 +396,7 @@ export function Pagamento({
     return (
       <Modal titulo="Maquininha" aoFechar={() => setNaPoint(null)}>
         <CobrarNaPoint
-          pedido={{ valor: naPoint.valor, descricao: "Venda no caixa", origem_tipo: "venda" }}
+          pedido={{ valor: naPoint.valor, descricao: "Venda no caixa", origem_tipo: "venda", ...(formaParaMaquininha(naPoint.forma) ? { forma_cartao: formaParaMaquininha(naPoint.forma)! } : {}) }}
           aoVoltar={() => setNaPoint(null)}
           aoPago={() => {
             const novos = [...pags, { forma: naPoint.forma, valor: naPoint.valor }];

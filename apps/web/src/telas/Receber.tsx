@@ -12,7 +12,7 @@ import { ABAS_RECEBER } from "./Mensalidades";
 import { CaixaBusca, Interruptor, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
-import { CobrancaNaTela } from "../ui/Pix";
+import { CobrancaNaTela, formaParaMaquininha } from "../ui/Pix";
 import { CartaoDigitado } from "../ui/Cartao";
 import { formatarTelefone } from "./Pessoas";
 import { CobrarNaPoint } from "../ui/Maquininha";
@@ -114,7 +114,7 @@ export function ReceberDoCliente({ cliente, aoReceber }: { cliente: { cliente_id
   if (link !== null && link.tipo === "point")
     return (
       <CobrarNaPoint
-        pedido={{ valor: link.valor, descricao: `Parcelas de ${cliente.nome}`.slice(0, 200), origem_tipo: "titulo", cliente_id: cliente.cliente_id }}
+        pedido={{ valor: link.valor, descricao: `Parcelas de ${cliente.nome}`.slice(0, 200), origem_tipo: "titulo", cliente_id: cliente.cliente_id, ...(formaParaMaquininha(forma) ? { forma_cartao: formaParaMaquininha(forma)! } : {}) }}
         aoVoltar={() => setLink(null)}
         aoPago={() => {
           setLink(null);

@@ -15,8 +15,9 @@ import { cancelarPixBanco, configurarPix, consultarPixBanco, criarPixBanco, incl
 import { disponivel, exigirPorte, registrarUso } from "../servicos/uso.js";
 import { receberPorCobranca } from "./receber.js";
 import { cancelarOrdem, cobrarCartao, cobrarNaPoint, comissao, motivoRecusa, consultarOrdem, consultarPagamento, contaMercadoPago, criarBoleto, criarLink, criarPix, faltaPagadorBoleto, ErroMercadoPago, listarTerminais, pixSimulado, trocarCodigo, urlAutorizacao, type Marketplace } from "../servicos/mercadopago.js";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { emailValido, enviarEmSegundoPlano } from "../servicos/email.js";
+import { clienteConnectTef, ErroConnectTef, formaDoSmartPos, idSmartPos, smartPosDoId, type AutorizacaoSmartPos, type EventoConnectTef, type FormaSmartPos, type OpcoesConnectTef } from "../servicos/connecttef.js";
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -40,7 +41,16 @@ export interface OpcoesBanco {
   chave: Uint8Array;
 }
 
-export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsapp, ganchos }: Contexto, o: OpcoesPagamentos | null, bancoOp: OpcoesBanco | null = null) {
+export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsapp, ganchos }: Contexto, o: OpcoesPagamentos | null, bancoOp: OpcoesBanco | null = null, ctefOp: OpcoesConnectTef | null = null) {
+  /** Smart POS (ConnectTEF): a loja é o "cliente" pelo CNPJ dela; o resultado chega pelo webhook. */
+  const ctef = ctefOp ? clienteConnectTef(ctefOp) : null;
+  /** Liberada para a empresa? (CAIXAI_CONNECTTEF_TENANTS restringe enquanto a chave for a de homologação.) */
+  const ctefDe = (tenantId: string) => (ctef && (!ctefOp?.tenants?.length || ctefOp.tenants.includes(tenantId)) ? ctef : null);
+  const docDa = async (tx: Tx, tenantId: string) => (await tx.selectFrom("tenant").select("documento").where("id", "=", tenantId).executeTakeFirst())?.documento ?? "";
+  const erroCtef = (err: unknown): never => {
+    if (err instanceof ErroConnectTef) throw new ErroApi(err.status === 404 ? 409 : 422, "smartpos", err.message);
+    throw new ErroApi(503, "smartpos_fora", "A maquininha não respondeu. Tente de novo ou receba de outro jeito.");
+  };
   /** WhatsApp da loja para o cliente (telefone do cadastro), sem travar quem chamou. */
   const whats = (tenantId: string, clienteId: string | null, texto: string) => {
     if (!clienteId) return;
@@ -418,10 +428,11 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       const cfg = await pixConfigDa(tx, s.tenantId, loja);
       const banco = await contaBancoDa(tx, s.tenantId, loja);
       const pixCaixa = escolherModoPix("caixa", cfg?.canais?.caixa, { banco: !!banco, mercadopago: !!ct?.token, chave: !!cfg?.chave });
-      return { token: ct?.token ?? null, publicKey: ct?.publicKey ?? null, terminal: await terminalDa(tx, s.tenantId, loja), pixCaixa };
+      const smartpos = ctefDe(s.tenantId) ? (await tx.selectFrom("maquininha").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("point_id", "like", "ctef_%").where("apagado_em", "is", null).execute()).length : 0;
+      return { token: ct?.token ?? null, publicKey: ct?.publicKey ?? null, terminal: await terminalDa(tx, s.tenantId, loja), pixCaixa, smartpos };
     });
     // sem conta ligada o sistema só REGISTRA a forma de pagamento (a loja cobra na maquininha dela); com a conta, Pix/link/Point de verdade
-    return c.json({ modo: r.token ? "mercadopago" : "simulado", point: r.token ? !!r.terminal : false, cartao: r.token && r.publicKey ? { public_key: r.publicKey } : null, pix_caixa: r.pixCaixa });
+    return c.json({ modo: r.token ? "mercadopago" : "simulado", point: (r.token ? !!r.terminal : false) || r.smartpos > 0, smartpos: r.smartpos, cartao: r.token && r.publicKey ? { public_key: r.publicKey } : null, pix_caixa: r.pixCaixa });
   });
 
   /** Cria a cobrança (Mercado Pago da loja, ou simulada) e o índice do aviso. Usada pela tela e pelo atendente dos canais. */
@@ -429,7 +440,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     tenantId: string,
     loja: string,
     usuarioId: string,
-    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean; point_id?: string | undefined; terminal_sessao?: string | null; expiraEm?: number; canal?: CanalPix | undefined; forcarBanco?: boolean },
+    e: { tipo: "pix" | "link" | "point"; valor: number; descricao: string; origem_tipo: string; origem_id?: string | undefined; cliente_id?: string | undefined; semAviso?: boolean; point_id?: string | undefined; terminal_sessao?: string | null; expiraEm?: number; canal?: CanalPix | undefined; forcarBanco?: boolean; forma_cartao?: FormaSmartPos | undefined; parcelas?: number | undefined },
   ) {
     const id = uuidv7();
     const tokenCob = randomBytes(18).toString("base64url");
@@ -442,6 +453,25 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     let pixCfg: Awaited<ReturnType<typeof pixConfigDa>> = null;
     let contaBanco: Awaited<ReturnType<typeof contaBancoDa>> = null;
     let r: { id: string; qr_code: string | null; qr_base64: string | null; link: string | null } | undefined;
+    let smartpos: string | null = null;
+    const ctefT = ctefDe(tenantId);
+    if (e.tipo === "point" && ctefT) {
+      // Smart POS da ConnectTEF: a escolhida, a deste caixa, ou a única da loja (sem Point do Mercado Pago)
+      const alvo = await a.emTenant(tenantId, async (tx) => {
+        const p = await pointPara(tx, tenantId, loja, e.point_id ?? null, e.terminal_sessao ?? null);
+        if (smartPosDoId(p)) return { pos: smartPosDoId(p)!, doc: await docDa(tx, tenantId) };
+        if (p && token) return null;
+        const ms = await tx.selectFrom("maquininha").select("point_id").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("point_id", "like", "ctef_%").where("apagado_em", "is", null).execute();
+        return ms.length === 1 ? { pos: smartPosDoId(ms[0]!.point_id)!, doc: await docDa(tx, tenantId) } : null;
+      });
+      if (alvo) {
+        // referência aleatória por tentativa: algumas adquirentes só olham os 10 primeiros caracteres (o UUIDv7 começa pelo horário)
+        const ref = randomUUID();
+        await ctefT.pagar({ referencia: ref, documento: alvo.doc, smartposId: alvo.pos, valorCentavos: e.valor, forma: e.forma_cartao ?? null, parcelas: e.parcelas ?? null }).catch(erroCtef);
+        r = { id: ref, qr_code: null, qr_base64: null, link: null };
+        smartpos = alvo.pos;
+      }
+    }
     if (e.tipo === "pix") {
       const lido = await a.emTenant(tenantId, async (tx) => ({ cfg: await pixConfigDa(tx, tenantId, loja), banco: await contaBancoDa(tx, tenantId, loja), cota: await disponivel(a, tx, tenantId, "pix_banco") }));
       pixCfg = lido.cfg;
@@ -508,7 +538,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
             })
       ).catch(erroMp);
     }
-    const modo = r && modoPix === "banco" ? "banco" : modoPix === "chave" ? "chave" : token ? "mercadopago" : "simulado";
+    const modo = smartpos ? "connecttef" : r && modoPix === "banco" ? "banco" : modoPix === "chave" ? "chave" : token ? "mercadopago" : "simulado";
     await a.emTenant(tenantId, (tx) =>
       tx
         .insertInto("cobranca")
@@ -535,6 +565,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
           conta_pagamento_id: modo === "chave" ? null : modo === "banco" ? (contaBanco?.id ?? null) : (conta?.contaPagamentoId ?? null),
           canal,
           confirmado_por: null,
+          ...(smartpos ? { autorizacao_json: JSON.stringify({ smartposId: smartpos }) } : {}),
           ...a.controle(),
         })
         .execute(),
@@ -542,13 +573,11 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     await a.semTenant((tx) =>
       tx
         .insertInto("cobranca_indice")
-        .values({
-          id: uuidv7(),
-          token: tokenCob,
-          tenant_id: tenantId,
-          cobranca_id: id,
-          criado_em: a.agora(),
-        })
+        .values([
+          { id: uuidv7(), token: tokenCob, tenant_id: tenantId, cobranca_id: id, criado_em: a.agora() },
+          // o aviso da ConnectTEF chega com a referência da tentativa
+          ...(smartpos ? [{ id: uuidv7(), token: `ctefp_${r.id}`, tenant_id: tenantId, cobranca_id: id, criado_em: a.agora() }] : []),
+        ])
         .execute(),
     );
     // link de pagamento: vai também por e-mail e WhatsApp para o cliente (quando há e-mail / WhatsApp conectado)
@@ -682,6 +711,9 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         origem_id: z.uuid().optional(),
         cliente_id: z.uuid().optional(),
         point_id: z.string().trim().regex(/^[A-Za-z0-9_-]{4,80}$/).optional(),
+        /** Smart POS: já manda a forma (e as parcelas) para a maquininha não perguntar de novo. */
+        forma_cartao: z.enum(["credito", "debito", "pix", "voucher"]).optional(),
+        parcelas: z.number().int().min(1).max(24).optional(),
         /** Canal de onde a cobrança sai (o totem manda "totem": lá nunca sai Pix pela chave). */
         canal: z.enum(CANAIS_PIX.map((x) => x.id) as [CanalPix, ...CanalPix[]]).optional(),
       }),
@@ -760,6 +792,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       qr_base64: r.qr_base64,
       link: r.link,
       pago_em: r.status === "pago" ? (r.pago_em ?? a.agora()) : null,
+      motivo: r.motivo ?? null,
       origem_tipo: r.origem_tipo,
       origem_id: r.origem_id,
       cliente_id: r.cliente_id,
@@ -800,6 +833,9 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         const token = await tokenDa(tx, s.tenantId, cb.loja_id);
         if (token) await cancelarOrdem({ token, id: cb.provedor_id, ...(f ? { fetch: f } : {}) }).catch(() => undefined);
       }
+      // Smart POS: tira da fila da maquininha (se já foi paga lá, o aviso chega e fica registrado para estornar)
+      const ctefT = ctefDe(s.tenantId);
+      if (cb.modo === "connecttef" && ctefT && cb.provedor_id) await ctefT.removerDaFila({ referencia: randomUUID(), documento: await docDa(tx, s.tenantId), referenciaOperacao: cb.provedor_id }).catch(() => undefined);
       if (cb.modo === "banco" && cb.provedor_id && bancoOp) {
         const cbn = await contaBancoDa(tx, s.tenantId, cb.loja_id);
         if (cbn) await cancelarPixBanco(bancoOp.next, cbn.cliente, { psp: cbn.psp, txid: cb.provedor_id }).catch(() => undefined);
@@ -1106,6 +1142,217 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         });
       }
     });
+    return c.body(null, 200);
+  });
+
+  // ---------------- Smart POS (ConnectTEF): várias adquirentes, a loja conecta pela tela ----------------
+  /** Referência do pareamento por QR: diz de qual empresa e loja é a maquininha que leu o código. */
+  const refPareamento = (tenantId: string, loja: string) => `cx${tenantId.replace(/-/g, "")}${loja.replace(/-/g, "")}`;
+  const doPareamento = (ref: string) => {
+    const m = /^cx([0-9a-f]{32})([0-9a-f]{32})$/.exec(ref);
+    const uuid = (h: string) => `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+    return m ? { tenantId: uuid(m[1]!), loja: uuid(m[2]!) } : null;
+  };
+  const semSmartPos = (): never => {
+    throw new ErroApi(409, "sem_smartpos", "Maquininhas Smart POS ainda não estão liberadas para a sua empresa. Fale com o suporte.");
+  };
+  /** Grava a maquininha na loja (nome padrão com a adquirente); não mexe no nome que o dono já deu. */
+  const guardarSmartPos = async (tx: Tx, tenantId: string, loja: string, pos: string, adquirente: string | null) => {
+    const point = idSmartPos(pos);
+    const ja = await tx.selectFrom("maquininha").select(["id", "apagado_em"]).where("tenant_id", "=", tenantId).where("point_id", "=", point).executeTakeFirst();
+    if (ja) {
+      if (ja.apagado_em) await tx.updateTable("maquininha").set({ apagado_em: null, loja_id: loja, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+      return false;
+    }
+    const n = (await tx.selectFrom("maquininha").select("id").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("point_id", "like", "ctef_%").execute()).length;
+    await tx.insertInto("maquininha").values({ id: uuidv7(), tenant_id: tenantId, loja_id: loja, point_id: point, nome: `Smart POS ${n + 1}${adquirente ? ` (${adquirente})` : ""}`.slice(0, 40), terminal_id: null, ...a.controle() }).execute();
+    return true;
+  };
+
+  /** Situação: se a loja está conectada e as maquininhas dela (as da ConnectTEF e as já cadastradas aqui). */
+  rota("GET", "/v1/pagamentos/smartpos", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaPara(s, c.req.query("loja"));
+    const local = await a.emTenant(s.tenantId, async (tx) => ({
+      doc: await docDa(tx, s.tenantId),
+      lista: await tx.selectFrom("maquininha").select(["point_id", "nome", "terminal_id"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("point_id", "like", "ctef_%").where("apagado_em", "is", null).orderBy("nome").execute(),
+      caixas: await tx.selectFrom("terminal").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("nome").execute(),
+    }));
+    const ctefT = ctefDe(s.tenantId);
+    if (!ctefT) return c.json({ disponivel: false, conectada: false, maquininhas: [], caixas: local.caixas, teste: false });
+    let remotas: { smartposId: string; adquirente?: string }[] = [];
+    let conectada = false;
+    try {
+      remotas = (await ctefT.listarSmartPos(local.doc)).smartpos ?? [];
+      conectada = true;
+    } catch (err) {
+      if (!(err instanceof ErroConnectTef) || err.status !== 404) erroCtef(err);
+    }
+    // as que a ConnectTEF já conhece entram sozinhas na lista da loja
+    if (remotas.length) await a.emTenant(s.tenantId, async (tx) => { for (const p of remotas) await guardarSmartPos(tx, s.tenantId, loja, p.smartposId, p.adquirente ?? null); });
+    const lista = remotas.length ? await a.emTenant(s.tenantId, (tx) => tx.selectFrom("maquininha").select(["point_id", "nome", "terminal_id"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("point_id", "like", "ctef_%").where("apagado_em", "is", null).orderBy("nome").execute()) : local.lista;
+    return c.json({
+      disponivel: true,
+      conectada,
+      teste: !!ctefOp?.documentoFixo,
+      maquininhas: lista.map((m) => ({ ...m, smartpos_id: smartPosDoId(m.point_id), adquirente: remotas.find((p) => idSmartPos(p.smartposId) === m.point_id)?.adquirente ?? null, ativa: remotas.some((p) => idSmartPos(p.smartposId) === m.point_id) })),
+      caixas: local.caixas,
+    });
+  });
+
+  /** Conectar: cadastra a empresa (CNPJ) como cliente na ConnectTEF. Só o dono; idempotente. */
+  rota("POST", "/v1/pagamentos/smartpos/conectar", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono conecta as maquininhas.");
+    const ctefT = ctefDe(s.tenantId) ?? semSmartPos();
+    const emp = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("tenant").select(["documento", "nome"]).where("id", "=", s.tenantId).executeTakeFirst());
+    const doc = (emp?.documento ?? "").replace(/\D/g, "");
+    if (!ctefOp?.documentoFixo && doc.length !== 14 && doc.length !== 11) throw new ErroApi(422, "sem_documento", "Cadastre o CNPJ da empresa antes de conectar.");
+    if (!ctefOp?.documentoFixo) {
+      await ctefT.cadastrarCliente(doc, emp?.nome ?? "Empresa").catch((err) => {
+        // já cadastrada: segue
+        if (err instanceof ErroConnectTef && (err.status === 409 || /JA_|EXIST/i.test(err.codigo))) return null;
+        return erroCtef(err);
+      });
+    }
+    await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "config_pagamentos", acao: "conectar_smartpos", entidade: "tenant", entidadeId: s.tenantId, depois: { documento: doc } }));
+    return c.json({ conectada: true });
+  });
+
+  /** QR de pareamento: a maquininha lê e passa a aparecer na loja (aviso smartpos.identificado). */
+  rota("POST", "/v1/pagamentos/smartpos/qrcode", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono conecta as maquininhas.");
+    const ctefT = ctefDe(s.tenantId) ?? semSmartPos();
+    const e = await corpo(c, z.object({ loja: z.uuid().optional() }));
+    const loja = lojaPara(s, e.loja);
+    const doc = await a.emTenant(s.tenantId, (tx) => docDa(tx, s.tenantId));
+    const r = await ctefT.qrcode({ documento: doc, referencia: refPareamento(s.tenantId, loja) }).catch(erroCtef);
+    return c.json({ qr_code: r.qrCode, expira_em: r.expiresAt ?? null });
+  });
+
+  /**
+   * Pedido de liberação do aplicativo na maquininha: cada adquirente exige uma solicitação feita pela Rangel Tech no
+   * portal da ConnectTEF. O pedido chega ao suporte por e-mail; quando a maquininha lê o QR, ela aparece sozinha.
+   */
+  rota("POST", "/v1/pagamentos/smartpos/liberacao", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono pede a liberação das maquininhas.");
+    const ctefT = ctefDe(s.tenantId) ?? semSmartPos();
+    const e = await corpo(c, z.object({ loja: z.uuid().optional(), adquirente: z.string().trim().min(2).max(40), modelo: z.string().trim().max(40).default(""), quantidade: z.number().int().min(1).max(200).default(1), contato: z.string().trim().max(80).default("") }));
+    const loja = lojaPara(s, e.loja);
+    const emp = await a.emTenant(s.tenantId, async (tx) => {
+      const t = await tx.selectFrom("tenant").select(["nome", "documento"]).where("id", "=", s.tenantId).executeTakeFirst();
+      const l = await tx.selectFrom("loja").select("nome").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "config_pagamentos", acao: "liberacao_smartpos", entidade: "loja", entidadeId: loja, depois: { adquirente: e.adquirente, modelo: e.modelo, quantidade: e.quantidade } });
+      return { nome: t?.nome ?? "", documento: t?.documento ?? "", loja: l?.nome ?? "" };
+    });
+    if (correio)
+      enviarEmSegundoPlano(correio, {
+        para: process.env.CAIXAI_SUPORTE_EMAIL ?? "comercial@rangeltech.net",
+        loja: "Caixaí",
+        assunto: `Liberar Smart POS: ${emp.nome} (${e.adquirente})`,
+        titulo: "Pedido de liberação de Smart POS",
+        linhas: [`Empresa: ${emp.nome} · CNPJ ${emp.documento}`, `Loja: ${emp.loja}`, `Adquirente: ${e.adquirente}${e.modelo ? ` · modelo ${e.modelo}` : ""} · ${e.quantidade} maquininha(s)`, `Contato: ${e.contato || "-"}`, "Abrir o cliente no Portal ConnectTEF > Ativar SmartPOS e pedir a liberação do aplicativo."],
+      });
+    return c.json({ pedido: true });
+  });
+
+  /** Tira a maquininha da loja (ela continua na ConnectTEF; volta se for listada de novo). */
+  rota("DELETE", "/v1/pagamentos/maquininhas/:point", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono organiza as maquininhas.");
+    const point = c.req.param("point") ?? "";
+    await a.emTenant(s.tenantId, async (tx) => {
+      const m = await tx.selectFrom("maquininha").select(["id", "loja_id"]).where("tenant_id", "=", s.tenantId).where("point_id", "=", point).where("apagado_em", "is", null).executeTakeFirst();
+      if (!m) throw naoEncontrado("Maquininha");
+      exigirTela(s.acesso, "config_pagamentos", m.loja_id);
+      await tx.updateTable("maquininha").set({ apagado_em: a.agora(), terminal_id: null, atualizado_em: a.agora() }).where("id", "=", m.id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "config_pagamentos", acao: "remover_maquininha", entidade: "maquininha", entidadeId: m.id, antes: { point } });
+    });
+    return c.body(null, 204);
+  });
+
+  /** Estorno no Smart POS de uma cobrança paga lá (a maquininha conclui e o aviso fecha). */
+  rota("POST", "/v1/cobrancas/:id/estornar", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const ctefT = ctefDe(s.tenantId) ?? semSmartPos();
+    if (!(["pdv", "contas_receber", "pedidos"] as const).some((t) => podeAcessar(s.acesso, t))) throw new ErroApi(403, "sem_tela", "Você não tem acesso a cobranças.");
+    const ref = randomUUID();
+    await a.emTenant(s.tenantId, async (tx) => {
+      const cb = await tx.selectFrom("cobranca").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      if (!cb) throw naoEncontrado("Cobrança");
+      if (cb.modo !== "connecttef" || !cb.autorizacao_json || (cb.status !== "pago" && cb.status !== "estorno_falhou")) throw new ErroApi(409, "sem_estorno", "Só dá para estornar na maquininha um pagamento aprovado nela.");
+      const au = (typeof cb.autorizacao_json === "string" ? JSON.parse(cb.autorizacao_json) : cb.autorizacao_json) as AutorizacaoSmartPos & { smartposId: string; valor: number };
+      await ctefT.estornar({ referencia: ref, documento: await docDa(tx, s.tenantId), smartposId: au.smartposId, valorCentavos: au.valor ?? cb.valor, autorizacao: au }).catch(erroCtef);
+      await tx.updateTable("cobranca").set({ status: "estornando", motivo: null, atualizado_em: a.agora() }).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "pdv", acao: "estorno_smartpos", entidade: "cobranca", entidadeId: id, depois: { valor: cb.valor } });
+    });
+    // o aviso do estorno chega com a referência do estorno: o índice aponta para a cobrança
+    await a.semTenant((tx) => tx.insertInto("cobranca_indice").values({ id: uuidv7(), token: `ctefe_${ref}`, tenant_id: s.tenantId, cobranca_id: id, criado_em: a.agora() }).execute());
+    return c.json({ status: "estornando" });
+  });
+
+  /** Aviso da ConnectTEF: responde na hora e processa depois (a ConnectTEF espera 2xx em 1 a 2 s). */
+  const tokenOk = (recebido: string | undefined) => {
+    const esperado = ctefOp?.webhookToken;
+    if (!esperado || !recebido) return false;
+    const x = Buffer.from(recebido.replace(/^Bearer\s+/i, "")), y = Buffer.from(esperado);
+    return x.length === y.length && timingSafeEqual(x, y);
+  };
+  async function processarEventoCtef(ev: EventoConnectTef) {
+    const d = ev.dados ?? ({} as EventoConnectTef["dados"]);
+    if (ev.tipo === "smartpos.identificado") {
+      const alvo = doPareamento(String(d.referencia ?? ""));
+      if (!alvo || !d.smartposId) return;
+      const loja = await a.emTenant(alvo.tenantId, (tx) => tx.selectFrom("loja").select("id").where("tenant_id", "=", alvo.tenantId).where("id", "=", alvo.loja).executeTakeFirst());
+      if (loja) await a.emTenant(alvo.tenantId, (tx) => guardarSmartPos(tx, alvo.tenantId, alvo.loja, d.smartposId!, (d as { adquirente?: string }).adquirente ?? null));
+      return;
+    }
+    const ref = String(d.referencia ?? "").toLowerCase();
+    if (!/^[0-9a-f-]{36}$/.test(ref)) return;
+    const estorno = ev.tipo.startsWith("estorno.");
+    const ix = await a.semTenant((tx) => tx.selectFrom("cobranca_indice").select(["tenant_id", "cobranca_id"]).where("token", "=", `${estorno ? "ctefe" : "ctefp"}_${ref}`).executeTakeFirst());
+    if (!ix) return;
+    await a.emTenant(ix.tenant_id, async (tx) => {
+      const cb = await tx.selectFrom("cobranca").select(["id", "status", "valor", "modo", "autorizacao_json"]).where("tenant_id", "=", ix.tenant_id).where("id", "=", ix.cobranca_id).executeTakeFirst();
+      if (!cb || cb.modo !== "connecttef") return;
+      const antes = (typeof cb.autorizacao_json === "string" ? JSON.parse(cb.autorizacao_json) : (cb.autorizacao_json ?? {})) as { smartposId?: string };
+      const operador = d.resultadoSmartPOS?.mensagemOperador ?? null;
+      if (ev.tipo === "pagamento.aprovado") {
+        const au = { ...d.autorizacao, smartposId: d.smartposId ?? antes.smartposId ?? null, valor: d.valorCentavos ?? cb.valor, bandeira: d.bandeiraCartao ?? null, forma: d.formaPagamento ?? null, parcelas: d.parcelas ?? null };
+        await tx.updateTable("cobranca").set({ autorizacao_json: JSON.stringify(au), atualizado_em: a.agora() }).where("id", "=", cb.id).execute();
+        if (cb.status === "pendente" && (d.valorCentavos ?? cb.valor) >= cb.valor) await marcarPago(tx, ix.tenant_id, cb.id, { forma: formaDoSmartPos(d), valor: d.valorCentavos ?? cb.valor });
+        // aprovado depois de cancelado aqui: fica marcado para o operador estornar na maquininha
+        else if (cb.status === "cancelado") await tx.updateTable("cobranca").set({ status: "pago", pago_em: a.agora(), motivo: "Aprovado na maquininha depois de cancelado no sistema: estorne se a venda não seguiu.", atualizado_em: a.agora() }).where("id", "=", cb.id).execute();
+      } else if (ev.tipo === "pagamento.recusado") {
+        await tx.updateTable("cobranca").set({ status: "cancelado", motivo: operador ?? "Pagamento recusado na maquininha.", atualizado_em: a.agora() }).where("id", "=", cb.id).where("status", "=", "pendente").execute();
+      } else if (ev.tipo === "estorno.aprovado") {
+        await tx.updateTable("cobranca").set({ status: "estornado", motivo: null, atualizado_em: a.agora() }).where("id", "=", cb.id).execute();
+      } else if (ev.tipo === "estorno.falhou") {
+        await tx.updateTable("cobranca").set({ status: "estorno_falhou", motivo: operador ?? "O estorno não foi concluído na maquininha.", atualizado_em: a.agora() }).where("id", "=", cb.id).execute();
+      }
+    });
+  }
+  /** Eventos já processados (a ConnectTEF reenvia; o X-ConnectTEF-Event-Id identifica). */
+  const eventosVistos = new Map<string, number>();
+  rota("POST", "/v1/webhooks/connecttef", { publica: true }, async (c) => {
+    if (!ctef || !tokenOk(c.req.header("authorization"))) return c.json({ erro: "nao_autorizado" }, 401);
+    const ev = (await c.req.json().catch(() => null)) as EventoConnectTef | null;
+    if (!ev?.tipo) return c.body(null, 200);
+    const idEv = c.req.header("x-connecttef-event-id") ?? ev.id ?? "";
+    if (idEv && eventosVistos.has(idEv)) return c.body(null, 200);
+    if (idEv) {
+      eventosVistos.set(idEv, a.agora());
+      if (eventosVistos.size > 5000) for (const k of [...eventosVistos.keys()].slice(0, 1000)) eventosVistos.delete(k);
+    }
+    // a ConnectTEF quer resposta rápida: processa logo depois (cada passo é idempotente pelo status da cobrança)
+    const p = processarEventoCtef(ev).catch((err) => {
+      if (idEv) eventosVistos.delete(idEv);
+      console.error("connecttef webhook:", err instanceof Error ? err.message : err);
+    });
+    if (c.req.header("x-caixai-sincrono") === "1") await p;
     return c.body(null, 200);
   });
 

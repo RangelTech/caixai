@@ -5,7 +5,7 @@ import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
 import { reais } from "../ui/numeros";
 import { CartaoDigitado } from "../ui/Cartao";
-import { CobrancaNaTela, type Cobranca } from "../ui/Pix";
+import { CobrancaNaTela, formaParaMaquininha, type Cobranca } from "../ui/Pix";
 import { ListaCardapio, RevisaoSacola } from "./Cardapio";
 import { contarItens, itensParaApi, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
 import { CobrarNaPoint } from "../ui/Maquininha";
@@ -157,7 +157,7 @@ export function Totem({ loja }: { loja: string }) {
           <div className="mx-auto max-w-md rounded-3xl bg-white p-8 shadow-sm">
             <CartaoDigitado
               publicKey={pagamentos.data.cartao.public_key}
-              pedido={{ valor: totalSacola(sacola), descricao: `Totem · ${nome.trim()}`.slice(0, 200), origem_tipo: "comanda" }}
+              pedido={{ valor: totalSacola(sacola), descricao: `Totem · ${nome.trim()}`.slice(0, 200), origem_tipo: "comanda", ...(formaParaMaquininha(meio) ? { forma_cartao: formaParaMaquininha(meio)! } : {}) }}
               aoVoltar={() => setEtapa("pagar")}
               aoPago={(f, id) => enviar.mutate({ cobranca_id: id, forma: f === "cartao_debito" ? "cartao_debito" : "cartao_credito" })}
             />

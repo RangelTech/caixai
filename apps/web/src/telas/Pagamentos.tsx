@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ComoRecebePix } from "./PixConfig";
 import { MeuBanco } from "./MeuBanco";
-import { Plus, QrCode, ShieldCheck, Trash2, Wallet } from "lucide-react";
+import { CreditCard, Plus, QrCode, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi, type LojaApi } from "../api";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Modal } from "../pdv/modais";
-import { CobrancaNaTela } from "../ui/Pix";
+import { CobrancaNaTela, QrDoTexto } from "../ui/Pix";
 import { Abas } from "../ui/painel";
 import { ABAS_PAGAMENTOS } from "./FormasCaixa";
 
@@ -176,6 +176,7 @@ export function Pagamentos() {
       {lojaAtual && <MeuBanco loja={lojaAtual} dono={!!eu.usuario.dono} />}
       {lojaAtual && <ComoRecebePix loja={lojaAtual} dono={!!eu.usuario.dono} />}
       {ligada && eu.usuario.dono && lojaAtual && <MaquininhaPoint loja={lojaAtual} />}
+      {eu.usuario.dono && lojaAtual && <SmartPos loja={lojaAtual} />}
       <Cartao className="flex items-center justify-between gap-4 p-6">
         <div>
           <p className="font-semibold">Testar uma cobrança</p>
@@ -244,19 +245,19 @@ function MaquininhaPoint({ loja }: { loja: string }) {
   );
 }
 
-function LinhaPoint({ m, n, padrao, caixas, ocupado, aoPadrao, aoSalvar }: { m: Point; n: number; padrao: boolean; caixas: { id: string; nome: string }[]; ocupado: boolean; aoPadrao: () => void; aoSalvar: (nome: string, terminal: string | null) => void }) {
+function LinhaPoint({ m, n, padrao, caixas, ocupado, aoPadrao, aoSalvar, rotulo, extra }: { m: Point; n: number; padrao?: boolean; caixas: { id: string; nome: string }[]; ocupado: boolean; aoPadrao?: () => void; aoSalvar: (nome: string, terminal: string | null) => void; rotulo?: string; extra?: React.ReactNode }) {
   const [nome, setNome] = useState(m.nome ?? `Maquininha ${n + 1}`);
   const [caixa, setCaixa] = useState<string | null>(m.terminal_id);
   const mudou = nome !== (m.nome ?? `Maquininha ${n + 1}`) || caixa !== m.terminal_id || !m.nome;
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs text-zinc-500">
-          {m.id.split("__")[1] ?? m.id} · {m.modo === "PDV" ? "pronta (modo PDV)" : "mude para modo PDV no app do Mercado Pago"}
-        </span>
-        <button type="button" role="switch" aria-checked={padrao} onClick={aoPadrao} className={cn("h-9 rounded-full border px-3 text-sm font-medium", padrao ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 text-zinc-600")}>
-          {padrao ? "Padrão da loja" : "Usar como padrão"}
-        </button>
+        <span className="text-xs text-zinc-500">{rotulo ?? `${m.id.split("__")[1] ?? m.id} · ${m.modo === "PDV" ? "pronta (modo PDV)" : "mude para modo PDV no app do Mercado Pago"}`}</span>
+        {aoPadrao && (
+          <button type="button" role="switch" aria-checked={!!padrao} onClick={aoPadrao} className={cn("h-9 rounded-full border px-3 text-sm font-medium", padrao ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 text-zinc-600")}>
+            {padrao ? "Padrão da loja" : "Usar como padrão"}
+          </button>
+        )}
       </div>
       <Campo rotulo="Nome" value={nome} placeholder="Ex.: Caixa 1, Totem" onChange={(e) => setNome(e.target.value)} />
       {caixas.length > 0 && (
@@ -276,7 +277,164 @@ function LinhaPoint({ m, n, padrao, caixas, ocupado, aoPadrao, aoSalvar }: { m: 
           Salvar
         </Botao>
       )}
+      {extra}
     </div>
+  );
+}
+
+type SmartPosLista = {
+  disponivel: boolean;
+  conectada: boolean;
+  teste: boolean;
+  maquininhas: { point_id: string; nome: string; terminal_id: string | null; smartpos_id: string | null; adquirente: string | null; ativa: boolean }[];
+  caixas: { id: string; nome: string }[];
+};
+
+const ADQUIRENTES = ["Stone", "Cielo", "Rede", "Getnet", "PagBank", "Mercado Pago", "Sicredi", "Sicoob/Sipag", "Vero", "Fiserv", "Caixa", "Outra"];
+
+/**
+ * Smart POS de qualquer adquirente (ConnectTEF): a loja conecta o CNPJ, pede a liberação do aplicativo na maquininha
+ * e lê o QR desta tela com ela. A partir daí o caixa, as contas a receber, os pedidos e o totem mandam o valor direto.
+ */
+function SmartPos({ loja }: { loja: string }) {
+  const qc = useQueryClient();
+  const [qr, setQr] = useState<string | null>(null);
+  const [pedir, setPedir] = useState(false);
+  const [testar, setTestar] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const q = useQuery({ queryKey: ["smartpos", loja], queryFn: () => api<SmartPosLista>("GET", `/v1/pagamentos/smartpos?loja=${loja}`), retry: false, refetchInterval: qr ? 4000 : false });
+  const atualizar = () => ["smartpos", "pagamentos-status", "maquininhas"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
+  const erro = (e: unknown) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível falar com as maquininhas agora." });
+  const conectar = useMutation({ mutationFn: () => api("POST", "/v1/pagamentos/smartpos/conectar", {}), onSuccess: () => (setMsg({ tipo: "ok", texto: "Empresa conectada. Agora ligue as maquininhas." }), atualizar()), onError: erro });
+  const gerarQr = useMutation({ mutationFn: () => api<{ qr_code: string }>("POST", "/v1/pagamentos/smartpos/qrcode", { loja }), onSuccess: (r) => (setMsg(null), setQr(r.qr_code)), onError: erro });
+  const salvar = useMutation({
+    mutationFn: (v: { id: string; nome: string; terminal_id: string | null }) => api("PUT", `/v1/pagamentos/maquininhas/${encodeURIComponent(v.id)}`, { loja, nome: v.nome, terminal_id: v.terminal_id }),
+    onSuccess: () => (setMsg({ tipo: "ok", texto: "Maquininha salva." }), atualizar()),
+    onError: erro,
+  });
+  const remover = useMutation({ mutationFn: (id: string) => api("DELETE", `/v1/pagamentos/maquininhas/${encodeURIComponent(id)}`), onSuccess: () => (setMsg({ tipo: "ok", texto: "Maquininha retirada desta loja." }), atualizar()), onError: erro });
+  const d = q.data;
+  const qtd = d?.maquininhas.length ?? 0;
+  // chegou maquininha nova enquanto o QR estava aberto: fecha
+  const [qtdNoQr, setQtdNoQr] = useState(0);
+  if (qr && qtd > qtdNoQr) {
+    setQr(null);
+    setMsg({ tipo: "ok", texto: "Maquininha ligada. Dê um nome e escolha o caixa dela." });
+  }
+  if (q.isLoading) return null;
+  if (!d?.disponivel) return null;
+  return (
+    <Cartao className="flex flex-col gap-5 p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-zinc-100">
+            <CreditCard className="h-5 w-5 text-zinc-600" aria-hidden />
+          </span>
+          <div>
+            <p className="font-semibold">Maquininhas Smart POS</p>
+            <p className="text-sm text-zinc-500">Stone, Cielo, Rede, Getnet, PagBank, Mercado Pago, Sicredi e outras. O valor sai do caixa direto para a maquininha, sem digitar, e a venda fecha quando o cartão aprova.</p>
+          </div>
+        </div>
+        <Selo tom={d.conectada && qtd > 0 ? "marca" : "neutro"}>{!d.conectada ? "Não conectada" : qtd ? `${qtd} ligada${qtd > 1 ? "s" : ""}` : "Conectada"}</Selo>
+      </div>
+      {d.teste && <Aviso tipo="info">Ambiente de homologação: as maquininhas são simuladas (uma aprova, a outra recusa).</Aviso>}
+      {!d.conectada ? (
+        <div className="flex flex-col gap-3">
+          <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm text-zinc-600">
+            <li>Conecte a empresa (usa o CNPJ do cadastro).</li>
+            <li>Peça a liberação do aplicativo para a sua adquirente.</li>
+            <li>Abra o aplicativo ConnectTEF na maquininha e leia o QR desta tela.</li>
+          </ol>
+          <Botao tamanho="lg" carregando={conectar.isPending} onClick={() => (setMsg(null), conectar.mutate())}>
+            <Plus className="h-4 w-4" aria-hidden /> Conectar minhas maquininhas
+          </Botao>
+        </div>
+      ) : (
+        <>
+          {d.maquininhas.map((m, n) => (
+            <div key={m.point_id} className="flex flex-col gap-2">
+              <LinhaPoint
+                m={{ id: m.point_id, modo: "PDV", nome: m.nome, terminal_id: m.terminal_id }}
+                n={n}
+                rotulo={`${m.adquirente ?? "Smart POS"} · ${m.smartpos_id ?? ""}${m.ativa ? "" : " · não encontrada na ConnectTEF"}`}
+                caixas={d.caixas}
+                ocupado={salvar.isPending}
+                aoSalvar={(nome, terminal_id) => salvar.mutate({ id: m.point_id, nome, terminal_id })}
+                extra={
+                  <div className="flex gap-2">
+                    <Botao variante="secundario" onClick={() => setTestar(m.point_id)}>
+                      Cobrar R$ 1,00 de teste
+                    </Botao>
+                    <Botao variante="fantasma" carregando={remover.isPending} onClick={() => window.confirm(`Retirar ${m.nome} desta loja?`) && remover.mutate(m.point_id)}>
+                      <Trash2 className="h-4 w-4" aria-hidden /> Retirar
+                    </Botao>
+                  </div>
+                }
+              />
+            </div>
+          ))}
+          {qr ? (
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-zinc-200 p-6 text-center">
+              <QrDoTexto texto={qr} base64={null} />
+              <p className="text-[15px] font-semibold">Abra o aplicativo ConnectTEF na maquininha e leia este QR</p>
+              <p className="text-sm text-zinc-500">A maquininha aparece aqui sozinha, em poucos segundos.</p>
+              <Botao variante="fantasma" onClick={() => setQr(null)}>
+                Fechar
+              </Botao>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Botao carregando={gerarQr.isPending} onClick={() => (setQtdNoQr(qtd), gerarQr.mutate())}>
+                <QrCode className="h-4 w-4" aria-hidden /> Ligar uma maquininha
+              </Botao>
+              <Botao variante="secundario" onClick={() => setPedir(true)}>
+                O aplicativo não está na maquininha
+              </Botao>
+            </div>
+          )}
+        </>
+      )}
+      {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+      <p className="text-xs text-zinc-400">As taxas do cartão continuam as do seu contrato com a adquirente. O Caixaí não passa a mão no dinheiro: ele cai direto na sua conta.</p>
+      {pedir && <PedirLiberacao loja={loja} aoFechar={(ok) => (setPedir(false), ok && setMsg({ tipo: "ok", texto: "Pedido enviado. Avisamos quando o aplicativo estiver liberado na sua maquininha." }))} />}
+      {testar && (
+        <Modal titulo="Teste na maquininha" aoFechar={() => setTestar(null)}>
+          <CobrancaNaTela pedido={{ tipo: "point", valor: 100, descricao: "Teste do Caixaí", origem_tipo: "avulsa", point_id: testar }} aoVoltar={() => setTestar(null)} aoPago={() => (setTestar(null), setMsg({ tipo: "ok", texto: "Teste aprovado: a maquininha está pronta para o caixa." }))} />
+        </Modal>
+      )}
+    </Cartao>
+  );
+}
+
+function PedirLiberacao({ loja, aoFechar }: { loja: string; aoFechar: (ok: boolean) => void }) {
+  const [adq, setAdq] = useState("Stone");
+  const [modelo, setModelo] = useState("");
+  const [qtd, setQtd] = useState("1");
+  const [contato, setContato] = useState("");
+  const enviar = useMutation({ mutationFn: () => api("POST", "/v1/pagamentos/smartpos/liberacao", { loja, adquirente: adq, modelo, quantidade: Math.max(1, Number(qtd) || 1), contato }), onSuccess: () => aoFechar(true) });
+  return (
+    <Modal titulo="Liberar o aplicativo na maquininha" aoFechar={() => aoFechar(false)}>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-zinc-500">Cada adquirente libera o aplicativo ConnectTEF na sua maquininha. A gente faz o pedido por você e avisa quando estiver pronto.</p>
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-zinc-800">Adquirente</span>
+          <div className="flex flex-wrap gap-2">
+            {ADQUIRENTES.map((a) => (
+              <button key={a} type="button" aria-pressed={adq === a} onClick={() => setAdq(a)} className={cn("h-11 rounded-xl border px-4 text-sm font-medium", adq === a ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
+                {a}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Campo rotulo="Modelo da maquininha" placeholder="Ex.: P2, L400, DX8000" value={modelo} onChange={(e) => setModelo(e.target.value)} ajuda="Aparece na etiqueta atrás da maquininha." />
+        <Campo rotulo="Quantas maquininhas" inputMode="numeric" value={qtd} onChange={(e) => setQtd(e.target.value.replace(/\D/g, ""))} />
+        <Campo rotulo="WhatsApp para avisarmos" placeholder="(62) 99999-0000" value={contato} onChange={(e) => setContato(e.target.value)} autoComplete="tel" />
+        {enviar.isError && <Aviso>{enviar.error instanceof ErroApi ? enviar.error.message : "Não foi possível enviar."}</Aviso>}
+        <Botao tamanho="lg" carregando={enviar.isPending} onClick={() => enviar.mutate()}>
+          Pedir a liberação
+        </Botao>
+      </div>
+    </Modal>
   );
 }
 

@@ -6,7 +6,7 @@ import { Botao, cn } from "./base";
 import { CartaoDigitado, type PedidoCartao } from "./Cartao";
 import { reais } from "./numeros";
 import { CobrarNaPoint } from "./Maquininha";
-import { CobrancaNaTela, type Cobranca } from "./Pix";
+import { CobrancaNaTela, formaParaMaquininha, type Cobranca } from "./Pix";
 
 export type FormaRecebida = "dinheiro" | "pix" | "cartao_debito" | "cartao_credito";
 export type StatusPagamentos = { modo: string; point: boolean; cartao: { public_key: string } | null };
@@ -54,7 +54,7 @@ export function ReceberAgora({
   const cartao = forma === "cartao_debito" || forma === "cartao_credito";
 
   if (tela === "pix") return <CobrancaNaTela pedido={{ ...pedido, tipo: "pix" }} aoVoltar={() => setTela(null)} aoPago={(c: Cobranca) => (setTela(null), aoRecebido(forma, c.id))} />;
-  if (tela === "point") return <CobrarNaPoint pedido={pedido} aoVoltar={() => setTela(null)} aoPago={(c: Cobranca) => (setTela(null), aoRecebido(forma, c.id))} />;
+  if (tela === "point") return <CobrarNaPoint pedido={{ ...pedido, ...(formaParaMaquininha(forma) ? { forma_cartao: formaParaMaquininha(forma)! } : {}) }} aoVoltar={() => setTela(null)} aoPago={(c: Cobranca) => (setTela(null), aoRecebido(forma, c.id))} />;
   if (tela === "cartao" && st.data?.cartao)
     return <CartaoDigitado publicKey={st.data.cartao.public_key} pedido={pedido} aoVoltar={() => setTela(null)} aoPago={(f, id) => (setTela(null), aoRecebido(f === "cartao_debito" ? "cartao_debito" : "cartao_credito", id))} />;
 

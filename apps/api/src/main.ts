@@ -129,6 +129,16 @@ const banco =
   process.env.CAIXAI_NEXT_CNPJ && process.env.CAIXAI_NEXT_TOKEN && chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre)
     ? { next: { cnpjSh: process.env.CAIXAI_NEXT_CNPJ, tokenSh: process.env.CAIXAI_NEXT_TOKEN, ambiente: (Number(process.env.CAIXAI_NEXT_AMBIENTE ?? 1) || 1) as 1 | 2 | 3 }, chave: Buffer.from(chaveCofre, "hex") }
     : null;
+// Smart POS (ConnectTEF): chave de parceiro da Rangel Tech; CAIXAI_CONNECTTEF_DOC só no teste (cliente de teste fixo)
+const connecttef = process.env.CAIXAI_CONNECTTEF_KEY
+  ? {
+      apiKey: process.env.CAIXAI_CONNECTTEF_KEY,
+      webhookToken: process.env.CAIXAI_CONNECTTEF_WEBHOOK_TOKEN ?? null,
+      documentoFixo: process.env.CAIXAI_CONNECTTEF_DOC || null,
+      tenants: (process.env.CAIXAI_CONNECTTEF_TENANTS ?? "").split(",").map((x) => x.trim()).filter(Boolean),
+      ...(process.env.CAIXAI_CONNECTTEF_URL ? { base: process.env.CAIXAI_CONNECTTEF_URL } : {}),
+    }
+  : null;
 // Servidor exclusivo (spec 74): credenciais da Contabo (CONTABO_*), imagem de cada versão em CAIXAI_ARTEFATOS.
 // Criar máquina só com CAIXAI_EXCLUSIVO_AUTO=1. Produto por plano: CAIXAI_EXCLUSIVO_PRODUTOS="essencial:V153,pro:V153".
 const contabo = process.env.CONTABO_CLIENT_ID && process.env.CONTABO_CLIENT_SECRET && process.env.CONTABO_API_USER && process.env.CONTABO_API_PASSWORD
@@ -145,7 +155,7 @@ const exclusivo = {
   avisoDono: process.env.CAIXAI_EXCLUSIVO_AVISO ?? null,
   dnsChave: process.env.CAIXAI_HOSTINGER_API_KEY ?? null,
 };
-const app = criarApp(armazem, { exclusivo, ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
+const app = criarApp(armazem, { exclusivo, connecttef, ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
 // perfis prontos de empresas antigas ganham as telas e perfis novos (só acrescenta)
 void atualizarPerfisPadrao(armazem).then((r) => console.log(`perfis prontos: ${r.perfis} criados, ${r.telas} telas novas em ${r.empresas} empresas`)).catch((e) => console.error("perfis prontos:", e));
 // servidor exclusivo: cria a máquina paga, acompanha a instalação, desliga quem parou de pagar (a cada minuto)

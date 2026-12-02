@@ -27,6 +27,7 @@ import { registrarOs } from "./rotas/os.js";
 import { registrarAgenda } from "./rotas/agenda.js";
 import { registrarRelatorios } from "./rotas/relatorios.js";
 import { registrarPagamentos, type OpcoesBanco, type OpcoesPagamentos } from "./rotas/pagamentos.js";
+import type { OpcoesConnectTef } from "./servicos/connecttef.js";
 import { registrarBalanca } from "./rotas/balanca.js";
 import { registrarCanais, type OpcoesCanais } from "./rotas/canais.js";
 import { registrarRegua } from "./rotas/regua.js";
@@ -103,6 +104,8 @@ export interface OpcoesApp {
   pagamentos?: OpcoesPagamentos;
   /** Banco do lojista pela API NeXT (spec 72). */
   banco?: OpcoesBanco | null;
+  /** Smart POS de várias adquirentes pela ConnectTEF (chave de parceiro da Rangel Tech). */
+  connecttef?: OpcoesConnectTef | null;
   /** WhatsApp/Instagram pelo gateway de canais da casa (sem isto: só o teste do atendimento). */
   canais?: OpcoesCanais;
   /** Links dos instaladores do app desktop (publicados pelo CI). */
@@ -833,7 +836,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const ordens = registrarOs(ctx);
   const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);
-  const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null);
+  const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null, o.connecttef ?? null);
   const boletos = registrarBoletos(ctx, o.banco ?? null, (t, u, id) => pagamentos.boletoMercadoPago(t, u, id));
   registrarRemessa(ctx, o.banco ?? null);
   registrarPagFor(ctx, o.banco ?? null);
