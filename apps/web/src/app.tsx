@@ -180,12 +180,7 @@ function Raiz() {
   // pagamento da assinatura não identificado: faixa no topo de toda tela da equipe (o totem, que o cliente usa, fica sem)
   const faixa = (
     <>
-      {/* empresa de demonstração (spec 73 §4): a nota passa pelo fluxo todo, mas a SEFAZ é simulada */}
-      {ctx.eu.empresa.demonstracao && (
-        <div className="bg-[#0B2A36] px-4 py-1.5 text-center text-xs font-medium text-white">
-          Empresa de demonstração · notas fiscais simuladas, sem valor fiscal
-        </div>
-      )}
+      {/* empresa de demonstração: sem faixa na tela (decisão do Lucas, 02/12/2026); a SEFAZ continua simulada por trás */}
       <FaixaPagamento aviso={ctx.eu.assinatura?.aviso ?? null} />
     </>
   );
