@@ -253,7 +253,7 @@ export function PontoTela() {
   const hoje = useQuery({ queryKey: ["ponto-hoje"], queryFn: () => api<{ id: string; nome: string; cargo: string | null; marcacoes: Marcacao[]; na_loja: boolean; trabalhados: number }[]>("GET", "/v1/ponto/hoje"), refetchInterval: 30_000 });
   const [quem, setQuem] = useState<string | null>(null);
   const [mes, setMes] = useState(mesAtual());
-  const esp = useQuery({ queryKey: ["espelho", quem, mes], queryFn: () => api<{ funcionario: { nome: string }; dias: { dia: string; marcacoes: Marcacao[]; trabalhados: number; previstos: number; extra: number; falta: number }[]; trabalhados: number; previstos: number; extra: number; falta: number; fora_do_raio: number }>("GET", `/v1/ponto/espelho?funcionario_id=${quem}&mes=${mes}`), enabled: !!quem });
+  const esp = useQuery({ queryKey: ["espelho", quem, mes], queryFn: () => api<{ funcionario: { nome: string }; dias: { dia: string; feriado: string | null; marcacoes: Marcacao[]; trabalhados: number; previstos: number; extra: number; falta: number }[]; trabalhados: number; previstos: number; extra: number; falta: number; fora_do_raio: number }>("GET", `/v1/ponto/espelho?funcionario_id=${quem}&mes=${mes}`), enabled: !!quem });
   const totens = useQuery({ queryKey: ["totens"], queryFn: () => api<{ id: string; nome: string; ativo: number; visto_em: number | null }[]>("GET", "/v1/ponto/totens") });
   const [ajuste, setAjuste] = useState<{ dia: string; hora: string; motivo: string; substitui?: string } | null>(null);
   const [totemNovo, setTotemNovo] = useState<{ nome: string; url?: string } | null>(null);
@@ -337,11 +337,12 @@ export function PontoTela() {
           </div>
           <div className="divide-y divide-zinc-100 text-sm">
             {esp.data.dias
-              .filter((d) => d.previstos || d.marcacoes.length)
+              .filter((d) => d.previstos || d.marcacoes.length || d.feriado)
               .map((d) => (
                 <div key={d.dia} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span className="w-28 tabular-nums">
                     {d.dia.split("-").reverse().slice(0, 2).join("/")} {DIAS[new Date(`${d.dia}T12:00:00Z`).getUTCDay()]}
+                    {d.feriado && <span className="block text-xs text-zinc-500">{d.feriado}</span>}
                   </span>
                   <span className="flex flex-1 flex-wrap gap-1.5">{d.marcacoes.map(chip)}</span>
                   <span className={cn("tabular-nums", d.falta ? "text-red-700" : d.extra ? "text-emerald-700" : "text-zinc-600")}>

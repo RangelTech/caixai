@@ -4,7 +4,7 @@
  * Rotas públicas do ponto usam token "pt1.<tenant>.<segredo>" (link pessoal) e "tt1.<tenant>.<segredo>" (totem):
  * o tenant vem no token e o segredo é conferido pelo hash, dentro do RLS.
  */
-import { calcularFolha, distanciaMetros, exigirTela, minutosPrevistos, minutosTrabalhados, mesReferencia, proximaMarcacao, saldoDia, uuidv7, VINCULOS, BASES_PAGAMENTO, type JornadaPonto, type TipoMarcacao } from "@caixai/core";
+import { calcularFolha, distanciaMetros, exigirTela, feriadoNacional, minutosPrevistos, minutosTrabalhados, mesReferencia, proximaMarcacao, saldoDia, uuidv7, VINCULOS, BASES_PAGAMENTO, type JornadaPonto, type TipoMarcacao } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -58,11 +58,12 @@ export async function espelho(tx: Tx, tenantId: string, f: { id: string; jornada
   const dias = diasDoMes(mes).map((d) => {
     const doDia = ms.filter((m) => diaBr(m.momento) === d);
     const dentro = (!f.admissao || d >= f.admissao) && (!f.desligamento || d <= f.desligamento) && d <= hoje;
-    const previstos = dentro ? minutosPrevistos(j, new Date(`${d}T12:00:00Z`).getUTCDay()) : 0;
+    const feriado = feriadoNacional(d);
+    const previstos = dentro && !feriado ? minutosPrevistos(j, new Date(`${d}T12:00:00Z`).getUTCDay()) : 0;
     const t = minutosTrabalhados(doDia.map((m) => m.momento));
     // o dia de hoje ainda não acabou: não gera falta nem extra
     const s = d === hoje ? { extra: 0, falta: 0 } : saldoDia(t.minutos, previstos);
-    return { dia: d, marcacoes: doDia, trabalhados: t.minutos, aberto: t.aberto, previstos, ...s };
+    return { dia: d, feriado, marcacoes: doDia, trabalhados: t.minutos, aberto: t.aberto, previstos, ...s };
   });
   const soma = (k: "trabalhados" | "previstos" | "extra" | "falta") => dias.reduce((x, d) => x + d[k], 0);
   return { dias, trabalhados: soma("trabalhados"), previstos: soma("previstos"), extra: soma("extra"), falta: soma("falta"), dias_trabalhados: dias.filter((d) => d.trabalhados > 0).length, dias_previstos: dias.filter((d) => d.previstos > 0).length, fora_do_raio: ms.filter((m) => m.situacao === "fora_do_raio").length };
@@ -358,6 +359,35 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
     if (!m?.foto) throw naoEncontrado("Foto");
     exigirTela(s.acesso, "ponto", m.loja_id);
     return c.json({ foto: m.foto });
+  });
+
+  /** Importa marcações do relógio de ponto antigo (quem migra traz o histórico). Por CPF ou id; repetidas são ignoradas. */
+  rota("POST", "/v1/ponto/importar", { tela: "ponto" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), marcacoes: z.array(z.object({ funcionario_id: z.uuid().optional(), cpf: z.string().optional(), momento: z.number().int().positive() })).min(1).max(20_000) }));
+    const loja = lojaDa(s, e.loja_id, "ponto");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const fs = await tx.selectFrom("funcionario").select(["id", "cpf"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).execute();
+      let importadas = 0;
+      let ignoradas = 0;
+      for (const m of e.marcacoes) {
+        const f = m.funcionario_id ? fs.find((x) => x.id === m.funcionario_id) : fs.find((x) => x.cpf && x.cpf === (m.cpf ?? "").replace(/\D/g, ""));
+        if (!f || m.momento > a.agora()) {
+          ignoradas++;
+          continue;
+        }
+        const ja = await tx.selectFrom("ponto_marcacao").select("id").where("tenant_id", "=", s.tenantId).where("funcionario_id", "=", f.id).where("momento", ">=", m.momento - 60_000).where("momento", "<=", m.momento + 60_000).where("anulada", "=", 0).executeTakeFirst();
+        if (ja) {
+          ignoradas++;
+          continue;
+        }
+        await tx.insertInto("ponto_marcacao").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, funcionario_id: f.id, momento: m.momento, tipo: "importada", meio: "relogio", lat: null, lng: null, precisao_m: null, distancia_m: null, foto: null, situacao: "ok", motivo: "Importada do relógio de ponto anterior", ajustado_por: s.usuarioId, substitui_id: null, aparelho: null, anulada: 0, ...a.controle() }).execute();
+        importadas++;
+      }
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "ponto", acao: "importar", entidade: "ponto_marcacao", entidadeId: loja, depois: { importadas, ignoradas } });
+      return { importadas, ignoradas };
+    });
+    return c.json(r, 201);
   });
 
   /** Ajuste: inclui uma marcação esquecida ou corrige uma (a original fica, anulada). Sempre com motivo. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcularFolha, distanciaMetros, inss, irrf, minutosPrevistos, minutosTrabalhados, precoShape, proximaMarcacao, saldoDia } from "../src/equipe.js";
+import { calcularFolha, distanciaMetros, feriadoNacional, inss, irrf, minutosPrevistos, minutosTrabalhados, precoShape, proximaMarcacao, saldoDia } from "../src/equipe.js";
 
 describe("ponto", () => {
   it("sequência do dia com e sem intervalo", () => {
@@ -46,6 +46,16 @@ describe("folha estimada", () => {
   it("diarista e PJ sem INSS/IRRF retidos", () => {
     const d = calcularFolha({ vinculo: "diarista", base: "diaria", valor: 15000, dias_trabalhados: 8, minutos_trabalhados: 0, minutos_extra: 0, minutos_falta: 0, dias_previstos: 8, minutos_previstos_mes: 0, comissao: 0, lancamentos: [] });
     expect(d).toMatchObject({ bruto: 120000, inss: 0, irrf: 0, liquido: 120000, fgts: 0 });
+  });
+});
+
+describe("feriados", () => {
+  it("nacionais fixos, Consciência Negra e Sexta-feira Santa", () => {
+    expect(feriadoNacional("2026-11-02")).toBe("Finados");
+    expect(feriadoNacional("2026-11-20")).toBe("Consciência Negra");
+    expect(feriadoNacional("2026-04-03")).toBe("Sexta-feira Santa"); // Páscoa 2026: 05/04
+    expect(feriadoNacional("2027-03-26")).toBe("Sexta-feira Santa"); // Páscoa 2027: 28/03
+    expect(feriadoNacional("2026-11-03")).toBeNull();
   });
 });
 

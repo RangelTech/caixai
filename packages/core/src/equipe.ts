@@ -50,6 +50,23 @@ const hm = (s: string) => {
   return (h ?? 0) * 60 + (m ?? 0);
 };
 
+/** Domingo de Páscoa (algoritmo de Meeus/Jones/Butcher), "AAAA-MM-DD". */
+function pascoa(ano: number): string {
+  const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
+
+/** Feriado nacional (Lei 662/1949 e alterações; Consciência Negra desde 2024) e a Sexta-feira Santa. Municipais ficam por conta da loja. */
+export function feriadoNacional(dia: string): string | null {
+  const FIXOS: Record<string, string> = { "01-01": "Confraternização", "04-21": "Tiradentes", "05-01": "Dia do Trabalho", "09-07": "Independência", "10-12": "Nossa Senhora Aparecida", "11-02": "Finados", "11-15": "Proclamação da República", "11-20": "Consciência Negra", "12-25": "Natal" };
+  if (FIXOS[dia.slice(5)]) return FIXOS[dia.slice(5)]!;
+  const p = Date.parse(`${pascoa(Number(dia.slice(0, 4)))}T12:00:00Z`);
+  if (Date.parse(`${dia}T12:00:00Z`) === p - 2 * 86_400_000) return "Sexta-feira Santa";
+  return null;
+}
+
 /** Minutos previstos no dia pela jornada (0 se não é dia de trabalho). */
 export function minutosPrevistos(j: JornadaPonto, diaSemana: number): number {
   if (!j.dias.includes(diaSemana)) return 0;

@@ -137,4 +137,13 @@ describe("equipe: funcionários, ponto e folha", () => {
     tk = dono;
     expect(uuidv7()).toBeTruthy();
   });
+
+  it("importa o histórico do relógio antigo (repetidas e futuras ignoradas) e feriado não vira falta", async () => {
+    as("10:00", "2026-12-04");
+    const ms = [Date.parse("2026-11-30T08:00:00-03:00"), Date.parse("2026-11-30T17:00:00-03:00"), Date.parse("2026-11-30T17:00:30-03:00"), Date.parse("2027-01-10T08:00:00-03:00")];
+    const r = await req("POST", "/v1/ponto/importar", { marcacoes: ms.map((momento) => ({ funcionario_id: joao, momento })) });
+    expect(r.json).toEqual({ importadas: 2, ignoradas: 2 });
+    const esp = (await req("GET", `/v1/ponto/espelho?funcionario_id=${ana}&mes=2026-11`)).json;
+    expect(esp.dias.find((d: { dia: string }) => d.dia === "2026-11-02")).toMatchObject({ feriado: "Finados", previstos: 0, falta: 0 });
+  });
 });
