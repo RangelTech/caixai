@@ -86,10 +86,37 @@ export const LOJA_ADICIONAL: Record<PlanoId, { mensal: number; anual: number; ca
   empresa: { mensal: 103992, anual: 1039920, caixas: 5, produtoCakto: "b85b3136-29ce-43e9-9bdf-98e6265f19d6", oferta: "3g2eftk", ofertaAnual: "3boqtj4" },
 };
 
+/**
+ * Desconto de rede (02/12/2026): da 10ª loja em diante (contando as do plano), cada loja adicional custa 40% do plano
+ * (60% de desconto na mensalidade). Mesmo produto da Cakto da loja adicional, outra oferta: o webhook não muda.
+ */
+export const DESCONTO_REDE = { aPartirDaLoja: 10, percentualDoPlano: 40 } as const;
+export const LOJA_ADICIONAL_REDE: Record<PlanoId, { mensal: number; anual: number; oferta: string; ofertaAnual: string }> = {
+  essencial: { mensal: 5196, anual: 51960, oferta: "j56jjgk", ofertaAnual: "32ircc9" },
+  pro: { mensal: 13996, anual: 139960, oferta: "di75fx9", ofertaAnual: "4du9pz6" },
+  avancado: { mensal: 33996, anual: 339960, oferta: "dfpjm9x", ofertaAnual: "jhpnt5d" },
+  empresa: { mensal: 51996, anual: 519960, oferta: "puvj6r8", ofertaAnual: "678rbii" },
+};
+
+/** Preço da próxima loja adicional: quem já tem `adicionais` e vai contratar mais uma. Da 10ª loja em diante, preço de rede. */
+export function proximaLojaAdicional(plano: Plano, adicionais: number): { mensal: number; anual: number; caixas: number; oferta: string | null; ofertaAnual: string | null; rede: boolean } {
+  const numeroDaLoja = plano.limites.lojas + Math.max(0, Math.floor(adicionais)) + 1;
+  const base = LOJA_ADICIONAL[plano.id];
+  if (numeroDaLoja >= DESCONTO_REDE.aPartirDaLoja) return { ...LOJA_ADICIONAL_REDE[plano.id], caixas: base.caixas, rede: true };
+  return { mensal: base.mensal, anual: base.anual, caixas: base.caixas, oferta: base.oferta, ofertaAnual: base.ofertaAnual, rede: false };
+}
+
+/** Mensalidade total de uma rede com `lojas` lojas (plano + lojas adicionais, com o desconto de rede). Centavos. */
+export function mensalidadeRede(plano: Plano, lojas: number): number {
+  let total = plano.mensal;
+  for (let n = plano.limites.lojas + 1; n <= lojas; n++) total += n >= DESCONTO_REDE.aPartirDaLoja ? LOJA_ADICIONAL_REDE[plano.id].mensal : LOJA_ADICIONAL[plano.id].mensal;
+  return total;
+}
+
 /** Produto e ofertas da implantação na Cakto (R$ 500, 750 e 1.000 por local). */
 export const IMPLANTACAO_CAKTO = { produto: "a6fd7f14-46ab-4372-a7ad-6ac1e86efb93", ofertas: { 50000: "wt22ewu", 75000: "6ep5a9g", 100000: "qwkjtm7" } as Record<number, string> };
 
-/** Implantação: cobrada por local físico (cada loja é uma implantação). Essencial e Pro podem se implantar sozinhos, sem custo. */
+/** Implantação (uso interno, não vai na landing): piso por local físico; o valor real é orçado por cliente (caixas, balanças, migração, deslocamento). Essencial e Pro podem se implantar sozinhos, sem custo. */
 export const IMPLANTACAO: Record<PlanoId, { porLocal: number; autoImplantacao: boolean }> = {
   essencial: { porLocal: 50000, autoImplantacao: true },
   pro: { porLocal: 50000, autoImplantacao: true },

@@ -1,4 +1,4 @@
-import { LOJA_ADICIONAL, limitesComAdicionais, planoDe } from "@caixai/core";
+import { LOJA_ADICIONAL, LOJA_ADICIONAL_REDE, limitesComAdicionais, mensalidadeRede, planoDe, proximaLojaAdicional } from "@caixai/core";
 import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
@@ -34,6 +34,17 @@ describe("loja adicional (80% do plano por loja)", () => {
     expect(["essencial", "pro", "avancado", "empresa"].map((p) => [p, planoDe(p)!.limites.lojas, planoDe(p)!.limites.caixas])).toEqual([["essencial", 1, 1], ["pro", 1, 3], ["avancado", 2, 5], ["empresa", 2, 10]]);
     for (const p of ["essencial", "pro", "avancado", "empresa"] as const) expect(LOJA_ADICIONAL[p].mensal).toBe(Math.round(planoDe(p)!.mensal * 0.8));
     expect(limitesComAdicionais(planoDe("empresa")!, 3)).toMatchObject({ lojas: 5, caixas: 25 });
+  });
+
+  it("desconto de rede: da 10ª loja em diante, 40% do plano (60% de desconto)", () => {
+    const emp = planoDe("empresa")!;
+    for (const p of ["essencial", "pro", "avancado", "empresa"] as const) expect(LOJA_ADICIONAL_REDE[p].mensal).toBe(Math.round(planoDe(p)!.mensal * 0.4));
+    expect(proximaLojaAdicional(emp, 6)).toMatchObject({ rede: false, mensal: 103992 }); // 9ª loja
+    expect(proximaLojaAdicional(emp, 7)).toMatchObject({ rede: true, mensal: 51996, oferta: "puvj6r8", caixas: 5 }); // 10ª loja
+    expect(proximaLojaAdicional(planoDe("pro")!, 8)).toMatchObject({ rede: true }); // Pro: 1 + 8 = 9 lojas, a próxima é a 10ª
+    expect(mensalidadeRede(emp, 2)).toBe(129990);
+    expect(mensalidadeRede(emp, 10)).toBe(129990 + 7 * 103992 + 51996);
+    expect(mensalidadeRede(emp, 100)).toBe(129990 + 7 * 103992 + 91 * 51996);
   });
 
   it("Avançado: a 3ª loja pede a loja adicional; comprada, libera; cancelada, volta ao limite", async () => {

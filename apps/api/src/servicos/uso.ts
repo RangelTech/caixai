@@ -2,7 +2,7 @@
  * Uso do plano (spec 72 §2): conta o que é medido por mês (Pix pelo banco, boletos), confere a cota do plano + pacotes
  * pré-pagos e monta os medidores da tela "Meu plano e uso". Empresa sem plano gravado (teste, caixa instalado): sem limite.
  */
-import { limitesComAdicionais, LOJA_ADICIONAL, mesReferencia, NOME_RECURSO, planoAcima, planoDe, situacaoUso, uuidv7, type Plano, type Recurso, type RecursoMensal } from "@caixai/core";
+import { limitesComAdicionais, proximaLojaAdicional, mesReferencia, NOME_RECURSO, planoAcima, planoDe, situacaoUso, uuidv7, type Plano, type Recurso, type RecursoMensal } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { ErroApi } from "../erros.js";
 
@@ -77,18 +77,19 @@ async function porte(tx: Tx, tenantId: string, recurso: Exclude<Recurso, Recurso
 export async function exigirPorte(tx: Tx, tenantId: string, recurso: Exclude<Recurso, RecursoMensal>, agora = Date.now()) {
   const plano = await planoDaEmpresa(tx, tenantId);
   if (!plano) return;
-  const lim = limitesComAdicionais(plano, await adicionaisAtivos(tx, tenantId, agora))[recurso];
+  const nAdicionais = await adicionaisAtivos(tx, tenantId, agora);
+  const lim = limitesComAdicionais(plano, nAdicionais)[recurso];
   if (!Number.isFinite(lim)) return;
   if ((await porte(tx, tenantId, recurso)) < lim) return;
   const acima = planoAcima(plano.id);
-  // lojas e caixas: a saída é a loja adicional (80% do plano); usuários e contas: o plano de cima
-  const adicional = recurso === "lojas" || recurso === "caixas" ? LOJA_ADICIONAL[plano.id] : null;
+  // lojas e caixas: a saída é a loja adicional (80% do plano; da 10ª loja em diante, 40%); usuários e contas: o plano de cima
+  const adicional = recurso === "lojas" || recurso === "caixas" ? proximaLojaAdicional(plano, nAdicionais) : null;
   const caminho = adicional
-    ? `Contrate uma loja adicional (80% do plano, ${(adicional.mensal / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por mês, com ${adicional.caixas} ${adicional.caixas === 1 ? "caixa" : "caixas"}) em Meu plano e uso`
+    ? `Contrate uma loja adicional (${adicional.rede ? "preço de rede, 40% do plano" : "80% do plano"}, ${(adicional.mensal / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por mês, com ${adicional.caixas} ${adicional.caixas === 1 ? "caixa" : "caixas"}) em Meu plano e uso`
     : acima
       ? `Mude para o ${acima.nome} para ter mais`
       : "Fale com a Rangel Tech para ampliar";
-  throw new ErroApi(403, "limite_do_plano", `O plano ${plano.nome} vale para ${lim} ${NOME_RECURSO[recurso]}. ${caminho}.`, { recurso, plano: plano.id, acima: acima?.id ?? null, adicional: adicional ? { mensal: adicional.mensal, anual: adicional.anual, caixas: adicional.caixas, oferta: adicional.oferta, oferta_anual: adicional.ofertaAnual } : null });
+  throw new ErroApi(403, "limite_do_plano", `O plano ${plano.nome} vale para ${lim} ${NOME_RECURSO[recurso]}. ${caminho}.`, { recurso, plano: plano.id, acima: acima?.id ?? null, adicional: adicional ? { mensal: adicional.mensal, anual: adicional.anual, caixas: adicional.caixas, oferta: adicional.oferta, oferta_anual: adicional.ofertaAnual, rede: adicional.rede } : null });
 }
 
 /** Medidores para a tela "Meu plano e uso". */
@@ -109,6 +110,6 @@ export async function medidores(a: Armazem, tx: Tx, tenantId: string) {
     const lim = limites ? limites[recurso] : Number.POSITIVE_INFINITY;
     itens.push({ recurso, nome: NOME_RECURSO[recurso], usado, limite: Number.isFinite(lim) ? lim : null, pacote: 0, situacao: situacaoUso(usado, lim) });
   }
-  const ad = plano ? LOJA_ADICIONAL[plano.id] : null;
-  return { plano: plano ? { id: plano.id, nome: plano.nome, mensal: plano.mensal } : null, acima: planoAcima(plano?.id ?? null)?.id ?? null, mes, itens, ia: "sem limite", lojas_adicionais: adicionais, loja_adicional: ad ? { mensal: ad.mensal, anual: ad.anual, caixas: ad.caixas, oferta: ad.oferta, oferta_anual: ad.ofertaAnual } : null };
+  const ad = plano ? proximaLojaAdicional(plano, adicionais) : null;
+  return { plano: plano ? { id: plano.id, nome: plano.nome, mensal: plano.mensal } : null, acima: planoAcima(plano?.id ?? null)?.id ?? null, mes, itens, ia: "sem limite", lojas_adicionais: adicionais, loja_adicional: ad ? { mensal: ad.mensal, anual: ad.anual, caixas: ad.caixas, oferta: ad.oferta, oferta_anual: ad.ofertaAnual, rede: ad.rede } : null };
 }
