@@ -1119,6 +1119,15 @@ export const ESQUEMA = {
     unicos: [["pedido"]],
     indices: [["email"]],
   },
+  loja_adicional: {
+    // sem RLS: assinatura de "loja adicional" na Cakto (80% do plano por loja). Ativa = soma 1 loja e os caixas dela ao limite.
+    // status: ativa | recusada | cancelada; vale até valido_ate (próxima cobrança + folga)
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, pedido: c.texto, email: c.texto, plano: c.texto, status: c.texto, tenant_id: c.uuidNulo, valido_ate: c.momento, criado_em: c.momento, atualizado_em: c.momento },
+    unicos: [["pedido"]],
+    indices: [["email"], ["tenant_id"]],
+  },
   servidor_exclusivo: {
     // sem RLS (spec 74): servidor só do cliente, comprado na Cakto. A nuvem cria na Contabo, instala e acompanha.
     // status: pago | criando | instalando | pronto | suspenso | cancelado | erro. cobranca: ativa | recusada | cancelada

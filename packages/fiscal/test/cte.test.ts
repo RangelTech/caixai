@@ -64,7 +64,12 @@ describe("CT-e 4.00 rodoviário (spec 73 §8.6)", () => {
     expect(gunzipSync(Buffer.from(corpo, "base64")).toString()).toBe(xml);
     expect(envelopeCte("CTeRecepcaoSincV4", corpo)).toContain('<cteDadosMsg xmlns="http://www.portalfiscal.inf.br/cte/wsdl/CTeRecepcaoSincV4">');
     expect(urlCte("GO", 2, "CTeRecepcaoSincV4")).toBe("https://cte-homologacao.svrs.rs.gov.br/ws/CTeRecepcaoSincV4/CTeRecepcaoSincV4.asmx");
-    expect(() => urlCte("SP", 2, "CTeRecepcaoSincV4")).toThrow(/ainda não está configurado/);
+    // 27 estados: SP, MG, PR, MS, MT e RS com servidor próprio; AP, PE e RR pela SVSP; o resto pela SVRS
+    expect(urlCte("SP", 1, "CTeRecepcaoSincV4")).toBe("https://nfe.fazenda.sp.gov.br/CTeWS/WS/CTeRecepcaoSincV4.asmx");
+    expect(urlCte("MG", 1, "CTeRecepcaoSincV4")).toBe("https://cte.fazenda.mg.gov.br/cte/services/CTeRecepcaoSincV4");
+    expect(urlCte("PE", 1, "CTeRecepcaoSincV4")).toContain("fazenda.sp.gov.br");
+    for (const uf of ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"])
+      for (const amb of [1, 2] as const) for (const s of ["CTeRecepcaoSincV4", "CTeRecepcaoEventoV4", "CTeStatusServicoV4"] as const) expect(urlCte(uf, amb, s), `${uf} ${amb} ${s}`).toMatch(/^https:\/\//);
   });
 
   it("recusa antes de gastar número: CFOP errado, componentes que não somam, chave ruim, RNTRC", () => {

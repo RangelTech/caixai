@@ -6,27 +6,25 @@ import tls from "node:tls";
 import { CODIGO_UF } from "./chave.js";
 import type { CertificadoA1 } from "./certificado.js";
 import { NS_NFE } from "./xml.js";
+import { AUTORIZADORES, SERVICOS } from "./webservices.js";
 
 export type Servico = "NFeStatusServico4" | "NFeAutorizacao4" | "NFeRetAutorizacao4" | "NFeConsultaProtocolo4" | "NFeRecepcaoEvento4" | "NFeInutilizacao4";
 
-/** Autorizadoras com endereço próprio; as demais UFs usam SVRS. Ampliar conforme os clientes chegarem. */
-const HOSTS: Record<string, { homologacao: string; producao: string }> = {
-  GO: { homologacao: "https://homolog.sefaz.go.gov.br/nfe/services", producao: "https://nfe.sefaz.go.gov.br/nfe/services" },
-  SVRS: { homologacao: "https://nfe-homologacao.svrs.rs.gov.br/ws", producao: "https://nfe.svrs.rs.gov.br/ws" },
-};
-const CAMINHO_SVRS: Record<Servico, string> = {
-  NFeStatusServico4: "NfeStatusServico/NfeStatusServico4.asmx",
-  NFeAutorizacao4: "NfeAutorizacao/NFeAutorizacao4.asmx",
-  NFeRetAutorizacao4: "NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
-  NFeConsultaProtocolo4: "NfeConsulta/NfeConsulta4.asmx",
-  NFeRecepcaoEvento4: "recepcaoevento/recepcaoevento4.asmx",
-  NFeInutilizacao4: "nfeinutilizacao/nfeinutilizacao4.asmx",
-};
-
-export function urlServico(uf: string, ambiente: 1 | 2, servico: Servico): string {
+/** Endereço do serviço na SEFAZ que autoriza aquele estado (própria, SVRS ou SVAN), para o modelo (55 NF-e, 65 NFC-e). */
+export function urlServico(uf: string, ambiente: 1 | 2, servico: Servico, modelo: 55 | 65 = 55): string {
   const amb = ambiente === 1 ? "producao" : "homologacao";
-  if (HOSTS[uf]) return `${HOSTS[uf][amb]}/${servico}`;
-  return `${HOSTS.SVRS![amb]}/${CAMINHO_SVRS[servico]}`;
+  const m = String(modelo) as "55" | "65";
+  const autorizador = AUTORIZADORES[m][uf];
+  if (!autorizador) throw new Error(`UF ${uf} sem autorizador de ${m === "65" ? "NFC-e" : "NF-e"} conhecido`);
+  const url = SERVICOS[m][autorizador]?.[amb]?.[servico];
+  if (!url) throw new Error(`${autorizador} não publica o serviço ${servico} (${m}, ${amb})`);
+  return url;
+}
+
+/** Modelo do documento pelo próprio corpo enviado: <mod> do XML ou a chave de acesso (posições 21 e 22). */
+export function modeloDoCorpo(corpo: string): 55 | 65 | null {
+  const mod = /<mod>(55|65)<\/mod>/.exec(corpo)?.[1] ?? /<chNFe>\d{20}(55|65)\d{22}<\/chNFe>/.exec(corpo)?.[1];
+  return mod ? (Number(mod) as 55 | 65) : null;
 }
 
 export function envelope(servico: Servico, corpo: string): string {
@@ -61,9 +59,24 @@ export function decodificarResposta(b: Buffer, contentType: string): string {
   return u.includes("�") ? b.toString("latin1") : u;
 }
 
+/** Método de cada serviço (o "action" do SOAP 1.2). PE (Axis) recusa sem ele: "no SOAPAction header!". */
+const ACAO: Record<Servico, string> = {
+  NFeStatusServico4: "nfeStatusServicoNF",
+  NFeAutorizacao4: "nfeAutorizacaoLote",
+  NFeRetAutorizacao4: "nfeRetAutorizacaoLote",
+  NFeConsultaProtocolo4: "nfeConsultaNF",
+  NFeRecepcaoEvento4: "nfeRecepcaoEvento",
+  NFeInutilizacao4: "nfeInutilizacaoNF",
+};
+export function acaoSoap(soap: string): string | null {
+  const servico = /\/nfe\/wsdl\/(\w+)"/.exec(soap)?.[1] as Servico | undefined;
+  return servico && ACAO[servico] ? `http://www.portalfiscal.inf.br/nfe/wsdl/${servico}/${ACAO[servico]}` : null;
+}
+
 export const transporteHttps: Transporte = (url, soap, cert) =>
   new Promise((ok, falha) => {
     const ca = cas();
+    const acao = acaoSoap(soap);
     const req = https.request(
       url,
       {
@@ -71,7 +84,7 @@ export const transporteHttps: Transporte = (url, soap, cert) =>
         pfx: cert.pfx,
         passphrase: cert.senha,
         ...(ca ? { ca } : {}),
-        headers: { "content-type": "application/soap+xml; charset=utf-8", "content-length": Buffer.byteLength(soap) },
+        headers: { "content-type": `application/soap+xml; charset=utf-8${acao ? `; action="${acao}"` : ""}`, ...(acao ? { SOAPAction: `"${acao}"` } : {}), "content-length": Buffer.byteLength(soap) },
         timeout: 30_000,
       },
       (r) => {
@@ -94,6 +107,8 @@ export interface ClienteSefaz {
   ambiente: 1 | 2;
   cert: Pick<CertificadoA1, "pfx" | "senha">;
   transporte?: Transporte;
+  /** Modelo quando o corpo não diz (consulta de status). O resto sai do próprio XML. Padrão 55. */
+  modelo?: 55 | 65;
   /** Repetição do 999 "Erro não catalogado" (padrão: 4 tentativas, 3 s entre elas). */
   repetir999?: { tentativas: number; esperaMs: number };
 }
@@ -115,7 +130,7 @@ export async function comRepeticao999<T extends { cStat: string | null }>(c: Cli
 }
 
 export async function chamarSefaz(c: ClienteSefaz, servico: Servico, corpo: string) {
-  const resp = await (c.transporte ?? transporteHttps)(urlServico(c.uf, c.ambiente, servico), envelope(servico, corpo), c.cert);
+  const resp = await (c.transporte ?? transporteHttps)(urlServico(c.uf, c.ambiente, servico, modeloDoCorpo(corpo) ?? c.modelo ?? 55), envelope(servico, corpo), c.cert);
   return resp;
 }
 

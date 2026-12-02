@@ -2,7 +2,7 @@
  * Uso do plano (spec 72 §2): conta o que é medido por mês (Pix pelo banco, boletos), confere a cota do plano + pacotes
  * pré-pagos e monta os medidores da tela "Meu plano e uso". Empresa sem plano gravado (teste, caixa instalado): sem limite.
  */
-import { mesReferencia, NOME_RECURSO, planoAcima, planoDe, situacaoUso, uuidv7, type Plano, type Recurso, type RecursoMensal } from "@caixai/core";
+import { limitesComAdicionais, LOJA_ADICIONAL, mesReferencia, NOME_RECURSO, planoAcima, planoDe, situacaoUso, uuidv7, type Plano, type Recurso, type RecursoMensal } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { ErroApi } from "../erros.js";
 
@@ -56,6 +56,12 @@ export async function registrarUso(a: Armazem, tx: Tx, tenantId: string, recurso
   }
 }
 
+/** Lojas adicionais ativas da empresa (assinatura em dia ou dentro da folga). */
+export async function adicionaisAtivos(tx: Tx, tenantId: string, agora: number) {
+  const r = await tx.selectFrom("loja_adicional").select((x) => x.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("status", "!=", "cancelada").where("valido_ate", ">", agora).executeTakeFirst();
+  return Number(r?.n ?? 0);
+}
+
 /** Contagem de porte agora (lojas, caixas, usuários, contas). */
 async function porte(tx: Tx, tenantId: string, recurso: Exclude<Recurso, RecursoMensal>) {
   const conta = (q: { executeTakeFirst: () => Promise<{ n: number | string | bigint } | undefined> }) => q.executeTakeFirst().then((r) => Number(r?.n ?? 0));
@@ -68,14 +74,21 @@ async function porte(tx: Tx, tenantId: string, recurso: Exclude<Recurso, Recurso
 }
 
 /** Barra de porte: criar mais uma loja/caixa/usuário/conta além do plano. */
-export async function exigirPorte(tx: Tx, tenantId: string, recurso: Exclude<Recurso, RecursoMensal>) {
+export async function exigirPorte(tx: Tx, tenantId: string, recurso: Exclude<Recurso, RecursoMensal>, agora = Date.now()) {
   const plano = await planoDaEmpresa(tx, tenantId);
   if (!plano) return;
-  const lim = plano.limites[recurso];
+  const lim = limitesComAdicionais(plano, await adicionaisAtivos(tx, tenantId, agora))[recurso];
   if (!Number.isFinite(lim)) return;
   if ((await porte(tx, tenantId, recurso)) < lim) return;
   const acima = planoAcima(plano.id);
-  throw new ErroApi(403, "limite_do_plano", `O plano ${plano.nome} vale para ${lim} ${NOME_RECURSO[recurso]}. ${acima ? `Mude para o ${acima.nome} para ter mais` : "Fale com a Rangel Tech para ampliar"}.`, { recurso, plano: plano.id, acima: acima?.id ?? null });
+  // lojas e caixas: a saída é a loja adicional (80% do plano); usuários e contas: o plano de cima
+  const adicional = recurso === "lojas" || recurso === "caixas" ? LOJA_ADICIONAL[plano.id] : null;
+  const caminho = adicional
+    ? `Contrate uma loja adicional (80% do plano, ${(adicional.mensal / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por mês, com ${adicional.caixas} ${adicional.caixas === 1 ? "caixa" : "caixas"}) em Meu plano e uso`
+    : acima
+      ? `Mude para o ${acima.nome} para ter mais`
+      : "Fale com a Rangel Tech para ampliar";
+  throw new ErroApi(403, "limite_do_plano", `O plano ${plano.nome} vale para ${lim} ${NOME_RECURSO[recurso]}. ${caminho}.`, { recurso, plano: plano.id, acima: acima?.id ?? null, adicional: adicional ? { mensal: adicional.mensal, anual: adicional.anual, caixas: adicional.caixas, oferta: adicional.oferta, oferta_anual: adicional.ofertaAnual } : null });
 }
 
 /** Medidores para a tela "Meu plano e uso". */
@@ -89,10 +102,13 @@ export async function medidores(a: Armazem, tx: Tx, tenantId: string) {
     const lim = plano ? plano.limites[recurso] : Number.POSITIVE_INFINITY;
     itens.push({ recurso, nome: NOME_RECURSO[recurso], usado, limite: Number.isFinite(lim) ? lim : null, pacote, situacao: situacaoUso(usado, lim + pacote) });
   }
+  const adicionais = plano ? await adicionaisAtivos(tx, tenantId, a.agora()) : 0;
+  const limites = plano ? limitesComAdicionais(plano, adicionais) : null;
   for (const recurso of ["lojas", "caixas", "usuarios", "contas_banco"] as const) {
     const usado = await porte(tx, tenantId, recurso);
-    const lim = plano ? plano.limites[recurso] : Number.POSITIVE_INFINITY;
+    const lim = limites ? limites[recurso] : Number.POSITIVE_INFINITY;
     itens.push({ recurso, nome: NOME_RECURSO[recurso], usado, limite: Number.isFinite(lim) ? lim : null, pacote: 0, situacao: situacaoUso(usado, lim) });
   }
-  return { plano: plano ? { id: plano.id, nome: plano.nome, mensal: plano.mensal } : null, acima: planoAcima(plano?.id ?? null)?.id ?? null, mes, itens, ia: "sem limite" };
+  const ad = plano ? LOJA_ADICIONAL[plano.id] : null;
+  return { plano: plano ? { id: plano.id, nome: plano.nome, mensal: plano.mensal } : null, acima: planoAcima(plano?.id ?? null)?.id ?? null, mes, itens, ia: "sem limite", lojas_adicionais: adicionais, loja_adicional: ad ? { mensal: ad.mensal, anual: ad.anual, caixas: ad.caixas, oferta: ad.oferta, oferta_anual: ad.ofertaAnual } : null };
 }

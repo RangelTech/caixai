@@ -1,4 +1,4 @@
-import { OFERTAS_PLANO, PLANOS as PLANOS_CORE, SERVIDOR_EXCLUSIVO, type PlanoId } from "@caixai/core";
+import { LOJA_ADICIONAL, OFERTAS_PLANO, PLANOS as PLANOS_CORE, SERVIDOR_EXCLUSIVO, type PlanoId } from "@caixai/core";
 import {
   ArrowRight,
   Bike,
@@ -41,19 +41,19 @@ const qtd = (n: number, um: string, varios: string) => (Number.isFinite(n) ? `${
 const SUPORTE: Record<PlanoId, { titulo: string; itens: string[] }> = {
   essencial: {
     titulo: "Para começar com tudo",
-    itens: ["Todas as funções do Caixaí, sem módulo extra", "Nota fiscal (NFC-e, NF-e e NFS-e) sem custo por nota", "Pix pela sua chave e Mercado Pago, sem limite", "IA que faz por você, sem limite", "Suporte por chat e WhatsApp", "Implantação guiada online", "Central de ajuda e vídeos"],
+    itens: ["Todas as funções do Caixaí, sem módulo extra", "Nota fiscal (NFC-e, NF-e e NFS-e) sem custo por nota", "Pix pela sua chave e Mercado Pago, sem limite", "IA que faz por você, sem limite", "Suporte por chat e WhatsApp", "Implante sozinho, sem custo, com suporte remoto", "Ou implantação com especialista: R$ 500 por loja", "Central de ajuda e vídeos"],
   },
   pro: {
     titulo: "Tudo do Essencial, mais",
-    itens: ["Suporte prioritário no WhatsApp", "Especialista com acesso remoto ao seu computador", "Implantação assistida: produtos, impressora e balança", "Treinamento da equipe online", "Configuração fiscal junto com o seu contador", "Pix e boleto pela API do seu banco", "Conciliação de 2 contas bancárias", "Relatórios por operador e vendedor"],
+    itens: ["Suporte prioritário no WhatsApp", "Especialista com acesso remoto ao seu computador", "Implante sozinho sem custo, ou com especialista (R$ 500 por loja): produtos, impressora e balança", "Treinamento da equipe online", "Configuração fiscal junto com o seu contador", "Pix e boleto pela API do seu banco", "Conciliação de 2 contas bancárias", "Relatórios por operador e vendedor"],
   },
   avancado: {
     titulo: "Tudo do Pro, mais",
-    itens: ["Gerente de sucesso dedicado", "Implantação agendada, remota ou presencial", "Treinamento presencial da equipe", "Migração dos dados do sistema antigo", "Integração com bancos e Mercado Pago feita por nós", "Até 3 lojas com estoque e caixa de cada uma", "Conciliação de 4 contas bancárias", "Revisão do cadastro fiscal com especialista", "Reunião mensal de acompanhamento"],
+    itens: ["Gerente de sucesso dedicado", "Implantação agendada, remota ou presencial: R$ 750 por loja", "Treinamento presencial da equipe", "Migração dos dados do sistema antigo", "Integração com bancos e Mercado Pago feita por nós", "2 lojas e até 5 caixas somados, com estoque e caixa de cada uma", "Conciliação de 4 contas bancárias", "Revisão do cadastro fiscal com especialista", "Reunião mensal de acompanhamento"],
   },
   empresa: {
     titulo: "Tudo do Avançado, mais",
-    itens: ["Suporte presencial na sua empresa", "Atendimento com prazo de resposta (SLA) e plantão", "Acesso remoto sempre que precisar", "Implantação por projeto, com cronograma", "Prioridade no Caixaí Sob Medida", "Lojas, caixas e usuários ilimitados", "Conciliação de 8 contas bancárias", "Integrações com outros sistemas da empresa", "Ambiente de homologação para a sua equipe", "Reunião de resultados com a diretoria"],
+    itens: ["Suporte presencial na sua empresa", "Atendimento com prazo de resposta (SLA) e plantão", "Acesso remoto sempre que precisar", "Implantação por projeto, com cronograma: R$ 1.000 por loja", "Prioridade no Caixaí Sob Medida", "2 lojas e até 10 caixas somados, usuários ilimitados", "Conciliação de 8 contas bancárias", "Integrações com outros sistemas da empresa", "Ambiente de homologação para a sua equipe", "Reunião de resultados com a diretoria"],
   },
 };
 
@@ -64,6 +64,7 @@ export const PLANOS = PLANOS_CORE.map((p) => ({
     `${Number.isFinite(p.limites.lojas) ? qtd(p.limites.lojas, "loja", "lojas") : "Lojas ilimitadas"}`,
     `${Number.isFinite(p.limites.caixas) ? qtd(p.limites.caixas, "caixa", "caixas") : "Caixas ilimitados"}`,
     Number.isFinite(p.limites.usuarios) ? `Até ${p.limites.usuarios} usuários` : "Usuários ilimitados",
+    `Loja a mais: ${(LOJA_ADICIONAL[p.id].mensal / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/mês (80%)`,
   ],
   suporte: SUPORTE[p.id],
   itens: [...SUPORTE[p.id].itens],
@@ -201,7 +202,8 @@ const FAQ = [
   ["Como funciona o Pix?", "Do jeito que você quiser: pela sua chave Pix, sem taxa nenhuma (o QR aparece no caixa e o operador confirma que caiu); pela API do seu banco, que confirma sozinho; ou pelo Mercado Pago, com Pix, maquininha Point e link de pagamento. O dinheiro cai direto na sua conta, nunca passa pelo Caixaí."],
   ["Está pronto para a reforma tributária?", "Sim. Pelo NCM o sistema sugere a tributação nova (IBS, CBS e cClassTrib) com base na LC 214/2025 e na tabela oficial, além do CEST. Vale para MEI, Simples, Presumido e Real."],
   ["Funciona sem internet?", "Sim. O caixa instalado no computador vende, imprime e emite a nota em contingência. Quando a internet volta, tudo sincroniza com a nuvem."],
-  ["Vocês fazem a implantação?", "Fazemos. Do cadastro dos produtos à impressora e à balança, com treinamento da equipe. Nos planos maiores a implantação é agendada e pode ser presencial."],
+  ["Vocês fazem a implantação?", "Fazemos. Do cadastro dos produtos à impressora e à balança, com treinamento da equipe. Cada local físico é uma implantação, de R$ 500 a R$ 1.000 conforme o plano. No Essencial e no Pro você pode se implantar sozinho, sem custo, e a gente dá o suporte remoto."],
+  ["E se eu tiver mais lojas ou caixas que o plano?", "Essencial e Pro atendem 1 loja. Avançado e Empresa atendem 2 lojas, com até 5 e 10 caixas somados. Passou disso, cada loja a mais custa 80% do valor do seu plano por mês e já traz os caixas dela. Você contrata em Meu plano e uso, sem trocar de sistema."],
   ["Posso ter o Caixaí num servidor só da minha empresa?", "Pode. Com o adicional Servidor exclusivo, o Caixaí roda numa instalação só sua, com acesso ao seu banco de dados e à API, backup diário e horas de ajuste no mês para adaptar o sistema ao seu processo, entregues em até 7 dias depois de uma análise rápida. Vale para qualquer plano."],
   ["Preciso de algo que o sistema não tem. E agora?", "Somos uma software house. No Caixaí Sob Medida desenvolvemos o que a sua empresa precisa, integrado ao Caixaí ou fora dele, com orçamento à parte."],
   ["Posso cancelar quando quiser?", "Sim. Sem fidelidade: a assinatura mensal pode ser cancelada a qualquer momento. A anual sai com 2 meses de desconto."],

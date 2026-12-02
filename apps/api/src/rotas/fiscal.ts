@@ -25,6 +25,8 @@ import {
   gerarDps,
   type TransporteRest,
   valorTag,
+  statusServico,
+  AUTORIZADORES,
   CRT,
   ibscbsRegular,
   conferirTipoRegime,
@@ -71,6 +73,9 @@ import { cestsDoNcm } from "../servicos/cest.js";
 import { travarSequencia } from "../servicos/trava.js";
 import { buscarCclass, cclassExiste, fonteReforma, sugestaoReforma } from "../servicos/reforma.js";
 import { transporteAdnDemo, transporteDemo, transporteNfseDemo } from "../servicos/sefazDemo.js";
+
+/** Responsável técnico (infRespTec): a Rangel Tech, que desenvolve o Caixaí. Vários estados recusam a NF-e sem ele. */
+const RESP_TEC_PADRAO = { cnpj: "65505647000110", contato: "Rangel Tech", email: "comercial@rangeltech.net", fone: "6299671998" };
 
 
 /** Falha de conexão com o Ambiente Nacional em linguagem de quem usa (o texto técnico do OpenSSL não ajuda ninguém). */
@@ -341,6 +346,51 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     return c.json({ nfce, ambiente: r.cf?.ambiente ?? 2 });
   });
 
+  // ================= situação da SEFAZ (monitoramento para o lojista) =================
+  /** Última consulta de status por UF/modelo/ambiente (3 min): a tela pode abrir à vontade sem martelar a SEFAZ. */
+  const cacheStatus = new Map<string, { em: number; r: { cStat: string | null; xMotivo: string | null; tMed: string | null; erro: string | null } }>();
+  rota("GET", "/v1/fiscal/sefaz", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = await fiscalDo(s.tenantId);
+    const loja = lojaDe(s, c.req.query("loja"), "notas");
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await tx.selectFrom("loja").select(["endereco_json", "cnpj"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, loja);
+      const fila = await tx.selectFrom("nota_fiscal").select(["status", "tp_emis", "momento"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "in", ["pendente", "contingencia"]).where("apagado_em", "is", null).execute();
+      return { uf: (JSON.parse(l?.endereco_json ?? "{}") as Endereco).uf ?? null, cf, fila };
+    });
+    const ambiente = (prep.cf?.ambiente === 1 ? 1 : 2) as 1 | 2;
+    const certificado = prep.cf?.certificado_validade ? { titular: prep.cf.certificado_titular, dias_para_vencer: diasParaVencer({ validoAte: new Date(prep.cf.certificado_validade) }, new Date(a.agora())) } : null;
+    const consultar = async (modelo: 55 | 65) => {
+      if (!prep.uf || !prep.cf?.certificado_cifrado || !prep.cf.senha_cifrada) return { situacao: "sem_certificado" as const };
+      const chave = `${prep.uf}:${modelo}:${ambiente}`;
+      let cache = cacheStatus.get(chave);
+      if (!cache || a.agora() - cache.em > 3 * 60_000) {
+        const cert = lerPfx(decifrar(fs.chave, prep.cf.certificado_cifrado), decifrar(fs.chave, prep.cf.senha_cifrada).toString("utf8"));
+        const r = await statusServico({ uf: prep.uf, ambiente, cert, modelo, ...(fs.transporte ? { transporte: fs.transporte } : {}) })
+          .then((x) => ({ cStat: x.cStat, xMotivo: x.xMotivo, tMed: x.tMed, erro: null }))
+          .catch((e: unknown) => ({ cStat: null, xMotivo: null, tMed: null, erro: e instanceof Error ? e.message : String(e) }));
+        cache = { em: a.agora(), r };
+        cacheStatus.set(chave, cache);
+      }
+      const r = cache.r;
+      // 107 em operação; 108 paralisado momentaneamente; 109 paralisado sem previsão; sem resposta = fora do ar para nós
+      const situacao = r.cStat === "107" ? ("em_operacao" as const) : r.cStat === "108" || r.cStat === "109" ? ("paralisado" as const) : r.erro ? ("sem_resposta" as const) : ("instavel" as const);
+      return { situacao, cStat: r.cStat, mensagem: r.xMotivo ?? r.erro, tempo_medio_s: r.tMed ? Number(r.tMed) : null, consultado_em: cache.em, autorizador: AUTORIZADORES[String(modelo) as "55" | "65"][prep.uf] ?? null };
+    };
+    const [nfce, nfe] = await Promise.all([consultar(65), consultar(55)]);
+    const agora = a.agora();
+    return c.json({
+      uf: prep.uf,
+      ambiente,
+      nfce,
+      nfe,
+      certificado,
+      contingencia: { aguardando: prep.fila.filter((n) => n.status === "contingencia").length, mais_antiga_horas: prep.fila.filter((n) => n.status === "contingencia").reduce((m, n) => Math.max(m, Math.floor((agora - Number(n.momento)) / 3_600_000)), 0) },
+      pendentes: prep.fila.filter((n) => n.status === "pendente").length,
+    });
+  });
+
   // ================= modelos tributários =================
   /** Tabela oficial de NCM (Siscomex): busca por nome do produto ou pelo começo do código. */
   rota("GET", "/v1/fiscal/ncm", { tela: "produtos" }, async (c) => {
@@ -522,7 +572,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       ...(nfce ? {} : { indPres: 1 as const }),
       itens: itensNota,
       pagamentos: pags.map((p) => ({ tPag: TPAG[p.forma as Forma] ?? "99", valor: p.valor })),
-      respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : null,
+      respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : RESP_TEC_PADRAO,
     };
     // reforma tributária: IBS/CBS no regime normal, pelo cronograma (ou pela alíquota que a empresa informou)
     if (ibscbsRegular(l.regime as Regime, cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null)) {
@@ -990,7 +1040,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
         pagamentos: [{ tPag: "90", valor: 0 }],
         referencias: [orig.chave],
         infCpl: `Devolucao referente a NF-e ${orig.numero} serie ${orig.serie}, chave ${orig.chave}. Motivo: ${e.motivo}`,
-        respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : null,
+        respTec: cf.resp_tec_json ? JSON.parse(cf.resp_tec_json) : RESP_TEC_PADRAO,
       };
       if (ibscbsRegular(l.regime as Regime, cf.tp_regime_ibscbs as TipoRegimeIbsCbs | null)) {
         try {

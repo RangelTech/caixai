@@ -3,14 +3,14 @@
  * O CSC é segredo da empresa: nunca vai para log.
  */
 import { createHash } from "node:crypto";
+import { QR_NFCE } from "./webservices.js";
 
-/** Endereços de consulta da NFC-e por UF (conferir no portal da UF ao ativar uma nova). */
-export const URLS_NFCE: Record<string, { homologacao: { qr: string; chave: string }; producao: { qr: string; chave: string } }> = {
-  GO: {
-    homologacao: { qr: "https://nfewebhomolog.sefaz.go.gov.br/nfeweb/sites/nfce/danfeNFCe", chave: "www.sefaz.go.gov.br/nfce/consulta" },
-    producao: { qr: "https://nfeweb.sefaz.go.gov.br/nfeweb/sites/nfce/danfeNFCe", chave: "www.sefaz.go.gov.br/nfce/consulta" },
-  },
-};
+/** Endereços do QR Code e da consulta da NFC-e dos 27 estados (tabela em webservices.ts). */
+export const URLS_NFCE: Record<string, { homologacao: { qr: string; chave: string }; producao: { qr: string; chave: string } }> = Object.fromEntries(
+  Object.entries(QR_NFCE)
+    .filter(([, v]) => v.homologacao.qr && v.homologacao.chave && v.producao.qr && v.producao.chave)
+    .map(([uf, v]) => [uf, { homologacao: { qr: v.homologacao.qr!, chave: v.homologacao.chave! }, producao: { qr: v.producao.qr!, chave: v.producao.chave! } }]),
+);
 
 export interface Csc {
   /** Identificador do CSC (cIdToken), sem zeros à esquerda. */

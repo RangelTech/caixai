@@ -54,12 +54,13 @@ export const PLANOS: readonly Plano[] = [
   {
     id: "avancado",
     nome: "Avançado",
-    para: "Loja grande ou até 3 lojas",
+    para: "Loja grande ou até 2 lojas",
     mensal: 84990,
     anual: 849900,
     verbaBanco: 5000,
     destaque: false,
-    limites: { lojas: 3, caixas: 10, usuarios: 30, contas_banco: 4, contas_conciliadas: 4, pix_banco: 2800, boletos: 750 },
+    // limite global (02/12/2026): 2 lojas e 5 caixas somados; passou, loja adicional a 80% do plano
+    limites: { lojas: 2, caixas: 5, usuarios: 30, contas_banco: 4, contas_conciliadas: 4, pix_banco: 2800, boletos: 750 },
   },
   {
     id: "empresa",
@@ -69,9 +70,43 @@ export const PLANOS: readonly Plano[] = [
     anual: 1299900,
     verbaBanco: 10000,
     destaque: false,
-    limites: { lojas: SEM, caixas: SEM, usuarios: SEM, contas_banco: 8, contas_conciliadas: 8, pix_banco: 5600, boletos: 1500 },
+    // limite global (02/12/2026): 2 lojas e 10 caixas somados; rede maior paga loja adicional (80% do plano por loja)
+    limites: { lojas: 2, caixas: 10, usuarios: SEM, contas_banco: 8, contas_conciliadas: 8, pix_banco: 5600, boletos: 1500 },
   },
 ];
+
+/**
+ * Loja adicional (02/12/2026): passou do limite de lojas ou caixas do plano, cada loja a mais custa 80% do plano por mês
+ * (no anual, 80% do anual). Cada uma libera 1 loja e os caixas dela. Vendida na Cakto como assinatura própria por plano.
+ */
+export const LOJA_ADICIONAL: Record<PlanoId, { mensal: number; anual: number; caixas: number; produtoCakto: string | null; oferta: string | null; ofertaAnual: string | null }> = {
+  essencial: { mensal: 10392, anual: 103920, caixas: 1, produtoCakto: "aeb3f3e1-f131-460b-afd1-522e759262aa", oferta: "8ks9n2r", ofertaAnual: "3do4gwg" },
+  pro: { mensal: 27992, anual: 279920, caixas: 3, produtoCakto: "fb0e99b3-a4c8-47d0-820d-418edeb7acd1", oferta: "sgztvjt", ofertaAnual: "39vo38w" },
+  avancado: { mensal: 67992, anual: 679920, caixas: 3, produtoCakto: "46b46060-0295-444b-9385-531c71bc8ea5", oferta: "zmj9cp6", ofertaAnual: "38wvzth" },
+  empresa: { mensal: 103992, anual: 1039920, caixas: 5, produtoCakto: "b85b3136-29ce-43e9-9bdf-98e6265f19d6", oferta: "3g2eftk", ofertaAnual: "3boqtj4" },
+};
+
+/** Produto e ofertas da implantação na Cakto (R$ 500, 750 e 1.000 por local). */
+export const IMPLANTACAO_CAKTO = { produto: "a6fd7f14-46ab-4372-a7ad-6ac1e86efb93", ofertas: { 50000: "wt22ewu", 75000: "6ep5a9g", 100000: "qwkjtm7" } as Record<number, string> };
+
+/** Implantação: cobrada por local físico (cada loja é uma implantação). Essencial e Pro podem se implantar sozinhos, sem custo. */
+export const IMPLANTACAO: Record<PlanoId, { porLocal: number; autoImplantacao: boolean }> = {
+  essencial: { porLocal: 50000, autoImplantacao: true },
+  pro: { porLocal: 50000, autoImplantacao: true },
+  avancado: { porLocal: 75000, autoImplantacao: false },
+  empresa: { porLocal: 100000, autoImplantacao: false },
+};
+
+/** Limite de porte com as lojas adicionais contratadas. */
+export function limitesComAdicionais(plano: Plano, adicionais: number): Record<Recurso, number> {
+  const n = Math.max(0, Math.floor(adicionais));
+  return { ...plano.limites, lojas: plano.limites.lojas + n, caixas: plano.limites.caixas + n * LOJA_ADICIONAL[plano.id].caixas };
+}
+
+/** Plano da loja adicional pelo produto da Cakto (null se não for um deles). */
+export function planoAdicionalDoProduto(produtoCakto: string | null | undefined): PlanoId | null {
+  return (Object.entries(LOJA_ADICIONAL).find(([, v]) => v.produtoCakto && v.produtoCakto === produtoCakto)?.[0] as PlanoId | undefined) ?? null;
+}
 
 /**
  * Servidor exclusivo (spec 74): adicional por plano. Instalação só da empresa, horas de ajuste no mês, acesso de

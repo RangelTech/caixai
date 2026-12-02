@@ -8,15 +8,17 @@
 import { gzipSync } from "node:zlib";
 import { CODIGO_UF, montarChave } from "./chave.js";
 import { esc, limpar, v2 } from "./xml.js";
+import { AUTORIZADORES_CTE, SERVICOS_CTE } from "./webservices_cte.js";
 
 export const NS_CTE = "http://www.portalfiscal.inf.br/cte";
 
-const AUTORIZADOR: Record<string, "SVRS" | "SVSP"> = { AP: "SVSP", PE: "SVSP", RR: "SVSP" };
-const PROPRIOS = ["MG", "MS", "MT", "PR", "RS", "SP"];
-const HOSTS = {
-  SVRS: { homologacao: "https://cte-homologacao.svrs.rs.gov.br/ws", producao: "https://cte.svrs.rs.gov.br/ws", qr: "https://dfe-portal.svrs.rs.gov.br/cte/qrCode" },
-  SVSP: { homologacao: "https://homologacao.nfe.fazenda.sp.gov.br/CTeWS/WS", producao: "https://nfe.fazenda.sp.gov.br/CTeWS/WS", qr: "https://nfe.fazenda.sp.gov.br/CTeConsulta/qrCode" },
-};
+/** Endereços dos 27 estados (webservices_cte.ts): SVRS, SVSP ou servidor próprio (MG, MS, MT, PR, RS, SP). */
+function enderecosCte(uf: string, ambiente: 1 | 2) {
+  const aut = autorizadorCte(uf);
+  const e = SERVICOS_CTE[aut]?.[ambiente === 1 ? "producao" : "homologacao"];
+  if (!e) throw new ErroCte(`Sem endereço de CT-e para ${uf} (${aut}).`);
+  return e;
+}
 
 export class ErroCte extends Error {
   constructor(m: string) {
@@ -25,16 +27,18 @@ export class ErroCte extends Error {
   }
 }
 
-export function autorizadorCte(uf: string): "SVRS" | "SVSP" {
-  if (PROPRIOS.includes(uf)) throw new ErroCte(`O autorizador de CT-e de ${uf} (servidor próprio da SEFAZ) ainda não está configurado no Caixaí.`);
-  return AUTORIZADOR[uf] ?? "SVRS";
+export function autorizadorCte(uf: string): string {
+  const a = AUTORIZADORES_CTE[uf];
+  if (!a) throw new ErroCte(`UF ${uf} sem autorizador de CT-e conhecido.`);
+  return a;
 }
 
-export type ServicoCte = "CTeRecepcaoSincV4" | "CTeRecepcaoEventoV4";
+export type ServicoCte = "CTeRecepcaoSincV4" | "CTeRecepcaoEventoV4" | "CTeStatusServicoV4" | "CTeConsultaV4";
 
 export function urlCte(uf: string, ambiente: 1 | 2, servico: ServicoCte): string {
-  const a = HOSTS[autorizadorCte(uf)];
-  return `${ambiente === 1 ? a.producao : a.homologacao}/${servico}/${servico}.asmx`;
+  const url = enderecosCte(uf, ambiente)[servico];
+  if (!url) throw new ErroCte(`${autorizadorCte(uf)} não publica ${servico}.`);
+  return url;
 }
 
 export function envelopeCte(servico: ServicoCte, corpo: string): string {
@@ -135,7 +139,7 @@ export function montarCte(d: DadosCte): { xml: string; chave: string } {
   const uf = d.emitente.endereco.uf;
   const br = new Date(d.emissao - 3 * 3_600_000);
   const chave = montarChave({ uf, ano: br.getUTCFullYear(), mes: br.getUTCMonth() + 1, cnpj: d.emitente.cnpj, modelo: 57, serie: d.serie, numero: d.numero, tpEmis: 1, cNF: d.cCT });
-  const a = HOSTS[autorizadorCte(uf)];
+  const qrBase = enderecosCte(uf, d.ambiente as 1 | 2).qr;
   const toma = d.tomador === 0 ? d.remetente : d.destinatario;
   const indIEToma = toma.ie && toma.ie.replace(/\D/g, "") ? 1 : toma.documento.replace(/\D/g, "").length === 14 ? 9 : 9;
   const ide =
@@ -156,7 +160,7 @@ export function montarCte(d: DadosCte): { xml: string; chave: string } {
     (d.carga.volumes ? `<infQ><cUnid>03</cUnid><tpMed>VOLUMES</tpMed><qCarga>${d.carga.volumes.toFixed(4)}</qCarga></infQ>` : "") +
     `</infCarga><infDoc>${d.chavesNfe.map((c) => `<infNFe><chave>${c}</chave></infNFe>`).join("")}</infDoc>` +
     `<infModal versaoModal="4.00"><rodo><RNTRC>${d.emitente.rntrc}</RNTRC></rodo></infModal></infCTeNorm>`;
-  const supl = `<infCTeSupl><qrCodCTe>${esc(`${a.qr}?chCTe=${chave}&tpAmb=${d.ambiente}`)}</qrCodCTe></infCTeSupl>`;
+  const supl = `<infCTeSupl><qrCodCTe>${esc(`${qrBase}?chCTe=${chave}&tpAmb=${d.ambiente}`)}</qrCodCTe></infCTeSupl>`;
   const xml = `<CTe xmlns="${NS_CTE}"><infCte versao="4.00" Id="CTe${chave}">${ide}${compl}${emit}${rem}${dest}${vPrest}${imp}${norm}</infCte>${supl}</CTe>`;
   return { xml, chave };
 }

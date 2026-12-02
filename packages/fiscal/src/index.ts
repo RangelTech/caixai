@@ -16,3 +16,5 @@ export * from "./nfse.js";
 export * from "./danfse.js";
 export * from "./documento.js";
 export * from "./cte.js";
+export * from "./webservices.js";
+export * from "./webservices_cte.js";

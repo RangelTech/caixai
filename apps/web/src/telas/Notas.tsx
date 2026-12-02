@@ -17,6 +17,7 @@ import { ComprasRecebidas, FormDevolucao, type ItemDevolvivel } from "./Devoluca
 const ABAS = [
   { caminho: "/notas", nome: "Notas emitidas" },
   { caminho: "/notas/config", nome: "Configuração" },
+  { caminho: "/notas/sefaz", nome: "Situação da SEFAZ" },
   { caminho: "/notas/modelos", nome: "Modelos tributários" },
   { caminho: "/notas/compras", nome: "Compras recebidas" },
   { caminho: "/notas/arquivos", nome: "Arquivos do mês" },
@@ -1105,5 +1106,79 @@ function NomeCclass({ codigo }: { codigo: string }) {
       {c.reducao_pct ? ` · redução de ${c.reducao_pct}%` : ""}
       {!c.nfce ? " · não vale na NFC-e (só NF-e)" : ""}
     </p>
+  );
+}
+
+// ---------- situação da SEFAZ: dá para emitir agora? ----------
+
+interface StatusServico { situacao: "em_operacao" | "paralisado" | "sem_resposta" | "instavel" | "sem_certificado"; cStat?: string | null; mensagem?: string | null; tempo_medio_s?: number | null; consultado_em?: number; autorizador?: string | null }
+const SIT: Record<StatusServico["situacao"], { nome: string; cor: string; ponto: string; texto: string }> = {
+  em_operacao: { nome: "Em operação", cor: "border-emerald-200 bg-emerald-50", ponto: "bg-emerald-500", texto: "Pode emitir normalmente." },
+  instavel: { nome: "Instável", cor: "border-amber-200 bg-amber-50", ponto: "bg-amber-500", texto: "A SEFAZ respondeu com aviso. Emita normalmente; se uma nota ficar pendente, o sistema tenta de novo." },
+  paralisado: { nome: "Paralisada", cor: "border-red-200 bg-red-50", ponto: "bg-red-500", texto: "A SEFAZ está parada. O caixa instalado emite em contingência e manda as notas quando ela voltar." },
+  sem_resposta: { nome: "Sem resposta", cor: "border-red-200 bg-red-50", ponto: "bg-red-500", texto: "A SEFAZ não respondeu. O caixa instalado emite em contingência; confira também a internet da loja." },
+  sem_certificado: { nome: "Sem certificado", cor: "border-zinc-200 bg-zinc-50", ponto: "bg-zinc-400", texto: "Envie o certificado digital na aba Configuração para consultar." },
+};
+
+function CartaoServico({ titulo, s }: { titulo: string; s: StatusServico }) {
+  const x = SIT[s.situacao];
+  return (
+    <div className={cn("rounded-2xl border p-5", x.cor)}>
+      <div className="text-sm font-semibold text-zinc-500">{titulo}</div>
+      <div className="mt-1 flex items-center gap-2 text-xl font-bold text-zinc-900">
+        <span className={cn("size-3 rounded-full", x.ponto)} aria-hidden /> {x.nome}
+      </div>
+      <p className="mt-2 text-sm text-zinc-600">{x.texto}</p>
+      <div className="mt-3 space-y-0.5 text-xs text-zinc-500">
+        {s.mensagem && <div>Resposta: {s.cStat ? `${s.cStat} · ` : ""}{s.mensagem}</div>}
+        {s.tempo_medio_s != null && <div>Tempo médio de resposta: {s.tempo_medio_s} s</div>}
+        {s.autorizador && <div>Quem autoriza: {s.autorizador === "SVRS" ? "SEFAZ Virtual do RS (SVRS)" : s.autorizador === "SVAN" ? "SEFAZ Virtual do Ambiente Nacional (SVAN)" : `SEFAZ ${s.autorizador}`}</div>}
+        {s.consultado_em && <div>Consultado às {new Date(s.consultado_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function SituacaoSefaz() {
+  const q = useQuery({
+    queryKey: ["fiscal-sefaz"],
+    queryFn: () => api<{ uf: string | null; ambiente: number; nfce: StatusServico; nfe: StatusServico; certificado: { titular: string | null; dias_para_vencer: number } | null; contingencia: { aguardando: number; mais_antiga_horas: number }; pendentes: number }>("GET", "/v1/fiscal/sefaz"),
+    refetchInterval: 3 * 60_000,
+  });
+  const d = q.data;
+  return (
+    <>
+      <Titulo titulo="Notas fiscais" descricao="A SEFAZ do seu estado está funcionando? Consulta a cada 3 minutos." acao={<Botao variante="secundario" carregando={q.isFetching} onClick={() => void q.refetch()}>Consultar agora</Botao>} />
+      <Abas abas={ABAS} atual="/notas/sefaz" />
+      {q.isError && <Aviso>Não deu para consultar agora. Tente de novo em instantes.</Aviso>}
+      {d && (
+        <div className="grid gap-4">
+          <div className="text-sm text-zinc-500">
+            Estado da loja: <b className="text-zinc-800">{d.uf ?? "sem endereço"}</b> · Ambiente: <b className="text-zinc-800">{d.ambiente === 1 ? "produção" : "homologação (teste)"}</b>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <CartaoServico titulo="NFC-e (cupom do caixa)" s={d.nfce} />
+            <CartaoServico titulo="NF-e (nota de produto)" s={d.nfe} />
+          </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            <Cartao>
+              <div className="text-sm font-semibold text-zinc-500">Certificado digital</div>
+              <div className={cn("mt-1 text-xl font-bold", d.certificado && d.certificado.dias_para_vencer < 30 ? "text-red-600" : "text-zinc-900")}>{d.certificado ? `${d.certificado.dias_para_vencer} dias` : "Não enviado"}</div>
+              <p className="mt-1 text-sm text-zinc-500">{d.certificado ? "para vencer. Renove antes: sem ele, nenhuma nota sai." : "Envie na aba Configuração."}</p>
+            </Cartao>
+            <Cartao>
+              <div className="text-sm font-semibold text-zinc-500">Emitidas sem internet</div>
+              <div className={cn("mt-1 text-xl font-bold", d.contingencia.mais_antiga_horas >= 20 ? "text-red-600" : "text-zinc-900")}>{d.contingencia.aguardando}</div>
+              <p className="mt-1 text-sm text-zinc-500">{d.contingencia.aguardando ? `aguardando envio (a mais antiga tem ${d.contingencia.mais_antiga_horas} h; o prazo é de 24 h).` : "nenhuma nota esperando envio."}</p>
+            </Cartao>
+            <Cartao>
+              <div className="text-sm font-semibold text-zinc-500">Pendentes</div>
+              <div className="mt-1 text-xl font-bold text-zinc-900">{d.pendentes}</div>
+              <p className="mt-1 text-sm text-zinc-500">{d.pendentes ? "notas sem resposta da SEFAZ: abra em Notas emitidas e tente de novo." : "nenhuma nota presa."}</p>
+            </Cartao>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

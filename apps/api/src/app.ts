@@ -655,7 +655,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   });
 
   /** Limite de porte do plano (spec 72 §2): lojas, caixas, usuários. Sem plano gravado (teste): sem limite. */
-  const conferirLimite = (tx: Tx, tenantId: string, tipo: "lojas" | "caixas" | "usuarios") => exigirPorte(tx, tenantId, tipo);
+  const conferirLimite = (tx: Tx, tenantId: string, tipo: "lojas" | "caixas" | "usuarios") => exigirPorte(tx, tenantId, tipo, a.agora());
 
   /** Meu plano e uso: medidores do mês (spec 72 §9.7). */
   rota("GET", "/v1/plano/uso", { autenticado: true }, async (c) => {

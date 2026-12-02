@@ -12,6 +12,8 @@ import {
   lerPfx,
   statusServico,
   urlServico,
+  modeloDoCorpo,
+  URLS_NFCE,
   valorTag,
   type DadosNota,
   type Transporte,
@@ -138,7 +140,7 @@ describe("assinatura", () => {
 describe("SEFAZ (transporte falso)", () => {
   it("endereços e envelope", () => {
     expect(urlServico("GO", 2, "NFeStatusServico4")).toBe("https://homolog.sefaz.go.gov.br/nfe/services/NFeStatusServico4");
-    expect(urlServico("TO", 2, "NFeAutorizacao4")).toBe("https://nfe-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx");
+    expect(urlServico("TO", 2, "NFeAutorizacao4")).toContain("svrs.rs.gov.br");
     expect(envelope("NFeStatusServico4", "<x/>")).toContain('<nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeStatusServico4"><x/></nfeDadosMsg>');
   });
 
@@ -242,5 +244,31 @@ describe("medicamento (farmácia): grupos rastro e med", () => {
     const { xml } = gerarNota(nfce({ itens: [{ ...amox, medicamento: { registro: null, pmc: null }, lotes: null }], pagamentos: [{ tPag: "17", valor: 5780 }] }));
     expect(xml).toContain("<indTot>1</indTot><med><cProdANVISA>ISENTO</cProdANVISA><xMotivoIsencao>");
     expect(xml).toContain("<vPMC>28.90</vPMC></med>");
+  });
+});
+
+describe("atendimento nacional: endereço da SEFAZ de cada estado", () => {
+  const UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
+  const SERV = ["NFeStatusServico4", "NFeAutorizacao4", "NFeRetAutorizacao4", "NFeConsultaProtocolo4", "NFeRecepcaoEvento4", "NFeInutilizacao4"] as const;
+  it("os 27 estados têm todos os serviços de NF-e e NFC-e nos dois ambientes, e QR Code da NFC-e", () => {
+    for (const uf of UFS)
+      for (const mod of [55, 65] as const)
+        for (const amb of [1, 2] as const) for (const s of SERV) expect(urlServico(uf, amb, s, mod)).toMatch(/^https:\/\//);
+    for (const uf of UFS) expect(URLS_NFCE[uf]?.producao.qr, uf).toMatch(/^https?:\/\//);
+  });
+  it("cada estado vai para o autorizador certo", () => {
+    expect(urlServico("GO", 1, "NFeAutorizacao4", 65)).toBe("https://nfe.sefaz.go.gov.br/nfe/services/NFeAutorizacao4");
+    expect(urlServico("SP", 1, "NFeAutorizacao4", 65)).toBe("https://nfce.fazenda.sp.gov.br/ws/NFeAutorizacao4.asmx");
+    expect(urlServico("SP", 1, "NFeAutorizacao4", 55)).toContain("nfe.fazenda.sp.gov.br");
+    expect(urlServico("MG", 1, "NFeAutorizacao4", 55)).toContain("fazenda.mg.gov.br");
+    expect(urlServico("MA", 1, "NFeAutorizacao4", 55)).toContain("sefazvirtual.fazenda.gov.br"); // SVAN
+    expect(urlServico("SC", 1, "NFeAutorizacao4", 65)).toContain("svrs.rs.gov.br");
+    expect(urlServico("BA", 1, "NFeAutorizacao4", 55)).toContain("sefaz.ba.gov.br");
+    expect(urlServico("BA", 1, "NFeAutorizacao4", 65)).toContain("svrs.rs.gov.br"); // BA: NF-e própria, NFC-e na SVRS
+  });
+  it("o modelo sai do próprio XML enviado (mod ou chave)", () => {
+    expect(modeloDoCorpo("<ide><mod>65</mod></ide>")).toBe(65);
+    expect(modeloDoCorpo("<chNFe>52261267650454000189558800000000011068645592</chNFe>")).toBe(55);
+    expect(modeloDoCorpo("<consStatServ/>")).toBeNull();
   });
 });

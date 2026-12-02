@@ -8,7 +8,7 @@ import { enviarEmSegundoPlano } from "../servicos/email.js";
  *   subscription_renewal_refused -> recusada (vale até o fim do período + folga; a Cakto tenta de novo)
  *   refund / chargeback / subscription_canceled -> cancelada (trava)
  */
-import { PACOTES, pacoteDoProduto, planoExclusivoDoProduto, uuidv7, VALIDADE_PACOTE_DIAS } from "@caixai/core";
+import { PACOTES, pacoteDoProduto, planoAdicionalDoProduto, planoExclusivoDoProduto, uuidv7, VALIDADE_PACOTE_DIAS } from "@caixai/core";
 import type { DadosCompraExclusivo } from "./exclusivo.js";
 import type { Contexto } from "../contexto.js";
 import { DIA, DIAS_TESTE, FOLGA_DIAS, type ControleAssinatura } from "../servicos/assinatura.js";
@@ -52,6 +52,8 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
       const vale = ass && ass.status !== "cancelada" && (ass.valido_ate ?? 0) > a.agora();
       await a.semTenant((tx) => tx.updateTable("tenant").set({ plano: vale ? ass.plano : null, atualizado_em: a.agora() }).where("id", "=", ix.tenant_id).execute());
       if (ass && !ass.tenant_id) await a.semTenant((tx) => tx.updateTable("assinatura").set({ tenant_id: ix.tenant_id }).where("id", "=", ass.id).execute());
+      // loja adicional comprada antes de a empresa existir: passa a valer para ela
+      await a.semTenant((tx) => tx.updateTable("loja_adicional").set({ tenant_id: ix.tenant_id }).where("email", "=", email).where("tenant_id", "is", null).execute());
       controle.esquecer(ix.tenant_id);
     }
     await creditarPendentes(email);
@@ -115,6 +117,26 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
         if (evento === "purchase_approved") await registrarPacote(d.id, email, pacote.id);
         else if (DESLIGA.has(evento)) await estornarPacote(d.id);
         else continue;
+        aplicados++;
+        continue;
+      }
+      // loja adicional (80% do plano): cada assinatura paga soma 1 loja e os caixas dela ao limite da empresa do dono
+      const planoAd = planoAdicionalDoProduto(d.product?.id);
+      if (planoAd) {
+        const email = (d.customer?.email ?? "").trim().toLowerCase();
+        if (!email || !d.id) continue;
+        const pago = PAGO.has(evento) && (evento !== "purchase_approved" || Number(d.amount ?? 0) > 0);
+        if (!pago && !RECUSA.has(evento) && !DESLIGA.has(evento)) continue;
+        const agoraAd = a.agora();
+        const prox = d.subscription?.next_payment_date ? Date.parse(d.subscription.next_payment_date) : NaN;
+        const ate = DESLIGA.has(evento) ? agoraAd : (Number.isFinite(prox) && prox > agoraAd ? prox : agoraAd + 31 * DIA) + FOLGA_DIAS * DIA;
+        const ja = await a.semTenant((tx) => tx.selectFrom("loja_adicional").selectAll().where("pedido", "=", d.id!).executeTakeFirst());
+        const tenant = ja?.tenant_id ?? (await empresaDoDono(email));
+        const status = DESLIGA.has(evento) ? "cancelada" : RECUSA.has(evento) ? "recusada" : "ativa";
+        await a.semTenant(async (tx) => {
+          if (ja) await tx.updateTable("loja_adicional").set({ status, valido_ate: RECUSA.has(evento) ? ja.valido_ate : ate, tenant_id: tenant, atualizado_em: agoraAd }).where("id", "=", ja.id).execute();
+          else if (pago) await tx.insertInto("loja_adicional").values({ id: uuidv7(), pedido: d.id!, email, plano: planoAd, status, tenant_id: tenant, valido_ate: ate, criado_em: agoraAd, atualizado_em: agoraAd }).execute();
+        });
         aplicados++;
         continue;
       }

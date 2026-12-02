@@ -1,0 +1,119 @@
+{
+  "quando": "2026-12-02T13:10:23.868Z",
+  "ambiente": "homologacao SEFAZ GO",
+  "cnpj": "67650454000189",
+  "evidencia": [
+    {
+      "passo": "nfce_online_paralelo",
+      "respostas": [
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ]
+      ],
+      "notas": [
+        {
+          "serie": 1,
+          "numero": 896216971,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018962169711293334860",
+          "protocolo": "152260028065913"
+        },
+        {
+          "serie": 1,
+          "numero": 896216972,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018962169721795198528",
+          "protocolo": "152260028065906"
+        },
+        {
+          "serie": 1,
+          "numero": 896216973,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018962169731164209680",
+          "protocolo": "152260028065905"
+        },
+        {
+          "serie": 1,
+          "numero": 896216974,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018962169741494911866",
+          "protocolo": "152260028065908"
+        },
+        {
+          "serie": 1,
+          "numero": 896216975,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018962169751179673846",
+          "protocolo": "152260028065909"
+        },
+        {
+          "serie": 1,
+          "numero": 896216976,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018962169761379140997",
+          "protocolo": "152260028065907"
+        }
+      ]
+    },
+    {
+      "passo": "resposta_perdida_nova_tentativa",
+      "primeira": [
+        202,
+        "pendente"
+      ],
+      "segunda": [
+        201,
+        "autorizada",
+        "152260028065910"
+      ],
+      "notas": [
+        {
+          "numero": 896216977,
+          "chave": "52261267650454000189650018962169771169308392",
+          "status": "autorizada",
+          "cstat": "100",
+          "protocolo": "152260028065910"
+        }
+      ]
+    }
+  ]
+}
