@@ -726,10 +726,27 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       }
       const ctl = a.controle();
       if (!protocolo) {
-        // não existe na SEFAZ: o número ficou pulado
-        await a.emTenant(tenantId, (tx) =>
-          tx.updateTable("nota_fiscal").set({ status: "substituida", motivo: "Substituída pela nota de contingência; número pulado (inutilizar).", atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", n.id).execute(),
-        );
+        // não existe na SEFAZ: o número ficou pulado. Inutiliza na hora; se a SEFAZ recusar, fica marcado para a mão.
+        const ano = Number(dhBrasilia(a.agora()).slice(0, 4));
+        const justificativa = "Numero pulado: venda emitida em contingencia por falta de resposta da SEFAZ";
+        const inut = await inutilizar(cli, { ambiente: amb, uf: ctx.uf, cnpj: ctx.cnpj, ano, modelo: 65, serie: n.serie, inicio: n.numero, fim: n.numero, justificativa }).catch(() => null);
+        await a.emTenant(tenantId, async (tx) => {
+          if (inut) {
+            await tx
+              .insertInto("inutilizacao")
+              .values({ id: uuidv7(), tenant_id: tenantId, loja_id: n.loja_id, modelo: 65, serie: n.serie, inicio: n.numero, fim: n.numero, ano, justificativa, status: inut.aceito ? "homologada" : "rejeitada", cstat: inut.cStat, motivo: inut.xMotivo, protocolo: inut.protocolo, xml: inut.procInut, usuario_id: usuarioId, momento: a.agora(), ...ctl })
+              .execute();
+          }
+          await tx
+            .updateTable("nota_fiscal")
+            .set(
+              inut?.aceito
+                ? { status: "inutilizada", motivo: `Número pulado (venda em contingência); inutilizado, protocolo ${inut.protocolo}.`, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }
+                : { status: "substituida", motivo: "Substituída pela nota de contingência; número pulado (inutilizar).", atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc },
+            )
+            .where("id", "=", n.id)
+            .execute();
+        });
         continue;
       }
       const r = await enviarEvento(cli, { tipo: "cancelamento_substituicao", ambiente: amb, cnpj: ctx.cnpj, chave: n.chave!, dhEvento: dhBrasilia(a.agora()), protocolo, texto: "Venda emitida em contingencia por falta de resposta da SEFAZ", chaveSubstituta }, n.numero);
@@ -1541,7 +1558,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
           .where("serie", "=", e.serie)
           .where("numero", ">=", e.inicio)
           .where("numero", "<=", e.fim)
-          .where("status", "in", ["rejeitada", "pendente"])
+          .where("status", "in", ["rejeitada", "pendente", "substituida"])
           .execute();
         // faixa que alcança o próximo número: a numeração pula para depois dela
         const nfce = e.modelo === 65;
@@ -1558,6 +1575,31 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     });
     if (!r.aceito) throw new ErroApi(422, "inutilizacao_recusada", `A SEFAZ recusou: ${r.xMotivo ?? r.cStat}`);
     return c.json({ id, status: "homologada", protocolo: r.protocolo }, 201);
+  });
+
+  /** O que pede ação do lojista: contingência rejeitada, número pulado sem inutilizar, nota presa em pendente. */
+  rota("GET", "/v1/fiscal/avisos", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"), "notas");
+    const umaHora = a.agora() - 3_600_000;
+    const notas = await a.emTenant(s.tenantId, (tx) =>
+      tx
+        .selectFrom("nota_fiscal")
+        .select(["id", "modelo", "serie", "numero", "status", "tp_emis", "motivo", "momento"])
+        .where("tenant_id", "=", s.tenantId)
+        .where("loja_id", "=", loja)
+        .where("apagado_em", "is", null)
+        .where((w) => w.or([w.and([w("status", "=", "rejeitada"), w("tp_emis", "=", 9)]), w("status", "=", "substituida"), w.and([w("status", "=", "pendente"), w("momento", "<", umaHora)])]))
+        .orderBy("momento", "desc")
+        .limit(50)
+        .execute(),
+    );
+    const de = (f: (n: (typeof notas)[number]) => boolean) => notas.filter(f).map(({ id, modelo, serie, numero, motivo, momento }) => ({ id, modelo, serie, numero, motivo, momento }));
+    return c.json({
+      contingencia_rejeitada: de((n) => n.status === "rejeitada"),
+      a_inutilizar: de((n) => n.status === "substituida"),
+      pendentes: de((n) => n.status === "pendente"),
+    });
   });
 
   rota("GET", "/v1/fiscal/inutilizacoes", { tela: "notas" }, async (c) => {

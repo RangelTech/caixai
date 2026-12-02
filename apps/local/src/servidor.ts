@@ -404,8 +404,15 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
       return feitas;
     })());
 
+  /** Notas de contingência ainda neste caixa: a SEFAZ dá 24 h para transmitir (o caixa precisa de internet para isso). */
+  const contingenciasParadas = async (tenantId: string) => {
+    const l = await a.emTenant(tenantId, (tx) => tx.selectFrom("nota_fiscal").select("momento").where("status", "=", "contingencia").where("apagado_em", "is", null).execute());
+    const antiga = l.length ? Math.min(...l.map((n) => Number(n.momento))) : null;
+    return { contingencia_pendentes: l.length, contingencia_horas: antiga === null ? 0 : Math.floor((a.agora() - antiga) / 3_600_000) };
+  };
   raiz.get("/v1/fiscal/pronto", async (c) => {
     const cfg = await exigirPdv(c.req.header("authorization"));
+    const paradas = await contingenciasParadas(cfg.tenant_id);
     try {
       const r = await nuvem(`/v1/fiscal/pronto?loja=${cfg.loja_id}`, {
         token: cfg.token_terminal,
@@ -415,10 +422,10 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
         await renovarKit(cfg);
         void transmitirContingencias(cfg);
       }
-      return c.json(r.status === 200 ? { ...r.json, contingencia: !!kitDaLoja(cfg.loja_id) } : { nfce: false });
+      return c.json(r.status === 200 ? { ...r.json, contingencia: !!kitDaLoja(cfg.loja_id), ...paradas } : { nfce: false, ...paradas });
     } catch {
       // sem internet: com o kit, o caixa continua emitindo (em contingência)
-      return c.json(kitDaLoja(cfg.loja_id) ? { nfce: true, contingencia: true, ambiente: kitDaLoja(cfg.loja_id)!.kit.config.ambiente, motivo: "sem_rede" } : { nfce: false, motivo: "sem_rede" });
+      return c.json(kitDaLoja(cfg.loja_id) ? { nfce: true, contingencia: true, ambiente: kitDaLoja(cfg.loja_id)!.kit.config.ambiente, motivo: "sem_rede", ...paradas } : { nfce: false, motivo: "sem_rede", ...paradas });
     }
   });
   raiz.post("/v1/vendas/:id/nfce", async (c) => {

@@ -81,7 +81,14 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
   const qc = useQueryClient();
   const caixa = useQuery({ queryKey: ["caixa-atual"], queryFn: () => api<CaixaAtual>("GET", "/v1/caixa/atual") });
   // a loja emite NFC-e? (certificado, CSC e dados fiscais prontos na nuvem)
-  const fiscal = useQuery({ queryKey: ["fiscal-pronto"], queryFn: () => api<{ nfce: boolean; ambiente?: number }>("GET", "/v1/fiscal/pronto").catch(() => ({ nfce: false })), staleTime: 5 * 60_000 });
+  const fiscal = useQuery({
+    queryKey: ["fiscal-pronto"],
+    queryFn: () => api<{ nfce: boolean; ambiente?: number; contingencia_pendentes?: number; contingencia_horas?: number }>("GET", "/v1/fiscal/pronto").catch(() => ({ nfce: false })),
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+  const paradas = (fiscal.data && "contingencia_pendentes" in fiscal.data && fiscal.data.contingencia_pendentes) || 0;
+  const horasParadas = (fiscal.data && "contingencia_horas" in fiscal.data && fiscal.data.contingencia_horas) || 0;
   const [carrinho, despachar] = useReducer(reduzir, undefined, carregarCarrinho);
   const [codigo, setCodigo] = useState("");
   const [qtdProxima, setQtdProxima] = useState<number | null>(null);
@@ -383,6 +390,14 @@ export function Pdv({ status }: { status: StatusLocal | null }) {
             {aviso && (
               <div className="mt-3">
                 <Aviso>{aviso}</Aviso>
+              </div>
+            )}
+            {paradas > 0 && (
+              <div className="mt-3">
+                <Aviso tipo={horasParadas >= 20 ? "erro" : "info"}>
+                  {paradas === 1 ? "1 nota emitida sem internet ainda não foi enviada" : `${paradas} notas emitidas sem internet ainda não foram enviadas`} à SEFAZ
+                  {horasParadas >= 20 ? ` (a mais antiga tem ${horasParadas} h; o prazo é de 24 h). Ligue a internet deste computador agora.` : ". Elas vão sozinhas quando a internet voltar."}
+                </Aviso>
               </div>
             )}
           </div>

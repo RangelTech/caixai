@@ -104,7 +104,8 @@ export interface ClienteSefaz {
  * autorizada volta 204/539 e um evento já registrado volta 573.
  */
 export async function comRepeticao999<T extends { cStat: string | null }>(c: ClienteSefaz, f: () => Promise<T>): Promise<T> {
-  const { tentativas, esperaMs } = c.repetir999 ?? { tentativas: 4, esperaMs: 3000 };
+  // CAIXAI_ESPERA_999_MS: só para testes que simulam o 999 sem esperar de verdade
+  const { tentativas, esperaMs } = c.repetir999 ?? { tentativas: 4, esperaMs: Number(process.env.CAIXAI_ESPERA_999_MS ?? 3000) };
   let r = await f();
   for (let t = 1; t < tentativas && r.cStat === "999"; t++) {
     await new Promise((ok) => setTimeout(ok, esperaMs));

@@ -18,6 +18,8 @@ const autorizadas = new Map<string, { digest: string; serieNum: string; prot: st
 const eventos: string[] = [];
 let falha: "nenhuma" | "perde_resposta" | "nao_envia" = "nenhuma";
 let prot = 152260000000100;
+let inutRecusa = false;
+const inutilizados: string[] = [];
 const sefaz: Transporte = async (url, soap) => {
   if (url.includes("NFeAutorizacao4")) {
     const modo = falha;
@@ -46,6 +48,11 @@ const sefaz: Transporte = async (url, soap) => {
   if (url.includes("NFeRecepcaoEvento4")) {
     eventos.push(/<tpEvento>(\d+)</.exec(soap)![1]! + (soap.includes("<chNFeRef>") ? ":ref" : ""));
     return `<Envelope><retEnvEvento><cStat>128</cStat><retEvento><infEvento><cStat>135</cStat><xMotivo>Evento registrado e vinculado a NF-e</xMotivo><nProt>${prot++}</nProt></infEvento></retEvento></retEnvEvento></Envelope>`;
+  }
+  if (url.includes("NFeInutilizacao4")) {
+    if (inutRecusa) return `<Envelope><retInutNFe><infInut><cStat>999</cStat><xMotivo>Rejeição: Erro não catalogado</xMotivo></infInut></retInutNFe></Envelope>`;
+    inutilizados.push(/<nNFIni>(\d+)</.exec(soap)![1]!);
+    return `<Envelope><retInutNFe><infInut><cStat>102</cStat><xMotivo>Inutilização de número homologado</xMotivo><nProt>${prot++}</nProt></infInut></retInutNFe></Envelope>`;
   }
   throw new Error(`serviço inesperado: ${url}`);
 };
@@ -79,6 +86,7 @@ describe("contingência quando a SEFAZ não responde (com internet)", () => {
     for (const s of gerarDdl("postgres")) await pgl.exec(s);
     nuvemArm = criarArmazem("postgres", kyselyPglite(pgl), { no: "nuvem", agora: () => agora });
     nuvem = criarApp(nuvemArm, { permiteCadastro: true, fiscal: { chave: Buffer.alloc(32, 4), transporte: sefaz } });
+    process.env.CAIXAI_ESPERA_999_MS = "1";
     dono = (await chamar(nuvem, "POST", "/v1/empresas", { empresa: "Mercadinho", nome: "Ana", email: "ana@m.com", senha: "senha-forte-1" })).json;
     const end = { logradouro: "Rua 1", numero: "10", bairro: "Centro", cMun: "5208707", municipio: "Goiania", uf: "GO", cep: "74000-000" };
     expect((await naNuvem("PUT", "/v1/fiscal/config", { cnpj: "65505647000110", ie: "101234567", regime: "simples", razao_social: "Mercadinho Ltda", endereco: end, csc_id: "1", csc: "C".repeat(32) })).status).toBe(200);
@@ -112,13 +120,43 @@ describe("contingência quando a SEFAZ não responde (com internet)", () => {
     expect(eventos).toContain("110112:ref");
   });
 
-  it("nunca chegou à SEFAZ: contingência autorizada e a original marcada como número pulado", async () => {
+  it("nunca chegou à SEFAZ: contingência autorizada e o número pulado é inutilizado na hora", async () => {
     const v = await vender(true);
     falha = "nao_envia";
     expect((await noLocal("POST", `/v1/vendas/${v}/nfce`)).json.status).toBe("contingencia");
     await sincronizar();
     expect(await local.transmitirContingencias()).toBe(1);
+    expect((await notasDa(v)).map((n) => [n.tp_emis, n.status])).toEqual([[1, "inutilizada"], [9, "autorizada"]]);
+    const inut = await nuvemArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("inutilizacao").select(["status", "inicio", "fim"]).execute());
+    expect(inut).toEqual([expect.objectContaining({ status: "homologada" })]);
+    expect(inutilizados).toEqual([String(inut[0]!.inicio)]);
+  });
+
+  it("SEFAZ recusa a inutilização: o número fica para a mão e aparece nos avisos da tela Notas", async () => {
+    const v = await vender(true);
+    falha = "nao_envia";
+    inutRecusa = true;
+    expect((await noLocal("POST", `/v1/vendas/${v}/nfce`)).json.status).toBe("contingencia");
+    await sincronizar();
+    expect(await local.transmitirContingencias()).toBe(1);
+    inutRecusa = false;
     expect((await notasDa(v)).map((n) => [n.tp_emis, n.status])).toEqual([[1, "substituida"], [9, "autorizada"]]);
+    const av = (await naNuvem("GET", "/v1/fiscal/avisos")).json;
+    expect(av.a_inutilizar).toHaveLength(1);
+    expect(av.contingencia_rejeitada).toHaveLength(0);
+    // uma contingência rejeitada (ex.: dado fiscal errado) vira aviso vermelho
+    await nuvemArm.emTenant(dono.tenantId, (tx) => tx.updateTable("nota_fiscal").set({ status: "rejeitada", motivo: "Rejeição: teste" }).where("venda_id", "=", v).where("tp_emis", "=", 9).execute());
+    expect((await naNuvem("GET", "/v1/fiscal/avisos")).json.contingencia_rejeitada).toEqual([expect.objectContaining({ motivo: "Rejeição: teste" })]);
+  });
+
+  it("o caixa conta as notas de contingência paradas e as horas da mais antiga (prazo de 24 h)", async () => {
+    const v = await vender(true);
+    falha = "nao_envia";
+    expect((await noLocal("POST", `/v1/vendas/${v}/nfce`)).json.status).toBe("contingencia");
+    passar(21 * 3_600_000);
+    expect((await noLocal("GET", "/v1/fiscal/pronto")).json).toMatchObject({ contingencia_pendentes: 1, contingencia_horas: 21 });
+    await local.transmitirContingencias();
+    expect((await noLocal("GET", "/v1/fiscal/pronto")).json).toMatchObject({ contingencia_pendentes: 0 });
   });
 
   it("resposta perdida (sem kit, na nuvem): a nova tentativa reconhece a autorizada pela consulta, mesma chave", async () => {

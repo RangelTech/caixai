@@ -135,6 +135,40 @@ export async function baixarArquivo(caminho: string, nome: string, abrir = false
 }
 const baixarXml = (id: string, chave: string | null) => baixarArquivo(`/v1/notas/${id}?xml=1`, `${chave ?? id}.xml`);
 
+// ---------- avisos: o que pede ação do lojista ----------
+
+interface AvisoNota { id: string; modelo: number; serie: number; numero: number; motivo: string | null; momento: number }
+const numeros = (l: AvisoNota[]) => l.slice(0, 5).map((n) => `${n.serie}/${n.numero}`).join(", ") + (l.length > 5 ? "…" : "");
+
+export function AvisosFiscais({ aoInutilizar, aoVer }: { aoInutilizar: () => void; aoVer: (s: "rejeitada" | "pendente") => void }) {
+  const q = useQuery({ queryKey: ["fiscal-avisos"], queryFn: () => api<{ contingencia_rejeitada: AvisoNota[]; a_inutilizar: AvisoNota[]; pendentes: AvisoNota[] }>("GET", "/v1/fiscal/avisos"), refetchInterval: 60_000 });
+  const d = q.data;
+  if (!d || (!d.contingencia_rejeitada.length && !d.a_inutilizar.length && !d.pendentes.length)) return null;
+  const link = "ml-2 font-medium underline underline-offset-2";
+  return (
+    <div className="mb-6 grid gap-2">
+      {d.contingencia_rejeitada.length > 0 && (
+        <Aviso>
+          {d.contingencia_rejeitada.length === 1 ? "1 NFC-e emitida sem internet foi rejeitada" : `${d.contingencia_rejeitada.length} NFC-e emitidas sem internet foram rejeitadas`} pela SEFAZ (nº {numeros(d.contingencia_rejeitada)}). O cliente saiu com um cupom que não vale: corrija o motivo e emita de novo.
+          <button className={link} onClick={() => aoVer("rejeitada")}>Ver</button>
+        </Aviso>
+      )}
+      {d.a_inutilizar.length > 0 && (
+        <Aviso tipo="info">
+          {d.a_inutilizar.length === 1 ? "1 número de NFC-e ficou pulado" : `${d.a_inutilizar.length} números de NFC-e ficaram pulados`} (nº {numeros(d.a_inutilizar)}) e ainda não foi inutilizado.
+          <button className={link} onClick={aoInutilizar}>Inutilizar</button>
+        </Aviso>
+      )}
+      {d.pendentes.length > 0 && (
+        <Aviso tipo="info">
+          {d.pendentes.length === 1 ? "1 nota está pendente" : `${d.pendentes.length} notas estão pendentes`} há mais de uma hora (nº {numeros(d.pendentes)}). Abra e tente de novo.
+          <button className={link} onClick={() => aoVer("pendente")}>Ver</button>
+        </Aviso>
+      )}
+    </div>
+  );
+}
+
 // ---------- notas emitidas ----------
 
 interface NotaLista {
@@ -273,6 +307,7 @@ export function Notas() {
       />
       <PainelInutilizacao aberto={inutilizando} aoFechar={() => setInutilizando(false)} serieNfce={cfgNum.data?.serie_nfce ?? 1} serieNfe={cfgNum.data?.serie_nfe ?? 1} />
       <Abas abas={ABAS} atual="/notas" />
+      <AvisosFiscais aoInutilizar={() => setInutilizando(true)} aoVer={(s) => setFiltro(s)} />
       <BuscaDaLista busca={busca} placeholder="Buscar por produto, código, cliente, número ou chave" />
       <div className="mb-6 flex flex-wrap gap-2">
         {FILTROS.map(([v, nome]) => (

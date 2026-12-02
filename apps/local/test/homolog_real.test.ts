@@ -191,7 +191,7 @@ describe.skipIf(!ligado)("SEFAZ GO REAL (homologação ou produção): dois caix
     anotar("sefaz_sem_resposta_nuvem", { venda_a: n1, venda_b: n2, eventos_110112: ev });
     expect(n1.map((n) => [n.tp_emis, n.status])).toEqual([[1, "cancelada"], [9, "autorizada"]]);
     expect(ev[0]?.cstat, JSON.stringify(ev)).toBe("135");
-    expect(n2.map((n) => [n.tp_emis, n.status])).toEqual([[1, "substituida"], [9, "autorizada"]]);
+    expect(n2.map((n) => [n.tp_emis, n.status])).toEqual([[1, "inutilizada"], [9, "autorizada"]]);
   }, 300_000);
 
   it("resposta perdida na emissão online: a venda fica pendente e a nova tentativa reconhece a nota já autorizada", async () => {
@@ -247,8 +247,8 @@ describe.skipIf(!ligado)("SEFAZ GO REAL (homologação ou produção): dois caix
     const cfg = (await naNuvem("GET", "/v1/fiscal/config")).json;
     const inut = await naNuvem("POST", "/v1/fiscal/inutilizacoes", { modelo: 65, serie: cfg.serie_nfce, inicio: cfg.proximo_nfce, fim: cfg.proximo_nfce + 1, justificativa: "Numeracao pulada por falha do sistema" });
     anotar("inutilizacao", { http: inut.status, ...inut.json });
-    // 01/12/2026: a homologação da SEFAZ GO devolve 999 em TODA inutilização (modelo 55 e 65, qualquer faixa, XML idêntico ao
-    // das bibliotecas de mercado). O Caixaí trata como recusa (422) e não mexe na numeração; reconferir quando a SEFAZ corrigir.
+    // A SEFAZ GO devolve 999 "Erro não catalogado" de forma intermitente (02/12/2026: em produção o reenvio passa; o pacote
+    // fiscal já repete o 999). Se ainda assim vier 999, o Caixaí trata como recusa (422) e não mexe na numeração.
     if (inut.status === 422 && /não catalogado/i.test(inut.json.mensagem)) {
       expect((await naNuvem("GET", "/v1/fiscal/config")).json.proximo_nfce).toBe(cfg.proximo_nfce);
       return;
