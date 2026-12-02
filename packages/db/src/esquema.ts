@@ -65,6 +65,10 @@ export const ESQUEMA = {
       aviso_email: { tipo: "booleano", nulo: true }, aviso_whatsapp: { tipo: "booleano", nulo: true },
       /** Formas de pagamento do caixa (spec 73 §3.2): quais, ordem, modo do Pix e do cartão. Nulo = padrão. */
       formas_caixa_json: { tipo: "json", nulo: true },
+      /** Ponto (spec 75 §3): onde fica a loja (microgrados) e o raio aceito para bater pelo celular. */
+      geo_lat: c.inteiroNulo, geo_lng: c.inteiroNulo, ponto_raio_m: c.inteiroNulo,
+      /** Academia: usa o app Shape para os alunos (spec 75 §2.1). */
+      shape_ativo: c.inteiroNulo,
     },
     indices: [["tenant_id"]],
   },
@@ -265,6 +269,53 @@ export const ESQUEMA = {
       paciente_sexo: c.inteiroNulo, cid: c.textoNulo,
     },
     indices: [["tenant_id", "momento"], ["venda_id"]],
+  },
+  funcionario: {
+    // equipe (spec 75 §3): liga opcionalmente no usuário (caixa, vendedor, balcão) e no entregador
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, cpf: c.textoNulo, cargo: c.textoNulo, telefone: c.textoNulo,
+      usuario_id: c.uuidNulo, entregador_id: c.uuidNulo, admissao: c.textoNulo, desligamento: c.textoNulo, vinculo: c.texto,
+      base_pagamento: c.texto, valor: c.inteiro, dependentes: c.inteiroNulo, jornada_json: c.textoNulo, pix: c.textoNulo,
+      pin_hash: c.textoNulo, ponto_celular: c.nao, token_ponto: c.textoNulo, foto: c.textoNulo, ativo: c.sim, observacao: c.textoNulo,
+    },
+    indices: [["tenant_id", "loja_id"], ["token_ponto"]],
+  },
+  ponto_marcacao: {
+    // nunca apaga: ajuste é outra linha (substitui_id) com motivo e quem ajustou
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, funcionario_id: c.uuid, momento: c.momento, tipo: c.texto, meio: c.texto,
+      lat: c.inteiroNulo, lng: c.inteiroNulo, precisao_m: c.inteiroNulo, distancia_m: c.inteiroNulo, foto: c.textoNulo,
+      situacao: c.texto, motivo: c.textoNulo, ajustado_por: c.uuidNulo, substitui_id: c.uuidNulo, aparelho: c.textoNulo, anulada: c.nao,
+    },
+    indices: [["tenant_id", "funcionario_id", "momento"], ["tenant_id", "loja_id", "momento"]],
+  },
+  ponto_totem: {
+    // tablet da loja pareado pelo gestor para bater o ponto com PIN e foto
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, token_hash: c.texto, ativo: c.sim, visto_em: c.momentoNulo },
+    indices: [["token_hash"]],
+  },
+  funcionario_lancamento: {
+    // vale, adiantamento, bônus, desconto, comissão manual, extra manual do mês
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, funcionario_id: c.uuid, mes: c.texto, tipo: c.texto, valor: c.inteiro, descricao: c.textoNulo, data: c.texto, usuario_id: c.uuidNulo },
+    indices: [["tenant_id", "funcionario_id", "mes"]],
+  },
+  folha: {
+    // fechamento do mês por pessoa: aberta -> fechada (gera conta a pagar) -> paga
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, funcionario_id: c.uuid, mes: c.texto, status: c.texto, calculo_json: c.texto,
+      liquido: c.inteiro, custo: c.inteiro, titulo_pagar_id: c.uuidNulo, fechada_em: c.momentoNulo, fechada_por: c.uuidNulo,
+    },
+    unicos: [["tenant_id", "funcionario_id", "mes"]],
   },
   sngpc_config: {
     // SNGPC por loja (cada farmácia tem o seu CNPJ e o seu farmacêutico responsável): login da ANVISA cifrado

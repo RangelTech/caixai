@@ -12,6 +12,7 @@ export const GRUPOS = {
   financeiro: "Financeiro",
   fiscal: "Fiscal",
   gestao: "Gestão",
+  equipe: "Equipe",
   configuracao: "Configuração",
 } as const;
 
@@ -49,6 +50,9 @@ export const TELAS = {
   etiquetas: { nome: "Etiquetas", grupo: "cadastros", descricao: "Impressão de etiquetas de preço e balança" },
   clientes: { nome: "Clientes", grupo: "cadastros", descricao: "Cadastro e limite de crédito" },
   fornecedores: { nome: "Fornecedores", grupo: "cadastros", descricao: "Cadastro de fornecedores" },
+  equipe: { nome: "Funcionários", grupo: "equipe", descricao: "Cadastro da equipe, jornada, salário, PIN e link do ponto" },
+  ponto: { nome: "Ponto", grupo: "equipe", descricao: "Marcações, quem está na loja, espelho do mês, ajustes e totens" },
+  folha: { nome: "Folha de pagamento", grupo: "equipe", descricao: "Fechamento do mês, vales, comissões, custo da equipe" },
 
   contas_receber: { nome: "Contas a receber", grupo: "financeiro", descricao: "Crediário, títulos, cobrança e baixa" },
   contas_pagar: { nome: "Contas a pagar", grupo: "financeiro", descricao: "Lançar, agendar e pagar contas" },

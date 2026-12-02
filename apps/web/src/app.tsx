@@ -15,6 +15,7 @@ import { Entrar } from "./telas/Entrar";
 import { Inicio } from "./telas/Inicio";
 import { Layout } from "./telas/Layout";
 import { Pdv } from "./pdv/Pdv";
+import { EquipeTela, FolhaTela, PontoCelular, PontoTela, PontoTotem } from "./telas/Equipe";
 import { Mensalidades } from "./telas/Mensalidades";
 import { QuemUsa } from "./pdv/operadores";
 import { Estoque } from "./telas/Estoque";
@@ -154,6 +155,9 @@ function Raiz() {
   // agenda: o cliente marca horário pelo link e depois confirma ou cancela, sem login
   if (caminho.startsWith("/ag/")) return <AgendaPublica token={caminho.slice(4).split(/[/?]/)[0] ?? ""} />;
   if (caminho.startsWith("/h/")) return <AgendamentoCliente token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
+  // ponto sem login: link pessoal do funcionário (celular) e totem pareado da loja
+  if (caminho.startsWith("/ponto/")) return <PontoCelular token={caminho.slice(7).split(/[/?]/)[0] ?? ""} />;
+  if (caminho.startsWith("/ponto-totem")) return <PontoTotem token={caminho.slice(13).split(/[/?]/)[0] ?? ""} />;
   if (local.isLoading) return null;
   // caixa travado pela nuvem (assinatura) ou desativado (fraude): nem entra
   // (trava por assinatura no caixa chega como 403 nas chamadas e no login, como na nuvem)
@@ -269,6 +273,9 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/os")) return <OrdensServico />;
   if (caminho.startsWith("/agenda")) return <Agenda />;
   if (caminho.startsWith("/relatorios")) return <Relatorios />;
+  if (caminho.startsWith("/equipe")) return <EquipeTela />;
+  if (caminho.startsWith("/ponto")) return <PontoTela />;
+  if (caminho.startsWith("/folha")) return <FolhaTela />;
   if (caminho.startsWith("/canais/conversas")) return <Conversas />;
   if (caminho.startsWith("/canais")) return <Canais />;
   if (caminho.startsWith("/cozinha")) return <Cozinha />;

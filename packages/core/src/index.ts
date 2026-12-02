@@ -27,3 +27,4 @@ export * from "./composicao.js";
 export * from "./recorrencia.js";
 export * from "./farmacia.js";
 export * from "./sngpc.js";
+export * from "./equipe.js";

@@ -18,6 +18,7 @@ import { registrarComposicao } from "./rotas/composicao.js";
 import { registrarFarmacia } from "./rotas/farmacia.js";
 import { registrarSngpc, type OpcoesSngpc } from "./rotas/sngpc.js";
 import { registrarPrevenda } from "./rotas/prevenda.js";
+import { registrarEquipe } from "./rotas/equipe.js";
 import { gerarRecorrenciasDeTodos, registrarRecorrencia } from "./rotas/recorrencia.js";
 import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
@@ -820,6 +821,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarFarmacia(ctx);
   registrarSngpc(ctx, o.fiscal ?? null, o.sngpc ?? null);
   registrarPrevenda(ctx);
+  registrarEquipe(ctx);
   registrarRecorrencia(ctx);
   registrarEntradas(ctx);
   // receber antes do pdv: /v1/vendas/resumo precisa vir antes de /v1/vendas/:id

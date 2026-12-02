@@ -17,7 +17,7 @@ describe("catálogo de telas", () => {
     }
   });
   it("grupos cobrem todas as telas", () => {
-    const grupos = ["vendas", "pedidos_food", "servicos", "cadastros", "financeiro", "fiscal", "gestao", "configuracao"] as const;
+    const grupos = ["vendas", "pedidos_food", "servicos", "cadastros", "financeiro", "fiscal", "gestao", "equipe", "configuracao"] as const;
     expect(grupos.flatMap(telasDoGrupo).sort()).toEqual([...TODAS_TELAS].sort());
   });
 });
