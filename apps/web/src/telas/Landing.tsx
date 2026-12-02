@@ -31,6 +31,7 @@ import { cn } from "../ui/base";
 import { ANIMACOES, Carrossel } from "../site/Carrossel";
 import { BotaoDemo, Cabecalho, Celular, irPara, LARANJA, Rodape, Tela, WHATS_DEMO } from "../site/Moldura";
 import { RAMOS } from "../site/ramos";
+import { ANIMACAO_HEROI, Heroi } from "../site/Heroi";
 import { ANIMACOES_HOME, SecaoBancos, SecaoMaquininhas, SecaoIa, SecaoSobre, SecaoSuporte } from "../site/SecoesHome";
 
 /** Links diretos da Cakto (usados por quem já está logado: Assinar e Meu plano). A página de venda usa o checkout transparente. */
@@ -153,10 +154,10 @@ function SecaoServidorExclusivo() {
 }
 
 const FATOS = [
-  ["+12 anos", "da Rangel Tech construindo software para negócios"],
-  ["R$ 0", "por nota fiscal emitida"],
+  ["27 estados", "NFC-e e NF-e direto na SEFAZ de cada um"],
+  ["17 adquirentes", "de maquininha ligadas ao caixa"],
   ["13 bancos", "conectados para Pix, boleto e pagamentos"],
-  ["Sem limite", "de uso da IA, em todos os planos"],
+  ["R$ 0", "por nota fiscal emitida"],
 ] as const;
 
 const SEM_COM = [
@@ -245,53 +246,11 @@ export function Landing() {
   const [anual, setAnual] = useState(true); // abre no anual (o menor valor por mês)
   return (
     <div className="min-h-dvh bg-white pb-20 text-[#0B2A36] sm:pb-0">
-      <style>{ANIMACOES + ANIMACOES_HOME}</style>
+      <style>{ANIMACOES + ANIMACOES_HOME + ANIMACAO_HEROI}</style>
       <Cabecalho />
 
-      {/* HERO */}
-      <section className="relative overflow-hidden bg-[#061A22] text-white">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_70%_0%,rgba(20,90,110,0.55),transparent_70%)]" />
-        <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-20 pt-14 sm:px-6 lg:grid-cols-[1fr_1.1fr] lg:pb-28 lg:pt-20">
-          <div className="flex flex-col gap-7">
-            <span className="flex w-fit items-center gap-2 rounded-full border border-[#FF6B1A]/40 bg-[#FF6B1A]/10 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-              <Sparkles className="size-3.5" aria-hidden /> Gestão completa com uma IA que trabalha por você
-            </span>
-            <h1 className="text-[40px] font-extrabold leading-[1.02] tracking-tight sm:text-6xl lg:text-[68px]">
-              Com gestão,
-              <br />
-              você vai <span className="text-[#FF6B1A]">mais longe.</span>
-            </h1>
-            <p className="max-w-xl text-lg leading-relaxed text-zinc-300">
-              Caixa, nota fiscal, estoque, financeiro ligado ao seu banco, delivery, força de vendas, loja online e atendimento no WhatsApp num sistema só. Sem comprar módulo. E uma IA que não fica só explicando: ela faz.
-            </p>
-            <div className="flex flex-wrap gap-3">
-              <BotaoDemo />
-              <a href="#planos" onClick={irPara("planos")} className="rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold text-white transition hover:bg-white/5">
-                Ver planos
-              </a>
-            </div>
-            <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-zinc-400">
-              {["Todas as funções em todo plano", "Implantação com especialista", "Do MEI ao Lucro Real"].map((t) => (
-                <span key={t} className="flex items-center gap-1.5">
-                  <Check className="size-4 text-[#FF6B1A]" aria-hidden /> {t}
-                </span>
-              ))}
-            </div>
-          </div>
-          <div className="relative">
-            <Tela src="/site/c/food/caixa_mesas.webp" alt="Mapa de mesas do restaurante no Caixaí" />
-            <Celular src="/site/c/distribuidora/vendedor_rota.webp" alt="Rota do vendedor no celular" className="absolute -bottom-12 -left-4 hidden w-[150px] sm:block lg:-left-10 lg:w-[170px]" />
-            <div className="absolute -bottom-8 right-4 hidden items-center gap-3 rounded-2xl bg-[#0B2A36] px-4 py-3 text-white shadow-xl ring-1 ring-white/10 sm:flex">
-              <span className="grid size-9 place-items-center rounded-full bg-[#FF6B1A]">
-                <Sparkles className="size-4" aria-hidden />
-              </span>
-              <div>
-                <div className="text-xs text-zinc-400">IA do Caixaí</div>
-                <div className="text-sm font-semibold">Conta lançada e tributação corrigida.</div>
-              </div>
-            </div>
-          </div>
-        </div>
+      <Heroi />
+      <section className="relative bg-[#061A22] text-white">
         <div className="relative border-t border-white/10">
           <dl className="mx-auto grid max-w-7xl grid-cols-2 px-4 sm:px-6 lg:grid-cols-4">
             {FATOS.map(([n, t], k) => (
