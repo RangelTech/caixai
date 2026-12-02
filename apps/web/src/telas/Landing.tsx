@@ -497,11 +497,11 @@ export function Landing() {
             <span className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#FFB184]">
               <Users className="size-4" aria-hidden /> Rangel Tech
             </span>
-            <h3 className="mt-4 text-2xl font-extrabold">Mais de 12 anos construindo software para negócios.</h3>
-            <p className="mt-4 leading-relaxed text-zinc-300">O Caixaí é feito pela Rangel Tech, empresa de tecnologia com mais de 12 anos em sistemas de gestão, dados e inteligência artificial para empresas de todos os tamanhos. Quem desenvolve é quem atende: você fala com quem conhece o sistema por dentro.</p>
+            <h3 className="mt-4 text-2xl font-extrabold">12 anos de mercado.</h3>
+            <p className="mt-4 leading-relaxed text-zinc-300">O Caixaí é feito pela Rangel Tech, empresa de tecnologia com 12 anos de mercado em sistemas de gestão, dados e inteligência artificial para empresas de todos os tamanhos. Quem desenvolve é quem atende: você fala com quem conhece o sistema por dentro.</p>
             <div className="mt-6 grid grid-cols-2 gap-4">
               {[
-                ["+12 anos", "em software"],
+                ["12 anos", "de mercado"],
                 ["Equipe própria", "de desenvolvimento"],
                 ["Suporte humano", "do WhatsApp ao presencial"],
                 ["IA", "aplicada a negócios"],

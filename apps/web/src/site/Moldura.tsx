@@ -204,7 +204,7 @@ export function Rodape() {
             </span>
             Caixaí
           </div>
-          <p className="mt-3 text-sm leading-relaxed">Um produto da Rangel Tech, software house com mais de 12 anos construindo sistemas para negócios.</p>
+          <p className="mt-3 text-sm leading-relaxed">Um produto da Rangel Tech, software house com 12 anos de mercado.</p>
           <p className="mt-3 text-sm leading-relaxed">Av. Rio Grande do Sul, 343, sala 03, Setor Campinas, Goiânia, GO</p>
         </div>
         <div>
