@@ -4,7 +4,7 @@
  * Embaixo, o teste da catraca: digitou o CPF, mostra se libera.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DoorOpen, Pause, Play, Plus, Repeat, Send, Smartphone, X } from "lucide-react";
+import { DoorOpen, Pause, Pencil, Play, Plus, Repeat, Send, Smartphone, X } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
@@ -54,17 +54,17 @@ const NOME_FORMA: Record<string, string> = { boleto: "Boleto", link: "Link de pa
 const br = (d: string) => d.split("-").reverse().join("/");
 const hoje = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 
-function Nova({ aoFechar }: { aoFechar: () => void }) {
+function Nova({ aoFechar, editar }: { aoFechar: () => void; editar?: Recorrencia }) {
   const qc = useQueryClient();
   const [q, setQ] = useState("");
   const termo = useAtrasado(q);
   const clientes = useQuery({ queryKey: ["mens-cli", termo], queryFn: () => api<{ id: string; nome: string }[]>("GET", `/v1/clientes?limite=6&q=${encodeURIComponent(termo)}`), enabled: termo.length >= 2 });
-  const [cliente, setCliente] = useState<{ id: string; nome: string } | null>(null);
-  const [descricao, setDescricao] = useState("Plano mensal");
-  const [valor, setValor] = useState<number | null>(null);
-  const [periodicidade, setPer] = useState("mensal");
-  const [dia, setDia] = useState(10);
-  const [forma, setForma] = useState("boleto");
+  const [cliente, setCliente] = useState<{ id: string; nome: string } | null>(editar ? { id: editar.cliente_id, nome: editar.cliente } : null);
+  const [descricao, setDescricao] = useState(editar?.descricao ?? "Plano mensal");
+  const [valor, setValor] = useState<number | null>(editar?.valor ?? null);
+  const [periodicidade, setPer] = useState(editar?.periodicidade ?? "mensal");
+  const [dia, setDia] = useState(editar?.dia_vencimento ?? 10);
+  const [forma, setForma] = useState(editar?.forma ?? "boleto");
   const [inicio, setInicio] = useState(new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10));
   const [fim, setFim] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -72,16 +72,16 @@ function Nova({ aoFechar }: { aoFechar: () => void }) {
   const [comShape, setComShape] = useState(true);
   const darShape = !!shapeLoja?.ativo && comShape;
   const criar = useMutation({
-    mutationFn: () => api<{ titulos_gerados: number }>("POST", "/v1/recorrencias", { cliente_id: cliente!.id, descricao, valor, periodicidade, dia_vencimento: dia, forma, inicio, ...(fim ? { fim } : {}), ...(shapeLoja?.ativo ? { shape: comShape } : {}) }),
+    mutationFn: () => editar ? api<{ titulos_gerados: number }>("PATCH", `/v1/recorrencias/${editar.id}`, { descricao, valor, dia_vencimento: dia, forma }) : api<{ titulos_gerados: number }>("POST", "/v1/recorrencias", { cliente_id: cliente!.id, descricao, valor, periodicidade, dia_vencimento: dia, forma, inicio, ...(fim ? { fim } : {}), ...(shapeLoja?.ativo ? { shape: comShape } : {}) }),
     onSuccess: () => (void qc.invalidateQueries({ queryKey: ["recorrencias"] }), void qc.invalidateQueries({ queryKey: ["shape"] }), aoFechar()),
     onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não foi possível salvar."),
   });
   const chip = (ativo: boolean) => cn("h-10 rounded-full border px-4 text-sm transition", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 text-zinc-700 hover:border-zinc-300");
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-zinc-950/50 p-4 sm:p-8" role="dialog" aria-modal="true" aria-label="Nova mensalidade">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-zinc-950/50 p-4 sm:p-8" role="dialog" aria-modal="true" aria-label={editar ? "Editar mensalidade" : "Nova mensalidade"}>
       <div className="mx-auto flex w-full max-w-xl flex-col gap-5 rounded-3xl bg-white p-6 sm:p-8">
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-bold">Nova mensalidade</h2>
+          <h2 className="text-xl font-bold">{editar ? "Editar mensalidade" : "Nova mensalidade"}</h2>
           <button type="button" aria-label="Fechar" onClick={aoFechar} className="grid size-10 place-items-center rounded-xl hover:bg-zinc-100">
             <X className="size-5" aria-hidden />
           </button>
@@ -90,9 +90,11 @@ function Nova({ aoFechar }: { aoFechar: () => void }) {
         {cliente ? (
           <div className="flex h-12 items-center justify-between rounded-xl border border-zinc-900 px-4">
             <span className="font-medium">{cliente.nome}</span>
-            <button type="button" onClick={() => setCliente(null)} className="text-sm text-zinc-500 underline">
-              trocar
-            </button>
+            {!editar && (
+              <button type="button" onClick={() => setCliente(null)} className="text-sm text-zinc-500 underline">
+                trocar
+              </button>
+            )}
           </div>
         ) : (
           <div className="relative">
@@ -110,7 +112,8 @@ function Nova({ aoFechar }: { aoFechar: () => void }) {
         )}
         <Campo rotulo="Plano" value={descricao} onChange={(e) => setDescricao(e.target.value)} />
         <CampoDinheiro rotulo="Valor" valor={valor} aoMudar={setValor} />
-        <div>
+        {editar && <p className="-mt-2 text-xs text-zinc-500">O valor novo vale para as cobranças em aberto e as próximas; o que já foi pago não muda.</p>}
+        <div className={editar ? "hidden" : ""}>
           <div className="mb-2 text-sm font-medium text-zinc-700">Cobrar</div>
           <div className="flex flex-wrap gap-2">
             {Object.entries(NOME_PER).map(([v, n]) => (
@@ -122,7 +125,7 @@ function Nova({ aoFechar }: { aoFechar: () => void }) {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Campo rotulo="Dia do vencimento" type="number" min={1} max={28} value={dia} onChange={(e) => setDia(Math.min(28, Math.max(1, Number(e.target.value) || 1)))} />
-          <Campo rotulo="Começa em" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
+          {!editar && <Campo rotulo="Começa em" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />}
         </div>
         <div>
           <div className="mb-2 text-sm font-medium text-zinc-700">Como o cliente paga</div>
@@ -135,8 +138,8 @@ function Nova({ aoFechar }: { aoFechar: () => void }) {
           </div>
           <p className="mt-2 text-xs text-zinc-500">Boleto é emitido sozinho (no seu banco ou no Mercado Pago) e vai por e-mail e WhatsApp. Os lembretes de vencimento saem pela régua de cobrança.</p>
         </div>
-        <Campo rotulo="Termina em (opcional)" type="date" value={fim} onChange={(e) => setFim(e.target.value)} ajuda="Contrato com prazo: a cobrança para sozinha nessa data." />
-        {shapeLoja?.ativo && (
+        {!editar && <Campo rotulo="Termina em (opcional)" type="date" value={fim} onChange={(e) => setFim(e.target.value)} ajuda="Contrato com prazo: a cobrança para sozinha nessa data." />}
+        {shapeLoja?.ativo && !editar && (
           <label className="flex items-start gap-3 rounded-2xl border border-zinc-200 p-4">
             <input type="checkbox" className="mt-0.5 size-5 accent-zinc-900" checked={comShape} onChange={(e) => setComShape(e.target.checked)} />
             <span>
@@ -146,7 +149,7 @@ function Nova({ aoFechar }: { aoFechar: () => void }) {
           </label>
         )}
         <Botao disabled={!cliente || !valor || descricao.trim().length < 2} carregando={criar.isPending} onClick={() => (setErro(null), criar.mutate())}>
-          {darShape ? "Salvar, cobrar e enviar o app" : "Salvar e gerar a primeira cobrança"}
+          {editar ? "Salvar alterações" : darShape ? "Salvar, cobrar e enviar o app" : "Salvar e gerar a primeira cobrança"}
         </Botao>
       </div>
     </div>
@@ -187,6 +190,7 @@ function TesteCatraca() {
 export function Mensalidades() {
   const qc = useQueryClient();
   const [nova, setNova] = useState(false);
+  const [editando, setEditando] = useState<Recorrencia | null>(null);
   const r = useQuery({ queryKey: ["recorrencias"], queryFn: () => api<{ recorrencias: Recorrencia[]; ativas: number; receita_mensal: number; atrasados: number }>("GET", "/v1/recorrencias") });
   const acao = useMutation({ mutationFn: ({ id, a }: { id: string; a: string }) => api("POST", `/v1/recorrencias/${id}/${a}`), onSuccess: () => void qc.invalidateQueries({ queryKey: ["recorrencias"] }) });
   const shapeLoja = usarShape().data;
@@ -209,6 +213,7 @@ export function Mensalidades() {
         }
       />
       {nova && <Nova aoFechar={() => setNova(false)} />}
+      {editando && <Nova editar={editando} aoFechar={() => setEditando(null)} />}
       <ShapeCartao />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Cartao>
@@ -255,6 +260,11 @@ export function Mensalidades() {
             {shapeLoja?.ativo && x.status === "ativa" && x.shape === 1 && (
               <button type="button" aria-label="Reenviar o link do app" title="Reenviar o link do app" onClick={() => shape.mutate({ id: x.id, acao: "reenviar" })} className="grid size-10 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100">
                 <Send className="size-4" aria-hidden />
+              </button>
+            )}
+            {(x.status === "ativa" || x.status === "pausada") && (
+              <button type="button" aria-label="Editar" title="Editar (reajuste, dia, forma)" onClick={() => setEditando(x)} className="grid size-10 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100">
+                <Pencil className="size-4" aria-hidden />
               </button>
             )}
             {x.status === "ativa" && (

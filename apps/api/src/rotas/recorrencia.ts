@@ -244,6 +244,33 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto, shapeSync: Re
   });
 
   /** Pausar, retomar ou cancelar. Cancelar não apaga os títulos já gerados (o que venceu continua devido). */
+  /**
+   * Editar a mensalidade (spec 77, achado na jornada da academia): reajuste de valor, nome do plano, dia ou forma.
+   * As cobranças já geradas e ainda em aberto (sem boleto emitido) passam a ter o valor novo; as pagas não mudam.
+   */
+  rota("PATCH", "/v1/recorrencias/:id", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const id = z.uuid().parse(c.req.param("id"));
+    const e = await corpo(c, z.object({ descricao: z.string().trim().min(2).max(120).optional(), valor: z.number().int().positive().optional(), dia_vencimento: z.number().int().min(1).max(28).optional(), forma: z.enum(["boleto", "link", "crediario"]).optional() }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const atual = await tx.selectFrom("recorrencia").select(["loja_id", "status", "valor", "descricao", "dia_vencimento", "forma"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!atual) throw naoEncontrado("Recorrência");
+      exigirTela(s.acesso, "contas_receber", atual.loja_id);
+      if (atual.status === "cancelada" || atual.status === "encerrada") throw new ErroApi(409, "encerrada", "Esta cobrança já foi encerrada.");
+      const ctl = a.controle();
+      await tx.updateTable("recorrencia").set({ ...(e.descricao ? { descricao: e.descricao } : {}), ...(e.valor ? { valor: e.valor } : {}), ...(e.dia_vencimento ? { dia_vencimento: e.dia_vencimento } : {}), ...(e.forma ? { forma: e.forma } : {}), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+      let ajustadas = 0;
+      if (e.valor && e.valor !== atual.valor) {
+        const abertas = await tx.selectFrom("titulo_receber").select("id").where("tenant_id", "=", s.tenantId).where("origem_tipo", "=", "recorrencia").where("origem_id", "=", id).where("status", "=", "aberto").where("apagado_em", "is", null).where((w) => w.or([w("boleto_status", "is", null), w("boleto_status", "=", "a_emitir")])).execute();
+        for (const t of abertas) await tx.updateTable("titulo_receber").set({ valor: e.valor, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", t.id).execute();
+        ajustadas = abertas.length;
+      }
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: atual.loja_id, tela: "contas_receber", acao: "editar_recorrencia", entidade: "recorrencia", entidadeId: id, antes: { valor: atual.valor, descricao: atual.descricao, dia: atual.dia_vencimento, forma: atual.forma }, depois: e });
+      return { ok: true, cobrancas_ajustadas: ajustadas };
+    });
+    return c.json(r);
+  });
+
   rota("POST", "/v1/recorrencias/:id/:acao", { tela: "contas_receber" }, async (c) => {
     const s = c.get("sessao");
     const id = z.uuid().parse(c.req.param("id"));

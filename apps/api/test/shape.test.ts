@@ -68,6 +68,18 @@ describe("Shape automático para a academia", () => {
     expect(r.json.erro).toBe("shape_sem_contato");
   });
 
+  it("editar a mensalidade: reajuste muda as cobranças em aberto, não as pagas", async () => {
+    const cli = (await req("POST", "/v1/clientes", { nome: "Reajuste", email: "re@x.com" })).json.id;
+    const id = (await req("POST", "/v1/recorrencias", { cliente_id: cli, descricao: "Plano", valor: 9900, dia_vencimento: 5, inicio: "2026-12-01", forma: "crediario" })).json.id;
+    const r = await req("PATCH", `/v1/recorrencias/${id}`, { valor: 12990, descricao: "Plano reajustado" });
+    expect(r.json).toMatchObject({ ok: true, cobrancas_ajustadas: 1 });
+    const lista = (await req("GET", "/v1/recorrencias")).json.recorrencias as { id: string; valor: number; descricao: string }[];
+    expect(lista.find((x) => x.id === id)).toMatchObject({ valor: 12990, descricao: "Plano reajustado" });
+    const t = await a.semTenant((tx) => tx.selectFrom("titulo_receber").select(["valor"]).where("origem_id", "=", id).execute());
+    expect(t.every((x) => x.valor === 12990)).toBe(true);
+    expect((await req("PATCH", `/v1/recorrencias/${id}`, { valor: -1 })).status).toBe(422);
+  });
+
   it("desmarcar ou cancelar revoga na hora; reenviar manda o link de novo", async () => {
     const cli = (await req("POST", "/v1/clientes", { nome: "Duda", email: "duda@x.com" })).json.id;
     const id = (await req("POST", "/v1/recorrencias", { cliente_id: cli, descricao: "Plano", valor: 9900, dia_vencimento: 5, inicio: "2026-12-01" })).json.id;
