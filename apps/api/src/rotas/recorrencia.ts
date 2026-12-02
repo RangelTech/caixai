@@ -168,7 +168,7 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto, shapeSync: Re
       return { ativo: l?.shape_ativo === 1, plano: l?.shape_plano === "elite" ? "elite" : "pro", alunos: Number(n?.n ?? 0), com_app: Number(comApp?.n ?? 0) };
     });
     // o cobrado é quem tem o app liberado (antes da integração: todos os alunos ativos)
-    return c.json({ ...r, ...precoShape(r.com_app || r.alunos), automatico: shapeSync.ligado, link: `${SHAPE_URL}/?academia=${s.tenantId}` });
+    return c.json({ ...r, ...precoShape(r.com_app || r.alunos, r.plano as "pro" | "elite"), automatico: shapeSync.ligado, link: `${SHAPE_URL}/?academia=${s.tenantId}` });
   });
 
   rota("PUT", "/v1/academia/shape", { tela: "contas_receber" }, async (c) => {

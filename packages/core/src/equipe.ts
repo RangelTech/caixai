@@ -187,8 +187,11 @@ export const SHAPE_FAIXAS = [
 export const SHAPE_MINIMO_ALUNOS = 20;
 export const SHAPE_URL = "https://shape.rangeltech.net";
 
-export function precoShape(alunos: number): { por_aluno: number; alunos_cobrados: number; total: number } {
+/** Elite custa o dobro do Pro por aluno (mesma proporção do preço público: R$ 79,90 contra R$ 39,90). */
+export const SHAPE_FATOR_ELITE = 2;
+export function precoShape(alunos: number, plano: "pro" | "elite" = "pro"): { por_aluno: number; alunos_cobrados: number; total: number } {
   const n = Math.max(SHAPE_MINIMO_ALUNOS, Math.floor(alunos));
   const f = SHAPE_FAIXAS.find((x) => n <= x.ate)!;
-  return { por_aluno: f.por_aluno, alunos_cobrados: n, total: f.por_aluno * n };
+  const por = plano === "elite" ? f.por_aluno * SHAPE_FATOR_ELITE : f.por_aluno;
+  return { por_aluno: por, alunos_cobrados: n, total: por * n };
 }

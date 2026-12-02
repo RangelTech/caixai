@@ -64,5 +64,6 @@ describe("Shape para academia", () => {
     expect(precoShape(5)).toEqual({ por_aluno: 1990, alunos_cobrados: 20, total: 39800 });
     expect(precoShape(250)).toMatchObject({ por_aluno: 1690, total: 422500 });
     expect(precoShape(2000).por_aluno).toBe(990);
+    expect(precoShape(5, "elite")).toEqual({ por_aluno: 3980, alunos_cobrados: 20, total: 79600 });
   });
 });

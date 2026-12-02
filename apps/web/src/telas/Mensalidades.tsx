@@ -4,7 +4,7 @@
  * Embaixo, o teste da catraca: digitou o CPF, mostra se libera.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DoorOpen, Pause, Play, Plus, Repeat, X } from "lucide-react";
+import { DoorOpen, Pause, Play, Plus, Repeat, Send, Smartphone, X } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
@@ -30,11 +30,28 @@ interface Recorrencia {
   proximo_vencimento: string;
   situacao: "em_dia" | "atrasado" | "bloqueado";
   dias_atraso: number;
+  /** App Shape (spec 76 §3): 1 = aluno com o app; até quando está liberado. */
+  shape?: number | null;
+  shape_ate?: string | null;
 }
+
+interface ShapeLoja {
+  ativo: boolean;
+  plano: "pro" | "elite";
+  alunos: number;
+  com_app: number;
+  por_aluno: number;
+  alunos_cobrados: number;
+  total: number;
+  automatico: boolean;
+  link: string;
+}
+const usarShape = () => useQuery({ queryKey: ["shape"], queryFn: () => api<ShapeLoja>("GET", "/v1/academia/shape") });
 
 const NOME_PER: Record<string, string> = { mensal: "por mês", bimestral: "a cada 2 meses", trimestral: "por trimestre", semestral: "por semestre", anual: "por ano" };
 const NOME_FORMA: Record<string, string> = { boleto: "Boleto", link: "Link de pagamento", crediario: "Crediário (paga no caixa)" };
 const br = (d: string) => d.split("-").reverse().join("/");
+const hoje = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 
 function Nova({ aoFechar }: { aoFechar: () => void }) {
   const qc = useQueryClient();
@@ -50,9 +67,12 @@ function Nova({ aoFechar }: { aoFechar: () => void }) {
   const [inicio, setInicio] = useState(new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10));
   const [fim, setFim] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  const shapeLoja = usarShape().data;
+  const [comShape, setComShape] = useState(true);
+  const darShape = !!shapeLoja?.ativo && comShape;
   const criar = useMutation({
-    mutationFn: () => api<{ titulos_gerados: number }>("POST", "/v1/recorrencias", { cliente_id: cliente!.id, descricao, valor, periodicidade, dia_vencimento: dia, forma, inicio, ...(fim ? { fim } : {}) }),
-    onSuccess: () => (void qc.invalidateQueries({ queryKey: ["recorrencias"] }), aoFechar()),
+    mutationFn: () => api<{ titulos_gerados: number }>("POST", "/v1/recorrencias", { cliente_id: cliente!.id, descricao, valor, periodicidade, dia_vencimento: dia, forma, inicio, ...(fim ? { fim } : {}), ...(shapeLoja?.ativo ? { shape: comShape } : {}) }),
+    onSuccess: () => (void qc.invalidateQueries({ queryKey: ["recorrencias"] }), void qc.invalidateQueries({ queryKey: ["shape"] }), aoFechar()),
     onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não foi possível salvar."),
   });
   const chip = (ativo: boolean) => cn("h-10 rounded-full border px-4 text-sm transition", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 text-zinc-700 hover:border-zinc-300");
@@ -115,8 +135,17 @@ function Nova({ aoFechar }: { aoFechar: () => void }) {
           <p className="mt-2 text-xs text-zinc-500">Boleto é emitido sozinho (no seu banco ou no Mercado Pago) e vai por e-mail e WhatsApp. Os lembretes de vencimento saem pela régua de cobrança.</p>
         </div>
         <Campo rotulo="Termina em (opcional)" type="date" value={fim} onChange={(e) => setFim(e.target.value)} ajuda="Contrato com prazo: a cobrança para sozinha nessa data." />
+        {shapeLoja?.ativo && (
+          <label className="flex items-start gap-3 rounded-2xl border border-zinc-200 p-4">
+            <input type="checkbox" className="mt-0.5 size-5 accent-zinc-900" checked={comShape} onChange={(e) => setComShape(e.target.checked)} />
+            <span>
+              <span className="block font-medium">Dar acesso ao app Shape ({shapeLoja.plano === "elite" ? "Elite" : "Pro"})</span>
+              <span className="block text-sm text-zinc-500">O aluno recebe o link de acesso no e-mail ou no WhatsApp do cadastro. O app fica liberado enquanto a mensalidade estiver em dia.</span>
+            </span>
+          </label>
+        )}
         <Botao disabled={!cliente || !valor || descricao.trim().length < 2} carregando={criar.isPending} onClick={() => (setErro(null), criar.mutate())}>
-          Salvar e gerar a primeira cobrança
+          {darShape ? "Salvar, cobrar e enviar o app" : "Salvar e gerar a primeira cobrança"}
         </Botao>
       </div>
     </div>
@@ -156,6 +185,13 @@ export function Mensalidades() {
   const [nova, setNova] = useState(false);
   const r = useQuery({ queryKey: ["recorrencias"], queryFn: () => api<{ recorrencias: Recorrencia[]; ativas: number; receita_mensal: number; atrasados: number }>("GET", "/v1/recorrencias") });
   const acao = useMutation({ mutationFn: ({ id, a }: { id: string; a: string }) => api("POST", `/v1/recorrencias/${id}/${a}`), onSuccess: () => void qc.invalidateQueries({ queryKey: ["recorrencias"] }) });
+  const shapeLoja = usarShape().data;
+  const [avisoShape, setAvisoShape] = useState<string | null>(null);
+  const shape = useMutation({
+    mutationFn: ({ id, acao }: { id: string; acao: "ligar" | "desligar" | "reenviar" }) => api("POST", `/v1/recorrencias/${id}/shape`, { acao }),
+    onSuccess: (_r, v) => (setAvisoShape(v.acao === "reenviar" ? "Link do app reenviado ao aluno." : v.acao === "ligar" ? "App liberado: o aluno recebe o link." : "Acesso ao app retirado."), void qc.invalidateQueries({ queryKey: ["recorrencias"] }), void qc.invalidateQueries({ queryKey: ["shape"] })),
+    onError: (e) => setAvisoShape(e instanceof ErroApi ? e.message : "Não foi possível falar com o Shape agora."),
+  });
   return (
     <>
       <Abas abas={ABAS_RECEBER} atual="/receber/mensalidades" />
@@ -184,6 +220,7 @@ export function Mensalidades() {
           <div className={cn("mt-1 text-[28px] font-bold tabular-nums", (r.data?.atrasados ?? 0) > 0 ? "text-red-700" : "")}>{r.data?.atrasados ?? 0}</div>
         </Cartao>
       </div>
+      {avisoShape && <div className="mb-3 rounded-2xl bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{avisoShape}</div>}
       <div className="mb-8 flex flex-col gap-2">
         {(r.data?.recorrencias ?? []).map((x) => (
           <div key={x.id} className={cn("flex flex-wrap items-center gap-3 rounded-2xl border bg-white px-4 py-3", x.status !== "ativa" ? "border-zinc-200 opacity-60" : x.situacao === "bloqueado" ? "border-red-200" : x.situacao === "atrasado" ? "border-amber-200" : "border-zinc-200")}>
@@ -195,10 +232,26 @@ export function Mensalidades() {
                 {x.status === "ativa" ? ` · próxima ${br(x.proximo_vencimento)}` : ""}
               </div>
             </div>
+            {shapeLoja?.ativo && x.status !== "cancelada" && (
+              <span className={cn("flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium", x.shape === 1 && x.shape_ate && x.shape_ate >= hoje() ? "bg-emerald-50 text-emerald-800" : "bg-zinc-100 text-zinc-500")} title="App Shape do aluno">
+                <Smartphone className="size-3.5" aria-hidden />
+                {x.shape !== 1 ? "sem app" : x.shape_ate && x.shape_ate >= hoje() ? `app até ${br(x.shape_ate)}` : "app pausado"}
+              </span>
+            )}
             {x.status === "ativa" ? (
               <Selo tom={x.situacao === "em_dia" ? "marca" : "alerta"}>{x.situacao === "em_dia" ? "em dia" : x.situacao === "atrasado" ? `atrasado ${x.dias_atraso} d` : `bloqueado ${x.dias_atraso} d`}</Selo>
             ) : (
               <Selo>{x.status}</Selo>
+            )}
+            {shapeLoja?.ativo && x.status === "ativa" && (
+              <button type="button" aria-label={x.shape === 1 ? "Tirar o app Shape" : "Dar o app Shape"} title={x.shape === 1 ? "Tirar o app Shape" : "Dar o app Shape"} onClick={() => shape.mutate({ id: x.id, acao: x.shape === 1 ? "desligar" : "ligar" })} className={cn("grid size-10 place-items-center rounded-xl hover:bg-zinc-100", x.shape === 1 ? "text-emerald-700" : "text-zinc-400")}>
+                <Smartphone className="size-4" aria-hidden />
+              </button>
+            )}
+            {shapeLoja?.ativo && x.status === "ativa" && x.shape === 1 && (
+              <button type="button" aria-label="Reenviar o link do app" title="Reenviar o link do app" onClick={() => shape.mutate({ id: x.id, acao: "reenviar" })} className="grid size-10 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100">
+                <Send className="size-4" aria-hidden />
+              </button>
             )}
             {x.status === "ativa" && (
               <button type="button" aria-label="Pausar" title="Pausar (férias, viagem)" onClick={() => acao.mutate({ id: x.id, a: "pausar" })} className="grid size-10 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100">
@@ -224,30 +277,39 @@ export function Mensalidades() {
   );
 }
 
-/** App Shape (treino, dieta e evolução) para os alunos da academia: link para divulgar e o valor por aluno. */
+/** App Shape (treino, dieta e evolução) para os alunos: liga/desliga, plano que a academia dá e o valor pelos alunos com o app. */
 function ShapeCartao() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["shape"], queryFn: () => api<{ ativo: boolean; alunos: number; por_aluno: number; alunos_cobrados: number; total: number; link: string }>("GET", "/v1/academia/shape") });
-  const mudar = useMutation({ mutationFn: (ativo: boolean) => api("PUT", "/v1/academia/shape", { ativo }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["shape"] }) });
+  const q = usarShape();
+  const mudar = useMutation({ mutationFn: (b: { ativo: boolean; plano?: "pro" | "elite" }) => api("PUT", "/v1/academia/shape", b), onSuccess: () => void qc.invalidateQueries({ queryKey: ["shape"] }) });
   const d = q.data;
   if (!d) return null;
   return (
     <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-zinc-200 bg-white px-5 py-4">
       <div className="min-w-0 max-w-2xl">
-        <div className="font-semibold">App Shape para os seus alunos</div>
+        <div className="flex items-center gap-2 font-semibold">
+          <Smartphone className="size-5" aria-hidden /> App Shape para os seus alunos
+        </div>
         <p className="text-sm text-zinc-500">
-          Treino, dieta e evolução no celular de cada aluno, com a marca da sua academia. {reais(d.por_aluno)} por aluno ativo por mês ({d.alunos} {d.alunos === 1 ? "aluno" : "alunos"} hoje; mínimo de 20): a academia costuma repassar na mensalidade.
+          Treino, dieta e evolução no celular do aluno. Ao matricular, o Caixaí cria o acesso e manda o link; atrasou a mensalidade, o app pausa junto com a catraca.{" "}
+          {reais(d.por_aluno)} por aluno com o app por mês ({d.com_app} {d.com_app === 1 ? "aluno" : "alunos"} com o app hoje; cobrança mínima de 20). Dá para repassar na mensalidade.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-5 accent-zinc-900" checked={d.ativo} onChange={(e) => mudar.mutate(e.target.checked)} /> Usa o Shape
+          <input type="checkbox" className="size-5 accent-zinc-900" checked={d.ativo} onChange={(e) => mudar.mutate({ ativo: e.target.checked })} /> Usa o Shape
         </label>
+        {d.ativo && (
+          <div className="flex rounded-xl border border-zinc-200 p-0.5" role="group" aria-label="Plano do Shape para os alunos">
+            {(["pro", "elite"] as const).map((p) => (
+              <button key={p} type="button" onClick={() => mudar.mutate({ ativo: true, plano: p })} className={cn("h-9 rounded-lg px-3 text-sm", d.plano === p ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-50")}>
+                {p === "pro" ? "Pro" : "Elite"}
+              </button>
+            ))}
+          </div>
+        )}
         <a href={d.link} target="_blank" rel="noreferrer" className="h-10 rounded-xl border border-zinc-200 px-4 text-sm leading-10 hover:border-zinc-300">
           Abrir o Shape
-        </a>
-        <a href={`https://wa.me/556299671998?text=${encodeURIComponent(`Quero o app Shape para os alunos da minha academia (${d.alunos} alunos).`)}`} target="_blank" rel="noreferrer" className="h-10 rounded-xl bg-zinc-900 px-4 text-sm leading-10 text-white">
-          Falar com a gente
         </a>
       </div>
     </div>
