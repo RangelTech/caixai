@@ -1,0 +1,423 @@
+{
+  "quando": "2026-12-02T10:14:51.543Z",
+  "ambiente": "PRODUCAO SEFAZ GO",
+  "cnpj": "67650454000189",
+  "evidencia": [
+    {
+      "passo": "nfce_online_paralelo",
+      "respostas": [
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ]
+      ],
+      "notas": [
+        {
+          "serie": 880,
+          "numero": 8,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658800000000081087886862",
+          "protocolo": "152261238150148"
+        },
+        {
+          "serie": 880,
+          "numero": 9,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658800000000091707878264",
+          "protocolo": "152261238150147"
+        },
+        {
+          "serie": 880,
+          "numero": 10,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658800000000101142551004",
+          "protocolo": "152261238154581"
+        },
+        {
+          "serie": 880,
+          "numero": 11,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658800000000111859270607",
+          "protocolo": "152261238150146"
+        },
+        {
+          "serie": 880,
+          "numero": 12,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658800000000121154134858",
+          "protocolo": "152261238154582"
+        },
+        {
+          "serie": 880,
+          "numero": 13,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658800000000131051999446",
+          "protocolo": "152261238150145"
+        }
+      ]
+    },
+    {
+      "passo": "nfce_contingencia_offline",
+      "notas": [
+        {
+          "http": 201,
+          "status": "contingencia",
+          "serie": 870,
+          "numero": 1,
+          "chave": "52261267650454000189658700000000019054134682"
+        },
+        {
+          "http": 201,
+          "status": "contingencia",
+          "serie": 870,
+          "numero": 2,
+          "chave": "52261267650454000189658700000000029123960563"
+        },
+        {
+          "http": 201,
+          "status": "contingencia",
+          "serie": 871,
+          "numero": 1,
+          "chave": "52261267650454000189658710000000019621850130"
+        },
+        {
+          "http": 201,
+          "status": "contingencia",
+          "serie": 871,
+          "numero": 2,
+          "chave": "52261267650454000189658710000000029054810592"
+        }
+      ]
+    },
+    {
+      "passo": "contingencia_transmitida",
+      "transmitidas": [
+        2,
+        2
+      ],
+      "notas": [
+        {
+          "serie": 870,
+          "numero": 1,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658700000000019054134682",
+          "protocolo": "152261238150449"
+        },
+        {
+          "serie": 870,
+          "numero": 2,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658700000000029123960563",
+          "protocolo": "152261238154878"
+        },
+        {
+          "serie": 871,
+          "numero": 1,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658710000000019621850130",
+          "protocolo": "152261238150448"
+        },
+        {
+          "serie": 871,
+          "numero": 2,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189658710000000029054810592",
+          "protocolo": "152261238150462"
+        }
+      ]
+    },
+    {
+      "passo": "sefaz_sem_resposta_caixa",
+      "a": [
+        201,
+        "contingencia",
+        870,
+        3
+      ],
+      "b": [
+        201,
+        "contingencia",
+        870,
+        4
+      ]
+    },
+    {
+      "passo": "sefaz_sem_resposta_nuvem",
+      "venda_a": [
+        {
+          "tp_emis": 1,
+          "serie": 880,
+          "numero": 14,
+          "status": "cancelada",
+          "cstat": null,
+          "motivo": "Cancelada por substituição (52261267650454000189658700000000039112132556)."
+        },
+        {
+          "tp_emis": 9,
+          "serie": 870,
+          "numero": 3,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e"
+        }
+      ],
+      "venda_b": [
+        {
+          "tp_emis": 1,
+          "serie": 880,
+          "numero": 15,
+          "status": "substituida",
+          "cstat": null,
+          "motivo": "Substituída pela nota de contingência; número pulado (inutilizar)."
+        },
+        {
+          "tp_emis": 9,
+          "serie": 870,
+          "numero": 4,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e"
+        }
+      ],
+      "eventos_110112": [
+        {
+          "tipo": "cancelamento_substituicao",
+          "cstat": "135",
+          "motivo": "Evento registrado e vinculado a NF-e",
+          "protocolo": "152261238155036"
+        }
+      ]
+    },
+    {
+      "passo": "resposta_perdida_nova_tentativa",
+      "primeira": [
+        202,
+        "pendente"
+      ],
+      "segunda": [
+        201,
+        "autorizada",
+        "152261238150698"
+      ],
+      "notas": [
+        {
+          "numero": 16,
+          "chave": "52261267650454000189658800000000161242077618",
+          "status": "autorizada",
+          "cstat": "100",
+          "protocolo": "152261238150698"
+        }
+      ]
+    },
+    {
+      "passo": "nfse",
+      "http": 201,
+      "status": "autorizada",
+      "motivo": null,
+      "chave": "52214032267650454000189000000000000326121417890930"
+    },
+    {
+      "passo": "nfse_cancelamento",
+      "http": 200,
+      "ok": true,
+      "protocolo": null
+    },
+    {
+      "passo": "nfe",
+      "http": 201,
+      "status": "autorizada",
+      "motivo": "Autorizado o uso da NF-e",
+      "chave": "52261267650454000189558800000000011068645592",
+      "protocolo": "152261238150728"
+    },
+    {
+      "passo": "cce",
+      "http": 200,
+      "ok": true,
+      "seq": 1,
+      "protocolo": "152261238150738"
+    },
+    {
+      "passo": "cancelamento_nfce",
+      "http": 200,
+      "ok": true,
+      "protocolo": "152261238155098"
+    },
+    {
+      "passo": "inutilizacao",
+      "http": 201,
+      "id": "01a2363f-ed34-727a-a759-ed8bc8fc0f8d",
+      "status": "homologada",
+      "protocolo": "152261238155106"
+    },
+    {
+      "passo": "cancelamento_final",
+      "notas": [
+        {
+          "modelo": 55,
+          "serie": 880,
+          "numero": 1,
+          "http": 200,
+          "protocolo": "152261238150759",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 871,
+          "numero": 1,
+          "http": 200,
+          "protocolo": "152261238150766",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 870,
+          "numero": 1,
+          "http": 200,
+          "protocolo": "152261238150772",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 871,
+          "numero": 2,
+          "http": 200,
+          "protocolo": "152261238150779",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 870,
+          "numero": 2,
+          "http": 200,
+          "protocolo": "152261238150787",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 870,
+          "numero": 3,
+          "http": 200,
+          "protocolo": "152261238155134",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 870,
+          "numero": 4,
+          "http": 200,
+          "protocolo": "152261238150802",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 880,
+          "numero": 9,
+          "http": 200,
+          "protocolo": "152261238150806",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 880,
+          "numero": 10,
+          "http": 200,
+          "protocolo": "152261238155149",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 880,
+          "numero": 11,
+          "http": 200,
+          "protocolo": "152261238150826",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 880,
+          "numero": 12,
+          "http": 200,
+          "protocolo": "152261238150836",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 880,
+          "numero": 13,
+          "http": 200,
+          "protocolo": "152261238155167",
+          "erro": null
+        },
+        {
+          "modelo": 65,
+          "serie": 880,
+          "numero": 16,
+          "http": 200,
+          "protocolo": "152261238150849",
+          "erro": null
+        }
+      ]
+    },
+    {
+      "passo": "inutilizacao_pulados",
+      "inut": [
+        {
+          "modelo": 65,
+          "serie": 880,
+          "numero": 15,
+          "http": 201,
+          "id": "01a2363f-f78c-7587-b1ff-6f606be0c274",
+          "status": "homologada",
+          "protocolo": "152261238150853"
+        }
+      ]
+    }
+  ]
+}

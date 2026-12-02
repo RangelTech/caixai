@@ -23,3 +23,29 @@ describe("cancelamento por substituição (110112) e confirmação de nota já a
     expect(await confirmarAutorizada({ uf: "GO", ambiente: 2, cert, transporte: resposta("OUTRA=") }, chave, nossa)).toBeNull();
   });
 });
+
+describe("999 intermitente da SEFAZ-GO", () => {
+  it("reenvia o evento até a SEFAZ aceitar e para no primeiro aceito", async () => {
+    const { enviarEvento } = await import("../src/index.js");
+    const cert = lerPfx(certificadoDeTeste(), "teste");
+    let chamadas = 0;
+    const transporte: Transporte = async () => {
+      chamadas++;
+      const st = chamadas < 3 ? "999" : "135";
+      return `<retEnvEvento><cStat>128</cStat><retEvento><infEvento><cStat>${st}</cStat><xMotivo>x</xMotivo><nProt>152260000000777</nProt></infEvento></retEvento></retEnvEvento>`;
+    };
+    const r = await enviarEvento({ uf: "GO", ambiente: 1, cert, transporte, repetir999: { tentativas: 4, esperaMs: 1 } }, { tipo: "cancelamento", ambiente: 1, cnpj: "65505647000110", chave, dhEvento: "2026-12-02T07:00:00-03:00", protocolo: "152260000000123", texto: "Nota de teste emitida por engano" }, 1);
+    expect(chamadas).toBe(3);
+    expect(r.aceito).toBe(true);
+  });
+
+  it("desiste depois das tentativas e devolve o 999", async () => {
+    const { inutilizar } = await import("../src/index.js");
+    const cert = lerPfx(certificadoDeTeste(), "teste");
+    let chamadas = 0;
+    const transporte: Transporte = async () => { chamadas++; return `<retInutNFe><infInut><cStat>999</cStat><xMotivo>Erro nao catalogado</xMotivo></infInut></retInutNFe>`; };
+    const r = await inutilizar({ uf: "GO", ambiente: 1, cert, transporte, repetir999: { tentativas: 2, esperaMs: 1 } }, { uf: "GO", ambiente: 1, cnpj: "65505647000110", ano: 2026, modelo: 65, serie: 880, inicio: 8, fim: 8, justificativa: "Numeracao pulada por falha do sistema" });
+    expect(chamadas).toBe(2);
+    expect(r.cStat).toBe("999");
+  });
+});

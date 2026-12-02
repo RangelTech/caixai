@@ -5,7 +5,7 @@
 import { CODIGO_UF, type ModeloNota } from "./chave.js";
 import type { CertificadoA1 } from "./certificado.js";
 import { assinarXml } from "./assinatura.js";
-import { type ClienteSefaz, chamarSefaz, valorTag } from "./sefaz.js";
+import { type ClienteSefaz, chamarSefaz, comRepeticao999, valorTag } from "./sefaz.js";
 import { NS_NFE, esc, limpar } from "./xml.js";
 
 export const CONDICAO_USO_CCE =
@@ -74,9 +74,13 @@ export function gerarEvento(d: DadosEvento): { id: string; xml: string } {
 /** cStat de evento aceito: 135 registrado e vinculado, 136 registrado sem vínculo, 155 cancelamento homologado fora do prazo. */
 export const EVENTO_ACEITO = new Set(["135", "136", "155"]);
 
-export async function enviarEvento(c: ClienteSefaz & { cert: Pick<CertificadoA1, "pfx" | "senha" | "chavePem" | "certPem"> }, d: DadosEvento, idLote: number) {
+export function enviarEvento(c: ClienteSefaz & { cert: Pick<CertificadoA1, "pfx" | "senha" | "chavePem" | "certPem"> }, d: DadosEvento, idLote: number) {
   const { xml } = gerarEvento(d);
   const assinado = assinarXml(xml, "infEvento", c.cert);
+  return comRepeticao999(c, () => enviarEventoAssinado(c, assinado, idLote));
+}
+
+async function enviarEventoAssinado(c: ClienteSefaz, assinado: string, idLote: number) {
   const r = await chamarSefaz(c, "NFeRecepcaoEvento4", `<envEvento xmlns="${NS_NFE}" versao="1.00"><idLote>${idLote}</idLote>${assinado}</envEvento>`);
   const ret = /<retEvento[\s\S]*?<\/retEvento>/.exec(r)?.[0] ?? null;
   const cStat = ret ? valorTag(ret, "cStat") : valorTag(r, "cStat");
@@ -114,9 +118,13 @@ export function gerarInutilizacao(d: DadosInutilizacao): { id: string; xml: stri
   return { id, xml };
 }
 
-export async function inutilizar(c: ClienteSefaz & { cert: Pick<CertificadoA1, "pfx" | "senha" | "chavePem" | "certPem"> }, d: DadosInutilizacao) {
+export function inutilizar(c: ClienteSefaz & { cert: Pick<CertificadoA1, "pfx" | "senha" | "chavePem" | "certPem"> }, d: DadosInutilizacao) {
   const { xml } = gerarInutilizacao(d);
   const assinado = assinarXml(xml, "infInut", c.cert);
+  return comRepeticao999(c, () => inutilizarAssinado(c, assinado));
+}
+
+async function inutilizarAssinado(c: ClienteSefaz, assinado: string) {
   const r = await chamarSefaz(c, "NFeInutilizacao4", assinado);
   const ret = /<retInutNFe[\s\S]*?<\/retInutNFe>/.exec(r)?.[0] ?? r;
   const cStat = valorTag(ret, "cStat");

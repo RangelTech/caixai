@@ -94,6 +94,23 @@ export interface ClienteSefaz {
   ambiente: 1 | 2;
   cert: Pick<CertificadoA1, "pfx" | "senha">;
   transporte?: Transporte;
+  /** Repetição do 999 "Erro não catalogado" (padrão: 4 tentativas, 3 s entre elas). */
+  repetir999?: { tentativas: number; esperaMs: number };
+}
+
+/**
+ * A SEFAZ-GO devolve 999 "Erro não catalogado" de forma intermitente (medido em produção, 02/12/2026: o mesmo evento,
+ * reenviado segundos depois, foi aceito). 999 é rejeição sem registro, então reenviar o mesmo XML é seguro: uma nota já
+ * autorizada volta 204/539 e um evento já registrado volta 573.
+ */
+export async function comRepeticao999<T extends { cStat: string | null }>(c: ClienteSefaz, f: () => Promise<T>): Promise<T> {
+  const { tentativas, esperaMs } = c.repetir999 ?? { tentativas: 4, esperaMs: 3000 };
+  let r = await f();
+  for (let t = 1; t < tentativas && r.cStat === "999"; t++) {
+    await new Promise((ok) => setTimeout(ok, esperaMs));
+    r = await f();
+  }
+  return r;
 }
 
 export async function chamarSefaz(c: ClienteSefaz, servico: Servico, corpo: string) {
@@ -110,7 +127,11 @@ export async function statusServico(c: ClienteSefaz) {
  * Envia a nota assinada (envio síncrono, um XML por lote). Autorizada = cStat 100 no protNFe;
  * devolve o nfeProc (NFe + protNFe) pronto para guardar.
  */
-export async function autorizar(c: ClienteSefaz, nfeAssinada: string, idLote: number) {
+export function autorizar(c: ClienteSefaz, nfeAssinada: string, idLote: number) {
+  return comRepeticao999(c, () => autorizarUmaVez(c, nfeAssinada, idLote));
+}
+
+async function autorizarUmaVez(c: ClienteSefaz, nfeAssinada: string, idLote: number) {
   const semDecl = nfeAssinada.replace(/^<\?xml[^>]*>/, "");
   const r = await chamarSefaz(c, "NFeAutorizacao4", `<enviNFe xmlns="${NS_NFE}" versao="4.00"><idLote>${idLote}</idLote><indSinc>1</indSinc>${semDecl}</enviNFe>`);
   const prot = /<protNFe[\s\S]*?<\/protNFe>/.exec(r)?.[0] ?? null;
