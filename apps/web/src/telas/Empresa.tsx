@@ -7,6 +7,7 @@ import { Aviso, Botao, Campo, Cartao, Selo, Titulo } from "../ui/base";
 import { Interruptor, Linha } from "../ui/busca";
 import { PainelLateral } from "../ui/painel";
 import { buscarCep, formatarDocumento, formatarTelefone } from "./Pessoas";
+import { montarMenu } from "../menu";
 
 type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string; nfce_auto: boolean; comprovante_auto: boolean; endereco: EnderecoLoja; aviso_email: boolean; aviso_whatsapp: boolean };
 const SEM_ENDERECO: EnderecoLoja = { cep: "", logradouro: "", numero: "", complemento: null, bairro: "", municipio: "", uf: "", cMun: null };
@@ -66,6 +67,7 @@ export function Empresa() {
           </div>
         )}
       </Cartao>
+      <ModulosNoMenu />
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold">Lojas</h2>
         <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "", nfce_auto: false, comprovante_auto: false, endereco: SEM_ENDERECO, aviso_email: true, aviso_whatsapp: true }))}>
@@ -163,5 +165,44 @@ function EnderecoDaLoja({ valor, aoMudar }: { valor: EnderecoLoja; aoMudar: (e: 
         <Campo rotulo="UF" maxLength={2} value={valor.uf} onChange={mudar("uf")} />
       </div>
     </fieldset>
+  );
+}
+
+/** Módulos no menu (spec 77): todo plano tem tudo, mas cada negócio vê só o que usa. Esconder não tira o acesso. */
+function ModulosNoMenu() {
+  const { eu } = useSessao();
+  const qc = useQueryClient();
+  const [ocultas, setOcultas] = useState<string[]>(eu.ocultas ?? []);
+  useEffect(() => setOcultas(eu.ocultas ?? []), [eu.ocultas]);
+  const salvar = useMutation({
+    mutationFn: (lista: string[]) => api("PATCH", "/v1/empresa", { telas_ocultas: lista }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["eu"] }),
+  });
+  if (!eu.usuario.dono) return null;
+  const grupos = montarMenu(eu.telas);
+  const trocar = (t: string) => {
+    const nova = ocultas.includes(t) ? ocultas.filter((x) => x !== t) : [...ocultas, t];
+    setOcultas(nova);
+    salvar.mutate(nova);
+  };
+  return (
+    <Cartao className="mb-8">
+      <div className="font-semibold">Módulos no menu</div>
+      <p className="mt-1 text-sm text-zinc-500">Todo plano tem todas as funções. Desmarque o que o seu negócio não usa e o menu fica só com o que interessa. Dá para voltar a qualquer hora.</p>
+      <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {grupos.map((g) => (
+          <div key={g.grupo}>
+            <div className="mb-2 text-xs font-bold uppercase tracking-wider text-zinc-500">{g.nome}</div>
+            <div className="flex flex-col gap-1.5">
+              {g.itens.map((i) => (
+                <label key={i.tela} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" className="size-4 accent-zinc-900" disabled={i.tela === "empresa_lojas" || salvar.isPending} checked={!ocultas.includes(i.tela)} onChange={() => trocar(i.tela)} /> {i.nome}
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Cartao>
   );
 }

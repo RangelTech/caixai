@@ -32,7 +32,7 @@ export function IndicadorSync({ status }: { status: StatusLocal }) {
 export function Layout({ children, status }: { children: ReactNode; status: StatusLocal | null }) {
   const { eu, sair } = useSessao();
   const caminho = useCaminho();
-  const grupos = montarMenu(eu.telas);
+  const grupos = montarMenu(eu.telas, undefined, eu.ocultas ?? []);
   const ativo = (c: string) => caminho === c || caminho.startsWith(`${c}/`);
   const [menuAberto, setMenuAberto] = useState(false);
   // no celular o menu é uma gaveta: fecha ao trocar de tela

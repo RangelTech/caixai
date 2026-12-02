@@ -47,9 +47,10 @@ export interface GrupoMenu {
   itens: ItemMenu[];
 }
 
-/** Menu = telas que o usuário tem ∩ telas prontas, agrupadas como no catálogo. Grupo vazio some. */
-export function montarMenu(telasDoUsuario: readonly string[], prontas: Partial<Record<Tela, string>> = ROTAS_PRONTAS): GrupoMenu[] {
-  const tem = new Set(telasDoUsuario);
+/** Menu = telas que o usuário tem ∩ telas prontas, menos as que o dono escondeu, agrupadas. Grupo vazio some. */
+export function montarMenu(telasDoUsuario: readonly string[], prontas: Partial<Record<Tela, string>> = ROTAS_PRONTAS, ocultas: readonly string[] = []): GrupoMenu[] {
+  const fora = new Set(ocultas.filter((t) => t !== "empresa_lojas"));
+  const tem = new Set(telasDoUsuario.filter((t) => !fora.has(t)));
   const grupos: GrupoMenu[] = [];
   for (const g of Object.keys(GRUPOS) as Grupo[]) {
     const itens: ItemMenu[] = [];

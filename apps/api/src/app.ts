@@ -402,14 +402,15 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const s = c.get("sessao");
     const dados = await a.emTenant(s.tenantId, async (tx) => {
       const u = await tx.selectFrom("usuario").select(["id", "nome", "email", "dono"]).where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).executeTakeFirstOrThrow();
-      const t0 = await tx.selectFrom("tenant").select(["id", "nome", "plano", "demonstracao"]).where("id", "=", s.tenantId).executeTakeFirst();
+      const t0 = await tx.selectFrom("tenant").select(["id", "nome", "plano", "demonstracao", "telas_ocultas"]).where("id", "=", s.tenantId).executeTakeFirst();
       const t = t0 ? { id: t0.id, nome: t0.nome, plano: t0.plano, demonstracao: t0.demonstracao === 1 } : { id: s.tenantId, nome: "", plano: null, demonstracao: false };
-      return { u, t };
+      const ocultas: string[] = t0?.telas_ocultas ? (JSON.parse(t0.telas_ocultas) as string[]) : [];
+      return { u, t, ocultas };
     });
     // situação da assinatura: só a nuvem sabe (no caixa instalado a tela pergunta à nuvem pelo mesmo /v1/eu quando online)
     const sit = o.terminalLocal || !cobranca.ligado ? null : await cobranca.situacao(s.tenantId);
     const assinatura = sit ? { ...sit, bloqueio: bloqueio(sit), aviso: avisoPagamento(sit) } : null;
-    return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), lojas: s.acesso.lojas, assinatura });
+    return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), ocultas: dados.ocultas, lojas: s.acesso.lojas, assinatura });
   });
 
   rota("GET", "/v1/telas", { autenticado: true }, async (c) =>
@@ -628,10 +629,12 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   rota("PATCH", "/v1/empresa", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
-    const e = await corpo(c, z.object({ nome: z.string().trim().min(2).max(120) }));
-    await a.semTenant((tx) => tx.updateTable("tenant").set({ nome: e.nome, atualizado_em: a.agora() }).where("id", "=", s.tenantId).execute());
+    const e = await corpo(c, z.object({ nome: z.string().trim().min(2).max(120).optional(), telas_ocultas: z.array(z.enum(TODAS_TELAS as [Tela, ...Tela[]])).max(100).optional() }));
+    // o menu "Empresa e lojas" nunca some: é por ele que o dono volta a mostrar o resto
+    const ocultas = e.telas_ocultas?.filter((t) => t !== "empresa_lojas");
+    await a.semTenant((tx) => tx.updateTable("tenant").set({ ...(e.nome ? { nome: e.nome } : {}), ...(ocultas ? { telas_ocultas: ocultas.length ? JSON.stringify(ocultas) : null } : {}), atualizado_em: a.agora() }).where("id", "=", s.tenantId).execute());
     await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "alterar", entidade: "tenant", entidadeId: s.tenantId, depois: e }));
-    return c.json({ nome: e.nome });
+    return c.json({ nome: e.nome, telas_ocultas: ocultas });
   });
 
   rota("GET", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {

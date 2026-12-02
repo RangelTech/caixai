@@ -16,7 +16,7 @@ interface Passo {
 
 export function Inicio() {
   const { eu } = useSessao();
-  const itens = montarMenu(eu.telas).flatMap((g) => g.itens);
+  const itens = montarMenu(eu.telas, undefined, eu.ocultas ?? []).flatMap((g) => g.itens);
   const primeiro = eu.usuario.nome.split(" ")[0];
   const dados = useQuery({ queryKey: ["inicio"], queryFn: () => api<{ hoje: { vendas: number; total: number; ticket: number } | null; passos: Passo[] }>("GET", "/v1/inicio"), refetchInterval: 60_000 });
   const passos = dados.data?.passos ?? [];
