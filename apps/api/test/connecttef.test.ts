@@ -21,6 +21,8 @@ function ctefFalsa() {
   const chamadas: { metodo: string; caminho: string; corpo: Record<string, unknown> | null }[] = [];
   const clientes = new Set<string>();
   const pos: Record<string, { smartposId: string; adquirente: string }[]> = {};
+  /** Como o emulador da ConnectTEF: o aviso pode sair ANTES da resposta do pagamento. */
+  const ganchos: { aoPagar: ((corpo: Record<string, unknown>) => Promise<unknown>) | null } = { aoPagar: null };
   const f = (async (url: string, init?: RequestInit) => {
     const h = new Headers(init?.headers);
     const caminho = new URL(url).pathname;
@@ -36,6 +38,7 @@ function ctefFalsa() {
     if (m) return clientes.has(m[1]!) ? resp(200, { documentoCliente: m[1], smartpos: pos[m[1]!] ?? [] }) : resp(404, { erro: { codigo: "CLIENTE_NAO_ENCONTRADO", mensagem: "Cliente não encontrado." } });
     if (caminho === "/v1/payments") {
       if (!(pos[String(corpo!.documentoCliente)] ?? []).some((p) => p.smartposId === corpo!.smartposId)) return resp(404, { erro: { codigo: "SMARTPOS_NAO_ENCONTRADO", mensagem: "Smart POS não encontrado para o cliente." } });
+      if (ganchos.aoPagar) await ganchos.aoPagar(corpo!);
       return resp(202, { referencia: corpo!.referencia, status: "processando", mensagem: "Pagamento enviado ao Smart POS.", targets: [{ smartposId: corpo!.smartposId, status: "enviado" }] });
     }
     if (caminho === "/v1/queue-removals") return resp(200, { referencia: corpo!.referencia, status: "removido" });
@@ -43,7 +46,7 @@ function ctefFalsa() {
     if (caminho === "/qrcode") return resp(200, { qrCode: "QR-CTEF-123", referencia: corpo!.referencia, expiresAt: "2026-12-02T15:00:00Z" });
     return resp(404, { erro: { codigo: "ROTA", mensagem: "?" } });
   }) as typeof fetch;
-  return { f, chamadas, clientes, pos };
+  return { f, chamadas, clientes, pos, ganchos };
 }
 
 for (const [nome, fabrica] of Object.entries(bancos)) {
@@ -138,6 +141,23 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       await aviso({ id: "e4", tipo: "pagamento.recusado", dados: { referencia: ref, status: "recusado", resultadoSmartPOS: { executado: true, codigoStatus: "51", mensagemOperador: "SALDO INSUFICIENTE" } } });
       const g = await req("GET", `/v1/cobrancas/${c.json.id}`);
       expect(g.json).toMatchObject({ status: "cancelado", motivo: "SALDO INSUFICIENTE" });
+    });
+
+    it("aviso que chega antes da resposta do pagamento (emulador) fecha a cobrança", async () => {
+      ct.ganchos.aoPagar = (corpo) => aviso({ id: "e9", tipo: "pagamento.aprovado", dados: { referencia: corpo.referencia, valorCentavos: corpo.valorCentavos, smartposId: corpo.smartposId, formaPagamento: "debito", autorizacao: { codigo: "Q", numeroTransacao: "9", dadosFinalizacao: "9|Q", tipoPagamento: "debito", dataTransacao: "02122026", horaTransacao: "120000" } } }, WEBHOOK, "e9");
+      const c = await req("POST", "/v1/cobrancas", { tipo: "point", valor: 2390, descricao: "Venda 20", point_id: "ctef_POS-HML-APROVADO" });
+      ct.ganchos.aoPagar = null;
+      expect(c.status).toBe(201);
+      expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe("pago");
+    });
+
+    it("maquininha que a ConnectTEF não conhece: erro claro e cobrança não fica pendurada", async () => {
+      await req("PUT", "/v1/pagamentos/maquininhas/ctef_POS-SUMIU", { nome: "Sumida" });
+      const c = await req("POST", "/v1/cobrancas", { tipo: "point", valor: 100, descricao: "Venda 21", point_id: "ctef_POS-SUMIU" });
+      expect(c.status).toBe(409);
+      expect(c.json.mensagem).toContain("Smart POS não encontrado");
+      const l = await req("GET", "/v1/cobrancas");
+      expect(l.json.find((x: { descricao: string }) => x.descricao === "Venda 21").status).toBe("cancelado");
     });
 
     it("cancelar no caixa tira da fila da maquininha", async () => {

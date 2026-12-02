@@ -454,6 +454,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     let contaBanco: Awaited<ReturnType<typeof contaBancoDa>> = null;
     let r: { id: string; qr_code: string | null; qr_base64: string | null; link: string | null } | undefined;
     let smartpos: string | null = null;
+    let enviarSmartPos: (() => Promise<unknown>) | null = null;
     const ctefT = ctefDe(tenantId);
     if (e.tipo === "point" && ctefT) {
       // Smart POS da ConnectTEF: a escolhida, a deste caixa, ou a única da loja (sem Point do Mercado Pago)
@@ -466,8 +467,9 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       });
       if (alvo) {
         // referência aleatória por tentativa: algumas adquirentes só olham os 10 primeiros caracteres (o UUIDv7 começa pelo horário)
+        // o pedido à maquininha sai só depois de gravar a cobrança: o aviso pode chegar antes da resposta
         const ref = randomUUID();
-        await ctefT.pagar({ referencia: ref, documento: alvo.doc, smartposId: alvo.pos, valorCentavos: e.valor, forma: e.forma_cartao ?? null, parcelas: e.parcelas ?? null }).catch(erroCtef);
+        enviarSmartPos = () => ctefT.pagar({ referencia: ref, documento: alvo.doc, smartposId: alvo.pos, valorCentavos: e.valor, forma: e.forma_cartao ?? null, parcelas: e.parcelas ?? null });
         r = { id: ref, qr_code: null, qr_base64: null, link: null };
         smartpos = alvo.pos;
       }
@@ -580,6 +582,15 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         ])
         .execute(),
     );
+    if (enviarSmartPos) {
+      const env = enviarSmartPos;
+      await env().catch(async (err: unknown) => {
+        // a maquininha não aceitou: a cobrança não fica pendurada
+        const motivo = err instanceof ErroConnectTef ? err.message : "A maquininha não respondeu.";
+        await a.emTenant(tenantId, (tx) => tx.updateTable("cobranca").set({ status: "cancelado", motivo, atualizado_em: a.agora() }).where("id", "=", id).where("status", "=", "pendente").execute());
+        return erroCtef(err);
+      });
+    }
     // link de pagamento: vai também por e-mail e WhatsApp para o cliente (quando há e-mail / WhatsApp conectado)
     if (e.tipo === "link" && modo === "mercadopago" && r.link && e.cliente_id && !e.semAviso) whats(tenantId, e.cliente_id, `Segue o link para pagar ${reais(e.valor)} (${e.descricao}): ${r.link}\nPix, cartão ou boleto.`);
     if (e.tipo === "link" && modo === "mercadopago" && r.link && e.cliente_id && !e.semAviso) {
@@ -1314,7 +1325,10 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     if (!/^[0-9a-f-]{36}$/.test(ref)) return;
     const estorno = ev.tipo.startsWith("estorno.");
     const ix = await a.semTenant((tx) => tx.selectFrom("cobranca_indice").select(["tenant_id", "cobranca_id"]).where("token", "=", `${estorno ? "ctefe" : "ctefp"}_${ref}`).executeTakeFirst());
-    if (!ix) return;
+    if (!ix) {
+      console.warn(`connecttef: ${ev.tipo} sem cobrança para a referência`);
+      return;
+    }
     await a.emTenant(ix.tenant_id, async (tx) => {
       const cb = await tx.selectFrom("cobranca").select(["id", "status", "valor", "modo", "autorizacao_json"]).where("tenant_id", "=", ix.tenant_id).where("id", "=", ix.cobranca_id).executeTakeFirst();
       if (!cb || cb.modo !== "connecttef") return;
