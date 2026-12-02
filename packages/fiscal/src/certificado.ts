@@ -12,7 +12,7 @@ export interface CertificadoA1 {
   titular: string;
   validoDe: Date;
   validoAte: Date;
-  /** pfx original e senha, para o TLS mútuo com a SEFAZ. */
+  /** pfx reempacotado (DER, 3DES, com a cadeia) e senha, para o TLS mútuo com a SEFAZ. */
   pfx: Buffer;
   senha: string;
 }
@@ -58,6 +58,10 @@ export function lerPfx(pfx: Buffer, senha: string): CertificadoA1 {
   if (!doTitular) throw new ErroCertificado("certificado do titular não encontrado no arquivo");
   const cn = String(doTitular.subject.getField("CN")?.value ?? "");
   const der = forge.asn1.toDer(forge.pki.certificateToAsn1(doTitular)).getBytes();
+  // O TLS do Node (OpenSSL 3) recusa alguns pfx de AC (BER, algoritmos antigos: "Unsupported PKCS12 PFX data", medido com
+  // e-CNPJ Safeweb em 01/12/2026). Reempacota em DER com 3DES/SHA-1, que todo OpenSSL lê, com a cadeia junto.
+  const cadeia = [doTitular, ...certs.map((b) => b.cert!).filter((c) => c && c !== doTitular)];
+  const pfxTls = Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(chave, cadeia, senha, { algorithm: "3des" })).getBytes(), "binary");
   return {
     chavePem: forge.pki.privateKeyToPem(chave),
     certPem: forge.pki.certificateToPem(doTitular),
@@ -66,7 +70,7 @@ export function lerPfx(pfx: Buffer, senha: string): CertificadoA1 {
     titular: cn,
     validoDe: doTitular.validity.notBefore,
     validoAte: doTitular.validity.notAfter,
-    pfx,
+    pfx: pfxTls,
     senha,
   };
 }

@@ -1,0 +1,299 @@
+{
+  "quando": "2026-12-02T01:46:26.033Z",
+  "ambiente": "homologacao SEFAZ GO",
+  "cnpj": "67650454000189",
+  "evidencia": [
+    {
+      "passo": "nfce_online_paralelo",
+      "respostas": [
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ],
+        [
+          201,
+          "autorizada",
+          "Autorizado o uso da NF-e"
+        ]
+      ],
+      "notas": [
+        {
+          "serie": 1,
+          "numero": 896175930,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018961759301858978031",
+          "protocolo": "152260028065195"
+        },
+        {
+          "serie": 1,
+          "numero": 896175931,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018961759311099600257",
+          "protocolo": "152260028065192"
+        },
+        {
+          "serie": 1,
+          "numero": 896175932,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018961759321628568693",
+          "protocolo": "152260028065193"
+        },
+        {
+          "serie": 1,
+          "numero": 896175933,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018961759331944594299",
+          "protocolo": "152260028065194"
+        },
+        {
+          "serie": 1,
+          "numero": 896175934,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018961759341770411086",
+          "protocolo": "152260028065196"
+        },
+        {
+          "serie": 1,
+          "numero": 896175935,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189650018961759351768832085",
+          "protocolo": "152260028065167"
+        }
+      ]
+    },
+    {
+      "passo": "nfce_contingencia_offline",
+      "notas": [
+        {
+          "http": 201,
+          "status": "contingencia",
+          "serie": 650,
+          "numero": 1,
+          "chave": "52261267650454000189656500000000019707302461"
+        },
+        {
+          "http": 201,
+          "status": "contingencia",
+          "serie": 650,
+          "numero": 2,
+          "chave": "52261267650454000189656500000000029595102374"
+        },
+        {
+          "http": 201,
+          "status": "contingencia",
+          "serie": 651,
+          "numero": 1,
+          "chave": "52261267650454000189656510000000019678596764"
+        },
+        {
+          "http": 201,
+          "status": "contingencia",
+          "serie": 651,
+          "numero": 2,
+          "chave": "52261267650454000189656510000000029460156235"
+        }
+      ]
+    },
+    {
+      "passo": "contingencia_transmitida",
+      "transmitidas": [
+        2,
+        2
+      ],
+      "notas": [
+        {
+          "serie": 650,
+          "numero": 1,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189656500000000019707302461",
+          "protocolo": "152260028065197"
+        },
+        {
+          "serie": 650,
+          "numero": 2,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189656500000000029595102374",
+          "protocolo": "152260028065200"
+        },
+        {
+          "serie": 651,
+          "numero": 1,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189656510000000019678596764",
+          "protocolo": "152260028065198"
+        },
+        {
+          "serie": 651,
+          "numero": 2,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e",
+          "chave": "52261267650454000189656510000000029460156235",
+          "protocolo": "152260028065199"
+        }
+      ]
+    },
+    {
+      "passo": "sefaz_sem_resposta_caixa",
+      "a": [
+        201,
+        "contingencia",
+        650,
+        3
+      ],
+      "b": [
+        201,
+        "contingencia",
+        650,
+        4
+      ]
+    },
+    {
+      "passo": "sefaz_sem_resposta_nuvem",
+      "venda_a": [
+        {
+          "tp_emis": 1,
+          "serie": 1,
+          "numero": 896175936,
+          "status": "cancelada",
+          "cstat": null,
+          "motivo": "Cancelada por substituição (52261267650454000189656500000000039634876956)."
+        },
+        {
+          "tp_emis": 9,
+          "serie": 650,
+          "numero": 3,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e"
+        }
+      ],
+      "venda_b": [
+        {
+          "tp_emis": 1,
+          "serie": 1,
+          "numero": 896175937,
+          "status": "substituida",
+          "cstat": null,
+          "motivo": "Substituída pela nota de contingência; número pulado (inutilizar)."
+        },
+        {
+          "tp_emis": 9,
+          "serie": 650,
+          "numero": 4,
+          "status": "autorizada",
+          "cstat": "100",
+          "motivo": "Autorizado o uso da NF-e"
+        }
+      ],
+      "eventos_110112": [
+        {
+          "tipo": "cancelamento_substituicao",
+          "cstat": "135",
+          "motivo": "Evento registrado e vinculado a NF-e",
+          "protocolo": "152260028065168"
+        }
+      ]
+    },
+    {
+      "passo": "resposta_perdida_nova_tentativa",
+      "primeira": [
+        202,
+        "pendente"
+      ],
+      "segunda": [
+        201,
+        "autorizada",
+        "152260028065204"
+      ],
+      "notas": [
+        {
+          "numero": 896175938,
+          "chave": "52261267650454000189650018961759381395571046",
+          "status": "autorizada",
+          "cstat": "100",
+          "protocolo": "152260028065204"
+        }
+      ]
+    },
+    {
+      "passo": "nfse",
+      "http": 201,
+      "status": "autorizada",
+      "motivo": null,
+      "chave": "52214032267650454000189000000000000126126837414956"
+    },
+    {
+      "passo": "nfse_cancelamento",
+      "http": 200,
+      "ok": true,
+      "protocolo": null
+    },
+    {
+      "passo": "nfe",
+      "http": 201,
+      "status": "autorizada",
+      "motivo": "Autorizado o uso da NF-e",
+      "chave": "52261267650454000189550018961759301784688334",
+      "protocolo": "152260028065205"
+    },
+    {
+      "passo": "cce",
+      "http": 200,
+      "ok": true,
+      "seq": 1,
+      "protocolo": "152260028065169"
+    },
+    {
+      "passo": "cancelamento_nfce",
+      "http": 200,
+      "ok": true,
+      "protocolo": "152260028065206"
+    },
+    {
+      "passo": "inutilizacao",
+      "http": 422,
+      "erro": "inutilizacao_recusada",
+      "mensagem": "A SEFAZ recusou: Rejeição: Erro não catalogado"
+    }
+  ]
+}

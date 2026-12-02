@@ -25,10 +25,12 @@ function justificativa(t: string, campo = "justificativa", max = 255) {
   return j;
 }
 
-export type TipoEvento = "cancelamento" | "carta_correcao";
+export type TipoEvento = "cancelamento" | "carta_correcao" | "cancelamento_substituicao";
 const EVENTOS: Record<TipoEvento, { tp: string; desc: string }> = {
   cancelamento: { tp: "110111", desc: "Cancelamento" },
   carta_correcao: { tp: "110110", desc: "Carta de Correcao" },
+  // NFC-e emitida em contingência para a mesma venda de uma nota que acabou autorizada (NT 2015.002/MOC 7.0)
+  cancelamento_substituicao: { tp: "110112", desc: "Cancelamento por substituicao" },
 };
 
 export interface DadosEvento {
@@ -43,17 +45,23 @@ export interface DadosEvento {
   protocolo?: string;
   /** Cancelamento: motivo; CC-e: texto da correção. */
   texto: string;
+  /** Cancelamento por substituição: chave da NFC-e que substitui esta. */
+  chaveSubstituta?: string;
 }
 
 export function gerarEvento(d: DadosEvento): { id: string; xml: string } {
   if (!/^\d{44}$/.test(d.chave)) throw new ErroEvento("chave inválida");
   const ev = EVENTOS[d.tipo];
-  const seq = d.tipo === "cancelamento" ? 1 : (d.seq ?? 1);
+  const seq = d.tipo === "carta_correcao" ? (d.seq ?? 1) : 1;
   if (seq < 1 || seq > 20) throw new ErroEvento("sequência da carta de correção vai de 1 a 20");
   let det: string;
-  if (d.tipo === "cancelamento") {
+  if (d.tipo === "cancelamento" || d.tipo === "cancelamento_substituicao") {
     if (!/^\d{15}$/.test(d.protocolo ?? "")) throw new ErroEvento("cancelamento precisa do protocolo de autorização (15 dígitos)");
-    det = `<descEvento>${ev.desc}</descEvento><nProt>${d.protocolo}</nProt><xJust>${esc(justificativa(d.texto))}</xJust>`;
+    if (d.tipo === "cancelamento") det = `<descEvento>${ev.desc}</descEvento><nProt>${d.protocolo}</nProt><xJust>${esc(justificativa(d.texto))}</xJust>`;
+    else {
+      if (!/^\d{44}$/.test(d.chaveSubstituta ?? "") || d.chaveSubstituta!.slice(20, 22) !== "65") throw new ErroEvento("o cancelamento por substituição precisa da chave da NFC-e substituta");
+      det = `<descEvento>${ev.desc}</descEvento><cOrgaoAutor>${d.chave.slice(0, 2)}</cOrgaoAutor><tpAutor>1</tpAutor><verAplic>Caixai</verAplic><nProt>${d.protocolo}</nProt><xJust>${esc(justificativa(d.texto))}</xJust><chNFeRef>${d.chaveSubstituta}</chNFeRef>`;
+    }
   } else {
     det = `<descEvento>${ev.desc}</descEvento><xCorrecao>${esc(justificativa(d.texto, "correção", 1000))}</xCorrecao><xCondUso>${CONDICAO_USO_CCE}</xCondUso>`;
   }

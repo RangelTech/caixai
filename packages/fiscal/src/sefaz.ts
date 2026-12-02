@@ -133,3 +133,17 @@ export async function consultarProtocolo(c: ClienteSefaz, chave: string) {
   const r = await chamarSefaz(c, "NFeConsultaProtocolo4", `<consSitNFe xmlns="${NS_NFE}" versao="4.00"><tpAmb>${c.ambiente}</tpAmb><xServ>CONSULTAR</xServ><chNFe>${chave}</chNFe></consSitNFe>`);
   return { cStat: valorTag(r, "cStat"), xMotivo: valorTag(r, "xMotivo"), protocolo: valorTag(r, "nProt"), bruto: r };
 }
+
+/**
+ * A nota já foi autorizada antes (resposta perdida, reenvio que voltou "duplicidade")? Consulta a chave e só aceita se o
+ * resumo (digVal) do protocolo for o da NOSSA nota assinada: outra nota com o mesmo número nunca passa por esta.
+ */
+export async function confirmarAutorizada(c: ClienteSefaz, chave: string, nfeAssinada: string): Promise<{ protocolo: string; nfeProc: string; cStat: string; xMotivo: string | null } | null> {
+  const q = await consultarProtocolo(c, chave);
+  if (q.cStat !== "100" && q.cStat !== "150") return null;
+  const prot = /<protNFe[\s\S]*?<\/protNFe>/.exec(q.bruto)?.[0];
+  const digest = /<DigestValue>([^<]+)<\/DigestValue>/.exec(nfeAssinada)?.[1];
+  if (!prot || !digest || valorTag(prot, "digVal") !== digest || valorTag(prot, "cStat") !== "100") return null;
+  const semDecl = nfeAssinada.replace(/^<\?xml[^>]*>/, "");
+  return { protocolo: valorTag(prot, "nProt")!, nfeProc: `<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="${NS_NFE}" versao="4.00">${semDecl}${prot}</nfeProc>`, cStat: "100", xMotivo: valorTag(prot, "xMotivo") };
+}

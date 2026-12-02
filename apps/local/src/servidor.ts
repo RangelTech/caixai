@@ -445,6 +445,12 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
         202,
       );
     }
+    // internet ok, mas a SEFAZ não respondeu: o cliente não pode sair sem cupom válido. Com o kit, emite em contingência;
+    // a nuvem resolve a tentativa online depois (cancela por substituição se ela tiver sido autorizada).
+    if (r.status === 202 && (r.json as { status?: string }).status === "pendente" && kitDaLoja(cfg.loja_id)) {
+      const off = await api.request(`/v1/vendas/${encodeURIComponent(id)}/nfce-contingencia`, { method: "POST", headers: { authorization: c.req.header("authorization") ?? "" } });
+      return new Response(off.body, { status: off.status, headers: { "content-type": "application/json" } });
+    }
     const { linha, ...resto } = r.json as { linha?: Record<string, unknown> };
     if (linha?.id) {
       await a.emTenant(cfg.tenant_id, async (tx) => {

@@ -99,6 +99,8 @@ export const SITUACAO: Record<string, { nome: string; tom: "neutro" | "marca" | 
   denegada: { nome: "Denegada", tom: "alerta" },
   cancelada: { nome: "Cancelada", tom: "alerta" },
   inutilizada: { nome: "Inutilizada", tom: "neutro" },
+  // a venda saiu em contingência e esta tentativa online nunca chegou à SEFAZ: número pulado, inutilizar
+  substituida: { nome: "Substituída (inutilizar)", tom: "neutro" },
 };
 
 /** Nome do documento pelo modelo (0 = NFS-e Nacional). */

@@ -4,6 +4,8 @@ import type { Tx } from "@caixai/db";
 import {
   assinarXml,
   autorizar,
+  consultarProtocolo,
+  confirmarAutorizada,
   diasParaVencer,
   digestDaNota,
   enviarEvento,
@@ -216,7 +218,8 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
         regime: z.enum(REGIMES),
         razao_social: z.string().trim().min(2).max(60),
         endereco: EsquemaEndereco,
-        ambiente: z.union([z.literal(1), z.literal(2)]).default(2),
+        // só mudam quando enviados: salvar outro campo nunca tira a loja de produção nem apaga o CSC
+        ambiente: z.union([z.literal(1), z.literal(2)]).optional(),
         /** Ambiente da NFS-e, independente (só muda quando enviado). */
         ambiente_nfse: z.union([z.literal(1), z.literal(2)]).optional(),
         // série e numeração só mudam quando enviadas (salvar outro campo nunca volta a numeração)
@@ -224,7 +227,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
         proximo_nfce: z.number().int().min(1).max(999_999_999).optional(),
         serie_nfe: z.number().int().min(0).max(889).optional(),
         proximo_nfe: z.number().int().min(1).max(999_999_999).optional(),
-        csc_id: z.string().regex(/^\d{1,6}$/).nullable().default(null),
+        csc_id: z.string().regex(/^\d{1,6}$/).nullable().optional(),
         csc: z.string().trim().min(16).max(36).optional(),
         /** Contador responsável (registro 0100 do SPED). */
         /** Alíquotas de IBS/CBS por ano para anos ainda sem publicação oficial (o contador informa). */
@@ -266,14 +269,14 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
         if (prox <= ultimo) throw new ErroApi(422, "numeracao_usada", `O número ${prox} da série ${serie} já foi usado (último: ${ultimo}). Use ${ultimo + 1} ou mais.`);
       }
       const dados = {
-        ambiente: e.ambiente,
+        ...(e.ambiente !== undefined ? { ambiente: e.ambiente } : {}),
         razao_social: e.razao_social,
         ...(e.serie_nfce !== undefined ? { serie_nfce: e.serie_nfce } : {}),
         ...(e.proximo_nfce !== undefined ? { proximo_nfce: e.proximo_nfce } : {}),
         ...(e.serie_nfe !== undefined ? { serie_nfe: e.serie_nfe } : {}),
         ...(e.proximo_nfe !== undefined ? { proximo_nfe: e.proximo_nfe } : {}),
-        csc_id: e.csc_id,
-        ...(e.csc ? { csc_cifrado: cifrar(fs.chave, e.csc) } : {}),
+        ...(e.csc_id !== undefined ? { csc_id: e.csc_id } : {}),
+        ...(e.csc ?{ csc_cifrado: cifrar(fs.chave, e.csc) } : {}),
         ...(e.contador !== undefined ? { contador_json: e.contador ? JSON.stringify(e.contador) : null } : {}),
         ...(e.reforma !== undefined ? { reforma_json: e.reforma ? JSON.stringify(e.reforma) : null } : {}),
         ...(e.tp_regime_ibscbs !== undefined ? { tp_regime_ibscbs: e.tp_regime_ibscbs } : {}),
@@ -285,7 +288,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       } else {
         await tx
           .insertInto("config_fiscal")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, serie_cte: 1, proximo_cte: 1, rntrc: null, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, ult_nsu_nfse: 0, ambiente_nfse: 2, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, ambiente: 2, csc_id: null, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, serie_cte: 1, proximo_cte: 1, rntrc: null, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, ult_nsu_nfse: 0, ambiente_nfse: 2, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
           .execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "notas", acao: "config_fiscal", entidade: "loja", entidadeId: loja, depois: { ...e, csc: e.csc ? "***" : undefined } });
@@ -547,6 +550,27 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     const vendaId = idDaRota(c);
     const nfce = modelo === 65;
 
+    // 0) tentativa anterior sem resposta: antes de gerar outra chave para o mesmo número, pergunta à SEFAZ se ela já foi
+    // autorizada (senão a nova chave volta "duplicidade" para sempre e a nota autorizada some do sistema)
+    const pend = await a.emTenant(s.tenantId, async (tx) => {
+      const n = await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).where("modelo", "=", modelo).where("status", "=", "pendente").where("tp_emis", "=", 1).executeTakeFirst();
+      if (!n?.chave || !n.xml) return null;
+      const l = await tx.selectFrom("loja").select("endereco_json").where("id", "=", n.loja_id).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, n.loja_id);
+      if (!cf?.certificado_cifrado || !cf.senha_cifrada) return null;
+      return { n, uf: (JSON.parse(l?.endereco_json ?? "{}") as Endereco).uf ?? "GO", cert: lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8")) };
+    });
+    if (pend) {
+      const amb = (pend.n.ambiente === 1 ? 1 : 2) as 1 | 2;
+      const ok = await confirmarAutorizada({ uf: pend.uf, ambiente: amb, cert: pend.cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) }, pend.n.chave!, pend.n.xml!).catch(() => null);
+      if (ok)
+        return transmitir(c, fs, { notaId: pend.n.id, xml: pend.n.xml!, chave: pend.n.chave!, uf: pend.uf, ambiente: amb, cert: pend.cert, qr: nfce ? (/<qrCode>(?:<!\[CDATA\[)?([^<\]]+)/.exec(pend.n.xml!)?.[1] ?? null) : null, idLote: pend.n.numero }, {
+          tela: nfce ? "pdv" : "notas",
+          acao: nfce ? "emitir_nfce" : "emitir_nfe",
+          resultado: { autorizada: true, cStat: ok.cStat, xMotivo: ok.xMotivo, protocolo: ok.protocolo, nfeProc: ok.nfeProc },
+        });
+    }
+
     // 1) monta, numera, assina e grava como pendente (tudo numa transação; a SEFAZ fica fora dela)
     const prep = await a.emTenant(s.tenantId, async (tx) => {
       const lojaVenda = (await tx.selectFrom("venda").select("loja_id").where("tenant_id", "=", s.tenantId).where("id", "=", vendaId).executeTakeFirst())?.loja_id;
@@ -662,8 +686,65 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       return { notaId: e.id, xml: e.xml, chave: e.chave, uf: (JSON.parse(l!.endereco_json!) as Endereco).uf, ambiente: (cf.ambiente === 1 ? 1 : 2) as 1 | 2, cert, qr: null, idLote: e.numero };
     });
     if ("pronta" in prep) return c.json({ id: prep.pronta.id, status: prep.pronta.status, linha: prep.pronta }, 200);
-    return transmitir(c, fs, prep, { tela: "pdv", acao: "transmitir_contingencia" });
+    const resp = await transmitir(c, fs, prep, { tela: "pdv", acao: "transmitir_contingencia" });
+    await substituirOriginais(s.tenantId, s.usuarioId, e.venda_id, prep.notaId, prep.chave, fs).catch(() => {});
+    return resp;
   });
+
+  /**
+   * A venda foi para contingência porque a tentativa online não teve resposta (SEFAZ fora ou nuvem lenta). Com a nota de
+   * contingência autorizada, a tentativa online precisa ser resolvida: se chegou a ser autorizada, cancela por substituição
+   * (evento 110112); se nunca chegou à SEFAZ, o número fica marcado como pulado (vai para a inutilização).
+   */
+  async function substituirOriginais(tenantId: string, usuarioId: string, vendaId: string, substitutaId: string, chaveSubstituta: string, fs: OpcoesFiscal) {
+    const ctx = await a.emTenant(tenantId, async (tx) => {
+      const sub = await tx.selectFrom("nota_fiscal").select("status").where("id", "=", substitutaId).executeTakeFirst();
+      if (sub?.status !== "autorizada") return null;
+      const outras = await tx
+        .selectFrom("nota_fiscal")
+        .selectAll()
+        .where("tenant_id", "=", tenantId)
+        .where("venda_id", "=", vendaId)
+        .where("modelo", "=", 65)
+        .where("id", "!=", substitutaId)
+        .where("status", "in", ["pendente", "autorizada", "rejeitada"])
+        .execute();
+      if (!outras.length) return null;
+      const l = await tx.selectFrom("loja").select(["cnpj", "endereco_json"]).where("id", "=", outras[0]!.loja_id).executeTakeFirst();
+      const cf = await configDaLoja(tx, tenantId, outras[0]!.loja_id);
+      if (!cf?.certificado_cifrado || !cf.senha_cifrada || !l?.cnpj) return null;
+      return { outras, cnpj: l.cnpj, uf: (JSON.parse(l.endereco_json ?? "{}") as Endereco).uf ?? "GO", cert: lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8")) };
+    });
+    if (!ctx) return;
+    for (const n of ctx.outras) {
+      const amb = n.ambiente === 1 ? 1 : 2;
+      const cli = { uf: ctx.uf, ambiente: amb as 1 | 2, cert: ctx.cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) };
+      let protocolo = n.status === "autorizada" ? n.protocolo : null;
+      if (!protocolo && n.chave) {
+        const q = await consultarProtocolo(cli, n.chave);
+        if (q.cStat === "100" || q.cStat === "150") protocolo = q.protocolo;
+      }
+      const ctl = a.controle();
+      if (!protocolo) {
+        // não existe na SEFAZ: o número ficou pulado
+        await a.emTenant(tenantId, (tx) =>
+          tx.updateTable("nota_fiscal").set({ status: "substituida", motivo: "Substituída pela nota de contingência; número pulado (inutilizar).", atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", n.id).execute(),
+        );
+        continue;
+      }
+      const r = await enviarEvento(cli, { tipo: "cancelamento_substituicao", ambiente: amb, cnpj: ctx.cnpj, chave: n.chave!, dhEvento: dhBrasilia(a.agora()), protocolo, texto: "Venda emitida em contingencia por falta de resposta da SEFAZ", chaveSubstituta }, n.numero);
+      await a.emTenant(tenantId, async (tx) => {
+        const c2 = a.controle();
+        await tx.insertInto("nota_evento").values({ id: uuidv7(), tenant_id: tenantId, nota_id: n.id, tipo: "cancelamento_substituicao", seq: 1, cstat: r.cStat, motivo: r.xMotivo, protocolo: r.protocolo, texto: `Substituída por ${chaveSubstituta}`, xml: r.procEvento, usuario_id: usuarioId, momento: a.agora(), ...c2 }).execute();
+        await tx
+          .updateTable("nota_fiscal")
+          .set(r.aceito ? { status: "cancelada", protocolo, cancelada_em: a.agora(), motivo: `Cancelada por substituição (${chaveSubstituta}).`, atualizado_em: c2.atualizado_em, versao: c2.versao, origem: c2.origem, sinc: c2.sinc } : { status: "autorizada", protocolo, motivo: `Substituição recusada: ${r.xMotivo ?? r.cStat}. Cancele à mão.`, atualizado_em: c2.atualizado_em, versao: c2.versao, origem: c2.origem, sinc: c2.sinc })
+          .where("id", "=", n.id)
+          .execute();
+        await auditar(a, tx, { tenantId, usuarioId, tela: "pdv", acao: "cancelar_substituicao", entidade: "nota_fiscal", entidadeId: n.id, depois: { cstat: r.cStat, substituta: chaveSubstituta } });
+      });
+    }
+  }
 
   /** No caixa (sem internet): emite a NFC-e em contingência com o kit, numa série só deste computador. */
   if (contingencia) {
@@ -699,17 +780,25 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     });
   }
 
+  type Resultado = { autorizada: boolean; cStat: string | null; xMotivo: string | null; protocolo: string | null; nfeProc: string | null };
+
   /** Passos 2 e 3 de toda emissão: transmite fora da transação e grava o resultado. `aoAutorizar` roda na transação do resultado. */
   async function transmitir(
     c: Context<Env>,
     fs: OpcoesFiscal,
     prep: { notaId: string; xml: string; chave: string; uf: string; ambiente: 1 | 2; cert: Parameters<typeof autorizar>[0]["cert"]; qr: string | null; idLote: number },
-    o: { tela: "pdv" | "notas"; acao: string; aoAutorizar?: (tx: Tx) => Promise<void> },
+    o: { tela: "pdv" | "notas"; acao: string; aoAutorizar?: (tx: Tx) => Promise<void>; resultado?: Resultado },
   ) {
     const s = c.get("sessao");
-    let r;
+    const cli = { uf: prep.uf, ambiente: prep.ambiente, cert: prep.cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) };
+    let r: Resultado;
     try {
-      r = await autorizar({ uf: prep.uf, ambiente: prep.ambiente, cert: prep.cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) }, prep.xml, prep.idLote);
+      r = o.resultado ?? (await autorizar(cli, prep.xml, prep.idLote));
+      // "duplicidade": a mesma nota pode já estar autorizada (resposta perdida num envio anterior). Só vale se o resumo bater.
+      if (!r.autorizada && (r.cStat === "204" || r.cStat === "539")) {
+        const ok = await confirmarAutorizada(cli, prep.chave, prep.xml).catch(() => null);
+        if (ok) r = { autorizada: true, cStat: ok.cStat, xMotivo: ok.xMotivo, protocolo: ok.protocolo, nfeProc: ok.nfeProc };
+      }
     } catch (err) {
       // sem resposta: a nota fica pendente (consultar/reenviar depois)
       await a.emTenant(s.tenantId, (tx) => tx.updateTable("nota_fiscal").set({ motivo: err instanceof Error ? err.message.slice(0, 200) : "falha", atualizado_em: a.agora() }).where("id", "=", prep.notaId).execute());
