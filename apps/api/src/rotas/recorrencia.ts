@@ -326,9 +326,9 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto, shapeSync: Re
       const cl = doc || cid ? await q.executeTakeFirst() : undefined;
       if (!cl) return { liberado: false, motivo: "Cliente não encontrado." };
       const ativa = await tx.selectFrom("recorrencia").select("descricao").where("tenant_id", "=", s.tenantId).where("cliente_id", "=", cl.id).where("status", "=", "ativa").where("apagado_em", "is", null).executeTakeFirst();
-      if (!ativa) return { liberado: false, cliente: cl.nome, motivo: "Sem plano ativo." };
+      if (!ativa) return { liberado: false, cliente: cl.nome, cliente_id: cl.id, motivo: "Sem plano ativo." };
       const sit = situacaoRecorrente((await situacoes(tx, s.tenantId, hoje, [cl.id])).get(cl.id) ?? null, hoje);
-      return { liberado: sit.situacao !== "bloqueado", cliente: cl.nome, plano: ativa.descricao, ...sit, motivo: sit.situacao === "bloqueado" ? `Mensalidade atrasada há ${sit.dias_atraso} dias.` : null };
+      return { liberado: sit.situacao !== "bloqueado", cliente: cl.nome, cliente_id: cl.id, plano: ativa.descricao, ...sit, motivo: sit.situacao === "bloqueado" ? `Mensalidade atrasada há ${sit.dias_atraso} dias.` : null };
     });
     return c.json(r);
   });

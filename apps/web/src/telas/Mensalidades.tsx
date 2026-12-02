@@ -10,6 +10,7 @@ import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { Abas } from "../ui/painel";
+import { FotoPessoa } from "../ui/CampoFoto";
 
 export const ABAS_RECEBER = [
   { caminho: "/receber", nome: "Clientes e parcelas" },
@@ -154,7 +155,7 @@ function Nova({ aoFechar }: { aoFechar: () => void }) {
 
 function TesteCatraca() {
   const [doc, setDoc] = useState("");
-  const [r, setR] = useState<{ liberado: boolean; cliente?: string; plano?: string; motivo: string | null } | null>(null);
+  const [r, setR] = useState<{ liberado: boolean; cliente?: string; cliente_id?: string; plano?: string; motivo: string | null } | null>(null);
   const consultar = async () => setR(await api("GET", `/v1/acesso/liberar?documento=${doc.replace(/\D/g, "")}`));
   return (
     <Cartao>
@@ -169,11 +170,14 @@ function TesteCatraca() {
         </Botao>
       </form>
       {r && (
-        <div className={cn("mt-4 rounded-2xl px-4 py-3 text-[15px] font-medium", r.liberado ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800")}>
-          {r.liberado ? "Liberado" : "Bloqueado"}
-          {r.cliente ? ` · ${r.cliente}` : ""}
-          {r.plano ? ` · ${r.plano}` : ""}
-          {r.motivo ? <span className="block text-sm font-normal">{r.motivo}</span> : null}
+        <div className={cn("mt-4 flex items-center gap-4 rounded-2xl px-4 py-3 text-[15px] font-medium", r.liberado ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800")}>
+          {r.cliente_id && <FotoPessoa tipo="cliente" id={r.cliente_id} className="size-16" />}
+          <div>
+            {r.liberado ? "Liberado" : "Bloqueado"}
+            {r.cliente ? ` · ${r.cliente}` : ""}
+            {r.plano ? ` · ${r.plano}` : ""}
+            {r.motivo ? <span className="block text-sm font-normal">{r.motivo}</span> : null}
+          </div>
         </div>
       )}
     </Cartao>

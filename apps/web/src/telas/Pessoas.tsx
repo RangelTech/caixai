@@ -10,6 +10,7 @@ import { ChipsFiltro, Filtros, paramsFiltro, resumoFiltros, UFS, type CampoFiltr
 import { CaixaBusca, Interruptor, Linha, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { TelaCheia } from "../ui/painel";
+import { CampoFoto } from "../ui/CampoFoto";
 
 interface PessoaApi {
   id: string;
@@ -150,9 +151,11 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
   const escopo = `${eu.empresa.id}.${eu.usuario.id}`;
   const [abertoComo, setAbertoComo] = useState("");
   useGuardarRascunho(escopo, tipo, edicao, edicao?.nome.trim() ?? "", !!edicao && JSON.stringify(edicao) !== abertoComo);
-  const fecharEdicao = () => (apagarRascunho(escopo, tipo), setEdicao(null));
+  const fecharEdicao = () => (apagarRascunho(escopo, tipo), setFotoNova(null), setEdicao(null));
   const [erro, setErro] = useState<string | null>(null);
   const [cepMsg, setCepMsg] = useState<string | null>(null);
+  // foto do cliente (catraca): fora do rascunho local, que não guarda imagem
+  const [fotoNova, setFotoNova] = useState<string | null>(null);
 
   const salvar = useMutation({
     mutationFn: (r: Rascunho) => {
@@ -161,9 +164,13 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
       if (ehCliente) Object.assign(corpo, { limite_credito: r.limite_credito ?? 0, bloqueado: r.bloqueado, endereco: enderecoParaApi(r.end) });
       if (tipo === "fornecedores") corpo.pagamento = pagamentoParaApi(r.pg);
       if (ehTransp) for (const k of CAMPOS_TR) corpo[k] = (r.tr[k] ?? "").trim() ? (k === "uf" || k === "placa" || k === "placa_uf" ? r.tr[k]!.trim().toUpperCase() : r.tr[k]!.trim()) : null;
-      return r.id ? api("PATCH", `/v1/${tipo}/${r.id}`, corpo) : api("POST", `/v1/${tipo}`, corpo);
+      if (r.id) return api("PATCH", `/v1/${tipo}/${r.id}`, corpo);
+      return api<{ id: string }>("POST", `/v1/${tipo}`, corpo).then(async (x) => {
+        if (ehCliente && fotoNova) await api("PUT", `/v1/fotos/cliente/${x.id}`, { foto: fotoNova });
+      });
     },
     onSuccess: () => {
+      setFotoNova(null);
       apagarRascunho(escopo, tipo);
       setEdicao(null);
       void qc.invalidateQueries({ queryKey: [tipo] });
@@ -272,6 +279,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
             <div className="flex flex-col gap-6">
               {erro && <Aviso>{erro}</Aviso>}
               <Bloco titulo="Dados">
+                {ehCliente && <CampoFoto tipo="cliente" id={edicao.id ?? undefined} pendente={fotoNova} aoEscolher={setFotoNova} ajuda="Aparece na catraca e no teste de acesso, para conferir quem entrou." />}
                 <Campo rotulo={ehTransp ? "Razão social ou nome" : "Nome"} autoFocus value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Campo rotulo="CPF ou CNPJ" inputMode="numeric" ajuda={ehCliente ? "Obrigatório para boleto e NF-e." : "Opcional."} value={edicao.documento} onChange={(e) => setEdicao({ ...edicao, documento: e.target.value })} />

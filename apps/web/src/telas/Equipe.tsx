@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, BASE, ErroApi } from "../api";
 import { Aviso, Botao, Campo, cn, Selo, Titulo } from "../ui/base";
 import { CampoDinheiro, reais } from "../ui/numeros";
+import { CampoFoto } from "../ui/CampoFoto";
 
 interface Funcionario {
   id: string;
@@ -28,6 +29,7 @@ interface Funcionario {
   pix: string | null;
   tem_pin: boolean;
   tem_link: boolean;
+  tem_foto?: boolean;
   ativo: boolean;
 }
 const BASE_NOME = { mensal: "por mês", semanal: "por semana", diaria: "por dia", hora: "por hora" };
@@ -70,7 +72,7 @@ function Qr({ texto }: { texto: string }) {
 export function EquipeTela() {
   const qc = useQueryClient();
   const lista = useQuery({ queryKey: ["equipe"], queryFn: () => api<Funcionario[]>("GET", "/v1/equipe/funcionarios") });
-  const [editando, setEditando] = useState<Partial<Funcionario> & { pin?: string } | null>(null);
+  const [editando, setEditando] = useState<Partial<Funcionario> & { pin?: string; foto_nova?: string | null } | null>(null);
   const [link, setLink] = useState<{ nome: string; url: string } | null>(null);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro" | "info"; texto: string } | null>(null);
   const local = useQuery({ queryKey: ["equipe-local"], queryFn: () => api<{ lat: number; lng: number; raio_m: number } | null>("GET", "/v1/equipe/local") });
@@ -79,9 +81,12 @@ export function EquipeTela() {
     onSuccess: (r) => (setMsg({ tipo: "ok", texto: r.trazidos ? `${r.trazidos} pessoa(s) trazida(s) dos usuários e entregadores. Complete salário e jornada.` : "Todo mundo que usa o sistema já está na equipe." }), void qc.invalidateQueries({ queryKey: ["equipe"] })),
   });
   const salvar = useMutation({
-    mutationFn: (f: Partial<Funcionario> & { pin?: string }) => {
+    mutationFn: async (f: Partial<Funcionario> & { pin?: string; foto_nova?: string | null }) => {
       const corpo = { nome: f.nome, cpf: f.cpf || null, cargo: f.cargo || null, telefone: f.telefone || null, admissao: f.admissao || null, vinculo: f.vinculo, base_pagamento: f.base_pagamento, valor: f.valor ?? 0, jornada: f.jornada, pix: f.pix || null, ...(f.pin ? { pin: f.pin } : {}) };
-      return f.id ? api("PATCH", `/v1/equipe/funcionarios/${f.id}`, corpo) : api("POST", "/v1/equipe/funcionarios", corpo);
+      if (f.id) return api("PATCH", `/v1/equipe/funcionarios/${f.id}`, corpo);
+      const { id } = await api<{ id: string }>("POST", "/v1/equipe/funcionarios", corpo);
+      // cadastro novo: a foto escolhida antes de existir o id sobe agora
+      if (f.foto_nova) await api("PUT", `/v1/fotos/funcionario/${id}`, { foto: f.foto_nova });
     },
     onSuccess: () => (setEditando(null), setMsg({ tipo: "ok", texto: "Funcionário salvo." }), void qc.invalidateQueries({ queryKey: ["equipe"] })),
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível salvar." }),
@@ -97,6 +102,11 @@ export function EquipeTela() {
       ),
     onSuccess: () => (setMsg({ tipo: "ok", texto: "Local da loja salvo (raio de 150 m para o ponto pelo celular)." }), void qc.invalidateQueries({ queryKey: ["equipe-local"] })),
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof Error ? e.message : "Erro." }),
+  });
+  const pontoFoto = useQuery({ queryKey: ["ponto-foto"], queryFn: () => api<{ exigir: boolean }>("GET", "/v1/equipe/ponto-foto") });
+  const mudarPontoFoto = useMutation({
+    mutationFn: (exigir: boolean) => api("PUT", "/v1/equipe/ponto-foto", { exigir }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["ponto-foto"] }),
   });
   const novo: Partial<Funcionario> = { nome: "", vinculo: "clt", base_pagamento: "mensal", valor: 0, jornada: { entrada: "08:00", saida: "17:00", intervalo_min: 60, dias: [1, 2, 3, 4, 5] } };
   const fs = lista.data ?? [];
@@ -131,6 +141,17 @@ export function EquipeTela() {
           {local.data ? "Marcar de novo daqui" : "Estou na loja: marcar o local"}
         </Botao>
       </div>
+      {pontoFoto.data && (
+        <label className="mb-6 flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-5 py-4">
+          <span className="flex items-center gap-2 text-sm text-zinc-700">
+            <Camera className="size-4 text-zinc-500" aria-hidden />
+            {pontoFoto.data.exigir ? "Foto obrigatória ao bater o ponto (celular e totem)." : "Ponto sem foto: vale o PIN no totem e a localização no celular."}
+          </span>
+          <span className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" className="size-5 accent-zinc-900" checked={pontoFoto.data.exigir} disabled={mudarPontoFoto.isPending} onChange={(e) => mudarPontoFoto.mutate(e.target.checked)} /> Exigir foto no ponto
+          </span>
+        </label>
+      )}
       <div className="grid gap-3">
         {fs.length === 0 && !lista.isLoading && <p className="rounded-2xl border border-dashed border-zinc-200 p-8 text-center text-zinc-500">Ninguém na equipe ainda. Traga quem já usa o sistema (caixa, vendedor, entregador) ou cadastre.</p>}
         {fs.map((f) => (
@@ -145,6 +166,7 @@ export function EquipeTela() {
             </div>
             <div className="flex flex-wrap gap-2">
               {!f.tem_pin && <Selo tom="alerta">sem PIN</Selo>}
+              {f.tem_foto === false && <Selo>sem foto</Selo>}
               <Botao variante="secundario" onClick={() => gerarLink.mutate(f)} carregando={gerarLink.isPending && gerarLink.variables?.id === f.id}>
                 <Link2 className="size-4" aria-hidden /> {f.tem_link ? "Novo link do ponto" : "Link do ponto"}
               </Botao>
@@ -173,7 +195,7 @@ export function EquipeTela() {
   );
 }
 
-function EditarFuncionario({ f: inicial, salvando, aoFechar, aoSalvar }: { f: Partial<Funcionario> & { pin?: string }; salvando: boolean; aoFechar: () => void; aoSalvar: (f: Partial<Funcionario> & { pin?: string }) => void }) {
+function EditarFuncionario({ f: inicial, salvando, aoFechar, aoSalvar }: { f: Partial<Funcionario> & { pin?: string; foto_nova?: string | null }; salvando: boolean; aoFechar: () => void; aoSalvar: (f: Partial<Funcionario> & { pin?: string; foto_nova?: string | null }) => void }) {
   const [f, setF] = useState(inicial);
   const j = f.jornada ?? { entrada: "08:00", saida: "17:00", intervalo_min: 60, dias: [1, 2, 3, 4, 5] };
   return (
@@ -185,6 +207,7 @@ function EditarFuncionario({ f: inicial, salvando, aoFechar, aoSalvar }: { f: Pa
             Fechar
           </Botao>
         </div>
+        <CampoFoto tipo="funcionario" id={f.id} pendente={f.foto_nova ?? null} aoEscolher={(foto) => setF({ ...f, foto_nova: foto })} ajuda="Aparece no ponto e no totem, para conferir quem bateu." />
         <div className="grid gap-3 sm:grid-cols-2">
           <Campo rotulo="Nome" value={f.nome ?? ""} onChange={(e) => setF({ ...f, nome: e.target.value })} />
           <Campo rotulo="Cargo" value={f.cargo ?? ""} onChange={(e) => setF({ ...f, cargo: e.target.value })} />
@@ -575,10 +598,11 @@ export function FolhaTela() {
 }
 
 // ---------------- sem login: câmera ----------------
-function useCamera() {
+function useCamera(ligada = true) {
   const video = useRef<HTMLVideoElement>(null);
   const [erro, setErro] = useState<string | null>(null);
   useEffect(() => {
+    if (!ligada) return;
     let stream: MediaStream | null = null;
     navigator.mediaDevices
       ?.getUserMedia({ video: { facingMode: "user", width: 480, height: 480 }, audio: false })
@@ -591,7 +615,7 @@ function useCamera() {
       })
       .catch(() => setErro("Libere a câmera para tirar a foto do ponto."));
     return () => stream?.getTracks().forEach((t) => t.stop());
-  }, []);
+  }, [ligada]);
   function foto(): string | null {
     const v = video.current;
     if (!v || !v.videoWidth) return null;
@@ -609,8 +633,9 @@ const TelaCheia = ({ children }: { children: React.ReactNode }) => <div classNam
 
 /** Ponto pelo celular (link pessoal): localização + selfie. */
 export function PontoCelular({ token }: { token: string }) {
-  const info = useQuery({ queryKey: ["ponto-link", token], queryFn: () => api<{ nome: string; empresa: string; loja: string; proxima: TipoMarcacao; hoje: { momento: number; tipo: string; situacao: string }[] }>("GET", `/v1/ponto/link/${token}`), retry: false });
-  const cam = useCamera();
+  const info = useQuery({ queryKey: ["ponto-link", token], queryFn: () => api<{ nome: string; empresa: string; loja: string; proxima: TipoMarcacao; hoje: { momento: number; tipo: string; situacao: string }[]; exige_foto?: boolean }>("GET", `/v1/ponto/link/${token}`), retry: false });
+  const comFoto = info.data?.exige_foto !== false;
+  const cam = useCamera(!!info.data && comFoto);
   const [estado, setEstado] = useState<{ tipo: "ok" | "erro" | "info"; texto: string } | null>(null);
   const [batendo, setBatendo] = useState(false);
   async function bater() {
@@ -618,9 +643,9 @@ export function PontoCelular({ token }: { token: string }) {
     setBatendo(true);
     try {
       const pos = await new Promise<GeolocationPosition>((ok, erro) => navigator.geolocation.getCurrentPosition(ok, erro, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
-      const foto = cam.foto();
-      if (!foto) throw new Error("A câmera ainda não abriu. Espere um segundo e tente de novo.");
-      const r = await api<{ tipo: TipoMarcacao; momento: number; situacao: string }>("POST", `/v1/ponto/link/${token}/bater`, { lat: pos.coords.latitude, lng: pos.coords.longitude, precisao: pos.coords.accuracy, foto, aparelho: navigator.userAgent.slice(0, 180) });
+      const foto = comFoto ? cam.foto() : null;
+      if (comFoto && !foto) throw new Error("A câmera ainda não abriu. Espere um segundo e tente de novo.");
+      const r = await api<{ tipo: TipoMarcacao; momento: number; situacao: string }>("POST", `/v1/ponto/link/${token}/bater`, { lat: pos.coords.latitude, lng: pos.coords.longitude, precisao: pos.coords.accuracy, ...(foto ? { foto } : {}), aparelho: navigator.userAgent.slice(0, 180) });
       setEstado({ tipo: r.situacao === "ok" ? "ok" : "info", texto: `${NOME_MARCACAO[r.tipo]} registrada às ${hora(r.momento)}.${r.situacao === "fora_do_raio" ? " Você está longe da loja; o gestor vai conferir." : ""}` });
       void info.refetch();
     } catch (e) {
@@ -638,10 +663,16 @@ export function PontoCelular({ token }: { token: string }) {
           <div className="text-sm text-zinc-500">{d ? `${d.empresa}${d.loja !== d.empresa ? ` · ${d.loja}` : ""}` : "…"}</div>
           <h1 className="text-2xl font-bold">{d?.nome ?? "Ponto"}</h1>
         </div>
-        <div className="relative size-56 overflow-hidden rounded-full bg-zinc-100">
-          <video ref={cam.video} playsInline muted className="size-full -scale-x-100 object-cover" />
-          {!cam.video.current?.srcObject && <Camera className="absolute inset-0 m-auto size-10 text-zinc-400" aria-hidden />}
-        </div>
+        {comFoto ? (
+          <div className="relative size-56 overflow-hidden rounded-full bg-zinc-100">
+            <video ref={cam.video} playsInline muted className="size-full -scale-x-100 object-cover" />
+            {!cam.video.current?.srcObject && <Camera className="absolute inset-0 m-auto size-10 text-zinc-400" aria-hidden />}
+          </div>
+        ) : (
+          <div className="grid size-40 place-items-center rounded-full bg-zinc-100">
+            <MapPin className="size-12 text-zinc-400" aria-hidden />
+          </div>
+        )}
         {cam.erro && <Aviso>{cam.erro}</Aviso>}
         {estado && <Aviso tipo={estado.tipo}>{estado.texto}</Aviso>}
         <Botao tamanho="lg" className="h-16 w-full text-lg" carregando={batendo} disabled={!d} onClick={() => void bater()}>
@@ -679,11 +710,12 @@ export function PontoTotem({ token: doLink }: { token: string }) {
     queryFn: async () => {
       const r = await fetch(`${BASE}/v1/ponto/totem`, { headers: { "x-totem": token } });
       if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { mensagem?: string } | null)?.mensagem ?? "Totem não pareado.");
-      return (await r.json()) as { empresa: string; loja: string; totem: string };
+      return (await r.json()) as { empresa: string; loja: string; totem: string; exige_foto?: boolean };
     },
     retry: false,
   });
-  const cam = useCamera();
+  const comFoto = info.data?.exige_foto !== false;
+  const cam = useCamera(!!info.data && comFoto);
   const [pin, setPin] = useState("");
   const [estado, setEstado] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -693,11 +725,11 @@ export function PontoTotem({ token: doLink }: { token: string }) {
     return () => clearTimeout(x);
   }, [estado]);
   async function bater() {
-    const foto = cam.foto();
-    if (!foto) return setEstado({ tipo: "erro", texto: "A câmera ainda não abriu." });
+    const foto = comFoto ? cam.foto() : null;
+    if (comFoto && !foto) return setEstado({ tipo: "erro", texto: "A câmera ainda não abriu." });
     setEnviando(true);
     try {
-      const r = await fetch(`${BASE}/v1/ponto/totem/bater`, { method: "POST", headers: { "content-type": "application/json", "x-totem": token }, body: JSON.stringify({ pin, foto }) });
+      const r = await fetch(`${BASE}/v1/ponto/totem/bater`, { method: "POST", headers: { "content-type": "application/json", "x-totem": token }, body: JSON.stringify({ pin, ...(foto ? { foto } : {}) }) });
       const j = (await r.json()) as { nome?: string; tipo?: TipoMarcacao; momento?: number; mensagem?: string };
       if (!r.ok) throw new Error(j.mensagem ?? "Não foi possível registrar.");
       setEstado({ tipo: "ok", texto: `${j.nome}: ${NOME_MARCACAO[j.tipo!]} às ${hora(j.momento!)}` });
@@ -718,9 +750,11 @@ export function PontoTotem({ token: doLink }: { token: string }) {
           <h1 className="text-2xl font-bold">Bater o ponto</h1>
           <div className="text-4xl font-bold tabular-nums">{hora(Date.now())}</div>
         </div>
-        <div className="size-40 overflow-hidden rounded-full bg-zinc-100">
-          <video ref={cam.video} playsInline muted className="size-full -scale-x-100 object-cover" />
-        </div>
+        {comFoto && (
+          <div className="size-40 overflow-hidden rounded-full bg-zinc-100">
+            <video ref={cam.video} playsInline muted className="size-full -scale-x-100 object-cover" />
+          </div>
+        )}
         {cam.erro && <Aviso>{cam.erro}</Aviso>}
         {estado && <Aviso tipo={estado.tipo}>{estado.texto}</Aviso>}
         <div className="h-10 text-3xl tracking-[0.5em]" aria-label="PIN digitado">

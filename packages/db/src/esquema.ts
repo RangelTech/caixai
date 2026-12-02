@@ -69,6 +69,8 @@ export const ESQUEMA = {
       geo_lat: c.inteiroNulo, geo_lng: c.inteiroNulo, ponto_raio_m: c.inteiroNulo,
       /** Academia: usa o app Shape para os alunos (spec 75 §2.1). */
       shape_ativo: c.inteiroNulo,
+      /** Ponto (spec 76 §6): 0 = o patrão dispensou a foto ao bater; nulo/1 = exige foto. */
+      ponto_foto: c.inteiroNulo,
       /** Plano do Shape que a academia dá ao aluno (spec 76 §3): "pro" ou "elite". Nulo = pro. */
       shape_plano: c.textoNulo,
     },
@@ -804,6 +806,13 @@ export const ESQUEMA = {
       quantidade: c.inteiro, preco_unitario: c.inteiro, total: c.inteiro, momento: c.momento,
     },
     indices: [["os_id"]],
+  },
+  pessoa_foto: {
+    // foto do cadastro do cliente (catraca) ou do funcionário (ponto), JPEG reduzido no aparelho; só na nuvem
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, tipo: c.texto, pessoa_id: c.uuid, imagem: c.texto, momento: c.momento },
+    unicos: [["tenant_id", "tipo", "pessoa_id"]],
   },
   produto_foto: {
     // foto do produto no cardápio/totem (JPEG reduzido no aparelho); só na nuvem (não desce para o caixa)

@@ -19,6 +19,7 @@ import { registrarFarmacia } from "./rotas/farmacia.js";
 import { registrarSngpc, type OpcoesSngpc } from "./rotas/sngpc.js";
 import { registrarPrevenda } from "./rotas/prevenda.js";
 import { registrarEquipe } from "./rotas/equipe.js";
+import { registrarFotos } from "./rotas/fotos.js";
 import { criarSincronizacaoShape, gerarRecorrenciasDeTodos, registrarRecorrencia } from "./rotas/recorrencia.js";
 import type { OpcoesShape } from "./servicos/shape.js";
 import { registrarEntradas } from "./rotas/entradas.js";
@@ -828,6 +829,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarSngpc(ctx, o.fiscal ?? null, o.sngpc ?? null);
   registrarPrevenda(ctx);
   registrarEquipe(ctx);
+  registrarFotos(ctx);
   const shapeSync = criarSincronizacaoShape(ctx, o.shape ?? null);
   registrarRecorrencia(ctx, shapeSync);
   registrarEntradas(ctx);

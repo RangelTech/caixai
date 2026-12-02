@@ -12,6 +12,7 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { conferirSenha, hashSenha, hashToken } from "../seguranca.js";
 import { auditar } from "../servicos/empresa.js";
+import { comFoto } from "./fotos.js";
 
 const JORNADA_PADRAO: JornadaPonto = { entrada: "08:00", saida: "17:00", intervalo_min: 60, dias: [1, 2, 3, 4, 5] };
 const OFFSET = 3 * 3_600_000;
@@ -126,7 +127,8 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
       const fs = await q.orderBy("nome").execute();
       const us = await tx.selectFrom("usuario").select(["id", "nome", "email"]).where("tenant_id", "=", s.tenantId).execute();
       const es = await tx.selectFrom("entregador").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).execute();
-      return fs.filter((f) => s.acesso.lojas.includes(f.loja_id) || s.acesso.dono).map((f) => ({ ...publico(f), usuario: us.find((u) => u.id === f.usuario_id)?.nome ?? null, entregador: es.find((x) => x.id === f.entregador_id)?.nome ?? null }));
+      const fotos = await comFoto(tx, s.tenantId, "funcionario");
+      return fs.filter((f) => s.acesso.lojas.includes(f.loja_id) || s.acesso.dono).map((f) => ({ ...publico(f), tem_foto: fotos.has(f.id), usuario: us.find((u) => u.id === f.usuario_id)?.nome ?? null, entregador: es.find((x) => x.id === f.entregador_id)?.nome ?? null }));
     });
     return c.json(r);
   });
@@ -218,6 +220,25 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
     return c.json(l?.geo_lat != null ? { lat: l.geo_lat / 1e6, lng: l.geo_lng! / 1e6, raio_m: l.ponto_raio_m ?? 150 } : null);
   });
 
+  /** Foto ao bater o ponto: o patrão decide (spec 76 §6). Padrão: exige. */
+  rota("GET", "/v1/equipe/ponto-foto", { telas: ["equipe", "ponto"] }, async (c) => {
+    const s = c.get("sessao");
+    const loja = c.req.query("loja") ?? s.acesso.lojas[0];
+    const l = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select("ponto_foto").where("tenant_id", "=", s.tenantId).where("id", "=", loja!).executeTakeFirst());
+    return c.json({ exigir: l?.ponto_foto !== 0 });
+  });
+  rota("PUT", "/v1/equipe/ponto-foto", { tela: "equipe" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), exigir: z.boolean() }));
+    const loja = lojaDa(s, e.loja_id, "equipe");
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ctl = a.controle();
+      await tx.updateTable("loja").set({ ponto_foto: e.exigir ? 1 : 0, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", loja).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "equipe", acao: "ponto_foto", entidade: "loja", entidadeId: loja, depois: { exigir: e.exigir } });
+    });
+    return c.json({ ok: true });
+  });
+
   // ---------- bater o ponto (público por token) ----------
   async function registrar(tenantId: string, f: { id: string; loja_id: string; jornada_json: string | null }, origem: "celular" | "totem", extra: { lat?: number | undefined; lng?: number | undefined; precisao?: number | undefined; foto?: string | undefined; aparelho?: string | undefined }) {
     return a.emTenant(tenantId, async (tx) => {
@@ -251,7 +272,7 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
     const tenantId = tenantDe("pt1", token);
     if (!tenantId) throw new ErroApi(404, "link_invalido", "Link de ponto inválido.");
     const r = await a.emTenant(tenantId, async (tx) => {
-      const f = await tx.selectFrom("funcionario as f").innerJoin("loja as l", "l.id", "f.loja_id").innerJoin("tenant as t", "t.id", "f.tenant_id").select(["f.id", "f.nome", "f.loja_id", "f.jornada_json", "f.ativo", "f.desligamento", "l.nome as loja", "t.nome as empresa", "l.geo_lat"]).where("f.tenant_id", "=", tenantId).where("f.token_ponto", "=", hashToken(token)).where("f.apagado_em", "is", null).executeTakeFirst();
+      const f = await tx.selectFrom("funcionario as f").innerJoin("loja as l", "l.id", "f.loja_id").innerJoin("tenant as t", "t.id", "f.tenant_id").select(["f.id", "f.nome", "f.loja_id", "f.jornada_json", "f.ativo", "f.desligamento", "l.nome as loja", "t.nome as empresa", "l.geo_lat", "l.ponto_foto"]).where("f.tenant_id", "=", tenantId).where("f.token_ponto", "=", hashToken(token)).where("f.apagado_em", "is", null).executeTakeFirst();
       return f ?? null;
     });
     if (!r || r.ativo !== 1 || (r.desligamento && r.desligamento < diaBr(a.agora()))) throw new ErroApi(404, "link_invalido", "Link de ponto inválido ou desativado. Peça um novo ao gestor.");
@@ -263,12 +284,13 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
     const hoje = diaBr(a.agora());
     const ms = await a.emTenant(tenantId, (tx) => marcacoes(tx, tenantId, f.id, inicioDia(hoje), a.agora()));
     const j = jornadaDe(f.jornada_json);
-    return c.json({ nome: f.nome, empresa: f.empresa, loja: f.loja, proxima: proximaMarcacao(ms.length, j.intervalo_min > 0), hoje: ms.map((m, i) => ({ momento: m.momento, tipo: proximaMarcacao(i, j.intervalo_min > 0), situacao: m.situacao })), exige_local: f.geo_lat != null });
+    return c.json({ nome: f.nome, empresa: f.empresa, loja: f.loja, proxima: proximaMarcacao(ms.length, j.intervalo_min > 0), hoje: ms.map((m, i) => ({ momento: m.momento, tipo: proximaMarcacao(i, j.intervalo_min > 0), situacao: m.situacao })), exige_local: f.geo_lat != null, exige_foto: f.ponto_foto !== 0 });
   });
 
   rota("POST", "/v1/ponto/link/:token/bater", { publica: true }, async (c) => {
     const { tenantId, f } = await doLink(c.req.param("token")!);
-    const e = await corpo(c, z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), precisao: z.number().min(0).max(100_000).optional(), foto: Foto, aparelho: z.string().max(200).optional() }));
+    const e = await corpo(c, z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), precisao: z.number().min(0).max(100_000).optional(), foto: Foto.optional(), aparelho: z.string().max(200).optional() }));
+    if (f.ponto_foto !== 0 && !e.foto) throw new ErroApi(422, "foto_obrigatoria", "Tire a foto para bater o ponto.");
     return c.json(await registrar(tenantId, f, "celular", e), 201);
   });
 
@@ -300,7 +322,7 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
   async function doTotem(token: string | undefined) {
     const tenantId = token ? tenantDe("tt1", token) : null;
     if (!tenantId) throw new ErroApi(401, "totem_invalido", "Totem não pareado. Peça ao gestor para parear em Ponto > Totens.");
-    const t = await a.emTenant(tenantId, (tx) => tx.selectFrom("ponto_totem as p").innerJoin("loja as l", "l.id", "p.loja_id").innerJoin("tenant as t", "t.id", "p.tenant_id").select(["p.id", "p.loja_id", "p.nome", "p.ativo", "l.nome as loja", "t.nome as empresa"]).where("p.tenant_id", "=", tenantId).where("p.token_hash", "=", hashToken(token!)).executeTakeFirst());
+    const t = await a.emTenant(tenantId, (tx) => tx.selectFrom("ponto_totem as p").innerJoin("loja as l", "l.id", "p.loja_id").innerJoin("tenant as t", "t.id", "p.tenant_id").select(["p.id", "p.loja_id", "p.nome", "p.ativo", "l.nome as loja", "t.nome as empresa", "l.ponto_foto"]).where("p.tenant_id", "=", tenantId).where("p.token_hash", "=", hashToken(token!)).executeTakeFirst());
     if (!t || t.ativo !== 1) throw new ErroApi(401, "totem_invalido", "Totem desativado. Peça ao gestor para parear de novo.");
     return { tenantId, t };
   }
@@ -308,12 +330,13 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
   rota("GET", "/v1/ponto/totem", { publica: true }, async (c) => {
     const { tenantId, t } = await doTotem(c.req.header("x-totem"));
     await a.emTenant(tenantId, (tx) => tx.updateTable("ponto_totem").set({ visto_em: a.agora() }).where("id", "=", t.id).execute());
-    return c.json({ empresa: t.empresa, loja: t.loja, totem: t.nome });
+    return c.json({ empresa: t.empresa, loja: t.loja, totem: t.nome, exige_foto: t.ponto_foto !== 0 });
   });
 
   rota("POST", "/v1/ponto/totem/bater", { publica: true }, async (c) => {
     const { tenantId, t } = await doTotem(c.req.header("x-totem"));
-    const e = await corpo(c, z.object({ pin: z.string().regex(/^\d{4,8}$/), foto: Foto }));
+    const e = await corpo(c, z.object({ pin: z.string().regex(/^\d{4,8}$/), foto: Foto.optional() }));
+    if (t.ponto_foto !== 0 && !e.foto) throw new ErroApi(422, "foto_obrigatoria", "Olhe para a câmera: a foto é obrigatória.");
     const fs = await a.emTenant(tenantId, (tx) => tx.selectFrom("funcionario").select(["id", "nome", "loja_id", "jornada_json", "pin_hash", "desligamento"]).where("tenant_id", "=", tenantId).where("loja_id", "=", t.loja_id).where("ativo", "=", 1).where("pin_hash", "is not", null).where("apagado_em", "is", null).execute());
     let quem: (typeof fs)[number] | null = null;
     for (const f of fs) if (await conferirSenha(e.pin, f.pin_hash)) quem = f;
