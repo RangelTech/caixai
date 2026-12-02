@@ -612,8 +612,8 @@ function Catracas() {
           <Campo rotulo={`Porta (padrão ${FABRICANTES[nova.fabricante]!.porta})`} inputMode="numeric" value={nova.porta} onChange={(e) => setNova({ ...nova, porta: e.target.value.replace(/\D/g, "") })} />
           {(nova.fabricante === "controlid" || nova.fabricante === "topdata") && (
             <>
-              <Campo rotulo="Usuário da catraca" value={nova.usuario} onChange={(e) => setNova({ ...nova, usuario: e.target.value })} />
-              <Campo rotulo="Senha da catraca" type="password" value={nova.senha} onChange={(e) => setNova({ ...nova, senha: e.target.value })} />
+              <Campo rotulo="Usuário da catraca" autoComplete="off" value={nova.usuario} onChange={(e) => setNova({ ...nova, usuario: e.target.value })} />
+              <Campo rotulo="Senha da catraca" type="password" autoComplete="new-password" value={nova.senha} onChange={(e) => setNova({ ...nova, senha: e.target.value })} />
             </>
           )}
           <div className="flex gap-2 sm:col-span-2">

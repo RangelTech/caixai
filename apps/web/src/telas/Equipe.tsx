@@ -228,7 +228,7 @@ function EditarFuncionario({ f: inicial, salvando, aoFechar, aoSalvar }: { f: Pa
             ))}
           </div>
         </div>
-        <Campo rotulo={f.tem_pin ? "PIN do ponto (deixe em branco para manter)" : "PIN do ponto (4 a 8 números, para o totem)"} inputMode="numeric" type="password" value={f.pin ?? ""} onChange={(e) => setF({ ...f, pin: e.target.value.replace(/\D/g, "") })} />
+        <Campo rotulo={f.tem_pin ? "PIN do ponto (deixe em branco para manter)" : "PIN do ponto (4 a 8 números, para o totem)"} inputMode="numeric" type="password" autoComplete="new-password" value={f.pin ?? ""} onChange={(e) => setF({ ...f, pin: e.target.value.replace(/\D/g, "") })} />
         <Botao tamanho="lg" disabled={!f.nome || (f.nome ?? "").trim().length < 2} carregando={salvando} onClick={() => aoSalvar(f)}>
           Salvar
         </Botao>

@@ -46,7 +46,7 @@ export function ReceitaModal({ produtoId, produto, erro, aoFechar, aoConfirmar }
           </span>
         </div>
         {erro && <Aviso>{erro}</Aviso>}
-        <div className="grid grid-cols-[1fr_110px_1fr_80px] gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1fr)_96px_110px_64px]">
           <Campo rotulo="Quem prescreveu" autoFocus value={r.prescritor} onChange={(e) => setR({ ...r, prescritor: e.target.value })} />
           <label className="flex flex-col gap-1.5 text-sm font-medium text-zinc-800">
             Conselho
@@ -63,7 +63,7 @@ export function ReceitaModal({ produtoId, produto, erro, aoFechar, aoConfirmar }
           <Campo rotulo="Data da receita" type="date" max={hoje} value={r.data_receita} onChange={(e) => setR({ ...r, data_receita: e.target.value })} ajuda="Antibiótico vale 10 dias; controle especial, 30." />
           <Campo rotulo="Nº da notificação" value={r.numero_notificacao ?? ""} maxLength={10} onChange={(e) => setR({ ...r, numero_notificacao: e.target.value })} ajuda="Receita amarela (A), azul (B) ou especial." />
         </div>
-        <div className="grid grid-cols-[1fr_90px_130px] gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_80px_130px] gap-3">
           <Campo rotulo="Paciente" value={r.paciente} onChange={(e) => setR({ ...r, paciente: e.target.value })} />
           <Campo rotulo="Idade" inputMode="numeric" value={r.paciente_idade ?? ""} onChange={(e) => setR({ ...r, paciente_idade: e.target.value ? Number(e.target.value.replace(/\D/g, "")) : null })} />
           <label className="flex flex-col gap-1.5 text-sm font-medium text-zinc-800">
@@ -77,7 +77,7 @@ export function ReceitaModal({ produtoId, produto, erro, aoFechar, aoConfirmar }
         </div>
         <p className="-mt-2 text-xs text-zinc-500">Idade e sexo do paciente são obrigatórios em antibiótico.</p>
         <Campo rotulo="Quem está comprando (se não for o paciente)" value={r.comprador ?? ""} onChange={(e) => setR({ ...r, comprador: e.target.value || null })} />
-        <div className="grid grid-cols-[1fr_1fr_90px_80px] gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_76px_64px]">
           <label className="flex flex-col gap-1.5 text-sm font-medium text-zinc-800">
             Documento de quem compra
             <select value={r.comprador_tipo_doc ?? "2"} onChange={(e) => setR({ ...r, comprador_tipo_doc: e.target.value })} className={sel}>

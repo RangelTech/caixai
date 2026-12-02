@@ -290,9 +290,9 @@ export function SngpcPainel({ aoFechar }: { aoFechar: () => void }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <Campo rotulo="CPF" inputMode="numeric" value={ed.cpf_rt} onChange={(e) => setCfgEd({ ...ed, cpf_rt: e.target.value })} />
             <Campo rotulo="Nome" value={ed.nome_rt} onChange={(e) => setCfgEd({ ...ed, nome_rt: e.target.value })} />
-            <Campo rotulo="E-mail cadastrado no SNGPC" type="email" value={ed.email} onChange={(e) => setCfgEd({ ...ed, email: e.target.value })} />
-            <Campo rotulo="Usuário do SNGPC" value={ed.usuario} onChange={(e) => setCfgEd({ ...ed, usuario: e.target.value })} />
-            <Campo rotulo={c?.tem_senha ? "Senha do SNGPC (deixe em branco para manter)" : "Senha do SNGPC"} type="password" value={ed.senha} onChange={(e) => setCfgEd({ ...ed, senha: e.target.value })} />
+            <Campo rotulo="E-mail cadastrado no SNGPC" type="email" autoComplete="off" value={ed.email} onChange={(e) => setCfgEd({ ...ed, email: e.target.value })} />
+            <Campo rotulo="Usuário do SNGPC" autoComplete="off" name="sngpc-usuario" value={ed.usuario} onChange={(e) => setCfgEd({ ...ed, usuario: e.target.value })} />
+            <Campo rotulo={c?.tem_senha ? "Senha do SNGPC (deixe em branco para manter)" : "Senha do SNGPC"} type="password" autoComplete="new-password" name="sngpc-senha" value={ed.senha} onChange={(e) => setCfgEd({ ...ed, senha: e.target.value })} />
           </div>
           <div className="flex justify-end">
             <Botao disabled={!cfgEd || ed.cpf_rt.replace(/\D/g, "").length !== 11} carregando={salvarCfg.isPending} onClick={() => (setMsg(null), salvarCfg.mutate())}>
