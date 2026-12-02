@@ -116,8 +116,10 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
     const todos = await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo").selectAll().where("status", "not in", ["cancelado"]).execute());
     for (const s of todos) {
       try {
-        // 1) pago e ainda sem máquina: cria (só com a automação ligada e a cobrança em dia)
-        if (s.status === "pago" && !s.contabo_id) {
+        // 1) pago e ainda sem máquina: cria (só com a automação ligada e a cobrança em dia). Erro antes de existir
+        //    máquina (nada foi cobrado na Contabo) tenta de novo a cada 10 min.
+        const novaTentativa = s.status === "erro" && agora - s.atualizado_em > 10 * 60_000;
+        if ((s.status === "pago" || novaTentativa) && !s.contabo_id) {
           if (!o.auto || s.cobranca !== "ativa") continue;
           const token = novoToken();
           const produto = o.produto[s.plano as PlanoId] ?? "V153";

@@ -12,7 +12,7 @@
  * (o repositório é privado; a VPS guarda a imagem de cada versão em /opt/platform/data/artifacts) e para avisar que
  * ficou pronto. Atualiza sozinho de madrugada (timer caixai-atualizar).
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { PlanoId } from "@caixai/core";
@@ -100,7 +100,8 @@ export class Contabo {
   private async req<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
     const r = await this.f(API + caminho, {
       method: metodo,
-      headers: { authorization: `Bearer ${await this.token()}`, "x-request-id": randomBytes(16).toString("hex").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5"), ...(corpo ? { "content-type": "application/json" } : {}) },
+      // a Contabo recusa x-request-id que não seja uuid4
+      headers: { authorization: `Bearer ${await this.token()}`, "x-request-id": randomUUID(), ...(corpo ? { "content-type": "application/json" } : {}) },
       ...(corpo ? { body: JSON.stringify(corpo) } : {}),
     });
     const texto = await r.text();

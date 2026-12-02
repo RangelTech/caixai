@@ -21,6 +21,8 @@ const contaboFalsa: typeof fetch = async (url, init) => {
   const u = String(url);
   const json = (j: unknown, s = 200) => new Response(JSON.stringify(j), { status: s, headers: { "content-type": "application/json" } });
   if (u.includes("auth.contabo.com")) return json({ access_token: "tok", expires_in: 300 });
+  const rid = (init?.headers as Record<string, string> | undefined)?.["x-request-id"];
+  if (!u.includes("auth.contabo.com") && !u.endsWith("/v1/saude") && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(rid ?? "")) return json({ statusCode: 400, message: "x-request-id header not valid" }, 400);
   if (u.endsWith("/v1/compute/instances") && init?.method === "POST") {
     const b = JSON.parse(String(init.body));
     const id = String(proximoId++);
