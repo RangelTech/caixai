@@ -551,6 +551,81 @@ export function Perifericos() {
           </div>
         )}
       </PainelLateral>
+      <Catracas />
     </>
+  );
+}
+
+const FABRICANTES: Record<string, { nome: string; modo: string; porta: number }> = {
+  controlid: { nome: "Control iD (iDBlock, iDFlex, iDAccess)", modo: "a lista fica na catraca", porta: 80 },
+  topdata: { nome: "Topdata Inner (FIT, Acesso)", modo: "a lista fica na catraca", porta: 80 },
+  henry: { nome: "Henry 7x / Primme", modo: "o computador do caixa responde", porta: 3000 },
+  toletus: { nome: "Toletus LiteNet2", modo: "o computador do caixa responde", porta: 7878 },
+};
+
+/** Catracas (spec 75 §2.2): o Caixaí instalado manda quem pode passar e continua funcionando sem internet. */
+function Catracas() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["catracas"], queryFn: () => api<{ id: string; nome: string; fabricante: string; endereco: string; porta: number | null; ativo: number; situacao: string | null; sincronizado_em: number | null }[]>("GET", "/v1/catracas") });
+  const [nova, setNova] = useState<{ nome: string; fabricante: string; endereco: string; porta: string; usuario: string; senha: string } | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const criar = useMutation({
+    mutationFn: () => api("POST", "/v1/catracas", { nome: nova!.nome, fabricante: nova!.fabricante, endereco: nova!.endereco, porta: nova!.porta ? Number(nova!.porta) : null, usuario: nova!.usuario || null, senha: nova!.senha || null }),
+    onSuccess: () => (setNova(null), void qc.invalidateQueries({ queryKey: ["catracas"] })),
+    onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não foi possível salvar."),
+  });
+  return (
+    <section className="mt-10 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">Catracas</h2>
+          <p className="text-sm text-zinc-500">Liberam quem está com a mensalidade em dia. O Caixaí instalado fala com a catraca pela rede da loja e continua funcionando sem internet.</p>
+        </div>
+        <Botao variante="secundario" onClick={() => (setErro(null), setNova({ nome: "Catraca da entrada", fabricante: "controlid", endereco: "", porta: "", usuario: "admin", senha: "" }))}>
+          <Plus className="size-4" aria-hidden /> Nova catraca
+        </Botao>
+      </div>
+      {(q.data ?? []).map((c) => (
+        <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-5 py-3 text-sm">
+          <span>
+            <span className="font-medium">{c.nome}</span> <span className="text-zinc-500">· {FABRICANTES[c.fabricante]?.nome ?? c.fabricante} · {c.endereco}</span>
+          </span>
+          <span className={cn(c.situacao?.startsWith("sem resposta") ? "text-red-700" : "text-zinc-600")}>{c.situacao ?? "aguardando o caixa instalado"}</span>
+        </div>
+      ))}
+      {nova && (
+        <div className="grid gap-3 rounded-2xl border border-zinc-200 bg-white p-5 sm:grid-cols-2">
+          {erro && <div className="sm:col-span-2"><Aviso>{erro}</Aviso></div>}
+          <Campo rotulo="Nome" value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} />
+          <label className="flex flex-col gap-1.5 text-sm font-medium text-zinc-800">
+            Fabricante
+            <select className="h-12 rounded-xl border border-zinc-200 bg-white px-3 text-[15px]" value={nova.fabricante} onChange={(e) => setNova({ ...nova, fabricante: e.target.value })}>
+              {Object.entries(FABRICANTES).map(([k, f]) => (
+                <option key={k} value={k}>
+                  {f.nome}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs font-normal text-zinc-500">Sem internet: {FABRICANTES[nova.fabricante]!.modo}.</span>
+          </label>
+          <Campo rotulo="IP da catraca na rede da loja" placeholder="192.168.0.50" value={nova.endereco} onChange={(e) => setNova({ ...nova, endereco: e.target.value })} />
+          <Campo rotulo={`Porta (padrão ${FABRICANTES[nova.fabricante]!.porta})`} inputMode="numeric" value={nova.porta} onChange={(e) => setNova({ ...nova, porta: e.target.value.replace(/\D/g, "") })} />
+          {(nova.fabricante === "controlid" || nova.fabricante === "topdata") && (
+            <>
+              <Campo rotulo="Usuário da catraca" value={nova.usuario} onChange={(e) => setNova({ ...nova, usuario: e.target.value })} />
+              <Campo rotulo="Senha da catraca" type="password" value={nova.senha} onChange={(e) => setNova({ ...nova, senha: e.target.value })} />
+            </>
+          )}
+          <div className="flex gap-2 sm:col-span-2">
+            <Botao variante="secundario" onClick={() => setNova(null)}>
+              Cancelar
+            </Botao>
+            <Botao disabled={nova.endereco.trim().length < 3} carregando={criar.isPending} onClick={() => criar.mutate()}>
+              Salvar catraca
+            </Botao>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

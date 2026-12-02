@@ -72,6 +72,15 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   bairro_taxa: { tela: "delivery", sobe: true },
   entrega: { tela: "delivery", sobe: true },
   balanca: { tela: "perifericos", sobe: true },
+  // sem internet também: mensalidades (catraca), pré-venda do balcão, equipe e ponto, catraca e passagens (spec 75)
+  recorrencia: { tela: "contas_receber", sobe: true },
+  prevenda: { tela: "pdv", sobe: true },
+  funcionario: { tela: "equipe", sobe: true },
+  ponto_totem: { tela: "ponto", sobe: false },
+  ponto_marcacao: { tela: "ponto", sobe: true },
+  funcionario_lancamento: { tela: "folha", sobe: true },
+  catraca: { tela: "perifericos", sobe: true },
+  acesso_passagem: { tela: "contas_receber", sobe: true, imutavel: true },
   baixa: { tela: "contas_receber", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 && Number(d.total_recebido) >= Number(d.valor) ? null : "Recebimento inválido.") },
 };
 
@@ -83,6 +92,7 @@ export const ORDEM_TABELAS: NomeTabela[] = [
   "orcamento", "orcamento_item", "pedido", "pedido_item", "pedido_status_hist", "baixa",
   "categoria_financeira", "titulo_pagar", "pagamento_conta", "nota_fiscal", "nota_evento", "entrada_nota", "produto_fornecedor",
   "adicional", "mesa", "comanda", "comanda_item", "mesa_chamado", "entregador", "bairro_taxa", "entrega", "balanca",
+  "recorrencia", "prevenda", "funcionario", "ponto_totem", "ponto_marcacao", "funcionario_lancamento", "catraca", "acesso_passagem",
 ];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {

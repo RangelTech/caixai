@@ -3,7 +3,7 @@
  * dias de antecedência. Boleto sai sozinho pelo lote de boletos (banco ou Mercado Pago); os avisos vêm da régua.
  * `situacao` (em dia / atrasado / bloqueado) é o que a catraca consulta em /v1/acesso.
  */
-import { exigirTela, PERIODICIDADES, primeiroVencimento, situacaoRecorrente, uuidv7, vencimentosAGerar, type Periodicidade } from "@caixai/core";
+import { exigirTela, precoShape, SHAPE_URL, PERIODICIDADES, primeiroVencimento, situacaoRecorrente, uuidv7, vencimentosAGerar, type Periodicidade } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
@@ -58,6 +58,14 @@ async function situacoes(tx: Tx, tenantId: string, hoje: string, clienteIds: str
   return m;
 }
 
+/** Quem pode passar na catraca da loja agora: plano ativo e não bloqueado (usado pelo servidor local e pela nuvem). */
+export async function liberadosDaLoja(tx: Tx, tenantId: string, loja: string, hoje: string) {
+  const ativos = await tx.selectFrom("recorrencia as r").innerJoin("cliente as c", "c.id", "r.cliente_id").select(["c.id", "c.nome", "c.documento"]).where("r.tenant_id", "=", tenantId).where("r.loja_id", "=", loja).where("r.status", "=", "ativa").where("r.apagado_em", "is", null).where("c.apagado_em", "is", null).execute();
+  const unicos = [...new Map(ativos.map((x) => [x.id, x])).values()];
+  const sit = await situacoes(tx, tenantId, hoje, unicos.map((x) => x.id));
+  return unicos.filter((x) => x.documento && situacaoRecorrente(sit.get(x.id) ?? null, hoje).situacao !== "bloqueado").map((x) => ({ cliente_id: x.id, documento: x.documento!.replace(/\D/g, ""), nome: x.nome }));
+}
+
 function lojaDa(s: Sessao, pedida: string | undefined): string {
   const loja = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
   if (!loja) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
@@ -80,6 +88,32 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto) {
   });
 
   /** Lista com a situação de pagamento (em dia / atrasado / bloqueado) e o total recorrente do mês. */
+  /** App Shape para os alunos (spec 75 §2.1): link, liga/desliga e o valor pela quantidade de alunos ativos. */
+  rota("GET", "/v1/academia/shape", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = c.req.query("loja") ?? s.acesso.lojas[0]!;
+    exigirTela(s.acesso, "contas_receber", loja);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await tx.selectFrom("loja").select(["shape_ativo"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
+      const n = await tx.selectFrom("recorrencia").select((x) => x.fn.count<number>("cliente_id").distinct().as("n")).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("status", "=", "ativa").where("apagado_em", "is", null).executeTakeFirst();
+      return { ativo: l?.shape_ativo === 1, alunos: Number(n?.n ?? 0) };
+    });
+    return c.json({ ...r, ...precoShape(r.alunos), link: `${SHAPE_URL}/?academia=${s.tenantId}` });
+  });
+
+  rota("PUT", "/v1/academia/shape", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), ativo: z.boolean() }));
+    const loja = e.loja_id ?? s.acesso.lojas[0]!;
+    exigirTela(s.acesso, "contas_receber", loja);
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ctl = a.controle();
+      await tx.updateTable("loja").set({ shape_ativo: e.ativo ? 1 : 0, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", loja).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "contas_receber", acao: "shape", entidade: "loja", entidadeId: loja, depois: { ativo: e.ativo } });
+    });
+    return c.json({ ok: true });
+  });
+
   rota("GET", "/v1/recorrencias", { tela: "contas_receber" }, async (c) => {
     const s = c.get("sessao");
     const loja = lojaDa(s, c.req.query("loja"));
@@ -146,6 +180,46 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto) {
    * Catraca e controle de acesso (spec 73 §9.5): o cliente está liberado? Consulta pelo CPF/CNPJ ou pelo id. Em dia ou
    * na tolerância libera; passou da tolerância bloqueia. Quem não tem recorrência ativa não entra.
    */
+  // ---- catracas (spec 75 §2.2) ----
+  const Catraca = z.object({ loja_id: z.uuid().optional(), nome: z.string().trim().min(2).max(60), fabricante: z.enum(["controlid", "topdata", "henry", "toletus"]), endereco: z.string().trim().min(3).max(120), porta: z.number().int().min(1).max(65535).nullable().optional(), usuario: z.string().max(60).nullable().optional(), senha: z.string().max(120).nullable().optional(), ativo: z.boolean().optional() });
+  rota("GET", "/v1/catracas", { tela: "perifericos" }, async (c) => {
+    const s = c.get("sessao");
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("catraca").select(["id", "loja_id", "nome", "fabricante", "endereco", "porta", "usuario", "ativo", "situacao", "sincronizado_em"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute());
+    return c.json(r.filter((x) => s.acesso.dono || s.acesso.lojas.includes(x.loja_id)));
+  });
+  rota("POST", "/v1/catracas", { tela: "perifericos" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, Catraca);
+    const loja = e.loja_id ?? s.acesso.lojas[0]!;
+    exigirTela(s.acesso, "perifericos", loja);
+    const id = uuidv7();
+    await a.emTenant(s.tenantId, (tx) => tx.insertInto("catraca").values({ id, tenant_id: s.tenantId, loja_id: loja, nome: e.nome, fabricante: e.fabricante, endereco: e.endereco, porta: e.porta ?? null, usuario: e.usuario ?? null, senha: e.senha ?? null, ativo: e.ativo === false ? 0 : 1, situacao: "aguardando o caixa instalado", sincronizado_em: null, enviados_json: null, ...a.controle() }).execute());
+    return c.json({ id }, 201);
+  });
+  rota("PATCH", "/v1/catracas/:id", { tela: "perifericos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = z.uuid().parse(c.req.param("id"));
+    const e = await corpo(c, Catraca.partial());
+    const ctl = a.controle();
+    await a.emTenant(s.tenantId, (tx) =>
+      tx.updateTable("catraca").set({ ...(e.nome ? { nome: e.nome } : {}), ...(e.fabricante ? { fabricante: e.fabricante } : {}), ...(e.endereco ? { endereco: e.endereco } : {}), ...(e.porta !== undefined ? { porta: e.porta } : {}), ...(e.usuario !== undefined ? { usuario: e.usuario } : {}), ...(e.senha ? { senha: e.senha } : {}), ...(e.ativo !== undefined ? { ativo: e.ativo ? 1 : 0 } : {}), atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute(),
+    );
+    return c.json({ ok: true });
+  });
+  /** Lista de quem pode passar (o servidor local manda para a catraca). */
+  rota("GET", "/v1/acesso/liberados", { telas: ["perifericos", "contas_receber"] }, async (c) => {
+    const s = c.get("sessao");
+    const loja = c.req.query("loja") ?? s.acesso.lojas[0]!;
+    const r = await a.emTenant(s.tenantId, (tx) => liberadosDaLoja(tx, s.tenantId, loja, hojeBr(a.agora())));
+    return c.json(r);
+  });
+  rota("GET", "/v1/acesso/passagens", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = c.req.query("loja") ?? s.acesso.lojas[0]!;
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("acesso_passagem as p").leftJoin("cliente as c", "c.id", "p.cliente_id").select(["p.id", "p.identificador", "p.momento", "p.liberado", "c.nome"]).where("p.tenant_id", "=", s.tenantId).where("p.loja_id", "=", loja).orderBy("p.momento", "desc").limit(200).execute());
+    return c.json(r);
+  });
+
   rota("GET", "/v1/acesso/liberar", { tela: "contas_receber" }, async (c) => {
     const s = c.get("sessao");
     const doc = (c.req.query("documento") ?? "").replace(/\D/g, "");

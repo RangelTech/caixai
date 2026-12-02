@@ -317,6 +317,23 @@ export const ESQUEMA = {
     },
     unicos: [["tenant_id", "funcionario_id", "mes"]],
   },
+  catraca: {
+    // catraca da loja (spec 75 §2.2): o servidor local do caixa fala com ela na rede da loja, sem depender da internet
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, fabricante: c.texto, endereco: c.texto, porta: c.inteiroNulo,
+      usuario: c.textoNulo, senha: c.textoNulo, ativo: c.sim, situacao: c.textoNulo, sincronizado_em: c.momentoNulo, enviados_json: c.textoNulo,
+    },
+    indices: [["tenant_id", "loja_id"]],
+  },
+  acesso_passagem: {
+    // cada identificação na catraca (liberada ou não); sobe do caixa instalado quando a internet volta
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, catraca_id: c.uuidNulo, cliente_id: c.uuidNulo, identificador: c.texto, momento: c.momento, liberado: c.inteiro },
+    indices: [["tenant_id", "loja_id", "momento"]],
+  },
   sngpc_config: {
     // SNGPC por loja (cada farmácia tem o seu CNPJ e o seu farmacêutico responsável): login da ANVISA cifrado
     porTenant: true,

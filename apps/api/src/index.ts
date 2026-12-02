@@ -5,3 +5,4 @@ export { conferirSenha, hashSenha } from "./seguranca.js";
 export { servirEstaticos } from "./estaticos.js";
 export { modeloOpenAi, limparContexto, type ModeloIa, type MensagemModelo } from "./servicos/ia.js";
 export type { KitContingencia, OpcoesContingencia } from "./rotas/fiscal.js";
+export { liberadosDaLoja } from "./rotas/recorrencia.js";

@@ -169,6 +169,7 @@ export function Mensalidades() {
         }
       />
       {nova && <Nova aoFechar={() => setNova(false)} />}
+      <ShapeCartao />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Cartao>
           <div className="text-sm text-zinc-500">Planos ativos</div>
@@ -220,5 +221,35 @@ export function Mensalidades() {
       </div>
       <TesteCatraca />
     </>
+  );
+}
+
+/** App Shape (treino, dieta e evolução) para os alunos da academia: link para divulgar e o valor por aluno. */
+function ShapeCartao() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["shape"], queryFn: () => api<{ ativo: boolean; alunos: number; por_aluno: number; alunos_cobrados: number; total: number; link: string }>("GET", "/v1/academia/shape") });
+  const mudar = useMutation({ mutationFn: (ativo: boolean) => api("PUT", "/v1/academia/shape", { ativo }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["shape"] }) });
+  const d = q.data;
+  if (!d) return null;
+  return (
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-zinc-200 bg-white px-5 py-4">
+      <div className="min-w-0 max-w-2xl">
+        <div className="font-semibold">App Shape para os seus alunos</div>
+        <p className="text-sm text-zinc-500">
+          Treino, dieta e evolução no celular de cada aluno, com a marca da sua academia. {reais(d.por_aluno)} por aluno ativo por mês ({d.alunos} {d.alunos === 1 ? "aluno" : "alunos"} hoje; mínimo de 20): a academia costuma repassar na mensalidade.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="size-5 accent-zinc-900" checked={d.ativo} onChange={(e) => mudar.mutate(e.target.checked)} /> Usa o Shape
+        </label>
+        <a href={d.link} target="_blank" rel="noreferrer" className="h-10 rounded-xl border border-zinc-200 px-4 text-sm leading-10 hover:border-zinc-300">
+          Abrir o Shape
+        </a>
+        <a href={`https://wa.me/556299671998?text=${encodeURIComponent(`Quero o app Shape para os alunos da minha academia (${d.alunos} alunos).`)}`} target="_blank" rel="noreferrer" className="h-10 rounded-xl bg-zinc-900 px-4 text-sm leading-10 text-white">
+          Falar com a gente
+        </a>
+      </div>
+    </div>
   );
 }

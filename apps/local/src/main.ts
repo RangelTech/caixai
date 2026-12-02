@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { bloqueioEmArquivo, configEmArquivo, kitEmArquivo } from "./config.js";
 import { servirEstaticos } from "@caixai/api";
 import { criarServidorLocal } from "./servidor.js";
+import { iniciarCatracas } from "./catracas.js";
 
 const dados = resolve(process.env.CAIXAI_DADOS ?? "./dados");
 const porta = Number(process.env.CAIXAI_PORTA ?? 4517);
@@ -40,6 +41,10 @@ const timerContingencia = setInterval(() => void transmitirContingencias().catch
 // licença: na abertura e a cada 10 minutos (a nuvem diz se a empresa pode usar e se este computador é conhecido)
 void verificarLicenca().catch(() => "sem_rede");
 const timerLicenca = setInterval(() => void verificarLicenca().catch(() => "sem_rede"), 10 * 60_000);
+// catracas da loja: lista para dentro da catraca a cada 5 minutos; as de modo online ficam conectadas (sem internet também)
+const catracas = iniciarCatracas(armazem, () => config.ler());
+void catracas.rodada().catch(() => 0);
+const timerCatraca = setInterval(() => void catracas.rodada().catch(() => 0), 5 * 60_000);
 
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? join(dados, "..", "web")));
 app.get("*", (c, next) => (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/") ? next() : (estaticos(c.req.path) ?? next())));
@@ -55,6 +60,8 @@ const sair = async () => {
   sincronizador.parar();
   clearInterval(timerContingencia);
   clearInterval(timerLicenca);
+  clearInterval(timerCatraca);
+  catracas.parar();
   await armazem.fechar();
   process.exit(0);
 };
