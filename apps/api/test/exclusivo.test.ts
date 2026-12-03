@@ -195,7 +195,7 @@ describe("servidor exclusivo: da compra ao link", () => {
     expect(readFileSync(join(backups, s.id, nome), "utf8")).toBe("conteudo-do-backup");
     const ler = (f: string) => readFileSync(fileURLToPath(new URL(`../exclusivo-pilha/${f}`, import.meta.url)), "utf8");
     // os timers rodam as cópias em /usr/local/bin: o atualizador precisa renová-las, senão correção nunca chega no cliente
-    expect(ler("atualizar.sh")).toContain('mv -f "/usr/local/bin/caixai-$s.novo" "/usr/local/bin/caixai-$s"');
+    expect(ler("pilha.sh")).toContain('mv -f "/usr/local/bin/caixai-$s.novo" "/usr/local/bin/caixai-$s"');
     expect(ler("backup.sh")).toContain("--env-file pilha.env --env-file pilha/versoes.env");
     expect(ler("pilha.sh")).toContain("chown 10001:999 shape");
     for (const f of ["pilha.sh", "atualizar.sh", "backup.sh"]) {

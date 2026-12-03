@@ -41,6 +41,11 @@ export MATRIX_SERVER_NAME_RE="${MATRIX_SERVER_NAME//./\\.}"
 export SP_PROXY_URL="${SP_PROXY_URL:-}"
 
 mkdir -p render/synapse render/registrations render/bridges matrix/pg matrix/synapse matrix/whatsapp matrix/gateway shape
+# pilha.sh vem novo da central a cada rodada (até pelo atualizador antigo), então é ele que renova as cópias que os timers rodam.
+# Os timers rodam as cópias em /usr/local/bin: trocar por rename (o processo em execução segue com o arquivo antigo)
+for s in backup atualizar; do
+  [ -s "pilha/$s.sh" ] && install -m 755 "pilha/$s.sh" "/usr/local/bin/caixai-$s.novo" && mv -f "/usr/local/bin/caixai-$s.novo" "/usr/local/bin/caixai-$s"
+done
 # o Shape roda como o usuário app (uid 10001) e grava o SQLite em ./shape
 chown 10001:999 shape 2>/dev/null || true
 VARS='${MATRIX_SERVER_NAME} ${MATRIX_SERVER_NAME_RE} ${MATRIX_POSTGRES_PASSWORD} ${SYNAPSE_REGISTRATION_SHARED_SECRET} ${SYNAPSE_MACAROON_SECRET_KEY} ${SYNAPSE_FORM_SECRET} ${GATEWAY_AS_ID} ${GATEWAY_AS_URL} ${GATEWAY_AS_TOKEN} ${GATEWAY_HS_TOKEN} ${GATEWAY_SENDER_LOCALPART} ${WHATSAPP_AS_TOKEN} ${WHATSAPP_HS_TOKEN} ${BRIDGE_PROVISIONING_SECRET} ${BRIDGE_ADMIN_MXID} ${BACKFILL_DAYS} ${SP_PROXY_URL}'
