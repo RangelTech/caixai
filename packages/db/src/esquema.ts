@@ -858,6 +858,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, rotulo: c.texto, intervalo_min: { tipo: "inteiro", padrao: 15 },
       antecedencia_min: { tipo: "inteiro", padrao: 120 }, janela_dias: { tipo: "inteiro", padrao: 30 }, avisar_whatsapp: c.nao,
+      /** Spec 78: null = iniciar atendimento abre OS (oficina, técnico); "saude" ou "beleza" = abre a ficha do cliente. */
+      ficha_modelo: c.textoNulo,
     },
     unicos: [["tenant_id", "loja_id"]],
   },
@@ -1041,6 +1043,30 @@ export const ESQUEMA = {
     },
     unicos: [["pedido_id"], ["token"]],
     indices: [["tenant_id", "loja_id", "status"]],
+  },
+  ficha_cliente: {
+    // spec 78: alertas (alergia, medicamento), preferências e a ficha fixa do ramo; só na nuvem
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, cliente_id: c.uuid, alertas: c.textoNulo, preferencias: c.textoNulo, campos_json: c.textoNulo, atualizado_por: c.uuidNulo },
+    unicos: [["tenant_id", "cliente_id"]],
+  },
+  ficha_registro: {
+    // spec 78: registro de atendimento imutável (CFM 1.821/2007); correção é outro registro com substitui_id
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, cliente_id: c.uuid, agendamento_id: c.uuidNulo, profissional: c.textoNulo, usuario_id: c.uuid,
+      autor: c.texto, tipo: c.texto, titulo: c.textoNulo, texto: c.texto, momento: c.momento, substitui_id: c.uuidNulo,
+    },
+    indices: [["tenant_id", "cliente_id", "momento"]],
+  },
+  ficha_anexo: {
+    // spec 78: exame, laudo, foto de antes e depois (imagem ou PDF em data URL, até 3 MB); só na nuvem
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, cliente_id: c.uuid, registro_id: c.uuidNulo, nome: c.texto, mime: c.texto, conteudo: c.texto, legenda: c.textoNulo, usuario_id: c.uuid, momento: c.momento },
+    indices: [["tenant_id", "cliente_id"]],
   },
   agenda_link: {
     // sem RLS: o link público de agendamento acha a empresa e a loja pelo token

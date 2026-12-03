@@ -1,3 +1,4 @@
+import { FichasTela } from "./telas/Ficha";
 import { Vendedor } from "./telas/Vendedor";
 import { Landing } from "./telas/Landing";
 import { AcompanharEntrega, CardapioDelivery, Delivery } from "./food/Delivery";
@@ -266,6 +267,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
     );
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
   if (caminho.startsWith("/os")) return <OrdensServico />;
+  if (caminho.startsWith("/fichas")) return <FichasTela />;
   if (caminho.startsWith("/agenda")) return <Agenda />;
   if (caminho.startsWith("/relatorios")) return <Relatorios />;
   if (caminho.startsWith("/equipe")) return <EquipeTela />;

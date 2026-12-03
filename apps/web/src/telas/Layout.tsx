@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, Building2, ChefHat, Download, Wrench, LayoutGrid, ClipboardList, FileCheck2, Sparkles, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users, Bike, MessageCircle, CreditCard, Briefcase, CalendarDays } from "lucide-react";
+import { BarChart3, Boxes, Building2, ChefHat, Download, FileHeart, Wrench, LayoutGrid, ClipboardList, FileCheck2, Sparkles, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users, Bike, MessageCircle, CreditCard, Briefcase, CalendarDays } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, ErroApi, type StatusLocal } from "../api";
@@ -7,7 +7,7 @@ import { montarMenu } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
 
-const ICONES: Record<string, typeof Home> = { relatorios: BarChart3, ordens_servico: Wrench, agenda: CalendarDays, mesas_comandas: LayoutGrid, cozinha: ChefHat, notas: FileCheck2, contas_pagar: Wallet, fluxo_caixa: TrendingUp, pedidos: ClipboardList, vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck, delivery: Bike, forca_vendas: Briefcase, canais: MessageCircle, config_pagamentos: CreditCard };
+const ICONES: Record<string, typeof Home> = { relatorios: BarChart3, ordens_servico: Wrench, ficha_clientes: FileHeart, agenda: CalendarDays, mesas_comandas: LayoutGrid, cozinha: ChefHat, notas: FileCheck2, contas_pagar: Wallet, fluxo_caixa: TrendingUp, pedidos: ClipboardList, vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck, delivery: Bike, forca_vendas: Briefcase, canais: MessageCircle, config_pagamentos: CreditCard };
 
 /** Indicador fixo de conexão e fila de sincronização (spec §12). */
 export function IndicadorSync({ status }: { status: StatusLocal }) {

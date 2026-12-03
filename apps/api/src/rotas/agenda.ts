@@ -3,6 +3,7 @@
  * pelo link público e pela IA do WhatsApp; status, encaixe, bloqueio e "iniciar atendimento" (vira OS).
  */
 import {
+  FORMAS,
   JORNADA_COMERCIAL,
   OCUPA_HORARIO,
   conferirJornada,
@@ -14,8 +15,10 @@ import {
   inicioDoDiaBr,
   sobrepoe,
   telasDoUsuario,
+  textoBusca,
   transicaoAgendaValida,
   uuidv7,
+  type ItemEntrada,
   type Jornada,
 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
@@ -23,7 +26,9 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
+import { sessaoAberta } from "../servicos/caixa.js";
 import { auditar } from "../servicos/empresa.js";
+import { gravarVenda } from "../servicos/vendas.js";
 import { travarSequencia } from "../servicos/trava.js";
 
 const MIN = 60_000;
@@ -39,13 +44,15 @@ export interface Config {
   antecedencia_min: number;
   janela_dias: number;
   avisar_whatsapp: boolean;
+  /** Spec 78: null = atendimento abre OS; "saude" | "beleza" = abre a ficha do cliente. */
+  ficha_modelo: "saude" | "beleza" | null;
 }
-const PADRAO: Config = { rotulo: "Profissional", intervalo_min: 15, antecedencia_min: 120, janela_dias: 30, avisar_whatsapp: false };
+const PADRAO: Config = { rotulo: "Profissional", intervalo_min: 15, antecedencia_min: 120, janela_dias: 30, avisar_whatsapp: false, ficha_modelo: null };
 
 type Prof = { id: string; loja_id: string; nome: string; usuario_id: string | null; cor: string | null; ativo: number; online: number; jornada_json: string; servicos_json: string | null };
 const visaoProf = (p: Prof) => ({ id: p.id, nome: p.nome, usuario_id: p.usuario_id, cor: p.cor, ativo: p.ativo === 1, online: p.online === 1, jornada: JSON.parse(p.jornada_json) as Jornada, servicos: p.servicos_json ? (JSON.parse(p.servicos_json) as string[]) : [] });
 
-export function registrarAgenda({ a, rota, corpo, idDaRota, whatsapp }: Contexto, os: { abrirOs: (s: Sessao, loja: string, e: { cliente_id?: string; cliente_nome?: string; telefone?: string; equipamento: string; defeito: string; observacoes?: string }) => Promise<string> }) {
+export function registrarAgenda({ a, rota, corpo, idDaRota, whatsapp, terminalLocal }: Contexto, os: { abrirOs: (s: Sessao, loja: string, e: { cliente_id?: string; cliente_nome?: string; telefone?: string; equipamento: string; defeito: string; observacoes?: string }) => Promise<string> }) {
   const lojaDe = (s: Sessao, pedida: string | undefined, tela: "agenda" | "agenda_equipe" = "agenda") => {
     const l = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
     if (!l) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
@@ -60,7 +67,7 @@ export function registrarAgenda({ a, rota, corpo, idDaRota, whatsapp }: Contexto
 
   async function configDe(tx: Tx, tenantId: string, loja: string): Promise<Config> {
     const r = await tx.selectFrom("agenda_config").selectAll().where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
-    return r ? { rotulo: r.rotulo, intervalo_min: r.intervalo_min, antecedencia_min: r.antecedencia_min, janela_dias: r.janela_dias, avisar_whatsapp: r.avisar_whatsapp === 1 } : { ...PADRAO };
+    return r ? { rotulo: r.rotulo, intervalo_min: r.intervalo_min, antecedencia_min: r.antecedencia_min, janela_dias: r.janela_dias, avisar_whatsapp: r.avisar_whatsapp === 1, ficha_modelo: r.ficha_modelo === "saude" || r.ficha_modelo === "beleza" ? r.ficha_modelo : null } : { ...PADRAO };
   }
   const profDe = async (tx: Tx, tenantId: string, id: string) => {
     const p = (await tx.selectFrom("agenda_profissional").selectAll().where("tenant_id", "=", tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst()) as Prof | undefined;
@@ -144,11 +151,11 @@ export function registrarAgenda({ a, rota, corpo, idDaRota, whatsapp }: Contexto
   });
   rota("PUT", "/v1/agenda/config", { tela: "agenda_equipe" }, async (c) => {
     const s = c.get("sessao");
-    const e = await corpo(c, z.object({ loja: z.uuid().optional(), rotulo: z.string().trim().min(3).max(30).optional(), intervalo_min: z.union([z.literal(5), z.literal(10), z.literal(15), z.literal(20), z.literal(30), z.literal(60)]).optional(), antecedencia_min: z.number().int().min(0).max(10080).optional(), janela_dias: z.number().int().min(1).max(365).optional(), avisar_whatsapp: z.boolean().optional() }));
+    const e = await corpo(c, z.object({ loja: z.uuid().optional(), rotulo: z.string().trim().min(3).max(30).optional(), intervalo_min: z.union([z.literal(5), z.literal(10), z.literal(15), z.literal(20), z.literal(30), z.literal(60)]).optional(), antecedencia_min: z.number().int().min(0).max(10080).optional(), janela_dias: z.number().int().min(1).max(365).optional(), avisar_whatsapp: z.boolean().optional(), ficha_modelo: z.enum(["saude", "beleza"]).nullable().optional() }));
     const loja = lojaDe(s, e.loja, "agenda_equipe");
     await a.emTenant(s.tenantId, async (tx) => {
       const atual = await configDe(tx, s.tenantId, loja);
-      const novo = { rotulo: e.rotulo ?? atual.rotulo, intervalo_min: e.intervalo_min ?? atual.intervalo_min, antecedencia_min: e.antecedencia_min ?? atual.antecedencia_min, janela_dias: e.janela_dias ?? atual.janela_dias, avisar_whatsapp: (e.avisar_whatsapp ?? atual.avisar_whatsapp) ? 1 : 0 };
+      const novo = { rotulo: e.rotulo ?? atual.rotulo, intervalo_min: e.intervalo_min ?? atual.intervalo_min, antecedencia_min: e.antecedencia_min ?? atual.antecedencia_min, janela_dias: e.janela_dias ?? atual.janela_dias, avisar_whatsapp: (e.avisar_whatsapp ?? atual.avisar_whatsapp) ? 1 : 0, ficha_modelo: e.ficha_modelo !== undefined ? e.ficha_modelo : atual.ficha_modelo };
       const ja = await tx.selectFrom("agenda_config").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
       const ctl = a.controle();
       if (ja) await tx.updateTable("agenda_config").set({ ...novo, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", ja.id).execute();
@@ -425,6 +432,64 @@ export function registrarAgenda({ a, rota, corpo, idDaRota, whatsapp }: Contexto
       }
     });
     return c.json({ os_id: osId }, 201);
+  });
+
+  /**
+   * Spec 78: com a ficha ligada (clínica, salão), iniciar o atendimento não abre OS. Garante o cliente cadastrado
+   * (quem marcou pelo link vira cliente pelo nome e telefone) e marca em atendimento; a tela abre a ficha.
+   */
+  rota("POST", "/v1/agenda/:id/atender", { tela: "agenda" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const { g } = await doAgendamento(tx, s, id);
+      const cfg = await configDe(tx, s.tenantId, g.loja_id);
+      if (!cfg.ficha_modelo) throw new ErroApi(409, "sem_ficha", "Esta agenda abre ordem de serviço. Ligue a ficha do cliente em Agenda › Configurar.");
+      if (g.tipo !== "atendimento" || !["marcado", "confirmado", "em_atendimento"].includes(g.status)) throw new ErroApi(409, "nao_inicia", "Só dá para iniciar um atendimento marcado ou confirmado.");
+      const ctl = a.controle();
+      let clienteId = g.cliente_id;
+      if (!clienteId) {
+        const fone = soDigitos(g.telefone);
+        const ja = fone ? await tx.selectFrom("cliente").select("id").where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).where("telefone", "=", fone).executeTakeFirst() : undefined;
+        clienteId = ja?.id ?? uuidv7();
+        if (!ja) {
+          const nome = g.cliente_nome?.trim() || "Cliente";
+          await tx.insertInto("cliente").values({ id: clienteId, tenant_id: s.tenantId, nome, documento: null, telefone: fone || null, email: null, endereco_json: null, limite_credito: 0, bloqueado: 0, observacao: "Cadastrado ao iniciar o atendimento marcado pela agenda.", ativo: 1, busca: textoBusca(nome, fone), ...ctl }).execute();
+        }
+      }
+      await tx.updateTable("agendamento").set({ cliente_id: clienteId, status: "em_atendimento", atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+      return { cliente_id: clienteId, agendamento_id: id, ficha_modelo: cfg.ficha_modelo };
+    });
+    return c.json(r);
+  });
+
+  /** Concluir e cobrar (spec 78): grava a venda do serviço (entra no caixa e na NFS-e em Vendas) e fecha o horário. */
+  rota("POST", "/v1/agenda/:id/concluir", { tela: "agenda" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: z.number().int().min(1), detalhe: z.string().max(100).optional() })).max(10).default([]), cortesia: z.boolean().default(false) }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const { g } = await doAgendamento(tx, s, id);
+      if (g.status === "concluido") return { venda_id: g.venda_id };
+      if (!["em_atendimento", "confirmado", "marcado"].includes(g.status)) throw new ErroApi(409, "nao_conclui", "Este horário não está em atendimento.");
+      let vendaId: string | null = null;
+      const sv = g.servico_id ? await tx.selectFrom("produto").select(["id", "codigo", "descricao", "unidade", "preco"]).where("tenant_id", "=", s.tenantId).where("id", "=", g.servico_id).executeTakeFirst() : undefined;
+      if (sv && sv.preco > 0 && !e.cortesia) {
+        if (!e.pagamentos.length) throw new ErroApi(422, "sem_pagamento", "Informe como o cliente pagou.");
+        if (e.pagamentos.reduce((t, x) => t + x.valor, 0) !== sv.preco) throw new ErroApi(422, "valor_diferente", "A soma dos pagamentos tem de ser o valor do serviço.");
+        const terminal = terminalLocal();
+        const sessao = await sessaoAberta(tx, s.tenantId, s.usuarioId, g.loja_id, terminal);
+        if (!sessao && e.pagamentos.some((x) => x.forma === "dinheiro")) throw new ErroApi(409, "caixa_fechado", "Para receber em dinheiro, abra o caixa.");
+        vendaId = uuidv7();
+        const itens: (ItemEntrada & { produto: { id: string; codigo: string; descricao: string; unidade: string; controla_estoque: number } })[] = [{ produto: { id: sv.id, codigo: sv.codigo, descricao: sv.descricao, unidade: sv.unidade, controla_estoque: 0 }, precoUnitario: sv.preco, quantidade: 1000, desconto: 0 }];
+        await gravarVenda(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, loja: g.loja_id, terminal, sessaoId: sessao?.id ?? null, id: vendaId, itens, desconto: 0, pagamentos: e.pagamentos, clienteId: g.cliente_id, cpfNota: null });
+      }
+      const ctl = a.controle();
+      await tx.updateTable("agendamento").set({ status: "concluido", venda_id: vendaId, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: g.loja_id, tela: "agenda", acao: "concluir_atendimento", entidade: "agendamento", entidadeId: id, depois: { venda_id: vendaId, cortesia: e.cortesia } });
+      return { venda_id: vendaId };
+    });
+    return c.json(r, 201);
   });
 
   // ---------- link público ----------

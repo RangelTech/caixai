@@ -33,7 +33,7 @@ export function Heroi() {
   const [i, setI] = useState(-1);
   const [parado, setParado] = useState(false);
   useEffect(() => {
-    if (parado || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (parado || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
     const t = setTimeout(() => setI((x) => (x + 1) % ORDEM.length), i === -1 ? 4000 : 3200);
     return () => clearTimeout(t);
   }, [parado, i]);

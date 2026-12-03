@@ -173,7 +173,9 @@ function ModulosNoMenu() {
   const { eu } = useSessao();
   const qc = useQueryClient();
   const [ocultas, setOcultas] = useState<string[]>(eu.ocultas ?? []);
-  useEffect(() => setOcultas(eu.ocultas ?? []), [eu.ocultas]);
+  useEffect(() => {
+    setOcultas(eu.ocultas ?? []);
+  }, [eu.ocultas]);
   const salvar = useMutation({
     mutationFn: (lista: string[]) => api("PATCH", "/v1/empresa", { telas_ocultas: lista }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["eu"] }),

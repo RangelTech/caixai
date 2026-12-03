@@ -468,6 +468,10 @@ function DetalheAgendamento({ id, profs, aoFechar, aoMudar }: { id: string; prof
   const falhou = (e: unknown) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível." });
   const status = useMutation({ mutationFn: (p: { para: string; motivo?: string }) => api("POST", `/v1/agenda/${id}/status`, p), onSuccess: (_r, p) => (setMotivo(null), feito(NOME_STATUS[p.para] ?? "Feito")), onError: falhou });
   const os = useMutation({ mutationFn: () => api<{ os_id: string }>("POST", `/v1/agenda/${id}/os`, {}), onSuccess: (r) => (feito("OS aberta"), (location.hash = `#/os?abrir=${r.os_id}`)), onError: falhou });
+  // spec 78: clínica e salão abrem a ficha do cliente, não a OS
+  const cfgFicha = useQuery({ queryKey: ["agenda-config"], queryFn: () => api<{ ficha_modelo: "saude" | "beleza" | null }>("GET", "/v1/agenda/config") });
+  const usaFicha = !!cfgFicha.data?.ficha_modelo;
+  const atender = useMutation({ mutationFn: () => api<{ cliente_id: string }>("POST", `/v1/agenda/${id}/atender`, {}), onSuccess: (r) => (feito("Atendimento iniciado"), (location.hash = `#/fichas?c=${r.cliente_id}&ag=${id}`)), onError: falhou });
   const dur = g.data ? Math.round((g.data.fim - g.data.inicio) / MIN) : 30;
   const livres = useQuery({ queryKey: ["agenda-livres", g.data?.profissional_id, remarcar?.dia, "dur", dur], queryFn: () => api<{ inicio: number; hora: string }[]>("GET", `/v1/agenda/livres?profissional=${g.data!.profissional_id}&dia=${remarcar!.dia}&duracao=${dur}`), enabled: !!remarcar && !!g.data });
   const mover = useMutation({ mutationFn: (encaixe: boolean) => api("PATCH", `/v1/agenda/${id}`, { dia: remarcar!.dia, hora: remarcar!.hora, encaixe }), onSuccess: () => (setRemarcar(null), feito("Remarcado")), onError: falhou });
@@ -485,11 +489,12 @@ function DetalheAgendamento({ id, profs, aoFechar, aoMudar }: { id: string; prof
           <>
             {v.status === "marcado" && <Botao variante="secundario" onClick={() => status.mutate({ para: "confirmado" })}>Confirmar</Botao>}
             {v.tipo === "atendimento" && ["marcado", "confirmado"].includes(v.status) && (
-              <Botao carregando={os.isPending} onClick={() => os.mutate()}>
+              <Botao carregando={os.isPending || atender.isPending} onClick={() => (usaFicha ? atender.mutate() : os.mutate())}>
                 Iniciar atendimento
               </Botao>
             )}
-            {v.status === "em_atendimento" && <Botao onClick={() => status.mutate({ para: "concluido" })}>Concluir</Botao>}
+            {usaFicha && v.cliente_id && <Botao variante="secundario" onClick={() => (location.hash = `#/fichas?c=${v.cliente_id}&ag=${id}`)}>Abrir ficha</Botao>}
+            {v.status === "em_atendimento" && !usaFicha && <Botao onClick={() => status.mutate({ para: "concluido" })}>Concluir</Botao>}
           </>
         )
       }
@@ -612,15 +617,15 @@ function EditorJornada({ valor, aoMudar }: { valor: Jornada; aoMudar: (j: Jornad
 
 function ConfigAgenda({ aoFechar }: { aoFechar: () => void }) {
   const qc = useQueryClient();
-  const cfg = useQuery({ queryKey: ["agenda-config"], queryFn: () => api<{ rotulo: string; intervalo_min: number; antecedencia_min: number; janela_dias: number; avisar_whatsapp: boolean; link: string | null }>("GET", "/v1/agenda/config") });
+  const cfg = useQuery({ queryKey: ["agenda-config"], queryFn: () => api<{ rotulo: string; intervalo_min: number; antecedencia_min: number; janela_dias: number; avisar_whatsapp: boolean; ficha_modelo: "saude" | "beleza" | null; link: string | null }>("GET", "/v1/agenda/config") });
   const profs = useQuery({ queryKey: ["agenda-profs"], queryFn: () => api<Profissional[]>("GET", "/v1/agenda/profissionais") });
   const usuarios = useQuery({ queryKey: ["usuarios"], queryFn: () => api<{ id: string; nome: string }[]>("GET", "/v1/usuarios").catch(() => []) });
   const servicos = useQuery({ queryKey: ["servicos-agenda"], queryFn: async () => (await api<Servico[]>("GET", "/v1/produtos?limite=300")).filter((p) => p.tipo === "servico") });
   const [msg, setMsg] = useState<string | null>(null);
-  const [geral, setGeral] = useState<{ rotulo: string; intervalo_min: number; antecedencia_h: string; janela_dias: string; avisar_whatsapp: boolean } | null>(null);
-  const g = geral ?? (cfg.data ? { rotulo: cfg.data.rotulo, intervalo_min: cfg.data.intervalo_min, antecedencia_h: String(cfg.data.antecedencia_min / 60), janela_dias: String(cfg.data.janela_dias), avisar_whatsapp: cfg.data.avisar_whatsapp } : null);
+  const [geral, setGeral] = useState<{ rotulo: string; intervalo_min: number; antecedencia_h: string; janela_dias: string; avisar_whatsapp: boolean; ficha_modelo: "saude" | "beleza" | null } | null>(null);
+  const g = geral ?? (cfg.data ? { rotulo: cfg.data.rotulo, intervalo_min: cfg.data.intervalo_min, antecedencia_h: String(cfg.data.antecedencia_min / 60), janela_dias: String(cfg.data.janela_dias), avisar_whatsapp: cfg.data.avisar_whatsapp, ficha_modelo: cfg.data.ficha_modelo ?? null } : null);
   const salvarGeral = useMutation({
-    mutationFn: () => api("PUT", "/v1/agenda/config", { rotulo: g!.rotulo.trim(), intervalo_min: g!.intervalo_min, antecedencia_min: Math.round(Number(g!.antecedencia_h.replace(",", ".")) * 60) || 0, janela_dias: Number(g!.janela_dias) || 30, avisar_whatsapp: g!.avisar_whatsapp }),
+    mutationFn: () => api("PUT", "/v1/agenda/config", { rotulo: g!.rotulo.trim(), intervalo_min: g!.intervalo_min, antecedencia_min: Math.round(Number(g!.antecedencia_h.replace(",", ".")) * 60) || 0, janela_dias: Number(g!.janela_dias) || 30, avisar_whatsapp: g!.avisar_whatsapp, ficha_modelo: g!.ficha_modelo }),
     onSuccess: () => (setMsg("Configuração salva."), void qc.invalidateQueries({ queryKey: ["agenda-config"] })),
     onError: (e) => setMsg(e instanceof ErroApi ? e.message : "Não foi possível salvar."),
   });
@@ -660,6 +665,16 @@ function ConfigAgenda({ aoFechar }: { aoFechar: () => void }) {
                   {m} min
                 </button>
               ))}
+            </div>
+            <div>
+              <div className="mb-2 text-sm font-medium text-zinc-800">Ao iniciar o atendimento, abrir</div>
+              <div className="flex flex-wrap gap-2">
+                {([[null, "Ordem de serviço (oficina, técnico)"], ["saude", "Prontuário (clínica, consultório)"], ["beleza", "Ficha da cliente (salão, estética)"]] as const).map(([v, n]) => (
+                  <button key={String(v)} type="button" onClick={() => setGeral({ ...g, ficha_modelo: v })} className={cn("h-10 rounded-full border px-4 text-sm transition", g.ficha_modelo === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 text-zinc-700 hover:border-zinc-300")}>
+                    {n}
+                  </button>
+                ))}
+              </div>
             </div>
             <Interruptor rotulo="Avisar o cliente pelo WhatsApp quando marcar" ajuda="Usa o WhatsApp conectado em Canais." marcado={g.avisar_whatsapp} aoMudar={(v) => setGeral({ ...g, avisar_whatsapp: v })} />
             <Botao className="w-fit" carregando={salvarGeral.isPending} onClick={() => salvarGeral.mutate()}>
