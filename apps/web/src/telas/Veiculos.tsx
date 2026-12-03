@@ -157,6 +157,18 @@ export function Veiculos() {
 }
 
 // ---------------- editor ----------------
+/** O nome da FIPE diz o câmbio: "Aut." / "Automático" / "CVT" / "Automatizado" (ex.: Corolla Cross XRE 2.0 16V Flex Aut.). */
+export function cambioDoModelo(modelo: string): string | null {
+  // palavras do nome, sem pontuação: "Flex Aut." -> ["flex", "aut"]
+  const p = modelo.toLowerCase().split(/[^a-z0-9áâãéêíóôõúç-]+/).filter(Boolean);
+  const tem = (...w: string[]) => p.some((x) => w.includes(x));
+  if (tem("cvt")) return "CVT";
+  if (tem("automatizado", "automatizada", "i-motion", "dualogic", "powershift")) return "Automatizado";
+  if (tem("aut", "automático", "automatico", "automática", "automatica", "tiptronic")) return "Automático";
+  if (tem("mec", "mecânico", "mecanico", "manual")) return "Manual";
+  return null;
+}
+
 function AssistenteFipe({ tipo, aoUsar }: { tipo: TipoVeiculo; aoUsar: (x: { marca: string; modelo: string; ano: number; combustivel: string; valor: number | null; codigo: string; referencia: string; zero_km: boolean }) => void }) {
   const [marca, setMarca] = useState("");
   const [modelo, setModelo] = useState("");
@@ -295,7 +307,7 @@ function EditorVeiculo({ id, tenant, aoFechar, aoCriar }: { id: string | null; t
             <AssistenteFipe
               tipo={f.tipo_veiculo}
               aoUsar={(x) =>
-                mudar({ marca: x.marca, modelo: x.modelo, ano_modelo: String(x.ano), ano_fabricacao: f.ano_fabricacao || String(x.zero_km ? x.ano - 1 : x.ano), combustivel: COMBUSTIVEIS.find((c) => x.combustivel.toLowerCase().includes(c.toLowerCase().slice(0, 4))) ?? f.combustivel, fipe_valor: x.valor, fipe_codigo: x.codigo, fipe_referencia: x.referencia, ...(x.zero_km ? { situacao: "novo" as const, km: "0" } : {}) })
+                mudar({ marca: x.marca, modelo: x.modelo, ano_modelo: String(x.ano), ano_fabricacao: f.ano_fabricacao || String(x.zero_km ? x.ano - 1 : x.ano), combustivel: COMBUSTIVEIS.find((c) => x.combustivel.toLowerCase().includes(c.toLowerCase().slice(0, 4))) ?? f.combustivel, fipe_valor: x.valor, fipe_codigo: x.codigo, fipe_referencia: x.referencia, ...(cambioDoModelo(x.modelo) ? { cambio: cambioDoModelo(x.modelo)! } : {}), ...(x.zero_km ? { situacao: "novo" as const, km: "0" } : {}) })
               }
             />
             <div className="grid gap-3 sm:grid-cols-3">
