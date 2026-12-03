@@ -13,6 +13,8 @@ import { vendedorDas } from "./relatorios.js";
 
 const LIMITE = 50_000;
 const FORMA: Record<string, string> = { dinheiro: "Dinheiro", pix: "Pix", cartao_credito: "Cartão de crédito", cartao_debito: "Cartão de débito", crediario: "Crediário", boleto: "Boleto", vale: "Vale", outro: "Outro" };
+const SIT_OS: Record<string, string> = { aberta: "Aberta", orcamento: "Orçamento enviado", aprovada: "Aprovada", recusada: "Recusada", execucao: "Em execução", pronta: "Pronta", entregue: "Entregue", cancelada: "Cancelada" };
+const SIT_AGENDA: Record<string, string> = { marcado: "Marcado", confirmado: "Confirmado", atendimento: "Em atendimento", em_atendimento: "Em atendimento", concluido: "Concluído", faltou: "Faltou", cancelado: "Cancelado", bloqueio: "Bloqueio" };
 const SIT: Record<string, string> = { concluida: "Concluída", cancelada: "Cancelada", aberto: "Em aberto", pago: "Pago", vencido: "Vencido", cancelado: "Cancelado", baixado: "Pago" };
 /** "2026-12-03" → ms do meio-dia em Brasília (data pura não tem fuso). */
 const dataPura = (t: string | null) => (t && /^\d{4}-\d{2}-\d{2}/.test(t) ? Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, Number(t.slice(8, 10)), 15) : null);
@@ -222,7 +224,7 @@ export const FONTES: Fonte[] = [
       const [us, ls] = await Promise.all([nomes(tx, t, "usuario", r.map((x) => x.responsavel_id)), nomes(tx, t, "loja", r.map((x) => x.loja_id))]);
       return r.map((x) => {
         const a = tot.get(x.id) ?? { p: 0, s: 0 };
-        return { data: x.momento, numero: x.numero, situacao: x.status.replace(/_/g, " "), cliente: x.cliente_nome, equipamento: x.equipamento, responsavel: x.responsavel_id ? (us.get(x.responsavel_id) ?? null) : null, loja: ls.get(x.loja_id) ?? null, pecas: a.p, servicos: a.s, total: a.p + a.s };
+        return { data: x.momento, numero: x.numero, situacao: SIT_OS[x.status] ?? x.status, cliente: x.cliente_nome, equipamento: x.equipamento, responsavel: x.responsavel_id ? (us.get(x.responsavel_id) ?? null) : null, loja: ls.get(x.loja_id) ?? null, pecas: a.p, servicos: a.s, total: a.p + a.s };
       });
     },
   },
@@ -241,7 +243,7 @@ export const FONTES: Fonte[] = [
       const r = await tx.selectFrom("agendamento").select(["profissional_id", "titulo", "cliente_nome", "status", "via", "inicio", "fim", "tipo"]).where("tenant_id", "=", t).where("loja_id", "in", lojas).where("inicio", ">=", de).where("inicio", "<=", ate).where("apagado_em", "is", null).limit(LIMITE).execute();
       const ps = await nomes(tx, t, "agenda_profissional", r.map((x) => x.profissional_id));
       const VIA: Record<string, string> = { link: "Link (cliente)", sistema: "Sistema", ia: "IA no WhatsApp", whatsapp: "WhatsApp" };
-      return r.filter((x) => x.tipo !== "bloqueio").map((x) => ({ data: x.inicio, profissional: ps.get(x.profissional_id) ?? null, servico: x.titulo, cliente: x.cliente_nome, situacao: x.status.replace(/_/g, " "), via: VIA[x.via] ?? x.via, duracao: Math.round((x.fim - x.inicio) / 60_000) }));
+      return r.filter((x) => x.tipo !== "bloqueio").map((x) => ({ data: x.inicio, profissional: ps.get(x.profissional_id) ?? null, servico: x.titulo, cliente: x.cliente_nome, situacao: SIT_AGENDA[x.status] ?? x.status, via: VIA[x.via] ?? x.via, duracao: Math.round((x.fim - x.inicio) / 60_000) }));
     },
   },
 ];
