@@ -10,7 +10,8 @@ import { Modal } from "../pdv/modais";
 import { CobrancaNaTela, QrDoTexto } from "../ui/Pix";
 import { Abas } from "../ui/painel";
 import { ABAS_PAGAMENTOS } from "./FormasCaixa";
-import { ADQUIRENTES_EM_BREVE, MAQUININHAS_COMPATIVEIS, procurarMaquininha } from "../ui/maquininhasCompativeis";
+import { ADQUIRENTES_EM_BREVE, MAQUININHAS_COMPATIVEIS, PRECO_MAQUININHA_CENTAVOS, precoMaquininha, procurarMaquininha } from "../ui/maquininhasCompativeis";
+import { reais } from "../ui/numeros";
 
 interface Config {
   modo: "mercadopago" | "simulado";
@@ -414,17 +415,36 @@ function SmartPos({ loja }: { loja: string }) {
  * quem já tem a maquininha ligada não precisa dela; quem vai comprar ou trocar confere antes.
  */
 function Compativeis() {
-  const [aberta, setAberta] = useState(false);
+  const [aberta, setAberta] = useState(true);
   const [busca, setBusca] = useState("");
   const lista = procurarMaquininha(busca);
   return (
     <div className="rounded-2xl border border-zinc-200">
       <button type="button" aria-expanded={aberta} onClick={() => setAberta(!aberta)} className="flex min-h-12 w-full items-center justify-between gap-3 px-4 text-left text-sm font-medium text-zinc-800">
-        <span>Quais maquininhas funcionam com o Caixaí?</span>
+        <span>Maquininhas compatíveis e quanto custa</span>
         <ChevronDown className={cn("h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-200", aberta && "rotate-180")} aria-hidden />
       </button>
       {aberta && (
         <div className="flex flex-col gap-4 border-t border-zinc-200 p-4">
+          <div className="grid items-center gap-4 rounded-2xl bg-zinc-50 p-4 sm:grid-cols-[140px_1fr]">
+            <img src="/site/maq_smartpos.webp" alt="Maquininha smart com tela" loading="lazy" className="mx-auto h-36 w-36 rounded-xl object-contain" />
+            <div className="flex flex-col gap-2">
+              <div className="text-[15px] font-semibold text-zinc-900">Quanto custa ligar a maquininha no Caixaí</div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="rounded-xl border border-emerald-200 bg-white p-3">
+                  <div className="text-xs text-zinc-500">Mercado Pago (Point)</div>
+                  <div className="text-xl font-bold text-emerald-700">R$ 0</div>
+                  <div className="text-xs text-zinc-500">integração própria, sem custo no Caixaí</div>
+                </div>
+                <div className="rounded-xl border border-zinc-200 bg-white p-3">
+                  <div className="text-xs text-zinc-500">Outras maquininhas smart</div>
+                  <div className="text-xl font-bold text-zinc-900">{reais(PRECO_MAQUININHA_CENTAVOS)} <span className="text-sm font-normal text-zinc-500">por mês</span></div>
+                  <div className="text-xs text-zinc-500">por maquininha que vendeu no mês; parada não paga</div>
+                </div>
+              </div>
+              <p className="text-xs text-zinc-500">A taxa do cartão continua a do seu contrato com a adquirente. O valor sai junto com a mensalidade do Caixaí.</p>
+            </div>
+          </div>
           <p className="text-sm text-zinc-500">Precisa ser uma maquininha smart, com tela e loja de aplicativos. O modelo vem na etiqueta atrás dela. Vai comprar ou trocar? Confira aqui antes.</p>
           <label className="relative block">
             <span className="sr-only">Procurar adquirente ou modelo</span>
@@ -435,8 +455,9 @@ function Compativeis() {
             <ul className="grid gap-3 sm:grid-cols-2">
               {lista.map((a) => (
                 <li key={a.nome} className="flex flex-col gap-2 rounded-xl bg-zinc-50 p-3">
-                  <span className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                    <Check className="h-4 w-4 text-emerald-600" aria-hidden /> {a.nome}
+                  <span className="flex items-center justify-between gap-2 text-sm font-semibold text-zinc-900">
+                    <span className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" aria-hidden /> {a.nome}</span>
+                    <span className={cn("rounded-full px-2 py-0.5 text-xs", precoMaquininha(a.nome) === 0 ? "bg-emerald-100 text-emerald-800" : "bg-zinc-200 text-zinc-700")}>{precoMaquininha(a.nome) === 0 ? "R$ 0" : `${reais(precoMaquininha(a.nome))}/mês`}</span>
                   </span>
                   <span className="flex flex-wrap gap-1.5">
                     {a.modelos.map((m) => (
