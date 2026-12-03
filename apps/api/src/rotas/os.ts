@@ -138,6 +138,19 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
     return c.json(await a.emTenant(s.tenantId, (tx) => detalheOs(tx, s.tenantId, r.id)), 201);
   });
 
+  /** Peças e serviços para a OS: o técnico busca sem precisar da tela Produtos (o perfil Técnico não tem). */
+  rota("GET", "/v1/os/catalogo", { tela: "ordens_servico" }, async (c) => {
+    const s = c.get("sessao");
+    const palavras = palavrasDe(c.req.query("q") ?? "");
+    if (!palavras.length) return c.json([]);
+    const r = await a.emTenant(s.tenantId, (tx) => {
+      let q = tx.selectFrom("produto").select(["id", "descricao", "preco", "tipo"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).where("ativo", "=", 1);
+      for (const p of palavras) q = q.where("busca", "like", `%${p.replace(/[%_\\]/g, "")}%`);
+      return q.orderBy("descricao").limit(8).execute();
+    });
+    return c.json(r);
+  });
+
   rota("GET", "/v1/os/:id", { tela: "ordens_servico" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);

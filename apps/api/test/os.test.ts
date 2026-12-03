@@ -52,6 +52,18 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("POST", `/v1/os/${os.id}/fotos`, { imagem: "data:text/html;base64,PHNjcmlwdD4=" })).status).toBe(422);
     });
 
+    it("o técnico (sem a tela Produtos) busca peças e serviços pela OS", async () => {
+      const perfis = (await req("GET", "/v1/perfis")).json as { id: string; nome: string }[];
+      const lojas = (await req("GET", "/v1/lojas")).json as { id: string }[];
+      expect((await req("POST", "/v1/usuarios", { nome: "Téc", email: "tec@at.com", senha: "senha-forte-1", perfis: [perfis.find((p) => p.nome === "Técnico")!.id], lojas: [lojas[0]!.id] })).status).toBe(201);
+      const tec = (await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "tec@at.com", senha: "senha-forte-1" }) })).json()).token as string;
+      expect((await req("GET", "/v1/produtos?q=tela", undefined, tec)).status).toBe(403);
+      const r = await req("GET", "/v1/os/catalogo?q=tela", undefined, tec);
+      expect(r.status).toBe(200);
+      expect(r.json.map((x: { descricao: string }) => x.descricao).sort()).toEqual(["Tela iPhone 11", "Troca de tela"]);
+      expect((await req("GET", "/v1/os/catalogo?q=", undefined, tec)).json).toEqual([]);
+    });
+
     it("orçamento: serviço + peça, link ao cliente que aprova pelo celular", async () => {
       expect((await req("POST", `/v1/os/${os.id}/status`, { status: "orcamento" })).json.erro).toBe("orcamento_vazio");
       await req("POST", `/v1/os/${os.id}/itens`, { produto_id: troca });

@@ -128,7 +128,7 @@ function Assinatura({ aoMudar }: { aoMudar: (png: string | null) => void }) {
 
 function BuscaItem({ aoEscolher }: { aoEscolher: (p: { id: string; descricao: string; preco: number; tipo: string }) => void }) {
   const [q, setQ] = useState("");
-  const r = useQuery({ queryKey: ["os-busca", q], queryFn: () => api<{ id: string; descricao: string; preco: number; tipo: string }[]>("GET", `/v1/produtos?limite=8&q=${encodeURIComponent(q)}`), enabled: q.trim().length >= 2 });
+  const r = useQuery({ queryKey: ["os-busca", q], queryFn: () => api<{ id: string; descricao: string; preco: number; tipo: string }[]>("GET", `/v1/os/catalogo?q=${encodeURIComponent(q)}`), enabled: q.trim().length >= 2 });
   return (
     <div className="flex flex-col gap-2">
       <Campo rotulo="Adicionar serviço ou peça" placeholder="Digite o nome (ex.: troca de tela)" value={q} onChange={(e) => setQ(e.target.value)} />
