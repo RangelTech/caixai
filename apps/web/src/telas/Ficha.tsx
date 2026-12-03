@@ -28,6 +28,12 @@ interface Anexo { id: string; registro_id: string | null; nome: string; mime: st
 interface Ficha { cliente: { id: string; nome: string; documento: string | null; telefone: string | null; email: string | null }; visitas: Visita[]; pode_ler: boolean; ficha: { alertas: string; preferencias: string } | null; registros: Registro[] | null; anexos: Anexo[] | null }
 
 const data = (ms: number) => diaBrDe(ms).split("-").reverse().join("/");
+
+/** Foto anexada aparece em miniatura (antes e depois do salão, foto clínica); o conteúdo só vem para quem lê a ficha. */
+function Miniatura({ id, nome }: { id: string; nome: string }) {
+  const q = useQuery({ queryKey: ["ficha-anexo", id], queryFn: () => api<{ conteudo: string }>("GET", `/v1/fichas/anexos/${id}`), staleTime: Infinity });
+  return q.data ? <img src={q.data.conteudo} alt={nome} className="aspect-[4/3] w-full bg-zinc-100 object-cover" /> : <span className="block aspect-[4/3] w-full animate-pulse bg-zinc-100" />;
+}
 const quando = (ms: number) => `${data(ms)} · ${horaBrDe(ms)}`;
 const STATUS: Record<string, string> = { marcado: "marcado", confirmado: "confirmado", em_atendimento: "em atendimento", concluido: "concluído", faltou: "faltou", cancelado: "cancelado" };
 const params = () => new URLSearchParams(location.hash.split("?")[1] ?? "");
@@ -225,11 +231,14 @@ function FichaCliente({ id, agendamento, modelo }: { id: string; agendamento: st
             <Botao variante="secundario" carregando={anexar.isPending} onClick={() => arquivo.current?.click()}><ImagePlus className="size-4" aria-hidden /> Anexar imagem ou PDF</Botao>
             <input ref={arquivo} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => (e.target.files?.[0] && anexar.mutate(e.target.files[0]), (e.target.value = ""))} />
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {d.anexos.map((x) => (
-              <button key={x.id} type="button" onClick={() => void verAnexo(x)} className="flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-left hover:border-zinc-300">
-                <FileText className="size-5 shrink-0 text-zinc-400" aria-hidden />
-                <span className="min-w-0"><span className="block truncate font-medium">{x.nome}</span><span className="text-xs text-zinc-500">{data(x.momento)} · {x.mime === "application/pdf" ? "PDF" : "Imagem"}</span></span>
+              <button key={x.id} type="button" onClick={() => void verAnexo(x)} className="flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white text-left hover:border-zinc-300">
+                {x.mime.startsWith("image/") && <Miniatura id={x.id} nome={x.nome} />}
+                <span className="flex items-center gap-3 px-4 py-3">
+                  <FileText className="size-5 shrink-0 text-zinc-400" aria-hidden />
+                  <span className="min-w-0"><span className="block truncate font-medium">{x.nome}</span><span className="text-xs text-zinc-500">{data(x.momento)} · {x.mime === "application/pdf" ? "PDF" : "Imagem"}</span></span>
+                </span>
               </button>
             ))}
             {!d.anexos.length && <p className="text-sm text-zinc-500">Nada anexado ainda.</p>}
