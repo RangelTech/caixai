@@ -5,7 +5,7 @@ import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
-import { executarFerramenta, executarLembrar, FERRAMENTA_LEMBRAR, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
+import { executarFerramenta, executarLembrar, executarMontar, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
 import { contextoBase } from "./iaBase.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
 import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR } from "../servicos/exportarIa.js";
@@ -251,7 +251,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       }
       return { status: r.status, json };
     };
-    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, FERRAMENTA_EXPORTAR, FERRAMENTA_LEMBRAR] : undefined;
+    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, FERRAMENTA_EXPORTAR, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR] : undefined;
 
     return streamSSE(c, async (sse) => {
       await sse.writeSSE({ data: JSON.stringify({ tipo: "inicio", conversa_id: prep.convId }) });
@@ -281,7 +281,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
           }
           mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
           for (const [i, p] of pedidas.entries()) {
-            const r = p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
+            const r = p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
             consultas.push(r.resumo);
             await sse.writeSSE({ data: JSON.stringify({ tipo: "consulta", resumo: r.resumo }) });
             mensagens.push({ role: "tool", tool_call_id: p.id || `chamada_${rodada}_${i}`, content: r.conteudo });

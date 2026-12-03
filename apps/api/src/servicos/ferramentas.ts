@@ -107,6 +107,57 @@ export const FERRAMENTAS_LEITURA: FerramentaModelo[] = [
   },
 ];
 
+/** A IA monta relatório como o cliente faz na tela (spec 79 §2): qualquer fonte, agrupada e calculada. */
+export const FERRAMENTA_MONTAR: FerramentaModelo = {
+  type: "function",
+  function: {
+    name: "montar_relatorio",
+    description:
+      "Monta um relatório agrupado com os dados da empresa (o mesmo montador da tela Relatórios). Fontes e campos: vendas (data, numero, loja, vendedor, cliente, situacao, subtotal, desconto, total); itens (data, produto, codigo, categoria, marca, loja, vendedor, quantidade, preco, desconto, total, custo, margem); pagamentos (data, forma, loja, valor); receber (vencimento, cliente, parcela, forma, situacao, loja, valor); pagar (vencimento, descricao, fornecedor, categoria, situacao, loja, valor); estoque (produto, codigo, categoria, marca, localizacao, loja, saldo, minimo, custo, preco, valor_custo, valor_venda); clientes (nome, telefone, email, cidade, uf, bairro, compras, total, ultima); os (data, numero, situacao, cliente, equipamento, responsavel, loja, pecas, servicos, total); agenda (data, profissional, servico, cliente, situacao, via, duracao). Use para contar, somar e comparar (ex.: OS entregues no mês por situação; faturamento por categoria; atendimentos por profissional).",
+    parameters: obj(
+      {
+        fonte: { type: "string", enum: ["vendas", "itens", "pagamentos", "receber", "pagar", "estoque", "clientes", "os", "agenda"] },
+        de: { type: "string", description: "AAAA-MM-DD (início do período; padrão: 30 dias atrás)" },
+        ate: { type: "string", description: "AAAA-MM-DD (fim do período; padrão: hoje)" },
+        agrupar: { type: "string", description: "campo para agrupar (ex.: situacao, vendedor, categoria, data)" },
+        grao: { type: "string", enum: ["dia", "semana", "mes", "ano", "hora", "dia_semana"], description: "quando agrupar por data" },
+        calcular: { type: "string", description: "lista 'agregacao:campo' separada por vírgula. Agregações: contar, soma, media, maximo, minimo, distintos. Ex.: 'contar,soma:total'" },
+        filtro_campo: { type: "string", description: "campo para filtrar (opcional)" },
+        filtro_valor: { type: "string", description: "valor que o campo deve conter (ex.: Entregue)" },
+      },
+      ["fonte"],
+    ),
+  },
+};
+export async function executarMontar(argumentosJson: string, chamar: ChamarApi): Promise<{ resumo: string; conteudo: string }> {
+  let a: Record<string, unknown> = {};
+  try {
+    a = JSON.parse(argumentosJson || "{}");
+  } catch {
+    a = {};
+  }
+  const t = (k: string) => (typeof a[k] === "string" ? (a[k] as string).trim() : "");
+  const de = diaMs(t("de"), false);
+  const ate = diaMs(t("ate"), true);
+  const medidas = (t("calcular") || "contar").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 4).map((x) => {
+    const [agregacao, campo] = x.split(":").map((y) => y.trim());
+    return { agregacao: agregacao || "contar", ...(campo ? { campo } : {}) };
+  });
+  const corpo = {
+    fonte: t("fonte"),
+    ...(de !== null ? { de } : {}),
+    ...(ate !== null ? { ate } : {}),
+    ...(t("agrupar") ? { agrupar: [{ campo: t("agrupar"), ...(t("grao") ? { grao: t("grao") } : {}) }] } : {}),
+    medidas,
+    ...(t("filtro_campo") && t("filtro_valor") ? { filtros: [{ campo: t("filtro_campo"), op: "contem", valor: t("filtro_valor") }] } : {}),
+    limite: 60,
+  };
+  const r = await chamar("/v1/montador/consulta", "POST", corpo);
+  if (r.status >= 300) return { resumo: "relatório recusado", conteudo: JSON.stringify(r.json).slice(0, 600) };
+  const x = r.json as { colunas: { nome: string }[]; linhas: unknown[][]; totais: unknown[]; total_linhas: number };
+  return { resumo: `relatório: ${t("fonte")}${t("agrupar") ? ` por ${t("agrupar")}` : ""}`, conteudo: JSON.stringify({ colunas: x.colunas.map((c) => c.nome), linhas: x.linhas.slice(0, 60), totais: x.totais, linhas_total: x.total_linhas, valores_em_reais: true }) };
+}
+
 /** A IA aprende (spec 79 §4): guarda uma regra da empresa ou uma preferência de quem está falando. */
 export const FERRAMENTA_LEMBRAR: FerramentaModelo = {
   type: "function",

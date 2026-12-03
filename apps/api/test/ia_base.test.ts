@@ -4,6 +4,7 @@ import { gerarPdfTabela } from "@caixai/fiscal";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai, type MensagemModelo, type ModeloIa } from "../src/index.js";
 import { ipPrivado, lerSkillMd } from "../src/rotas/iaBase.js";
+import { executarMontar } from "../src/servicos/ferramentas.js";
 import { maisRelevantes, pedacos, textoDeHtml, textoDePdf, textoDeXlsx } from "../src/servicos/extrair.js";
 
 describe("IA que aprende (spec 79 §4)", () => {
@@ -32,6 +33,13 @@ describe("IA que aprende (spec 79 §4)", () => {
     expect(ipPrivado("172.20.0.2")).toBe(true);
     expect(ipPrivado("127.0.0.1")).toBe(true);
     expect(ipPrivado("8.8.8.8")).toBe(false);
+  });
+
+  it("montar_relatorio monta a consulta do montador a partir do pedido da IA", async () => {
+    let corpo: unknown = null;
+    const r = await executarMontar(JSON.stringify({ fonte: "os", de: "2026-11-01", ate: "2026-11-30", agrupar: "situacao", calcular: "contar, soma:total", filtro_campo: "situacao", filtro_valor: "Entregue" }), async (_c, _m, b) => ((corpo = b), { status: 200, json: { colunas: [{ nome: "Situação" }, { nome: "Quantidade" }], linhas: [["Entregue", 7]], totais: [null, 7], total_linhas: 1 } }));
+    expect(corpo).toMatchObject({ fonte: "os", agrupar: [{ campo: "situacao" }], medidas: [{ agregacao: "contar" }, { agregacao: "soma", campo: "total" }], filtros: [{ campo: "situacao", op: "contem", valor: "Entregue" }], de: Date.UTC(2026, 10, 1, 3) });
+    expect(JSON.parse(r.conteudo).linhas).toEqual([["Entregue", 7]]);
   });
 
   describe("pela API", () => {
