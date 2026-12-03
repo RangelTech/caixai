@@ -179,7 +179,17 @@ const exclusivo = {
 };
 // App Shape dos alunos (spec 76 §3): token de parceiro do Caixaí no Shape
 const shape = process.env.CAIXAI_SHAPE_TOKEN ? { url: process.env.CAIXAI_SHAPE_URL ?? "https://shape.rangeltech.net", token: process.env.CAIXAI_SHAPE_TOKEN } : null;
-const app = criarApp(armazem, { exclusivo, connecttef, shape, ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
+const painel = process.env.RT_ADMIN_USUARIO && process.env.RT_ADMIN_SENHA
+  ? {
+      usuario: process.env.RT_ADMIN_USUARIO,
+      senha: process.env.RT_ADMIN_SENHA,
+      ...(process.env.CAIXAI_PAINEL_SEGREDO ? { segredo: process.env.CAIXAI_PAINEL_SEGREDO } : {}),
+      artefatos: process.env.CAIXAI_ARTEFATOS ?? null,
+      maquinasCasa: JSON.parse(process.env.CAIXAI_PAINEL_MAQUINAS ?? '[{"nome":"VPS central (Contabo)","papel":"Nuvem do Caixaí e demais produtos (rateio)","custo":150}]') as { nome: string; papel: string; custo: number }[],
+      produtoPorPlano: exclusivo.produto,
+    }
+  : null;
+const app = criarApp(armazem, { painel, exclusivo, connecttef, shape, ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
 // perfis prontos de empresas antigas ganham as telas e perfis novos (só acrescenta)
 void atualizarPerfisPadrao(armazem).then((r) => console.log(`perfis prontos: ${r.perfis} criados, ${r.telas} telas novas em ${r.empresas} empresas`)).catch((e) => console.error("perfis prontos:", e));
 // servidor exclusivo: cria a máquina paga, acompanha a instalação, desliga quem parou de pagar (a cada minuto)

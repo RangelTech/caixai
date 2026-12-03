@@ -54,6 +54,7 @@ import { registrarLoja } from "./rotas/loja.js";
 import { registrarVeiculos } from "./rotas/veiculos.js";
 import { registrarEnvios } from "./rotas/envios.js";
 import { registrarMontador } from "./rotas/montador.js";
+import { registrarPainel, type OpcoesPainel } from "./rotas/painel.js";
 import { registrarIaBase, type BuscarLink } from "./rotas/iaBase.js";
 import { registrarBoletos } from "./rotas/boletos.js";
 import { registrarRemessa } from "./rotas/remessa.js";
@@ -75,6 +76,8 @@ export interface ProvedorLogin {
 }
 
 export interface OpcoesApp {
+  /** Painel interno dos sócios (spec 80). */
+  painel?: OpcoesPainel | null;
   /** Testes: troca a busca de link da base de conhecimento da IA (sem rede). */
   buscarLink?: BuscarLink;
   /** Padrão: login da nuvem (índice de login + senha_hash). */
@@ -888,6 +891,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   ctx.ganchos.pedidoPago = loja.pedidoPago;
   const envios = registrarEnvios(ctx, { urlPublica, pdfComercial: comercial.pdf });
   registrarMontador(ctx);
+  registrarPainel(ctx, o.painel ?? null);
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
   return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });

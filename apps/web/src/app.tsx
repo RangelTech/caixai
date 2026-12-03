@@ -39,6 +39,7 @@ import { Aviso } from "./ui/base";
 import { ProvedorIa } from "./ia/contexto";
 import { TelaIa } from "./ia/TelaIa";
 import { ProvedoresIa } from "./ia/Provedores";
+import { PainelInterno } from "./telas/PainelInterno";
 import { EnsinarIa } from "./ia/EnsinarIa";
 import { CardapioMesa } from "./food/Cardapio";
 import { Cozinha } from "./food/Cozinha";
@@ -143,6 +144,8 @@ function Raiz() {
     const [pl, qs] = caminho.slice(10).split("?");
     return <Checkout plano={pl ?? ""} periodoInicial={new URLSearchParams(qs ?? "").get("periodo")} servidorInicial={new URLSearchParams(qs ?? "").get("servidor") === "1"} />;
   }
+  // painel interno dos sócios (spec 80): caixai-painel.rangeltech.net ou #/painel, login próprio
+  if (caminho.startsWith("/painel") || location.hostname.startsWith("caixai-painel.")) return <PainelInterno />;
   // termos de uso e política de privacidade: públicos
   if (caminho.startsWith("/termos")) return <TermosUso />;
   if (caminho.startsWith("/privacidade")) return <PoliticaPrivacidade />;
