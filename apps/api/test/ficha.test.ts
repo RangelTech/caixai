@@ -34,12 +34,13 @@ describe("ficha do cliente", () => {
     const perfis = (await req("GET", "/v1/perfis")).json as { id: string; nome: string; telas: string[] }[];
     const loja = (await req("GET", "/v1/lojas")).json[0].id;
     expect(perfis.find((p) => p.nome === "Profissional")!.telas).toContain("ficha_clientes");
+    const uid: Record<string, string> = {};
     for (const [k, perfil] of [["recepcao", "Recepção"], ["dra", "Profissional"]] as const) {
-      await req("POST", "/v1/usuarios", { nome: k === "dra" ? "Dra. Lia" : "Recepção", email: `${k}@f.com`, senha: "senha-forte-1", perfis: [perfis.find((p) => p.nome === perfil)!.id], lojas: [loja] });
+      uid[k] = (await req("POST", "/v1/usuarios", { nome: k === "dra" ? "Dra. Lia" : "Recepção", email: `${k}@f.com`, senha: "senha-forte-1", perfis: [perfis.find((p) => p.nome === perfil)!.id], lojas: [loja] })).json.id;
       tk[k] = (await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: `${k}@f.com`, senha: "senha-forte-1" }) })).json()).token;
     }
     limpeza = (await req("POST", "/v1/produtos", { descricao: "Limpeza", tipo: "servico", preco: 25000, duracao_min: 60, agenda_online: true })).json.id;
-    dra = (await req("POST", "/v1/agenda/profissionais", { nome: "Dra. Lia", jornada: { "1": [["08:00", "18:00"]] } })).json.id;
+    dra = (await req("POST", "/v1/agenda/profissionais", { nome: "Dra. Lia", usuario_id: uid.dra, jornada: { "1": [["08:00", "18:00"]] } })).json.id;
   });
   afterAll(async () => a.fechar());
 
@@ -102,5 +103,8 @@ describe("ficha do cliente", () => {
     expect(f.visitas.find((v: { id: string }) => v.id === g)).toMatchObject({ status: "concluido", valor_pago: 25000 });
     const lista = (await req("GET", "/v1/fichas", undefined, tk.dra)).json as { id: string; visitas: number }[];
     expect(lista.find((x) => x.id === cli)!.visitas).toBeGreaterThan(0);
+    // a recepção cobrou, mas no relatório por vendedor a venda é da profissional que atendeu
+    const rel = (await req("GET", `/v1/relatorios/vendas?agrupar=operador&de=${AGORA - 86_400_000}&ate=${AGORA + 86_400_000}`)).json;
+    expect(rel.linhas).toEqual([expect.objectContaining({ nome: "Dra. Lia", total: 25000 })]);
   });
 });

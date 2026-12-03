@@ -22,13 +22,19 @@ export interface LinhaAbc {
 }
 
 /** Curva ABC: A até 80% do faturamento acumulado, B até 95%, C o resto. Margem = faturamento − custo (quando o custo é conhecido). */
-/** Quem vendeu: a venda que veio de um pedido é do vendedor do pedido (não de quem faturou no escritório). */
+/**
+ * Quem vendeu: a venda que veio de um pedido é do vendedor do pedido (não de quem faturou no escritório); a que veio de
+ * um horário da agenda é do profissional que atendeu, quando ele tem usuário (não da recepção que cobrou).
+ */
 async function vendedorDas(tx: Tx, tenantId: string, vendas: { id: string; operador_id: string }[]): Promise<Map<string, string>> {
   const ids = vendas.map((v) => v.id);
   const m = new Map(vendas.map((v) => [v.id, v.operador_id]));
   for (let i = 0; i < ids.length; i += 500) {
-    const ps = await tx.selectFrom("pedido").select(["venda_id", "vendedor_id"]).where("tenant_id", "=", tenantId).where("venda_id", "in", ids.slice(i, i + 500)).execute();
+    const lote = ids.slice(i, i + 500);
+    const ps = await tx.selectFrom("pedido").select(["venda_id", "vendedor_id"]).where("tenant_id", "=", tenantId).where("venda_id", "in", lote).execute();
     for (const p of ps) if (p.venda_id && p.vendedor_id) m.set(p.venda_id, p.vendedor_id);
+    const ags = await tx.selectFrom("agendamento as g").innerJoin("agenda_profissional as p", "p.id", "g.profissional_id").select(["g.venda_id", "p.usuario_id"]).where("g.tenant_id", "=", tenantId).where("g.venda_id", "in", lote).execute();
+    for (const g of ags) if (g.venda_id && g.usuario_id) m.set(g.venda_id, g.usuario_id);
   }
   return m;
 }
