@@ -155,7 +155,7 @@ function SecaoServidorExclusivo() {
 
 const FATOS = [
   ["27 estados", "NFC-e e NF-e direto na SEFAZ de cada um"],
-  ["17 adquirentes", "de maquininha ligadas ao caixa"],
+  ["20 adquirentes", "de maquininha ligadas ao caixa"],
   ["13 bancos", "conectados para Pix, boleto e pagamentos"],
   ["R$ 0", "por nota fiscal emitida"],
 ] as const;
