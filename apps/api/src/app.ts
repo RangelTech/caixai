@@ -54,6 +54,7 @@ import { registrarLoja } from "./rotas/loja.js";
 import { registrarVeiculos } from "./rotas/veiculos.js";
 import { registrarEnvios } from "./rotas/envios.js";
 import { registrarMontador } from "./rotas/montador.js";
+import { registrarIaBase, type BuscarLink } from "./rotas/iaBase.js";
 import { registrarBoletos } from "./rotas/boletos.js";
 import { registrarRemessa } from "./rotas/remessa.js";
 import { registrarPagFor } from "./rotas/pagfor.js";
@@ -74,6 +75,8 @@ export interface ProvedorLogin {
 }
 
 export interface OpcoesApp {
+  /** Testes: troca a busca de link da base de conhecimento da IA (sem rede). */
+  buscarLink?: BuscarLink;
   /** Padrão: login da nuvem (índice de login + senha_hash). */
   login?: ProvedorLogin;
   /** No instalado: envia bytes à impressora (rede, depois USB/serial pelo app). */
@@ -859,7 +862,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
   const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
   registrarVendedor(ctx, ia.modeloDa);
-  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, agenda });
+  const iaBase = registrarIaBase(ctx, { modeloDa: ia.modeloDa, ...(o.buscarLink ? { buscarLink: o.buscarLink } : {}) });
+  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, agenda });
   ctx.whatsapp.avisar = canais.avisar;
   ctx.whatsapp.conectado = canais.conectado;
   const regua = registrarRegua(ctx, (t, l, u, v, d, or, cl) => pagamentos.linkPagamento(t, l, u, v, d, or, cl, true));

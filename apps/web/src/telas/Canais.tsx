@@ -1,3 +1,4 @@
+import { EnsinarIa } from "../ia/EnsinarIa";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Instagram, MessageCircle, Send, Sparkles, User } from "lucide-react";
 import QRCode from "qrcode";
@@ -333,6 +334,7 @@ export function Canais() {
         })}
       </div>
       <Perfil dono={dono} />
+      <EnsinarIa alvoPadrao="atendente" />
       <Testar />
       {conectando && <Conectar provedor={conectando} aoFechar={() => setConectando(null)} />}
     </div>

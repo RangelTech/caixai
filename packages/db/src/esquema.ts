@@ -1158,7 +1158,7 @@ export const ESQUEMA = {
     // habilidade (.md) da IA que atende os clientes da loja (spec 79 §4): escrita na tela ou arquivo .md enviado
     porTenant: true,
     controle: false,
-    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, descricao: c.texto, conteudo: c.texto, ativa: c.sim, origem: c.texto, usuario_id: c.uuidNulo, criado_em: c.momento, atualizado_em: c.momento },
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, descricao: c.texto, conteudo: c.texto, alvo: c.texto, ativa: c.sim, origem: c.texto, usuario_id: c.uuidNulo, criado_em: c.momento, atualizado_em: c.momento },
     indices: [["tenant_id"]],
   },
   ia_conhecimento: {

@@ -10,6 +10,7 @@ import { sql } from "kysely";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
+import { contextoBase } from "./iaBase.js";
 import { assinaturaValida, ERROS_GATEWAY, ErroGateway, type AnexoGateway, type ClienteGateway, type EventoCanal, type PassoGateway } from "../servicos/canais.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
@@ -26,6 +27,8 @@ export interface OpcoesCanais {
 
 export interface DependenciasCanais {
   modeloDa: (tenantId: string) => Promise<ModeloIa | null>;
+  /** IA que aprende (spec 79 §4): resposta de uma pessoa da loja vira memória sugerida. */
+  aprender?: (tenantId: string, conversaId: string, pergunta: string, resposta: string) => Promise<void>;
   criarPedidoCanal: (
     tx: Tx,
     o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number },
@@ -485,11 +488,13 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
   async function atender(cv: Conversa, historico: { de: "cliente" | "loja"; texto: string }[]): Promise<{ texto: string; acoes: string[] }> {
     const modelo = await d.modeloDa(cv.tenantId);
     if (!modelo) throw new ErroApi(503, "sem_ia", "A IA ainda não está ligada neste servidor.");
-    const { empresa, perfil } = await a.emTenant(cv.tenantId, async (tx) => ({
+    const ultimas = historico.filter((h) => h.de === "cliente").slice(-3).map((h) => h.texto).join("\n");
+    const { empresa, perfil, base } = await a.emTenant(cv.tenantId, async (tx) => ({
       empresa: (await tx.selectFrom("tenant").select("nome").where("id", "=", cv.tenantId).executeTakeFirst())?.nome ?? "loja",
       perfil: (await tx.selectFrom("perfil_atendimento").select("texto").where("tenant_id", "=", cv.tenantId).executeTakeFirst())?.texto ?? (await rascunhoPerfil(tx, cv.tenantId)),
+      base: await contextoBase(tx, cv.tenantId, "atendente", ultimas, null),
     }));
-    const msgs: MensagemModelo[] = [{ role: "system", content: instrucoesAtendente(empresa, perfil) }, ...historico.slice(-20).map((h) => ({ role: h.de === "cliente" ? ("user" as const) : ("assistant" as const), content: h.texto }))];
+    const msgs: MensagemModelo[] = [{ role: "system", content: instrucoesAtendente(empresa, perfil) + (base ? `\n\n${base}` : "") }, ...historico.slice(-20).map((h) => ({ role: h.de === "cliente" ? ("user" as const) : ("assistant" as const), content: h.texto }))];
     const acoes: string[] = [];
     for (let volta = 0; volta < 5; volta++) {
       let texto = "";
@@ -582,6 +587,15 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     const e = await corpo(c, z.object({ texto: z.string().trim().min(1).max(2000), chave: z.string().min(8).max(80).optional() }));
     const status = await enviarNaConversa(s.tenantId, id, e.texto, "atendente", s.usuarioId, e.chave ?? uuidv7());
     if (status === "falhou") throw new ErroApi(503, "nao_enviada", "A mensagem não saiu. Confira se o canal está conectado e tente de novo.");
+    // a pessoa da loja respondeu uma pergunta do cliente: a IA aprende (fica sugerido até o dono confirmar)
+    if (d.aprender) {
+      const aprender = d.aprender;
+      void (async () => {
+        const ult = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("canal_mensagem").select(["direcao", "texto"]).where("tenant_id", "=", s.tenantId).where("conversa_id", "=", id).orderBy("momento", "desc").limit(6).execute());
+        const pergunta = ult.slice(1).find((m) => m.direcao === "cliente")?.texto;
+        if (pergunta && ult[1]?.direcao === "cliente") await aprender(s.tenantId, id, pergunta, e.texto);
+      })().catch(() => undefined);
+    }
     return c.json({ status });
   });
 

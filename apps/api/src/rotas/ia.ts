@@ -5,7 +5,8 @@ import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
-import { executarFerramenta, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
+import { executarFerramenta, executarLembrar, FERRAMENTA_LEMBRAR, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
+import { contextoBase } from "./iaBase.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
 import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR } from "../servicos/exportarIa.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
@@ -221,11 +222,12 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
         .execute();
       const u = await tx.selectFrom("usuario").select("nome").where("id", "=", s.usuarioId).executeTakeFirst();
       const t = await tx.selectFrom("tenant").select("nome").where("id", "=", s.tenantId).executeTakeFirst();
-      return { convId, anteriores: anteriores.reverse(), usuario: u?.nome ?? "", empresa: t?.nome ?? "" };
+      const base = await contextoBase(tx, s.tenantId, "assistente", e.mensagem, s.usuarioId);
+      return { convId, anteriores: anteriores.reverse(), usuario: u?.nome ?? "", empresa: t?.nome ?? "", base };
     });
 
     const mensagens: MensagemModelo[] = [
-      { role: "system", content: instrucoesSistema({ empresa: prep.empresa, usuario: prep.usuario, hoje: hojeEm("America/Sao_Paulo", a.agora()), telas, contexto: textoContexto(e.contexto ?? null, telas) }) },
+      { role: "system", content: instrucoesSistema({ empresa: prep.empresa, usuario: prep.usuario, hoje: hojeEm("America/Sao_Paulo", a.agora()), telas, contexto: textoContexto(e.contexto ?? null, telas) }) + (prep.base ? `\n\n${prep.base}` : "") },
       ...prep.anteriores.map((m) => ({ role: m.papel === "usuario" ? ("user" as const) : ("assistant" as const), content: m.texto })),
       { role: "user", content: e.mensagem },
     ];
@@ -249,7 +251,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       }
       return { status: r.status, json };
     };
-    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, FERRAMENTA_EXPORTAR] : undefined;
+    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, FERRAMENTA_EXPORTAR, FERRAMENTA_LEMBRAR] : undefined;
 
     return streamSSE(c, async (sse) => {
       await sse.writeSSE({ data: JSON.stringify({ tipo: "inicio", conversa_id: prep.convId }) });
@@ -279,7 +281,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
           }
           mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
           for (const [i, p] of pedidas.entries()) {
-            const r = p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
+            const r = p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
             consultas.push(r.resumo);
             await sse.writeSSE({ data: JSON.stringify({ tipo: "consulta", resumo: r.resumo }) });
             mensagens.push({ role: "tool", tool_call_id: p.id || `chamada_${rodada}_${i}`, content: r.conteudo });

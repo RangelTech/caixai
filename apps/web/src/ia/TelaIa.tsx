@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { Brain, KeyRound, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 import { cn } from "../ui/base";
@@ -52,6 +52,9 @@ export function TelaIa() {
           ))}
           {lista.isSuccess && lista.data.length === 0 && <p className="px-3 text-sm text-zinc-500">Suas conversas aparecem aqui.</p>}
         </div>
+        <a href="#/ia/ensinar" className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900">
+          <Brain className="size-4 text-zinc-400" aria-hidden /> Ensinar a IA
+        </a>
         <a href="#/ia/provedores" className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900">
           <KeyRound className="size-4 text-zinc-400" aria-hidden /> Provedores de IA
         </a>

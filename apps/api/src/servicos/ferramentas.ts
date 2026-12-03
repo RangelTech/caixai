@@ -107,6 +107,31 @@ export const FERRAMENTAS_LEITURA: FerramentaModelo[] = [
   },
 ];
 
+/** A IA aprende (spec 79 §4): guarda uma regra da empresa ou uma preferência de quem está falando. */
+export const FERRAMENTA_LEMBRAR: FerramentaModelo = {
+  type: "function",
+  function: {
+    name: "lembrar",
+    description: "Guarda algo que o usuário ensinou para valer nas próximas conversas. Use quando ele disser 'lembra que', 'sempre', 'de agora em diante', 'nunca' ou explicar uma regra da empresa (escopo empresa) ou uma preferência dele (escopo usuario). Escreva o fato curto e claro.",
+    parameters: obj({ texto: { type: "string", description: "O fato, curto, em terceira pessoa. Ex.: 'Entrega grátis acima de R$ 150 no centro'." }, escopo: { type: "string", enum: ["empresa", "usuario"], description: "empresa: vale para a loja toda (inclusive a IA que atende clientes); usuario: só para esta pessoa" } }, ["texto", "escopo"]),
+  },
+};
+export async function executarLembrar(argumentosJson: string, chamar: ChamarApi): Promise<{ resumo: string; conteudo: string }> {
+  let a: { texto?: unknown; escopo?: unknown } = {};
+  try {
+    a = JSON.parse(argumentosJson || "{}");
+  } catch {
+    a = {};
+  }
+  const texto = typeof a.texto === "string" ? a.texto.trim().slice(0, 600) : "";
+  if (texto.length < 3) return { resumo: "nada para lembrar", conteudo: "Faltou o que lembrar." };
+  const escopo = a.escopo === "empresa" ? "empresa" : "usuario";
+  const r = await chamar("/v1/ia/memorias", "POST", { texto, escopo, origem: "assistente" });
+  if (r.status >= 300) return { resumo: "não guardou", conteudo: "Não consegui guardar agora." };
+  const st = (r.json as { status?: string }).status;
+  return { resumo: `feito: ${st === "sugerida" ? "Anotei para o dono aprovar" : "Vou lembrar"}: ${texto}`, conteudo: st === "sugerida" ? "Guardado como sugestão: o dono precisa aprovar em IA > O que aprendeu." : "Guardado. Vale a partir de agora." };
+}
+
 /** Chamada interna à API (GET) com o token do usuário. */
 /** Chama a API do Caixaí como o usuário (GET por padrão; as ações usam POST/PATCH com corpo). */
 export type ChamarApi = (caminho: string, metodo?: "GET" | "POST" | "PATCH" | "PUT", corpo?: unknown) => Promise<{ status: number; json: unknown }>;
