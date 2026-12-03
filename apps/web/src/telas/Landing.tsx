@@ -1,3 +1,4 @@
+import { CSS_MOVIMENTO, FaixaCorrida, Revelar } from "../site/Movimento";
 import { LOJA_ADICIONAL, OFERTAS_PLANO, PLANOS as PLANOS_CORE, SERVIDOR_EXCLUSIVO, type PlanoId } from "@caixai/core";
 import {
   ArrowRight,
@@ -241,11 +242,13 @@ function JornadaHome() {
 }
 
 /** Página de venda do Caixaí (quem não está logado cai aqui). */
+const FAIXA = ["Vende sem internet", "NFC-e, NF-e e NFS-e", "Pix na hora", "Maquininha integrada", "Loja online", "Delivery e cardápio", "Agenda com link", "Ordem de serviço", "Ponto e folha", "13 bancos conectados", "Relatórios que você monta", "IA que atende no WhatsApp", "Do MEI ao Lucro Real"];
+
 export function Landing() {
   const [anual, setAnual] = useState(true); // abre no anual (o menor valor por mês)
   return (
     <div className="min-h-dvh bg-white pb-20 text-[#0B2A36] sm:pb-0">
-      <style>{ANIMACOES + ANIMACOES_HOME + ANIMACAO_HEROI}</style>
+      <style>{ANIMACOES + ANIMACOES_HOME + ANIMACAO_HEROI + CSS_MOVIMENTO}</style>
       <Cabecalho />
 
       <Heroi />
@@ -260,18 +263,29 @@ export function Landing() {
             ))}
           </dl>
         </div>
+        <div className="border-t border-white/10 py-5">
+          <FaixaCorrida
+            escuro
+            itens={FAIXA.map((t) => (
+              <span className="flex items-center gap-3 text-sm font-semibold text-zinc-300">
+                <span className="size-1.5 rounded-full bg-[#FF6B1A]" /> {t}
+              </span>
+            ))}
+          />
+        </div>
       </section>
 
       {/* RAMOS: o cliente se encontra */}
       <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
-        <div className="mx-auto max-w-3xl text-center">
+        <Revelar className="mx-auto max-w-3xl text-center">
           <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Feito para o seu negócio</span>
           <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Qual é o seu negócio?</h2>
           <p className="mt-4 text-lg text-zinc-600">Cada ramo tem uma página com o dia de cada pessoa da sua equipe, em telas reais do sistema.</p>
-        </div>
+        </Revelar>
         <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {RAMOS.map((r, k) => (
-            <a key={r.id} href={`#/solucoes/${r.id}`} className={cn("group relative overflow-hidden rounded-3xl bg-[#0B2A36] text-white", k === 0 && "lg:col-span-2")}>
+            <Revelar key={r.id} atraso={(k % 3) * 90} de="zoom" className={cn(k === 0 && "lg:col-span-2")}>
+            <a href={`#/solucoes/${r.id}`} className="group relative block overflow-hidden rounded-3xl bg-[#0B2A36] text-white transition duration-300 hover:-translate-y-1 hover:shadow-[0_30px_60px_-30px_rgba(4,22,30,0.6)]">
               <img src={r.fotos[0]} alt="" loading="lazy" className="absolute inset-0 size-full object-cover opacity-45 transition duration-500 group-hover:scale-105 group-hover:opacity-55" />
               <div className="absolute inset-0 bg-gradient-to-t from-[#061A22] via-[#061A22]/60 to-transparent" />
               <div className="relative flex min-h-[300px] flex-col justify-end p-7">
@@ -285,6 +299,7 @@ export function Landing() {
                 </span>
               </div>
             </a>
+            </Revelar>
           ))}
         </div>
       </section>
@@ -292,11 +307,11 @@ export function Landing() {
       {/* SEM GESTÃO x COM GESTÃO */}
       <section className="bg-[#F3F6F7]">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
-          <div className="mx-auto max-w-3xl text-center">
+          <Revelar className="mx-auto max-w-3xl text-center">
             <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Sem gestão, você não sai do lugar</span>
             <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">O mesmo negócio. Outro dono.</h2>
-          </div>
-          <div className="mt-14 overflow-hidden rounded-3xl border border-zinc-200 bg-white">
+          </Revelar>
+          <Revelar atraso={120} className="mt-14 overflow-hidden rounded-3xl border border-zinc-200 bg-white">
             <div className="grid grid-cols-2 bg-zinc-50 text-sm font-bold">
               <div className="flex items-center gap-2 px-5 py-4 text-zinc-500 sm:px-8">
                 <X className="size-4" aria-hidden /> Sem gestão
@@ -311,17 +326,17 @@ export function Landing() {
                 <div className="border-l border-zinc-200 px-5 py-5 font-medium sm:px-8">{com}</div>
               </div>
             ))}
-          </div>
+          </Revelar>
         </div>
       </section>
 
       {/* JORNADA */}
       <section id="jornadas" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
-        <div className="mx-auto max-w-3xl text-center">
+        <Revelar className="mx-auto max-w-3xl text-center">
           <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Telas reais do sistema</span>
           <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">O dia de quem trabalha com você.</h2>
           <p className="mt-4 text-lg text-zinc-600">Do caixa ao vendedor na rua, do garçom ao mecânico: veja o que cada pessoa faz no Caixaí.</p>
-        </div>
+        </Revelar>
         <div className="mt-12">
           <JornadaHome />
         </div>

@@ -1,3 +1,4 @@
+import { FundoParalaxe } from "./Movimento";
 /**
  * Abertura da home (spec 76 §2): o tipo de negócio troca sozinho no título e a tela real ao lado troca junto, para quem
  * chega ver na hora que o Caixaí é do ramo dele (antes a capa era só de restaurante).
@@ -45,9 +46,9 @@ export function Heroi() {
   return (
     <section className="relative overflow-hidden bg-[#061A22] text-white">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_75%_0%,rgba(20,90,110,0.6),transparent_70%)]" />
-      <div className="pointer-events-none absolute -left-40 bottom-0 size-[520px] rounded-full bg-[#FF6B1A]/10 blur-3xl" />
+      <FundoParalaxe />
       <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:pb-24 lg:pt-20">
-        <div className="flex flex-col gap-7">
+        <div className="flex flex-col gap-7 animate-[entra_.6s_ease-out]">
           <span className="flex w-fit items-center gap-2 rounded-full border border-[#FF6B1A]/40 bg-[#FF6B1A]/10 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
             <Sparkles className="size-3.5" aria-hidden /> Sistema de gestão com IA para o comércio e os serviços
           </span>
@@ -83,7 +84,7 @@ export function Heroi() {
 
         <div className="relative" onMouseEnter={() => setParado(true)} onMouseLeave={() => setParado(false)}>
           {/* abas dos ramos: clicar fixa a tela daquele negócio */}
-          <div className="mb-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Tipo de negócio">
+          <div className="vidro mb-4 flex flex-wrap gap-1.5 rounded-2xl p-1.5" role="tablist" aria-label="Tipo de negócio">
             {ORDEM.map((r, k) => {
               const x = RAMOS.find((y) => y.id === r)!;
               return (

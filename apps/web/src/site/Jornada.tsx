@@ -1,3 +1,4 @@
+import { ImagemSuave } from "./Movimento";
 /**
  * Jornada interativa de um ramo (spec 73 §7b): uma faixa fixa com as pessoas do negócio e, para cada pessoa, os passos à
  * esquerda e a tela à direita, presa enquanto o texto rola. O passo do meio da tela é o ativo e a imagem troca com ele.
@@ -12,7 +13,7 @@ function Moldura({ p, className }: { p: Passo; className?: string | undefined })
     return (
       <div className={cn("mx-auto w-[min(290px,72vw)] rounded-[34px] bg-[#04161E] p-2 shadow-[0_30px_80px_-20px_rgba(4,22,30,0.55)] ring-1 ring-white/10", className)}>
         <div className="aspect-[390/780] overflow-hidden rounded-[26px] bg-white">
-          <img src={p.img} alt={p.titulo} loading="lazy" className="block w-full" />
+          <ImagemSuave src={p.img} alt={p.titulo} className="size-full" />
         </div>
       </div>
     );
@@ -25,7 +26,7 @@ function Moldura({ p, className }: { p: Passo; className?: string | undefined })
         <span className="ml-3 truncate text-[11px] text-zinc-400">caixai.rangeltech.net</span>
       </div>
       <div className="aspect-[1440/900] overflow-hidden">
-        <img src={p.img} alt={p.titulo} loading="lazy" className="block w-full" />
+        <ImagemSuave src={p.img} alt={p.titulo} className="size-full" />
       </div>
     </div>
   );

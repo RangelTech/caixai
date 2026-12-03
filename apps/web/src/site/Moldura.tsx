@@ -1,3 +1,4 @@
+import { ImagemSuave } from "./Movimento";
 /** Peças comuns do site (home e páginas por ramo): cabeçalho com menu sanduíche, rodapé, chamadas e molduras dos prints. */
 import { ChevronDown, CreditCard, Dumbbell, Landmark, Menu, MessageCircle, Receipt, Server, Sparkles, Store, X, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -37,7 +38,7 @@ export function Tela({ src, alt, className }: { src: string; alt: string; classN
         <span className="size-2.5 rounded-full bg-zinc-300" />
         <span className="size-2.5 rounded-full bg-zinc-300" />
       </div>
-      <img src={src} alt={alt} loading="lazy" className="block w-full" />
+      <ImagemSuave src={src} alt={alt} />
     </div>
   );
 }
@@ -46,7 +47,7 @@ export function Celular({ src, alt, className }: { src: string; alt: string; cla
   return (
     <div className={cn("rounded-[34px] bg-[#04161E] p-2 shadow-[0_30px_80px_-20px_rgba(4,22,30,0.55)] ring-1 ring-white/10", className)}>
       <div className="overflow-hidden rounded-[26px] bg-white">
-        <img src={src} alt={alt} loading="lazy" className="block w-full" />
+        <ImagemSuave src={src} alt={alt} />
       </div>
     </div>
   );
