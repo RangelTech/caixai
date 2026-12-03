@@ -232,7 +232,7 @@ export function scriptInstalador(urlPublica: string, token: string): string {
     "fi",
     'sed -i "s#^CAIXAI_URL_PUBLICA=.*#CAIXAI_URL_PUBLICA=https://$HOST#" caixai.env',
     'printf "%s" "$RESERVA" > reserva',
-    'printf "%s" "$SHAPE" > shape',
+    'printf "%s" "$SHAPE" > shape-host',
     "chmod 600 caixai.env",
     // a pilha (compose, WhatsApp, Shape, atualização e backup) vem da central: spec 80
     'for f in atualizar backup; do curl -fsS --retry 10 --retry-delay 10 -H "Authorization: Bearer $TOKEN" "$CENTRAL/v1/exclusivo/pilha?a=$f.sh" -o /usr/local/bin/caixai-$f; chmod 755 /usr/local/bin/caixai-$f; done',

@@ -3,7 +3,7 @@
 # gateway do WhatsApp, Shape), renderiza as configs e sobe. Avisa a central quando o Caixaí responde em HTTPS.
 set -euo pipefail
 cd /opt/caixai
-C=$(cat central); T=$(cat token); E=$(cat endereco); HOST=${E#https://}; SHAPE_HOST=$(cat shape 2>/dev/null || true)
+C=$(cat central); T=$(cat token); E=$(cat endereco); HOST=${E#https://}; SHAPE_HOST=$(cat shape-host 2>/dev/null || true)
 H="Authorization: Bearer $T"
 
 # 1) pilha (compose, templates, scripts) e ambiente da central
