@@ -49,6 +49,15 @@ const FERRAMENTAS_ATENDENTE: FerramentaModelo[] = [
   {
     type: "function",
     function: {
+      name: "estoque_de_veiculos",
+      description:
+        "Revenda de veículos: lista os carros, motos e caminhões DISPONÍVEIS (marca, modelo, versão, ano, km, câmbio, combustível, cor, preço, opcionais). Use quando o cliente perguntar por tipo (SUV, sedã, picape, hatch), faixa de preço, câmbio ou marca: você decide pelo modelo quais são SUV, sedã etc. Nunca informe placa nem preço mínimo.",
+      parameters: { type: "object", properties: { preco_max: { type: "number", description: "preço máximo em reais" }, cambio: { type: "string", description: "Automático, Manual, CVT..." }, marca: { type: "string" }, tipo: { type: "string", enum: ["carros", "motos", "caminhoes"] } } },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "buscar_produtos",
       description: "Procura produtos da loja pelo nome e devolve preço, unidade e se tem disponível. Use SEMPRE antes de falar preço ou disponibilidade.",
       parameters: { type: "object", properties: { termo: { type: "string", description: "nome ou parte do nome do produto" } }, required: ["termo"] },
@@ -357,6 +366,33 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
       args = JSON.parse(ch.argumentos || "{}") as Record<string, unknown>;
     } catch {
       return { resumo: "argumentos inválidos", conteudo: "Argumentos inválidos." };
+    }
+    if (ch.nome === "estoque_de_veiculos") {
+      const precoMax = typeof args.preco_max === "number" && args.preco_max > 0 ? Math.round(args.preco_max * 100) : null;
+      const cambio = typeof args.cambio === "string" ? textoBusca(args.cambio) : "";
+      const marca = typeof args.marca === "string" ? textoBusca(args.marca) : "";
+      const tipo = typeof args.tipo === "string" ? args.tipo : "";
+      const lista = await a.emTenant(cv.tenantId, async (tx) => {
+        const vs = await tx
+          .selectFrom("veiculo as v")
+          .innerJoin("produto as p", "p.id", "v.produto_id")
+          .select(["v.produto_id", "v.tipo_veiculo", "v.marca", "v.modelo", "v.versao_modelo", "v.ano_fabricacao", "v.ano_modelo", "v.km", "v.cambio", "v.combustivel", "v.cor", "v.opcionais_json", "p.preco", "p.online"])
+          .where("v.tenant_id", "=", cv.tenantId)
+          .where("v.apagado_em", "is", null)
+          .where("p.ativo", "=", 1)
+          .where("p.apagado_em", "is", null)
+          .execute();
+        if (!vs.length) return [];
+        const sal = await tx.selectFrom("estoque_mov").select(["produto_id", sql<string>`coalesce(sum(quantidade), 0)`.as("q")]).where("tenant_id", "=", cv.tenantId).where("produto_id", "in", vs.map((v) => v.produto_id)).groupBy("produto_id").execute();
+        const saldo = new Map(sal.map((x) => [x.produto_id, Number(x.q)]));
+        return vs.filter((v) => (saldo.get(v.produto_id) ?? 0) >= 1000);
+      });
+      const filtrados = lista
+        .filter((v) => (precoMax === null || v.preco <= precoMax) && (!cambio || textoBusca(v.cambio ?? "").includes(cambio)) && (!marca || textoBusca(v.marca).includes(marca)) && (!tipo || v.tipo_veiculo === tipo))
+        .sort((x, y) => x.preco - y.preco)
+        .slice(0, 30)
+        .map((v) => ({ veiculo: `${v.marca} ${v.modelo}${v.versao_modelo ? ` ${v.versao_modelo}` : ""}`, ano: `${v.ano_fabricacao}/${v.ano_modelo}`, km: v.km, cambio: v.cambio, combustivel: v.combustivel, cor: v.cor, preco: `R$ ${(v.preco / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`, opcionais: v.opcionais_json ? (JSON.parse(v.opcionais_json) as string[]).slice(0, 8) : [], no_site: v.online === 1 }));
+      return { resumo: `consultou o estoque de veículos (${filtrados.length})`, conteudo: JSON.stringify(filtrados.length ? filtrados : { aviso: "Nenhum veículo disponível com esse filtro. Ofereça o mais próximo ou avise que a loja procura para ele." }) };
     }
     if (ch.nome === "buscar_produtos") {
       const termo = textoBusca(String(args.termo ?? ""));
