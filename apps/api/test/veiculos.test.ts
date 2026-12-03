@@ -44,6 +44,8 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       const d = (await req("GET", `/v1/veiculos/${amarok}`)).json;
       expect(d.produto.descricao).toBe("VW Amarok Highline 2.0 2014/2015 Prata");
       expect(d.produto.codigo).toBe("ABC1D23");
+      // NCM padrão de carro: a NF-e da venda sai sem o cadastro fiscal manual
+      expect((await req("GET", `/v1/produtos/${d.produto_id}`)).json.ncm).toBe("87032310");
       expect(d.versao).toBe("Highline 2.0");
       expect(d.opcionais).toEqual(["Ar-condicionado", "Câmera de ré"]);
       const l = (await req("GET", "/v1/veiculos")).json;

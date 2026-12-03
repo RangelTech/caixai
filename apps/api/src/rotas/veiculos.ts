@@ -56,6 +56,12 @@ export const EntradaVeiculo = z.object({
 });
 type Entrada = z.infer<typeof EntradaVeiculo>;
 
+/**
+ * NCM padrão do veículo (a NF-e da venda precisa): carro de passeio 1.5 a 3.0 (8703.23.10), moto (8711.20.20) e caminhão
+ * diesel até 5 t (8704.21.90). O contador ajusta no cadastro do produto quando o veículo for outro (elétrico, 1.0, utilitário).
+ */
+export const NCM_VEICULO: Record<string, string> = { carros: "87032310", motos: "87112020", caminhoes: "87042190" };
+
 export function registrarVeiculos({ a, rota, corpo, idDaRota }: Contexto) {
   const lojaDe = (s: Sessao, pedida: string | undefined) => {
     const l = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
@@ -115,7 +121,7 @@ export function registrarVeiculos({ a, rota, corpo, idDaRota }: Contexto) {
         .insertInto("produto")
         .values({
           id: produtoId, tenant_id: s.tenantId, codigo, descricao, tipo: "produto", unidade: "UN", por_peso: 0, preco: e.preco, custo: e.custo, controla_estoque: 1,
-          estoque_minimo: null, categoria_id: null, ncm: null, cest: null, modelo_tributario_id: null, ativo: 1, setor: null, no_cardapio: 0,
+          estoque_minimo: null, categoria_id: null, ncm: NCM_VEICULO[e.tipo_veiculo] ?? null, cest: null, modelo_tributario_id: null, ativo: 1, setor: null, no_cardapio: 0,
           marca: e.marca, referencia: placa, online: e.online ? 1 : 0, descricao_online: e.descricao_online || null,
           busca: textoBusca(descricao, codigo, placa, e.chassi, e.marca), ...a.controle(),
         })
