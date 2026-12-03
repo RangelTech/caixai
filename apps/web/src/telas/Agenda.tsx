@@ -493,7 +493,11 @@ function DetalheAgendamento({ id, profs, aoFechar, aoMudar }: { id: string; prof
                 Iniciar atendimento
               </Botao>
             )}
-            {usaFicha && v.cliente_id && <Botao variante="secundario" onClick={() => (location.hash = `#/fichas?c=${v.cliente_id}&ag=${id}`)}>Abrir ficha</Botao>}
+            {usaFicha && v.tipo === "atendimento" && (v.cliente_id || v.status === "em_atendimento") && (
+              <Botao variante="secundario" carregando={atender.isPending} onClick={() => (v.cliente_id ? (location.hash = `#/fichas?c=${v.cliente_id}&ag=${id}`) : atender.mutate())}>
+                Abrir ficha
+              </Botao>
+            )}
             {v.status === "em_atendimento" && !usaFicha && <Botao onClick={() => status.mutate({ para: "concluido" })}>Concluir</Botao>}
           </>
         )
