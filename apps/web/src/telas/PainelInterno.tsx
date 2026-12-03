@@ -120,8 +120,8 @@ function Conteudo({ token, aoSair }: { token: string; aoSair: () => void }) {
               <Bloco titulo="Máquinas e custo">
                 {r.maquinas.map((m) => (
                   <div key={m.nome} className="flex items-center justify-between gap-3 border-b border-zinc-100 py-2 text-sm last:border-0">
-                    <div className="min-w-0"><div className="truncate font-medium">{m.nome}</div><div className="truncate text-xs text-zinc-500">{m.papel}{m.endereco ? ` · ${m.endereco.replace("https://", "")}` : ""}</div></div>
-                    <div className="text-right tabular-nums"><div>{brl(m.custo)}</div><div className="text-xs text-zinc-500">{m.status}{m.versao ? ` · ${m.versao}` : ""}</div>{m.ultimo_backup !== undefined && m.endereco ? <div className="text-xs text-zinc-500">{m.ultimo_backup ? `backup ${dataHora(m.ultimo_backup)}` : "sem backup ainda"}</div> : null}</div>
+                    <div className="min-w-0"><div className="truncate font-medium">{m.nome}</div><div className="truncate text-xs text-zinc-500">{m.papel}{m.endereco ? ` · ${m.endereco.replace("https://", "")}` : ""}</div>{m.endereco ? <div className="truncate text-xs text-zinc-500">{m.versao ?? "sem versão"} · {m.ultimo_backup ? `backup ${dataHora(m.ultimo_backup)}` : "sem backup ainda"}</div> : null}</div>
+                    <div className="shrink-0 text-right tabular-nums"><div>{brl(m.custo)}</div><div className="text-xs text-zinc-500">{m.status}</div></div>
                   </div>
                 ))}
               </Bloco>
