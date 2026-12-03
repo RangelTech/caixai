@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { correioSmtp } from "./servicos/email.js";
 import { consultarCnpjBrasilApi } from "./servicos/documento.js";
 /**
@@ -158,6 +159,23 @@ const exclusivo = {
   artefatos: process.env.CAIXAI_ARTEFATOS ?? null,
   avisoDono: process.env.CAIXAI_EXCLUSIVO_AVISO ?? null,
   dnsChave: process.env.CAIXAI_HOSTINGER_API_KEY ?? null,
+  // pilha completa da máquina (spec 80): arquivos, o que a central entrega e onde guarda o backup
+  pilha: process.env.CAIXAI_EXCLUSIVO_PILHA ?? fileURLToPath(new URL("../exclusivo-pilha", import.meta.url)),
+  ambiente: Object.fromEntries(
+    (
+      [
+        ["CAIXAI_SMTP_HOST", process.env.CAIXAI_SMTP_HOST],
+        ["CAIXAI_SMTP_PORTA", process.env.CAIXAI_SMTP_PORTA],
+        ["CAIXAI_SMTP_USUARIO", process.env.CAIXAI_SMTP_USUARIO],
+        ["CAIXAI_SMTP_SENHA", process.env.CAIXAI_SMTP_SENHA],
+        ["CAIXAI_IA_CASA_URL", process.env.CAIXAI_IA_CASA_URL],
+        ["CAIXAI_IA_CASA_CHAVE", process.env.CAIXAI_IA_CASA_CHAVE],
+        ["CAIXAI_IA_CASA_MODELO", process.env.CAIXAI_IA_CASA_MODELO],
+        ["SP_PROXY_URL", process.env.CAIXAI_EXCLUSIVO_SP_PROXY],
+      ] as [string, string | undefined][]
+    ).filter((x): x is [string, string] => !!x[1]),
+  ),
+  backups: process.env.CAIXAI_EXCLUSIVO_BACKUPS ?? null,
 };
 // App Shape dos alunos (spec 76 §3): token de parceiro do Caixaí no Shape
 const shape = process.env.CAIXAI_SHAPE_TOKEN ? { url: process.env.CAIXAI_SHAPE_URL ?? "https://shape.rangeltech.net", token: process.env.CAIXAI_SHAPE_TOKEN } : null;

@@ -1,5 +1,6 @@
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SERVIDOR_EXCLUSIVO } from "@caixai/core";
@@ -54,6 +55,7 @@ describe("servidor exclusivo: da compra ao link", () => {
   let app: AppCaixai;
   let agora = Date.UTC(2026, 11, 2, 12, 0);
   const artefatos = mkdtempSync(join(tmpdir(), "caixai-art-"));
+  const backups = mkdtempSync(join(tmpdir(), "caixai-bkp-"));
   const PRO = SERVIDOR_EXCLUSIVO.pro.produtoCakto;
   const aviso = (event: string, email: string, o: { valor?: number; proxima?: number; produto?: string } = {}) =>
     app.request("/v1/webhooks/cakto", {
@@ -67,12 +69,15 @@ describe("servidor exclusivo: da compra ao link", () => {
     writeFileSync(join(artefatos, "caixai-v0.1.9.tar.gz"), "velha");
     writeFileSync(join(artefatos, "caixai-v0.1.92.tar.gz"), "imagem-nova");
     writeFileSync(join(artefatos, "luar-v9.9.9.tar.gz"), "de outro produto");
+    writeFileSync(join(artefatos, "rt-gateway-v0.1.5.tar.gz"), "gateway");
+    writeFileSync(join(artefatos, "rt-gateway-0.1.4.tar.gz"), "gateway velho");
+    writeFileSync(join(artefatos, "shapeai-v0.2.16.tar.gz"), "shape");
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => agora });
     app = criarApp(a, {
       permiteCadastro: true,
       caktoSegredo: "seg",
       correio: { enviar: async (m) => void emails.push(m) },
-      exclusivo: { contabo: { client_id: "c", client_secret: "s", api_user: "u", api_password: "p" }, auto: true, produto: { pro: "V154" }, regiao: "US-east", chaveSsh: 535368, urlPublica: "https://caixai.test", artefatos, avisoDono: "dono@rangeltech.test", dnsChave: "chave-dns", fetch: contaboFalsa },
+      exclusivo: { contabo: { client_id: "c", client_secret: "s", api_user: "u", api_password: "p" }, auto: true, produto: { pro: "V154" }, regiao: "US-east", chaveSsh: 535368, urlPublica: "https://caixai.test", artefatos, avisoDono: "dono@rangeltech.test", dnsChave: "chave-dns", fetch: contaboFalsa, pilha: fileURLToPath(new URL("../exclusivo-pilha", import.meta.url)), ambiente: { CAIXAI_SMTP_HOST: "smtp.test", SP_PROXY_URL: "http://u:p@203.0.113.7:31280" }, backups },
     });
   });
   afterAll(async () => a.fechar());
@@ -166,8 +171,33 @@ describe("servidor exclusivo: da compra ao link", () => {
     const s = await servidor("joana@loja.test");
     const token = /t=([0-9a-f]{64})/.exec(maquinas.get(s.contabo_id!)!.userData)![1]!;
     const r = await app.request("/v1/exclusivo/endereco", { headers: { authorization: `Bearer ${token}`, "x-real-ip": "198.51.100.9" } });
-    expect(await r.json()).toEqual({ host: "mercado-bom-preco.caixai.rangeltech.net" });
-    expect(dns.at(-1)).toMatchObject({ name: "mercado-bom-preco.caixai", records: [{ content: "198.51.100.9" }] });
+    expect(await r.json()).toEqual({ host: "mercado-bom-preco.caixai.rangeltech.net", shape: "shape-mercado-bom-preco.caixai.rangeltech.net" });
+    expect(dns.at(-2)).toMatchObject({ name: "mercado-bom-preco.caixai", records: [{ content: "198.51.100.9" }] });
+    expect(dns.at(-1)).toMatchObject({ name: "shape-mercado-bom-preco.caixai", records: [{ content: "198.51.100.9" }] });
+  });
+
+  it("pilha completa (spec 80): arquivos da lista, ambiente da central, imagens do WhatsApp e do Shape e o backup", async () => {
+    const s = await servidor("joana@loja.test");
+    const token = /t=([0-9a-f]{64})/.exec(maquinas.get(s.contabo_id!)!.userData)![1]!;
+    const auth = { authorization: `Bearer ${token}` };
+    const lista = (await (await app.request("/v1/exclusivo/pilha", { headers: auth })).json()).arquivos as string[];
+    expect(lista).toEqual(expect.arrayContaining(["compose.yml", "pilha.sh", "atualizar.sh", "backup.sh", "bridges/whatsapp.yaml.tmpl"]));
+    expect(await (await app.request("/v1/exclusivo/pilha?a=compose.yml", { headers: auth })).text()).toContain("mautrix-whatsapp");
+    expect((await app.request("/v1/exclusivo/pilha?a=../../package.json", { headers: auth })).status).toBe(404);
+    expect((await app.request("/v1/exclusivo/pilha?a=compose.yml")).status).toBe(401);
+    const amb = await (await app.request("/v1/exclusivo/ambiente", { headers: auth })).text();
+    expect(amb.split("\n")).toEqual(["CAIXAI_SMTP_HOST=smtp.test", "SP_PROXY_URL=http://u:p@203.0.113.7:31280", ""]);
+    expect(await (await app.request("/v1/exclusivo/versao?nome=rt-gateway", { headers: auth })).json()).toMatchObject({ versao: "v0.1.5" });
+    expect(await (await app.request("/v1/exclusivo/imagem?nome=shapeai", { headers: auth })).text()).toBe("shape");
+    const b = await app.request("/v1/exclusivo/backup", { method: "POST", headers: { ...auth, "content-type": "application/gzip" }, body: "conteudo-do-backup" });
+    expect(b.status).toBe(200);
+    const nome = (await b.json()).arquivo as string;
+    expect(readFileSync(join(backups, s.id, nome), "utf8")).toBe("conteudo-do-backup");
+    for (const f of ["pilha.sh", "atualizar.sh", "backup.sh"]) {
+      const r = spawnSync("bash", ["-n", fileURLToPath(new URL(`../exclusivo-pilha/${f}`, import.meta.url))], { encoding: "utf8" });
+      if (r.error) continue;
+      expect(r.status, r.stderr).toBe(0);
+    }
   });
 
   it("assinatura criada sem pagamento não cria máquina; plano comum não abre servidor", async () => {

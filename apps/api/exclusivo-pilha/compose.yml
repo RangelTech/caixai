@@ -1,0 +1,102 @@
+# Servidor exclusivo do Caixaí (spec 74 e 80): tudo na máquina do cliente, só a IA fica na GPU da casa.
+#   base:    db (Postgres do Caixaí), web (Caixaí), caddy (HTTPS automático)
+#   canais:  matrix-postgres, synapse, mautrix-whatsapp, rt-gateway (WhatsApp da loja; sai pelo proxy SP)
+#   shape:   shape (app do aluno da academia), SQLite em ./shape
+# Gerado pela nuvem do Caixaí; o instalador baixa este arquivo e o pilha.sh renderiza as configs.
+name: caixai
+
+x-log: &log
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: [caixai.env]
+    volumes: [./pg:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U caixai -d caixai"], interval: 5s, timeout: 5s, retries: 30 }
+    <<: *log
+
+  web:
+    image: caixai:atual
+    restart: unless-stopped
+    env_file: [caixai.env]
+    environment: { CAIXAI_PORTA: "8080" }
+    depends_on: { db: { condition: service_healthy } }
+    <<: *log
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, ./caddy:/data]
+    depends_on: [web]
+    <<: *log
+
+  # ---------------- WhatsApp (perfil canais) ----------------
+  matrix-postgres:
+    profiles: [canais]
+    image: ${MATRIX_POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment: { POSTGRES_USER: matrix_admin, POSTGRES_PASSWORD: "${MATRIX_POSTGRES_PASSWORD}", POSTGRES_DB: postgres }
+    volumes: [./matrix/pg:/var/lib/postgresql/data, ./pilha/postgres/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U matrix_admin -d synapse"], interval: 10s, timeout: 5s, retries: 12, start_period: 20s }
+    mem_limit: 512m
+    <<: *log
+
+  synapse:
+    profiles: [canais]
+    image: ${SYNAPSE_IMAGE}
+    restart: unless-stopped
+    user: "991:991"
+    environment: { SYNAPSE_CONFIG_PATH: /etc/synapse/homeserver.yaml }
+    volumes:
+      - ./matrix/synapse:/data
+      - ./render/synapse/homeserver.yaml:/etc/synapse/homeserver.yaml:ro
+      - ./pilha/synapse/log.config:/etc/synapse/log.config:ro
+      - ./render/registrations:/etc/synapse/registrations:ro
+    depends_on: { matrix-postgres: { condition: service_healthy } }
+    healthcheck: { test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8008/health || exit 1"], interval: 15s, timeout: 5s, retries: 8, start_period: 40s }
+    mem_limit: 1g
+    <<: *log
+
+  mautrix-whatsapp:
+    profiles: [canais]
+    image: ${MAUTRIX_WHATSAPP_IMAGE}
+    restart: unless-stopped
+    user: "1337:1337"
+    working_dir: /data
+    command: ["/usr/bin/mautrix-whatsapp"]
+    volumes:
+      - ./matrix/whatsapp:/data
+      - ./render/bridges/whatsapp.yaml:/data/config.yaml:ro
+      - ./render/registrations/whatsapp.yaml:/data/registration.yaml:ro
+    depends_on: { matrix-postgres: { condition: service_healthy }, synapse: { condition: service_healthy } }
+    mem_limit: 512m
+    <<: *log
+
+  rt-gateway:
+    profiles: [canais]
+    image: rt-gateway:atual
+    restart: unless-stopped
+    env_file: [render/gateway.env]
+    environment:
+      ENVIRONMENT: production
+      MATRIX_HOMESERVER_URL: http://synapse:8008
+      BRIDGE_WHATSAPP_URL: http://mautrix-whatsapp:29318
+      CHANNELS_SIMULATOR: "false"
+    volumes: [./matrix/gateway:/data]
+    depends_on: { matrix-postgres: { condition: service_healthy }, synapse: { condition: service_healthy } }
+    mem_limit: 768m
+    <<: *log
+
+  # ---------------- Shape (perfil shape) ----------------
+  shape:
+    profiles: [shape]
+    image: shapeai:atual
+    restart: unless-stopped
+    env_file: [render/shape.env]
+    environment: { SHAPEAI_DADOS: /data }
+    volumes: [./shape:/data]
+    mem_limit: 512m
+    <<: *log

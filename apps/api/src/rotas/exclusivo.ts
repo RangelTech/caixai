@@ -4,7 +4,9 @@
  *   ciclo            (a cada minuto): cria a máquina paga, acompanha a instalação, desliga quem parou de pagar e religa quem voltou
  *   rotas do servidor do cliente (chave de instalação): instalador, versão, imagem, pronto
  */
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { PLANOS, uuidv7, type PlanoId } from "@caixai/core";
 import type { Contexto } from "../contexto.js";
@@ -244,7 +246,13 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
     if (!ip) return c.json({ host: null });
     const endereco = s.endereco?.includes(".caixai.rangeltech.net") ? s.endereco : await dnsDo(s.id, s.subdominio, ip);
     await mudar(s.id, { ip, endereco });
-    return c.json({ host: endereco.replace("https://", "") });
+    // o app Shape (academia) roda na mesma máquina, em shape-<loja>.caixai.rangeltech.net
+    let shape: string | null = null;
+    if (s.subdominio && o?.dnsChave && endereco.includes(".caixai.rangeltech.net")) {
+      const sub = `shape-${s.subdominio}`;
+      shape = await apontarDns(o.dnsChave, sub, ip, o.fetch ?? fetch).then(() => `${sub}.caixai.rangeltech.net`).catch(() => null);
+    }
+    return c.json({ host: endereco.replace("https://", ""), shape });
   });
   /** Checkout: o nome da loja vira o endereço; diz se está livre (e sugere o próximo). */
   rota("GET", "/v1/exclusivo/subdominio", { publica: true }, async (c) => {
@@ -257,18 +265,59 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
   rota("GET", "/v1/exclusivo/versao", { publica: true }, async (c) => {
     const s = await doToken(bearer(c.req.header("authorization")));
     if (!s) return recusa();
-    const img = imagemMaisNova(o?.artefatos ?? null);
-    if (!img) return c.json({ erro: "sem_imagem", mensagem: "A nuvem ainda não tem a imagem do Caixaí guardada." }, 503);
+    const nome = c.req.query("nome") === "rt-gateway" ? "rt-gateway" : c.req.query("nome") === "shapeai" ? "shapeai" : "caixai";
+    const img = imagemMaisNova(o?.artefatos ?? null, nome);
+    if (!img) return c.json({ erro: "sem_imagem", mensagem: `A nuvem ainda não tem a imagem de ${nome} guardada.` }, 503);
     return c.json({ versao: img.versao, tamanho: statSync(img.arquivo).size });
   });
   rota("GET", "/v1/exclusivo/imagem", { publica: true }, async (c) => {
     const s = await doToken(bearer(c.req.header("authorization")));
     if (!s || s.status === "suspenso") return recusa();
-    const img = imagemMaisNova(o?.artefatos ?? null);
+    const nome = c.req.query("nome") === "rt-gateway" ? "rt-gateway" : c.req.query("nome") === "shapeai" ? "shapeai" : "caixai";
+    const img = imagemMaisNova(o?.artefatos ?? null, nome);
     if (!img) return c.json({ erro: "sem_imagem" }, 503);
-    await evento(s.id, "imagem", `baixando ${img.versao}`);
+    await evento(s.id, "imagem", `baixando ${nome} ${img.versao}`);
     return new Response(Readable.toWeb(createReadStream(img.arquivo)) as ReadableStream, { headers: { "content-type": "application/gzip", "content-length": String(statSync(img.arquivo).size), "cache-control": "no-store" } });
   });
+  /** Arquivos da pilha da máquina (compose, pilha.sh, templates do WhatsApp). Lista fechada: nada fora dela sai. */
+  const ARQUIVOS_PILHA = ["compose.yml", "versoes.env", "pilha.sh", "atualizar.sh", "backup.sh", "synapse/homeserver.yaml.tmpl", "synapse/log.config", "registrations/gateway.yaml.tmpl", "registrations/whatsapp.yaml.tmpl", "bridges/whatsapp.yaml.tmpl", "postgres/init-db.sh"];
+  rota("GET", "/v1/exclusivo/pilha", { publica: true }, async (c) => {
+    const s = await doToken(bearer(c.req.header("authorization")));
+    if (!s || s.status === "suspenso") return recusa();
+    const arq = c.req.query("a") ?? "";
+    if (!arq) return c.json({ arquivos: ARQUIVOS_PILHA });
+    if (!ARQUIVOS_PILHA.includes(arq) || !o?.pilha) return c.body(null, 404);
+    const f = join(o.pilha, arq);
+    if (!existsSync(f)) return c.body(null, 404);
+    return new Response(readFileSync(f), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+  });
+  /** Variáveis da central para a máquina (e-mail, IA da casa, proxy SP), no formato do .env. */
+  rota("GET", "/v1/exclusivo/ambiente", { publica: true }, async (c) => {
+    const s = await doToken(bearer(c.req.header("authorization")));
+    if (!s || s.status === "suspenso") return recusa();
+    const linhas = Object.entries(o?.ambiente ?? {})
+      .filter(([k, v]) => /^[A-Z][A-Z0-9_]*$/.test(k) && v && !/[\r\n]/.test(v))
+      .map(([k, v]) => `${k}=${v}`);
+    return new Response(linhas.join("\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+  });
+  /** Backup diário da máquina (dump do banco e dos dados, .tar.gz). Guarda os 14 mais novos por máquina. */
+  rota("POST", "/v1/exclusivo/backup", { publica: true }, async (c) => {
+    const s = await doToken(bearer(c.req.header("authorization")));
+    if (!s) return recusa();
+    if (!o?.backups) return c.json({ erro: "sem_backup", mensagem: "A central não está guardando backups." }, 503);
+    const pasta = join(o.backups, s.id);
+    mkdirSync(pasta, { recursive: true });
+    const nome = `${new Date(a.agora()).toISOString().replace(/[:.]/g, "-")}.tar.gz`;
+    const corpo = c.req.raw.body;
+    if (!corpo) return c.json({ erro: "vazio" }, 422);
+    await pipeline(Readable.fromWeb(corpo as never), createWriteStream(join(pasta, nome)));
+    const tamanho = statSync(join(pasta, nome)).size;
+    const todos = readdirSync(pasta).filter((f) => f.endsWith(".tar.gz")).sort();
+    for (const velho of todos.slice(0, Math.max(0, todos.length - 14))) rmSync(join(pasta, velho), { force: true });
+    await evento(s.id, "backup", `${nome} (${Math.round(tamanho / 1024)} KB)`);
+    return c.json({ ok: true, arquivo: nome, tamanho });
+  });
+
   rota("POST", "/v1/exclusivo/pronto", { publica: true }, async (c) => {
     const s = await doToken(bearer(c.req.header("authorization")));
     if (!s) return recusa();

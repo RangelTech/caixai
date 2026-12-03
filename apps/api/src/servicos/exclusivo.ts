@@ -49,6 +49,12 @@ export interface OpcoesExclusivo {
   /** Chave da API da Hostinger (DNS do rangeltech.net). Sem ela, o endereço fica no sslip.io de reserva. */
   dnsChave?: string | null;
   fetch?: typeof fetch;
+  /** Pasta com os arquivos da pilha da máquina (compose, templates do WhatsApp, pilha.sh). */
+  pilha?: string;
+  /** Variáveis que a central entrega à máquina (e-mail, IA da casa, proxy SP). */
+  ambiente?: Record<string, string>;
+  /** Pasta onde a central guarda o backup diário de cada máquina (entra no backup da VPS). */
+  backups?: string | null;
 }
 
 export class ErroContabo extends Error {}
@@ -84,7 +90,7 @@ export function subdominioDe(nome: string): string | null {
  * nome e tipo; testado em 02/12/2026: a zona inteira continua igual).
  */
 export async function apontarDns(chave: string, sub: string, ip: string, f: typeof fetch = fetch): Promise<void> {
-  if (!/^[a-z0-9-]{3,40}$/.test(sub) || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error("subdomínio ou IP inválido para o DNS");
+  if (!/^[a-z0-9-]{3,47}$/.test(sub) || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error("subdomínio ou IP inválido para o DNS");
   const r = await f("https://developers.hostinger.com/api/dns/v1/zones/rangeltech.net", {
     method: "PUT",
     headers: { authorization: `Bearer ${chave}`, "content-type": "application/json", "user-agent": "caixai/1.0" },
@@ -94,10 +100,11 @@ export async function apontarDns(chave: string, sub: string, ip: string, f: type
 }
 
 /** Versão mais nova da imagem guardada (compara número, não texto: v0.1.92 > v0.1.9). */
-export function imagemMaisNova(pasta: string | null): { versao: string; arquivo: string } | null {
+export function imagemMaisNova(pasta: string | null, nome: "caixai" | "rt-gateway" | "shapeai" = "caixai"): { versao: string; arquivo: string } | null {
   if (!pasta || !existsSync(pasta)) return null;
+  const re = new RegExp(`^${nome}-v?(\\d+)\\.(\\d+)\\.(\\d+)\\.tar\\.gz$`);
   const vs = readdirSync(pasta)
-    .map((f) => /^caixai-v(\d+)\.(\d+)\.(\d+)\.tar\.gz$/.exec(f))
+    .map((f) => re.exec(f))
     .filter((m): m is RegExpExecArray => !!m)
     .map((m) => ({ n: [Number(m[1]), Number(m[2]), Number(m[3])], arquivo: m[0] }))
     .sort((a, b) => b.n[0]! - a.n[0]! || b.n[1]! - a.n[1]! || b.n[2]! - a.n[2]!);
@@ -181,13 +188,14 @@ export function userData(urlPublica: string, token: string): string {
 }
 
 /**
- * Instalador do servidor exclusivo (bash). Postgres 16 + Caixaí + Caddy (HTTPS automático no endereço sslip.io do IP).
+ * Instalador do servidor exclusivo (bash): prepara Docker, endereço e segredos do Caixaí e agenda a atualização e o backup.
+ * A pilha (Postgres, Caixaí, Caddy, WhatsApp, Shape) vem da central pelo caixai-atualizar (exclusivo-pilha/, spec 80).
  * Idempotente: rodar de novo não apaga dados nem troca segredos. Deixa o timer de atualização diária.
  */
 export function scriptInstalador(urlPublica: string, token: string): string {
   const linhas = [
     "#!/bin/bash",
-    "# Caixai - servidor exclusivo (spec 74). Gerado pela nuvem do Caixai; roda pelo cloud-init da Contabo.",
+    "# Caixai - servidor exclusivo (spec 74 e 80). Gerado pela nuvem do Caixai; roda pelo cloud-init da Contabo.",
     "set -euo pipefail",
     `CENTRAL='${urlPublica.replace(/\/$/, "").replace(/'/g, "")}'`,
     `TOKEN='${token.replace(/[^0-9a-f]/gi, "")}'`,
@@ -205,7 +213,9 @@ export function scriptInstalador(urlPublica: string, token: string): string {
     "IP=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i==\"src\"){print $(i+1); exit}}')",
     // endereço da loja (<loja>.caixai.rangeltech.net): a nuvem aponta o DNS para este IP e devolve o nome
     'RESERVA="$(echo "$IP" | tr . -).sslip.io"',
-    "HOST=$(curl -fsS --retry 10 --retry-delay 10 -H \"Authorization: Bearer $TOKEN\" \"$CENTRAL/v1/exclusivo/endereco\" | sed -n 's/.*\"host\":\"\\([^\"]*\\)\".*/\\1/p' || true)",
+    "RESP=$(curl -fsS --retry 10 --retry-delay 10 -H \"Authorization: Bearer $TOKEN\" \"$CENTRAL/v1/exclusivo/endereco\" || true)",
+    "HOST=$(printf '%s' \"$RESP\" | sed -n 's/.*\"host\":\"\\([^\"]*\\)\".*/\\1/p')",
+    "SHAPE=$(printf '%s' \"$RESP\" | sed -n 's/.*\"shape\":\"\\([^\"]*\\)\".*/\\1/p')",
     '[ -n "$HOST" ] || HOST="$RESERVA"',
     'printf "%s" "https://$HOST" > endereco',
     "if [ ! -f caixai.env ]; then",
@@ -221,57 +231,12 @@ export function scriptInstalador(urlPublica: string, token: string): string {
     "  } > caixai.env",
     "fi",
     'sed -i "s#^CAIXAI_URL_PUBLICA=.*#CAIXAI_URL_PUBLICA=https://$HOST#" caixai.env',
-    'if [ "$HOST" = "$RESERVA" ]; then NOMES="$HOST"; else NOMES="$HOST, $RESERVA"; fi',
-    'printf "%s {\\n\\treverse_proxy web:8080\\n}\\n" "$NOMES" > Caddyfile',
-    "cat > compose.yml <<'YML'",
-    "name: caixai",
-    "services:",
-    "  db:",
-    "    image: postgres:16-alpine",
-    "    restart: unless-stopped",
-    "    env_file: [caixai.env]",
-    "    volumes: [./pg:/var/lib/postgresql/data]",
-    "    healthcheck: { test: [\"CMD-SHELL\", \"pg_isready -U caixai -d caixai\"], interval: 5s, timeout: 5s, retries: 30 }",
-    "  web:",
-    "    image: caixai:atual",
-    "    restart: unless-stopped",
-    "    env_file: [caixai.env]",
-    "    environment: { CAIXAI_PORTA: \"8080\" }",
-    "    depends_on: { db: { condition: service_healthy } }",
-    "  caddy:",
-    "    image: caddy:2",
-    "    restart: unless-stopped",
-    "    ports: [\"80:80\", \"443:443\"]",
-    "    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, ./caddy:/data]",
-    "    depends_on: [web]",
-    "YML",
-    "cat > /usr/local/bin/caixai-atualizar <<'SH'",
-    "#!/bin/bash",
-    "# Baixa a versao nova do Caixai da nuvem (chave de instalacao) e sobe; avisa a nuvem quando responde em HTTPS.",
-    "set -euo pipefail",
-    "cd /opt/caixai",
-    "C=$(cat central); T=$(cat token); E=$(cat endereco)",
-    "V=$(curl -fsS --retry 5 -H \"Authorization: Bearer $T\" \"$C/v1/exclusivo/versao\" | sed -n 's/.*\"versao\":\"\\([^\"]*\\)\".*/\\1/p')",
-    "[ -n \"$V\" ] || { echo 'sem versao na nuvem'; exit 1; }",
-    "if [ \"$(cat versao 2>/dev/null || true)\" != \"$V\" ] || ! docker image inspect caixai:atual >/dev/null 2>&1; then",
-    "  curl -fsS --retry 5 -H \"Authorization: Bearer $T\" \"$C/v1/exclusivo/imagem\" -o /tmp/caixai.tar.gz",
-    "  L=$(gunzip -c /tmp/caixai.tar.gz | docker load | sed -n 's/^Loaded image: //p' | head -n1)",
-    "  rm -f /tmp/caixai.tar.gz",
-    "  [ -n \"$L\" ] || { echo 'docker load nao informou a imagem'; exit 1; }",
-    "  docker tag \"$L\" caixai:atual",
-    "  printf '%s' \"$V\" > versao",
-    "fi",
-    "docker compose up -d --remove-orphans",
-    "for i in $(seq 1 90); do",
-    "  if curl -fsS --max-time 10 \"$E/v1/saude\" >/dev/null 2>&1; then",
-    "    curl -fsS --retry 5 -X POST -H \"Authorization: Bearer $T\" -H 'content-type: application/json' -d \"{\\\"versao\\\":\\\"$V\\\",\\\"endereco\\\":\\\"$E\\\"}\" \"$C/v1/exclusivo/pronto\" >/dev/null || true",
-    "    echo \"pronto: $E ($V)\"; exit 0",
-    "  fi",
-    "  sleep 10",
-    "done",
-    "echo 'o Caixai nao respondeu em HTTPS em 15 min'; exit 1",
-    "SH",
-    "chmod 755 /usr/local/bin/caixai-atualizar",
+    'printf "%s" "$RESERVA" > reserva',
+    'printf "%s" "$SHAPE" > shape',
+    "chmod 600 caixai.env",
+    // a pilha (compose, WhatsApp, Shape, atualização e backup) vem da central: spec 80
+    'for f in atualizar backup; do curl -fsS --retry 10 --retry-delay 10 -H "Authorization: Bearer $TOKEN" "$CENTRAL/v1/exclusivo/pilha?a=$f.sh" -o /usr/local/bin/caixai-$f; chmod 755 /usr/local/bin/caixai-$f; done',
+    "apt-get install -y -q gettext-base >/dev/null 2>&1 || true",
     "cat > /etc/systemd/system/caixai-atualizar.service <<'UNIT'",
     "[Unit]",
     "Description=Atualiza o Caixai (servidor exclusivo)",
@@ -282,7 +247,7 @@ export function scriptInstalador(urlPublica: string, token: string): string {
     "UNIT",
     "cat > /etc/systemd/system/caixai-atualizar.timer <<'UNIT'",
     "[Unit]",
-    "Description=Atualizacao diaria do Caixai (04h de Brasilia)",
+    "Description=Atualiza o Caixai (servidor exclusivo) (agenda)",
     "[Timer]",
     "OnCalendar=*-*-* 07:00:00 UTC",
     "RandomizedDelaySec=1800",
@@ -290,8 +255,26 @@ export function scriptInstalador(urlPublica: string, token: string): string {
     "[Install]",
     "WantedBy=timers.target",
     "UNIT",
+    "cat > /etc/systemd/system/caixai-backup.service <<'UNIT'",
+    "[Unit]",
+    "Description=Backup diario do Caixai para a central",
+    "After=docker.service network-online.target",
+    "[Service]",
+    "Type=oneshot",
+    "ExecStart=/usr/local/bin/caixai-backup",
+    "UNIT",
+    "cat > /etc/systemd/system/caixai-backup.timer <<'UNIT'",
+    "[Unit]",
+    "Description=Backup diario do Caixai para a central (agenda)",
+    "[Timer]",
+    "OnCalendar=*-*-* 06:00:00 UTC",
+    "RandomizedDelaySec=1800",
+    "Persistent=true",
+    "[Install]",
+    "WantedBy=timers.target",
+    "UNIT",
     "systemctl daemon-reload",
-    "systemctl enable --now caixai-atualizar.timer",
+    "systemctl enable --now caixai-atualizar.timer caixai-backup.timer",
     "/usr/local/bin/caixai-atualizar",
     "",
   ];
