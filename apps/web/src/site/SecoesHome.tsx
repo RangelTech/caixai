@@ -259,7 +259,7 @@ export function SecaoMaquininhas() {
             <h2 className="mt-4 text-4xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl">
               Fique com a sua maquininha. <span className="text-[#FF6B1A]">O Caixaí conversa com ela.</span>
             </h2>
-            <p className="mt-5 text-lg leading-relaxed text-zinc-300">Smart POS da Stone, Cielo, Rede, Getnet, PagBank, Mercado Pago e mais 11 adquirentes ligada direto ao sistema. Sem trocar de contrato: a taxa do cartão continua a que você já negociou e o dinheiro cai na sua conta, como hoje.</p>
+            <p className="mt-5 text-lg leading-relaxed text-zinc-300">Smart POS da Stone, Cielo, Rede, Getnet, PagBank, Mercado Pago e mais 14 adquirentes ligada direto ao sistema. Sem trocar de contrato: a taxa do cartão continua a que você já negociou e o dinheiro cai na sua conta, como hoje.</p>
             <ol className="mt-8 flex flex-col gap-5">
               {passos.map((p) => (
                 <li key={p.n} className="flex gap-4">
