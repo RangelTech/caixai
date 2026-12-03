@@ -7,6 +7,7 @@ import { Vazio } from "../ui/busca";
 import { reais } from "../ui/numeros";
 import { Exportar, type DadosExportar } from "../ui/Exportar";
 import { useContextoIa } from "../ia/contexto";
+import { JANELAS, janela, Montador, type Janela } from "./Montador";
 
 const PERIODOS = [
   ["hoje", "Hoje"],
@@ -77,13 +78,16 @@ const CATALOGO: { assunto: string; icone: typeof BarChart3; itens: [Aba, string,
 const COM_PERIODO: Aba[] = ["vendas", "abc", "melhores", "financeiro", "fiscal", "controlados", "comissao"];
 
 export function Relatorios() {
+  const [modo, setModo] = useState<"prontos" | "montar">("prontos");
   const [aba, setAba] = useState<Aba>("vendas");
   const [filtroPos, setFiltroPos] = useState<"todos" | "baixo" | "zerado" | "sem_custo">("todos");
-  const [periodo, setPeriodo] = useState<Periodo>("30d");
+  const [periodo, setPeriodo] = useState<Janela>("30d");
+  const [dataDe, setDataDe] = useState("");
+  const [dataAte, setDataAte] = useState("");
   const [agrupar, setAgrupar] = useState<"dia" | "produto" | "forma" | "operador" | "hora" | "canal">("dia");
   const [pct, setPct] = useState(3);
   // congela o "agora" quando o período é escolhido: sem isso a chave da consulta muda a cada render e a tela nunca carrega
-  const { de, ate } = useMemo(() => intervalo(periodo), [periodo]);
+  const { de, ate } = useMemo(() => janela(periodo, Date.now(), dataDe, dataAte), [periodo, dataDe, dataAte]);
   const q = `de=${de}&ate=${ate}`;
   const vendas = useQuery({ queryKey: ["rel-vendas", q, agrupar], queryFn: () => api<{ resumo: { total: number; vendas: number; ticket_medio: number; canceladas: number; descontos: number }; linhas: { chave: string; nome: string; quantidade?: number; vendas?: number; total: number }[] }>("GET", `/v1/relatorios/vendas?${q}&agrupar=${agrupar}`), enabled: aba === "vendas" });
   const abc = useQuery({ queryKey: ["rel-abc", q], queryFn: () => api<{ descricao: string; quantidade: number; faturamento: number; margem: number | null; percentual: number; acumulado: number; classe: string }[]>("GET", `/v1/relatorios/abc?${q}`), enabled: aba === "abc" });
@@ -123,7 +127,7 @@ export function Relatorios() {
   const comissao = useQuery({ queryKey: ["rel-comissao", q, pct], queryFn: () => api<{ linhas: { nome: string; vendas: number; total: number; comissao: number }[] }>("GET", `/v1/relatorios/comissao?${q}&percentual_bp=${pct * 100}`), enabled: aba === "comissao" });
   useContextoIa({ tela: "relatorios", titulo: "Relatórios", dados: { aba, periodo, resumo: vendas.data?.resumo ?? null }, sugestoes: ["O que mais vendeu e o que dá mais margem?", "Quais clientes sumiram e o que eles compravam?", "Me gera um Excel com os clientes que mais compraram"] });
   const chip = (ativo: boolean) => cn("h-11 rounded-xl border px-4 text-sm font-medium", ativo ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700");
-  const nomePeriodo = PERIODOS.find(([v]) => v === periodo)?.[1] ?? "";
+  const nomePeriodo = JANELAS.find(([v]) => v === periodo)?.[1] ?? "";
   const dataBr = (t: number) => new Date(t).toLocaleDateString("pt-BR");
   const exportar = (): DadosExportar => {
     const sub = COM_PERIODO.includes(aba) ? `Período: ${nomePeriodo} (${dataBr(de)} a ${dataBr(ate)})` : undefined;
@@ -159,7 +163,23 @@ export function Relatorios() {
   };
   return (
     <>
-      <Titulo titulo="Relatórios" descricao="Como a empresa está indo, por assunto. Escolha o relatório, o período e exporte em Excel ou PDF." acao={<Exportar dados={exportar} />} />
+      <Titulo titulo="Relatórios" descricao="Como a empresa está indo, por assunto. Escolha o relatório e o período, ou monte o seu. Exporte em Excel ou PDF e envie por WhatsApp ou e-mail." acao={modo === "prontos" ? <Exportar dados={exportar} /> : undefined} />
+      <div className="mb-6 inline-flex rounded-2xl border border-zinc-200 bg-white p-1" role="tablist">
+        {(
+          [
+            ["prontos", "Relatórios prontos"],
+            ["montar", "Montar o meu"],
+          ] as const
+        ).map(([v, n]) => (
+          <button key={v} type="button" role="tab" aria-selected={modo === v} onClick={() => setModo(v)} className={cn("h-10 rounded-xl px-5 text-sm font-medium transition", modo === v ? "bg-zinc-900 text-white shadow-sm" : "text-zinc-600 hover:text-zinc-900")}>
+            {n}
+          </button>
+        ))}
+      </div>
+      {modo === "montar" ? (
+        <Montador />
+      ) : (
+      <>
       <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {CATALOGO.map((g) => (
           <div key={g.assunto} className="rounded-2xl border border-zinc-200 bg-white p-3">
@@ -177,12 +197,25 @@ export function Relatorios() {
       </div>
       {COM_PERIODO.includes(aba) && (
         <div className="mb-6 flex flex-wrap gap-2">
-          {PERIODOS.map(([v, n]) => (
+          {JANELAS.map(([v, n]) => (
             <button key={v} type="button" onClick={() => setPeriodo(v)} className={chip(periodo === v)}>{n}</button>
           ))}
+          {periodo === "personalizado" && (
+            <span className="flex items-center gap-2 text-sm">
+              <input type="date" value={dataDe} onChange={(e) => setDataDe(e.target.value)} aria-label="De" className="h-11 rounded-xl border border-zinc-200 bg-white px-3" />
+              até
+              <input type="date" value={dataAte} onChange={(e) => setDataAte(e.target.value)} aria-label="Até" className="h-11 rounded-xl border border-zinc-200 bg-white px-3" />
+            </span>
+          )}
         </div>
       )}
 
+      {[vendas, abc, parado, devem, comissao, clientes, fiscal, fin, posicao, vencendo, controlados].some((x) => x.isLoading) && (
+        <div className="flex flex-col gap-3" aria-busy="true">
+          <div className="grid gap-4 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="esqueleto h-24" />)}</div>
+          {[0, 1, 2, 3, 4].map((i) => <div key={i} className="esqueleto h-12" style={{ width: `${100 - i * 8}%` }} />)}
+        </div>
+      )}
       {[vendas, abc, parado, devem, comissao, clientes, fiscal].some((x) => x.isError) && <Aviso>Não foi possível carregar o relatório. Tente de novo.</Aviso>}
       {fin.isError && aba === "financeiro" && <Aviso>Esse relatório precisa do acesso a Contas a pagar. Peça ao dono.</Aviso>}
       {aba === "vendas" && vendas.data && (
@@ -461,6 +494,8 @@ export function Relatorios() {
           ))}
           {comissao.isSuccess && !comissao.data.linhas.length && <Vazio>Sem vendas no período.</Vazio>}
         </div>
+      )}
+      </>
       )}
     </>
   );

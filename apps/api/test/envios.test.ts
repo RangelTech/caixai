@@ -71,4 +71,25 @@ describe("envio de documentos ao cliente (spec 67 §27.5)", () => {
     expect(linkConsultaNota(null, 55, "5226")).toContain("nfe=5226");
     expect(linkConsultaNota(null, 0, null)).toBeNull();
   });
+
+  it("qualquer relatório vai por e-mail em PDF ou Excel; a tela sabe quais canais oferecer", async () => {
+    expect((await req("GET", "/v1/envios/canais")).json).toEqual({ email: true, whatsapp: false });
+    const tabela = { nome: "Vendas por dia", subtitulo: "Período: 30 dias", colunas: ["Dia", "Total (R$)"], linhas: [["01/12", 120.5], ["02/12", 99], ["Ação — teste", null]] };
+    expect((await req("POST", "/v1/envios/arquivo", { canal: "email", para: "socio@x.com", formato: "pdf", tabela })).status).toBe(200);
+    let m = emails.at(-1)!;
+    expect(m.para).toBe("socio@x.com");
+    expect(m.anexos![0]!.nome).toMatch(/^vendas-por-dia-\d{4}-\d{2}-\d{2}\.pdf$/);
+    expect(Buffer.from(m.anexos![0]!.conteudo as Uint8Array).subarray(0, 4).toString()).toBe("%PDF");
+    expect((await req("POST", "/v1/envios/arquivo", { canal: "email", para: "socio@x.com", formato: "xlsx", tabela })).status).toBe(200);
+    m = emails.at(-1)!;
+    expect(Buffer.from(m.anexos![0]!.conteudo as Uint8Array).subarray(0, 2).toString()).toBe("PK");
+    // arquivo pronto (ex.: o que a IA gerou)
+    const b64 = Buffer.from("olá").toString("base64");
+    expect((await req("POST", "/v1/envios/arquivo", { canal: "email", para: "socio@x.com", formato: "arquivo", arquivo: { nome: "resumo.txt", mime: "text/plain", base64: b64 } })).status).toBe(200);
+    expect(emails.at(-1)!.anexos![0]!.nome).toBe("resumo.txt");
+    // WhatsApp sem conexão: avisa
+    expect((await req("POST", "/v1/envios/arquivo", { canal: "whatsapp", para: "62999990000", formato: "pdf", tabela })).json.erro).toBe("nao_enviado");
+    // URL de arquivo que não existe
+    expect((await app.request("/v1/arquivos/naoexiste12345678901234567890/x.pdf")).status).toBe(404);
+  });
 });

@@ -3,13 +3,15 @@
  * da loja. Nota autorizada sai sozinha (XML + DANFE/consulta); comprovante, orçamento e pedido têm o botão de enviar.
  * Nunca trava a venda: o envio roda depois, e cada tentativa fica registrada (para quem, quando, se saiu).
  */
-import { gerarDanfePdf } from "@caixai/fiscal";
-import { exigirTela, uuidv7 } from "@caixai/core";
+import { gerarDanfePdf, gerarPdfTabela } from "@caixai/fiscal";
+import { exigirTela, gerarCsv, gerarXlsx, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { emailValido, type Mensagem } from "../servicos/email.js";
+import { criarArquivosTemp, nomeArquivo } from "../servicos/arquivoTemp.js";
+import type { AnexoGateway } from "../servicos/canais.js";
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const soDigitos = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "");
@@ -25,9 +27,18 @@ export function linkConsultaNota(xml: string | null, modelo: number, chave: stri
 }
 
 type Canal = "email" | "whatsapp";
-type Alvo = { tipo: "venda" | "nota" | "pedido" | "orcamento"; id: string };
+type Alvo = { tipo: "venda" | "nota" | "pedido" | "orcamento" | "arquivo"; id: string };
 
-export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }: Contexto, d: { pdfComercial: (tenantId: string, tipo: "pedido" | "orcamento", id: string) => Promise<{ pdf: Uint8Array; numero: number; total: number; clienteId: string | null; lojaId: string } | null> }) {
+export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }: Contexto, d: { urlPublica?: string; pdfComercial: (tenantId: string, tipo: "pedido" | "orcamento", id: string) => Promise<{ pdf: Uint8Array; numero: number; total: number; clienteId: string | null; lojaId: string } | null> }) {
+  const temp = criarArquivosTemp(a.agora);
+  /** Anexo para o WhatsApp: guarda na memória e devolve a URL que o gateway baixa (sem URL pública, vai só o texto). */
+  function anexoWhats(bytes: Uint8Array, nome: string, mime: string): AnexoGateway[] {
+    const base = (d.urlPublica ?? "").replace(/\/$/, "");
+    if (!base || !bytes.byteLength) return [];
+    const token = temp.guardar(bytes, nome, mime);
+    return [{ kind: mime.startsWith("image/") ? "image" : "file", mime, name: nome, url: `${base}/v1/arquivos/${token}/${encodeURIComponent(nome)}` }];
+  }
+
   async function registrar(tenantId: string, alvo: Alvo, canal: Canal, destino: string, assunto: string, ok: boolean, erro: string | null) {
     await a.emTenant(tenantId, (tx) =>
       tx.insertInto("envio_doc").values({ id: uuidv7(), tenant_id: tenantId, alvo_tipo: alvo.tipo, alvo_id: alvo.id, canal, destino, assunto, ok: ok ? 1 : 0, erro, momento: a.agora() }).execute(),
@@ -44,7 +55,7 @@ export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }:
   }
 
   /** Manda por um canal e registra. Devolve se saiu. */
-  async function mandar(tenantId: string, alvo: Alvo, canal: Canal, para: string, clienteId: string | null, m: Mensagem, textoWhats: string): Promise<boolean> {
+  async function mandar(tenantId: string, alvo: Alvo, canal: Canal, para: string, clienteId: string | null, m: Mensagem, textoWhats: string, anexosWhats: AnexoGateway[] = []): Promise<boolean> {
     let ok = false;
     let erro: string | null = null;
     try {
@@ -54,7 +65,7 @@ export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }:
         await correio.enviar({ ...m, para });
         ok = true;
       } else {
-        ok = await whatsapp.avisar(tenantId, clienteId, para, textoWhats);
+        ok = await whatsapp.avisar(tenantId, clienteId, para, textoWhats, anexosWhats);
         if (!ok) erro = "WhatsApp da loja não conectado ou sem conversa com o cliente";
       }
     } catch (e) {
@@ -100,7 +111,8 @@ export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }:
     }
     if (canais.includes("whatsapp")) {
       const dest = para && canais.length === 1 ? para : x.cli?.telefone;
-      if (dest) r.whatsapp = await mandar(tenantId, alvo, "whatsapp", dest, x.cli?.id ?? null, m, texto);
+      const danfe = m.anexos?.find((q) => q.tipo === "application/pdf");
+      if (dest) r.whatsapp = await mandar(tenantId, alvo, "whatsapp", dest, x.cli?.id ?? null, m, texto, danfe && typeof danfe.conteudo !== "string" ? anexoWhats(danfe.conteudo, danfe.nome, danfe.tipo) : []);
     }
     return r;
   }
@@ -148,7 +160,7 @@ export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }:
       linhas: [`Olá${x.cli ? `, ${x.cli.nome.split(" ")[0]}` : ""}!`, `Segue o ${nome.toLowerCase()} nº ${p.numero}, no total de ${reais(p.total)}, em PDF anexo.`, "Qualquer dúvida, é só responder para a loja."],
       anexos: [{ nome: `${nome.toLowerCase()}-${p.numero}.pdf`, conteudo: p.pdf, tipo: "application/pdf" }],
     };
-    return mandar(tenantId, { tipo, id }, canal, dest, x.cli?.id ?? null, m, `${x.loja.nome}: ${nome.toLowerCase()} nº ${p.numero}, total ${reais(p.total)}. Peça o PDF por aqui se quiser.`);
+    return mandar(tenantId, { tipo, id }, canal, dest, x.cli?.id ?? null, m, `${x.loja.nome}: ${nome.toLowerCase()} nº ${p.numero}, total ${reais(p.total)}.`, canal === "whatsapp" ? anexoWhats(p.pdf, `${nome.toLowerCase()}-${p.numero}.pdf`, "application/pdf") : []);
   }
 
   // ---------------- rotas ----------------
@@ -185,6 +197,55 @@ export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }:
       await lojaDaVenda(s, "pedidos", tipo, id);
       return c.json(resposta(await enviarComercial(s.tenantId, tipo, id, e.canal, e.para), e.canal));
     });
+  // ---------------- qualquer arquivo (relatório, listagem, arquivo da IA, conversa) ----------------
+  /** O que a tela pode oferecer: e-mail (servidor com SMTP) e WhatsApp (loja com WhatsApp conectado). */
+  rota("GET", "/v1/envios/canais", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    return c.json({ email: !!correio, whatsapp: await whatsapp.conectado(s.tenantId).catch(() => false) });
+  });
+  const Tabela = z.object({ nome: z.string().trim().min(1).max(120), subtitulo: z.string().max(300).optional(), colunas: z.array(z.string().max(120)).min(1).max(60), linhas: z.array(z.array(z.union([z.string().max(2000), z.number(), z.null()]))).max(20000) });
+  const EnvioArquivo = z.object({
+    canal: z.enum(["email", "whatsapp"]),
+    para: z.string().trim().min(3).max(120),
+    cliente_id: z.uuid().optional(),
+    mensagem: z.string().trim().max(1000).optional(),
+    formato: z.enum(["pdf", "xlsx", "csv", "arquivo"]),
+    tabela: Tabela.optional(),
+    /** formato "arquivo": já pronto (gerado pela IA, PDF da tela...), em base64 */
+    arquivo: z.object({ nome: z.string().trim().min(1).max(120), mime: z.string().max(120), base64: z.string().max(34_000_000) }).optional(),
+  });
+  /** Monta os bytes do arquivo a partir da tabela (ou do arquivo pronto). Exportado para teste. */
+  async function montarArquivo(e: z.infer<typeof EnvioArquivo>, lojaNome: string): Promise<{ bytes: Uint8Array; nome: string; mime: string; titulo: string }> {
+    if (e.formato === "arquivo") {
+      if (!e.arquivo) throw new ErroApi(422, "sem_arquivo", "Falta o arquivo.");
+      return { bytes: new Uint8Array(Buffer.from(e.arquivo.base64, "base64")), nome: e.arquivo.nome, mime: e.arquivo.mime || "application/octet-stream", titulo: e.arquivo.nome };
+    }
+    if (!e.tabela) throw new ErroApi(422, "sem_tabela", "Falta o conteúdo do relatório.");
+    const t = e.tabela;
+    if (e.formato === "xlsx") return { bytes: gerarXlsx([{ aba: t.nome, colunas: t.colunas, linhas: t.linhas }]), nome: nomeArquivo(t.nome, "xlsx"), mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", titulo: t.nome };
+    if (e.formato === "csv") return { bytes: new TextEncoder().encode(gerarCsv({ aba: t.nome, colunas: t.colunas, linhas: t.linhas })), nome: nomeArquivo(t.nome, "csv"), mime: "text/csv", titulo: t.nome };
+    return { bytes: await gerarPdfTabela({ titulo: t.nome, subtitulo: t.subtitulo, colunas: t.colunas, linhas: t.linhas, rodape: lojaNome }), nome: nomeArquivo(t.nome, "pdf"), mime: "application/pdf", titulo: t.nome };
+  }
+  rota("POST", "/v1/envios/arquivo", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, EnvioArquivo);
+    const loja = await a.emTenant(s.tenantId, async (tx) => {
+      const l = await tx.selectFrom("loja").select(["nome"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("criado_em").executeTakeFirst();
+      return l?.nome ?? "Sua loja";
+    });
+    const arq = await montarArquivo(e, loja);
+    const texto = e.mensagem?.trim() || `${loja}: segue ${arq.titulo}.`;
+    const m: Mensagem = { para: e.para, loja, assunto: `${arq.titulo} - ${loja}`, titulo: arq.titulo, linhas: [texto, "O arquivo vai anexado."], anexos: [{ nome: arq.nome, conteudo: arq.bytes, tipo: arq.mime }] };
+    const ok = await mandar(s.tenantId, { tipo: "arquivo", id: uuidv7() }, e.canal, e.para, e.cliente_id ?? null, m, texto, e.canal === "whatsapp" ? anexoWhats(arq.bytes, arq.nome, arq.mime) : []);
+    return c.json(resposta(ok, e.canal));
+  });
+  /** O gateway de canais baixa por aqui o arquivo que vai no WhatsApp (token de 32 caracteres, vale 2 horas). */
+  rota("GET", "/v1/arquivos/:token/:nome", { publica: true }, async (c) => {
+    const g = temp.pegar(c.req.param("token") ?? "");
+    if (!g) return c.body(null, 404);
+    return new Response(g.bytes as BlobPart, { headers: { "content-type": g.mime, "content-disposition": `attachment; filename="${g.nome.replace(/"/g, "")}"`, "cache-control": "no-store" } });
+  });
+
   /** Histórico de envios de um documento. */
   rota("GET", "/v1/envios", { autenticado: true }, async (c) => {
     const s = c.get("sessao");

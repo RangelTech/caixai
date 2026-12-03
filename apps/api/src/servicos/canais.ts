@@ -86,12 +86,20 @@ export function clienteGateway(o: OpcoesGateway) {
     entrega: (accountId: number, id: string, webhookUrl: string, segredo: string, ref: string) =>
       chamar<unknown>("PUT", `/connections/${encodeURIComponent(id)}/delivery`, { account_id: accountId, webhook_url: webhookUrl, webhook_secret: segredo, inbox_ref: ref }),
     desconectar: (accountId: number, id: string) => chamar<unknown>("POST", `/connections/${encodeURIComponent(id)}/disconnect`, { account_id: accountId }),
-    enviar: (accountId: number, id: string, conversa: string, texto: string, chave: string) =>
-      chamar<{ outbox_id: string; status: string; external_id?: string }>("POST", `/connections/${encodeURIComponent(id)}/send`, { account_id: accountId, idempotency_key: chave, conversation_ref: conversa, text: texto }),
+    enviar: (accountId: number, id: string, conversa: string, texto: string, chave: string, anexos: AnexoGateway[] = []) =>
+      chamar<{ outbox_id: string; status: string; external_id?: string }>("POST", `/connections/${encodeURIComponent(id)}/send`, { account_id: accountId, idempotency_key: chave, conversation_ref: conversa, text: texto, ...(anexos.length ? { attachments: anexos } : {}) }),
     /** Conversa nova com um telefone que nunca escreveu (WhatsApp). Devolve o conversation_ref para o enviar. */
     iniciar: (accountId: number, id: string, telefone: string) =>
       chamar<{ conversation_ref: string }>("POST", `/connections/${encodeURIComponent(id)}/conversations`, { account_id: accountId, phone: telefone }),
   };
+}
+
+/** Arquivo que o gateway baixa pela URL e manda como documento/imagem no WhatsApp. */
+export interface AnexoGateway {
+  kind: "image" | "video" | "audio" | "file";
+  mime: string;
+  name: string;
+  url: string;
 }
 
 export type ClienteGateway = ReturnType<typeof clienteGateway>;

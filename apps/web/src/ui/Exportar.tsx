@@ -3,9 +3,10 @@
  * versão para imprimir/salvar em PDF. Sem biblioteca: o .xlsx sai do @caixai/core.
  */
 import { gerarCsv, gerarXlsx, type Celula } from "@caixai/core";
-import { Download, FileSpreadsheet, FileText, Printer } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, Mail, MessageCircle, Printer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "./base";
+import { EnviarArquivo, useCanaisEnvio, type Canal } from "./EnviarArquivo";
 
 export interface DadosExportar {
   /** vira o nome do arquivo e o título do PDF */
@@ -56,6 +57,8 @@ export function htmlParaImprimir(d: DadosExportar): string {
 export function Exportar({ dados, className }: { dados: () => DadosExportar | Promise<DadosExportar>; className?: string }) {
   const [aberto, setAberto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  const [envio, setEnvio] = useState<Canal | null>(null);
+  const canais = useCanaisEnvio();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!aberto) return;
@@ -104,8 +107,18 @@ export function Exportar({ dados, className }: { dados: () => DadosExportar | Pr
               <I className="size-4 text-zinc-500" aria-hidden /> {rot}
             </button>
           ))}
+          <div className="my-1 border-t border-zinc-100" />
+          {canais.data?.whatsapp && (
+            <button type="button" role="menuitem" onClick={() => (setAberto(false), setEnvio("whatsapp"))} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm hover:bg-zinc-50">
+              <MessageCircle className="size-4 text-emerald-600" aria-hidden /> Enviar por WhatsApp
+            </button>
+          )}
+          <button type="button" role="menuitem" onClick={() => (setAberto(false), setEnvio("email"))} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm hover:bg-zinc-50">
+            <Mail className="size-4 text-zinc-500" aria-hidden /> Enviar por e-mail
+          </button>
         </div>
       )}
+      {envio && <EnviarArquivo conteudo={{ tipo: "tabela", dados }} canalInicial={envio} aoFechar={() => setEnvio(null)} />}
     </div>
   );
 }

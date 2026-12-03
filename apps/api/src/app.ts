@@ -53,6 +53,7 @@ import { geocodificadorPadrao } from "./servicos/geo.js";
 import { registrarLoja } from "./rotas/loja.js";
 import { registrarVeiculos } from "./rotas/veiculos.js";
 import { registrarEnvios } from "./rotas/envios.js";
+import { registrarMontador } from "./rotas/montador.js";
 import { registrarBoletos } from "./rotas/boletos.js";
 import { registrarRemessa } from "./rotas/remessa.js";
 import { registrarPagFor } from "./rotas/pagfor.js";
@@ -822,7 +823,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   });
 
   // ---------------- módulos ----------------
-  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false }, ganchos: { pedidoPago: () => undefined, notaAutorizada: () => undefined } };
+  const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false, conectado: async () => false }, ganchos: { pedidoPago: () => undefined, notaAutorizada: () => undefined } };
   const exclusivo = registrarExclusivo(ctx, o.exclusivo ?? null);
   const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca, linkConvite, exclusivo.registrarCompra);
   registrarCadastros(ctx);
@@ -860,6 +861,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarVendedor(ctx, ia.modeloDa);
   const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, agenda });
   ctx.whatsapp.avisar = canais.avisar;
+  ctx.whatsapp.conectado = canais.conectado;
   const regua = registrarRegua(ctx, (t, l, u, v, d, or, cl) => pagamentos.linkPagamento(t, l, u, v, d, or, cl, true));
   registrarPdv(ctx);
   registrarCaixa(ctx);
@@ -878,7 +880,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     modeloDa: ia.modeloDa,
   });
   ctx.ganchos.pedidoPago = loja.pedidoPago;
-  const envios = registrarEnvios(ctx, { pdfComercial: comercial.pdf });
+  const envios = registrarEnvios(ctx, { urlPublica, pdfComercial: comercial.pdf });
+  registrarMontador(ctx);
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
   return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });

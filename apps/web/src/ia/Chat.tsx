@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, CircleCheck, FileSpreadsheet, Loader2, Sparkles, Square } from "lucide-react";
+import { ArrowUp, CircleCheck, FileSpreadsheet, Loader2, Send, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
+import { EnviarArquivo, useCanaisEnvio, type ConteudoEnvio } from "../ui/EnviarArquivo";
 import { perguntar, type MensagemChat } from "./fluxo";
 import { TextoIa } from "./TextoIa";
 import type { ContextoIa } from "./contexto";
@@ -29,6 +30,25 @@ export function Chat({
   const fim = useRef<HTMLDivElement>(null);
   const campo = useRef<HTMLTextAreaElement>(null);
   const atual = useRef<string | null>(conversaId);
+  const [envio, setEnvio] = useState<ConteudoEnvio | null>(null);
+  const canaisEnvio = useCanaisEnvio();
+  const canalPadrao = canaisEnvio.data?.whatsapp ? "whatsapp" : "email";
+  /** Arquivo gerado pela IA → base64 (o link é público e vale 1 hora). */
+  const arquivoParaEnvio = (f: { nome: string; url: string }): ConteudoEnvio => ({
+    tipo: "arquivo",
+    nome: f.nome,
+    mime: f.nome.endsWith(".csv") ? "text/csv" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    base64: async () => {
+      const b = new Uint8Array(await (await fetch(f.url)).arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      return btoa(bin);
+    },
+  });
+  const conversaParaEnvio = (): ConteudoEnvio => ({
+    tipo: "tabela",
+    dados: () => ({ nome: "Conversa com a IA", subtitulo: new Date().toLocaleString("pt-BR"), colunas: ["Quem", "Mensagem"], linhas: msgs.filter((m) => m.texto.trim()).map((m) => [m.papel === "usuario" ? "Você" : "IA", m.texto.replace(/\*\*/g, "")]) }),
+  });
 
   // carrega a conversa escolhida (a que acabou de nascer aqui já está na tela)
   useEffect(() => {
@@ -137,13 +157,23 @@ export function Chat({
                   </div>
                 ))}
                 {m.arquivos?.map((f) => (
-                  <a key={f.url} href={f.url} download={f.nome} className="mb-2 flex w-fit items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-medium text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50">
-                    <FileSpreadsheet className="size-5 text-emerald-600" aria-hidden /> Baixar {f.nome}
-                  </a>
+                  <div key={f.url} className="mb-2 flex flex-wrap items-center gap-2">
+                    <a href={f.url} download={f.nome} className="flex w-fit items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-medium text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50">
+                      <FileSpreadsheet className="size-5 text-emerald-600" aria-hidden /> Baixar {f.nome}
+                    </a>
+                    <button type="button" onClick={() => setEnvio(arquivoParaEnvio(f))} className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-700 hover:bg-zinc-50">
+                      <Send className="size-4" aria-hidden /> Enviar
+                    </button>
+                  </div>
                 ))}
                 {m.texto ? m.erro ? m.texto : <TextoIa texto={m.texto} /> : !m.feitos?.length && !m.arquivos?.length && <Loader2 className="size-4 animate-spin text-zinc-400" aria-label="Pensando" />}
               </div>
             ),
+          )}
+          {msgs.length > 1 && !respondendo && (
+            <button type="button" onClick={() => setEnvio(conversaParaEnvio())} className="flex w-fit items-center gap-2 self-center rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-50">
+              <Send className="size-3.5" aria-hidden /> Enviar esta conversa por {canalPadrao === "whatsapp" ? "WhatsApp ou e-mail" : "e-mail"}
+            </button>
           )}
           <div ref={fim} />
         </div>
@@ -184,6 +214,7 @@ export function Chat({
         </div>
         <p className="mt-2 px-1 text-xs text-zinc-400">A IA pode errar. Imposto e nota: confirme com seu contador.</p>
       </form>
+      {envio && <EnviarArquivo conteudo={envio} canalInicial={canalPadrao} aoFechar={() => setEnvio(null)} />}
     </div>
   );
 }

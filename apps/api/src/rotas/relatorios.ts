@@ -26,7 +26,7 @@ export interface LinhaAbc {
  * Quem vendeu: a venda que veio de um pedido é do vendedor do pedido (não de quem faturou no escritório); a que veio de
  * um horário da agenda é do profissional que atendeu, quando ele tem usuário (não da recepção que cobrou).
  */
-async function vendedorDas(tx: Tx, tenantId: string, vendas: { id: string; operador_id: string }[]): Promise<Map<string, string>> {
+export async function vendedorDas(tx: Tx, tenantId: string, vendas: { id: string; operador_id: string }[]): Promise<Map<string, string>> {
   const ids = vendas.map((v) => v.id);
   const m = new Map(vendas.map((v) => [v.id, v.operador_id]));
   for (let i = 0; i < ids.length; i += 500) {

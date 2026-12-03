@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Exportar, htmlParaImprimir } from "../src/ui/Exportar";
@@ -20,9 +21,13 @@ describe("exportar listagem", () => {
     HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
       cliques.push(this.download);
     };
-    render(<Exportar dados={() => ({ nome: "Clientes de São Paulo", colunas: ["Nome"], linhas: [["Lúcia"]] })} />);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Exportar dados={() => ({ nome: "Clientes de São Paulo", colunas: ["Nome"], linhas: [["Lúcia"]] })} />
+      </QueryClientProvider>,
+    );
     fireEvent.click(screen.getByRole("button", { name: /Exportar/ }));
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent?.trim())).toEqual(["Excel (.xlsx)", "PDF (imprimir)", "CSV"]);
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent?.trim())).toEqual(["Excel (.xlsx)", "PDF (imprimir)", "CSV", "Enviar por e-mail"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Excel (.xlsx)" }));
     await vi.waitFor(() => expect(cliques).toHaveLength(1));
     expect(cliques[0]).toMatch(/^clientes-de-sao-paulo-\d{4}-\d{2}-\d{2}\.xlsx$/);

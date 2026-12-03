@@ -36,7 +36,10 @@ export interface Contexto {
   /** E-mail automático ao cliente da loja (comercial@rangeltech.net). null = não envia (testes, caixa instalado). */
   correio: import("./servicos/email.js").Correio | null;
   /** Aviso pelo WhatsApp da loja (só com o WhatsApp conectado e conversa com o cliente). Preenchido pelos canais. */
-  whatsapp: { avisar(tenantId: string, clienteId: string | null, telefone: string | null, texto: string): Promise<boolean> };
+  whatsapp: {
+    avisar(tenantId: string, clienteId: string | null, telefone: string | null, texto: string, anexos?: import("./servicos/canais.js").AnexoGateway[]): Promise<boolean>;
+    conectado(tenantId: string): Promise<boolean>;
+  };
   /** Avisos entre módulos (preenchidos por quem trata): pagamento de pedido confirmado (a loja online avisa o cliente). */
   ganchos: { pedidoPago(tenantId: string, pedidoId: string): void; notaAutorizada(tenantId: string, notaId: string): void };
 }

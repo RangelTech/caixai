@@ -1147,6 +1147,34 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, conversa_id: c.uuid, direcao: c.texto, texto: c.texto, externo_id: c.textoNulo, status: c.textoNulo, usuario_id: c.uuidNulo, momento: c.momento },
     indices: [["tenant_id", "conversa_id", "momento"], ["externo_id"]],
   },
+  relatorio_salvo: {
+    // relatório montado pelo cliente (spec 79 §2): fonte, colunas, filtros, agrupamento e o gráfico, em JSON
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, usuario_id: c.uuid, nome: c.texto, definicao_json: c.texto, visual: c.texto, compartilhado: c.nao, criado_em: c.momento, atualizado_em: c.momento },
+    indices: [["tenant_id", "usuario_id"]],
+  },
+  ia_skill: {
+    // habilidade (.md) da IA que atende os clientes da loja (spec 79 §4): escrita na tela ou arquivo .md enviado
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, descricao: c.texto, conteudo: c.texto, ativa: c.sim, origem: c.texto, usuario_id: c.uuidNulo, criado_em: c.momento, atualizado_em: c.momento },
+    indices: [["tenant_id"]],
+  },
+  ia_conhecimento: {
+    // base de conhecimento: link de site, PDF, planilha ou texto; guarda o texto extraído (spec 79 §4)
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, tipo: c.texto, titulo: c.texto, origem: c.texto, texto: c.texto, caracteres: c.inteiro, ativo: c.sim, erro: c.textoNulo, usuario_id: c.uuidNulo, criado_em: c.momento, atualizado_em: c.momento },
+    indices: [["tenant_id"]],
+  },
+  ia_memoria: {
+    // o que a IA aprendeu nas conversas (spec 79 §4): da empresa (vale para todos) ou do usuário; sugerida → confirmada
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, escopo: c.texto, usuario_id: c.uuidNulo, texto: c.texto, status: c.texto, origem: c.texto, conversa_id: c.uuidNulo, criado_em: c.momento, atualizado_em: c.momento },
+    indices: [["tenant_id", "escopo", "status"]],
+  },
   perfil_atendimento: {
     // como a IA atende os clientes desta empresa; gerado dos dados e revisado pelo dono antes de ligar
     porTenant: true,

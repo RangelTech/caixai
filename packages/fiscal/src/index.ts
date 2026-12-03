@@ -18,3 +18,4 @@ export * from "./documento.js";
 export * from "./cte.js";
 export * from "./webservices.js";
 export * from "./webservices_cte.js";
+export * from "./tabela.js";

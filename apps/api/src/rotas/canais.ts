@@ -10,7 +10,7 @@ import { sql } from "kysely";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
-import { assinaturaValida, ERROS_GATEWAY, ErroGateway, type ClienteGateway, type EventoCanal, type PassoGateway } from "../servicos/canais.js";
+import { assinaturaValida, ERROS_GATEWAY, ErroGateway, type AnexoGateway, type ClienteGateway, type EventoCanal, type PassoGateway } from "../servicos/canais.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 import type { ChamadaFerramenta, FerramentaModelo, MensagemModelo, ModeloIa } from "../servicos/ia.js";
@@ -548,7 +548,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     return c.json(r);
   });
 
-  async function enviarNaConversa(tenantId: string, conversaId: string, texto: string, direcao: "atendente" | "ia" | "aviso", usuarioId: string | null, chave: string) {
+  async function enviarNaConversa(tenantId: string, conversaId: string, texto: string, direcao: "atendente" | "ia" | "aviso", usuarioId: string | null, chave: string, anexos: AnexoGateway[] = []) {
     const { v, canal } = await a.emTenant(tenantId, async (tx) => {
       const v = await tx.selectFrom("canal_conversa").selectAll().where("tenant_id", "=", tenantId).where("id", "=", conversaId).executeTakeFirst();
       if (!v) throw naoEncontrado("Conversa");
@@ -558,14 +558,14 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     let status = "enviada";
     let externo: string | null = null;
     try {
-      const r = await gw().enviar(await contaDa(tenantId), canal.conexao_id, v.externo, texto, chave);
+      const r = await gw().enviar(await contaDa(tenantId), canal.conexao_id, v.externo, texto, chave, anexos);
       status = r.status === "failed" ? "falhou" : "enviada";
       externo = r.external_id ?? null;
     } catch {
       status = "falhou";
     }
     await a.emTenant(tenantId, async (tx) => {
-      await tx.insertInto("canal_mensagem").values({ id: uuidv7(), tenant_id: tenantId, conversa_id: v.id, direcao, texto, externo_id: externo, status, usuario_id: usuarioId, momento: a.agora(), ...a.controle() }).execute();
+      await tx.insertInto("canal_mensagem").values({ id: uuidv7(), tenant_id: tenantId, conversa_id: v.id, direcao, texto: anexos.length ? `${anexos.map((x) => `📎 ${x.name}`).join(" ")}${texto ? ` ${texto}` : ""}` : texto, externo_id: externo, status, usuario_id: usuarioId, momento: a.agora(), ...a.controle() }).execute();
       await tx
         .updateTable("canal_conversa")
         .set({ ultima_em: a.agora(), ultimo_texto: texto.slice(0, 120), ...(direcao === "atendente" ? { ia_pausada: 1 } : {}), atualizado_em: a.agora() })
@@ -679,7 +679,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
    * Usa a conversa que já existe com o cliente; sem conversa, abre uma nova pelo telefone do cadastro. Não pausa a IA.
    * Devolve se enviou.
    */
-  async function avisar(tenantId: string, clienteId: string | null, telefone: string | null, texto: string): Promise<boolean> {
+  async function avisar(tenantId: string, clienteId: string | null, telefone: string | null, texto: string, anexos: AnexoGateway[] = []): Promise<boolean> {
     if (!o.gateway) return false;
     const fone = soDigitos(telefone).slice(-9);
     const conv = await a.emTenant(tenantId, async (tx) => {
@@ -693,9 +693,9 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     if ("canalId" in conv) {
       const id = await abrirConversa(tenantId, conv.canalId, clienteId, telefone).catch(() => null);
       if (!id) return false;
-      return (await enviarNaConversa(tenantId, id, texto, "aviso", null, `aviso-${uuidv7()}`).catch(() => "falhou")) === "enviada";
+      return (await enviarNaConversa(tenantId, id, texto, "aviso", null, `aviso-${uuidv7()}`, anexos).catch(() => "falhou")) === "enviada";
     }
-    return (await enviarNaConversa(tenantId, conv.id, texto, "aviso", null, `aviso-${uuidv7()}`).catch(() => "falhou")) === "enviada";
+    return (await enviarNaConversa(tenantId, conv.id, texto, "aviso", null, `aviso-${uuidv7()}`, anexos).catch(() => "falhou")) === "enviada";
   }
 
   /** Telefone do cadastro no formato do WhatsApp (com o 55 do Brasil quando vier só DDD + número). */
@@ -728,5 +728,12 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     });
   }
 
-  return { avisar };
+  /** WhatsApp da loja conectado? (a tela só oferece "Enviar por WhatsApp" quando sim) */
+  async function conectado(tenantId: string): Promise<boolean> {
+    if (!o.gateway) return false;
+    const c = await a.emTenant(tenantId, (tx) => tx.selectFrom("canal").select("id").where("tenant_id", "=", tenantId).where("provedor", "=", "whatsapp").where("estado", "=", "connected").where("apagado_em", "is", null).executeTakeFirst());
+    return !!c;
+  }
+
+  return { avisar, conectado };
 }
