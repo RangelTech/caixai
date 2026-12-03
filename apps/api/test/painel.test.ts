@@ -30,4 +30,26 @@ describe("painel interno do Caixaí (spec 80)", () => {
     const r = (await req("GET", "/v1/painel/resumo", undefined, auth)).json;
     expect(r).toMatchObject({ total_empresas: 1, custo_maquinas: 150, maquinas: [{ nome: "VPS central", custo: 150 }] });
   });
+
+  it("cortesia não conta como receita; alerta de cobrança recusada, cliente parado e máquina sem backup", async () => {
+    const tk = (await req("POST", "/v1/painel/entrar", { usuario: "socio", senha: "senha-do-painel" })).json.token as string;
+    const auth = `Painel ${tk}`;
+    const agora = a.agora();
+    const tid = (await a.semTenant((tx) => tx.selectFrom("tenant").select("id").executeTakeFirstOrThrow())).id;
+    const ass = { nome: null, telefone: null, plano: "empresa", pedido: null, evento: null, tenant_id: tid, criado_em: agora, atualizado_em: agora, valido_ate: agora + 30 * 86_400_000, documento: null };
+    await a.semTenant((tx) => tx.insertInto("assinatura").values({ ...ass, id: "00000000-0000-7000-8000-000000000001", email: "ze@of.com", periodo: "cortesia", status: "ativa" }).execute());
+    let r = (await req("GET", "/v1/painel/resumo", undefined, auth)).json;
+    expect(r).toMatchObject({ clientes_pagantes: 0, mrr: 0 });
+    expect(r.alertas).toEqual([]);
+    await a.semTenant((tx) => tx.updateTable("assinatura").set({ periodo: "mensal", status: "recusada" }).where("email", "=", "ze@of.com").execute());
+    await a.semTenant((tx) => tx.insertInto("servidor_exclusivo").values({ id: "00000000-0000-7000-8000-000000000002", email: "ze@of.com", nome: "Zé", telefone: null, plano: "empresa", pedido: null, status: "pronto", cobranca: "ativa", contabo_id: null, nome_maquina: "cx-vm-ze", ip: null, endereco: "https://ze.caixai.rangeltech.net", token_hash: "x", versao: "v0.1.133", ultimo_erro: null, valido_ate: null, criado_em: agora, atualizado_em: agora, pronto_em: agora, suspenso_em: null, subdominio: "ze" }).execute());
+    r = (await req("GET", "/v1/painel/resumo", undefined, auth)).json;
+    expect(r.clientes_pagantes).toBe(1);
+    expect(r.alertas.map((x: { tipo: string }) => x.tipo).sort()).toEqual(["backup", "cobranca", "uso"]);
+    expect(r.maquinas.find((m: { nome: string }) => m.nome === "cx-vm-ze")).toMatchObject({ versao: "v0.1.133", ultimo_backup: null });
+    await a.semTenant((tx) => tx.insertInto("servidor_exclusivo_evento").values({ id: "00000000-0000-7000-8000-000000000003", servidor_id: "00000000-0000-7000-8000-000000000002", momento: agora, tipo: "backup", detalhe: "ok" }).execute());
+    r = (await req("GET", "/v1/painel/resumo", undefined, auth)).json;
+    expect(r.alertas.map((x: { tipo: string }) => x.tipo)).not.toContain("backup");
+    expect(r.maquinas.find((m: { nome: string }) => m.nome === "cx-vm-ze").ultimo_backup).toBe(agora);
+  });
 });

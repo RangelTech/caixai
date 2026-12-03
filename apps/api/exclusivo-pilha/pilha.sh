@@ -41,6 +41,8 @@ export MATRIX_SERVER_NAME_RE="${MATRIX_SERVER_NAME//./\\.}"
 export SP_PROXY_URL="${SP_PROXY_URL:-}"
 
 mkdir -p render/synapse render/registrations render/bridges matrix/pg matrix/synapse matrix/whatsapp matrix/gateway shape
+# o Shape roda como o usuário app (uid 10001) e grava o SQLite em ./shape
+chown 10001:999 shape 2>/dev/null || true
 VARS='${MATRIX_SERVER_NAME} ${MATRIX_SERVER_NAME_RE} ${MATRIX_POSTGRES_PASSWORD} ${SYNAPSE_REGISTRATION_SHARED_SECRET} ${SYNAPSE_MACAROON_SECRET_KEY} ${SYNAPSE_FORM_SECRET} ${GATEWAY_AS_ID} ${GATEWAY_AS_URL} ${GATEWAY_AS_TOKEN} ${GATEWAY_HS_TOKEN} ${GATEWAY_SENDER_LOCALPART} ${WHATSAPP_AS_TOKEN} ${WHATSAPP_HS_TOKEN} ${BRIDGE_PROVISIONING_SECRET} ${BRIDGE_ADMIN_MXID} ${BACKFILL_DAYS} ${SP_PROXY_URL}'
 r() { envsubst "$VARS" < "pilha/$1" > "render/$2"; }
 r synapse/homeserver.yaml.tmpl synapse/homeserver.yaml

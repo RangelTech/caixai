@@ -3,7 +3,7 @@
  * clientes, planos, segmentos, máquinas e custo) e o raio-x de cada cliente.
  */
 import { useQuery } from "@tanstack/react-query";
-import { Building2, CreditCard, LogOut, Search, Server, TrendingUp, Users } from "lucide-react";
+import { AlertTriangle, Building2, CheckCircle2, CreditCard, LogOut, Search, Server, TrendingUp, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BASE } from "../api";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
@@ -18,7 +18,8 @@ type Cliente = {
 type Resumo = {
   clientes_pagantes: number; demonstracoes: number; total_empresas: number; mrr: number; ticket_medio: number; rendeu_total: number;
   smartpos: number; smartpos_sobra: number; por_plano: Record<string, number>; por_segmento: Record<string, number>;
-  maquinas: { nome: string; papel: string; custo: number; endereco: string | null; status: string }[]; custo_maquinas: number; maquinas_proprias: number; versao_central: string | null;
+  maquinas: { nome: string; papel: string; custo: number; endereco: string | null; status: string; versao?: string | null; ultimo_backup?: number | null }[]; custo_maquinas: number; maquinas_proprias: number; versao_central: string | null;
+  alertas?: { tipo: string; texto: string }[];
 };
 
 const CHAVE = "caixai.painel";
@@ -112,6 +113,7 @@ function Conteudo({ token, aoSair }: { token: string; aoSair: () => void }) {
               <Numero icone={CreditCard} rotulo="Smart POS ativas" valor={String(r.smartpos)} extra={`sobra ${brl(r.smartpos_sobra)}/mês`} />
               <Numero icone={Server} rotulo="Máquinas" valor={brl(r.custo_maquinas)} extra={`${r.maquinas.length} máquinas, ${r.maquinas_proprias} de cliente`} />
             </div>
+            <Alertas itens={r.alertas ?? []} />
             <div className="grid gap-4 lg:grid-cols-3">
               <Bloco titulo="Clientes por plano">{Object.entries(r.por_plano).map(([k, v]) => <Barra key={k} nome={k} valor={v} max={Math.max(1, ...Object.values(r.por_plano))} />)}{!Object.keys(r.por_plano).length && <Vazio />}</Bloco>
               <Bloco titulo="Empresas por segmento">{Object.entries(r.por_segmento).sort((a, b) => b[1] - a[1]).map(([k, v]) => <Barra key={k} nome={k} valor={v} max={Math.max(1, ...Object.values(r.por_segmento))} />)}{!Object.keys(r.por_segmento).length && <Vazio />}</Bloco>
@@ -119,7 +121,7 @@ function Conteudo({ token, aoSair }: { token: string; aoSair: () => void }) {
                 {r.maquinas.map((m) => (
                   <div key={m.nome} className="flex items-center justify-between gap-3 border-b border-zinc-100 py-2 text-sm last:border-0">
                     <div className="min-w-0"><div className="truncate font-medium">{m.nome}</div><div className="truncate text-xs text-zinc-500">{m.papel}{m.endereco ? ` · ${m.endereco.replace("https://", "")}` : ""}</div></div>
-                    <div className="text-right tabular-nums"><div>{brl(m.custo)}</div><div className="text-xs text-zinc-500">{m.status}</div></div>
+                    <div className="text-right tabular-nums"><div>{brl(m.custo)}</div><div className="text-xs text-zinc-500">{m.status}{m.versao ? ` · ${m.versao}` : ""}</div>{m.ultimo_backup !== undefined && m.endereco ? <div className="text-xs text-zinc-500">{m.ultimo_backup ? `backup ${dataHora(m.ultimo_backup)}` : "sem backup ainda"}</div> : null}</div>
                   </div>
                 ))}
               </Bloco>
@@ -208,12 +210,23 @@ function Bloco({ titulo, children }: { titulo: string; children: React.ReactNode
 function Barra({ nome, valor, max }: { nome: string; valor: number; max: number }) {
   return (
     <div className="grid grid-cols-[minmax(0,150px)_1fr_auto] items-center gap-3 py-1 text-sm">
-      <span className="truncate capitalize">{nome}</span>
+      <span className="truncate">{nome.charAt(0).toUpperCase() + nome.slice(1)}</span>
       <div className="h-2.5 rounded-full bg-zinc-100"><div className="h-2.5 rounded-full bg-zinc-900" style={{ width: `${(valor / max) * 100}%` }} /></div>
       <span className="tabular-nums">{valor}</span>
     </div>
   );
 }
+function Alertas({ itens }: { itens: { tipo: string; texto: string }[] }) {
+  if (!itens.length)
+    return <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm text-emerald-800"><CheckCircle2 className="size-4" /> Nada precisa de atenção agora.</div>;
+  return (
+    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+      <div className="mb-2 flex items-center gap-2 font-semibold text-amber-900"><AlertTriangle className="size-4" /> Precisa de atenção ({itens.length})</div>
+      <ul className="flex flex-col gap-1 text-sm text-amber-900">{itens.map((a, i) => <li key={i}>{a.texto}</li>)}</ul>
+    </div>
+  );
+}
+const dataHora = (ms: number) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 function Vazio() {
   return <div className="text-sm text-zinc-500">Ainda sem clientes pagantes.</div>;
 }

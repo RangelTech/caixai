@@ -29,7 +29,7 @@ export interface OpcoesPainel {
 
 const mensal = (plano: string, periodo: string) => {
   const p = PLANOS.find((x) => x.id === plano);
-  if (!p) return 0;
+  if (!p || periodo === "cortesia") return 0;
   return (periodo === "anual" ? p.anual / 12 : p.mensal) / 100;
 };
 
@@ -120,13 +120,29 @@ export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | 
     const pag = cs.filter((x) => !x.demonstracao && x.valor_mes > 0);
     const mrr = pag.reduce((s, x) => s + x.valor_mes, 0);
     const exc = await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo").selectAll().where("status", "!=", "cancelado").execute());
+    const backups = exc.length
+      ? await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo_evento").select(["servidor_id", "momento"]).where("tipo", "=", "backup").where("servidor_id", "in", exc.map((s) => s.id)).execute())
+      : [];
+    const ultimoBackup = (id: string) => backups.filter((b) => b.servidor_id === id).reduce<number | null>((m, b) => (m === null || b.momento > m ? b.momento : m), null);
+    const agora = a.agora();
     const maquinas = [
-      ...(o?.maquinasCasa ?? []).map((m) => ({ ...m, endereco: null as string | null, status: "ok" })),
+      ...(o?.maquinasCasa ?? []).map((m) => ({ ...m, endereco: null as string | null, status: "ok", versao: null as string | null, ultimo_backup: null as number | null })),
       ...exc.map((s) => {
         const prod = o?.produtoPorPlano?.[s.plano as PlanoId] ?? "V153";
-        return { nome: s.nome_maquina, papel: `Servidor exclusivo de ${s.nome ?? s.email}`, custo: CUSTO_PRODUTO_CONTABO[prod] ?? 33, endereco: s.endereco, status: s.status };
+        return { nome: s.nome_maquina, papel: `Servidor exclusivo de ${s.nome ?? s.email}`, custo: CUSTO_PRODUTO_CONTABO[prod] ?? 33, endereco: s.endereco, status: s.status, versao: s.versao, ultimo_backup: ultimoBackup(s.id) };
       }),
     ];
+    /** O que o gestor precisa olhar hoje. */
+    const alertas: { tipo: string; texto: string }[] = [];
+    for (const x of cs.filter((y) => !y.demonstracao)) {
+      if (x.cobranca === "recusada") alertas.push({ tipo: "cobranca", texto: `${x.empresa}: cobrança recusada no cartão. Falar com o cliente antes do acesso ser suspenso.` });
+      if (x.valor_mes > 0 && (x.ultima_venda === null || agora - x.ultima_venda > 7 * DIA)) alertas.push({ tipo: "uso", texto: `${x.empresa}: paga e não vende há mais de 7 dias. Risco de cancelar: ligar e ajudar.` });
+    }
+    for (const s of exc) {
+      const m = maquinas.find((y) => y.nome === s.nome_maquina)!;
+      if (s.status !== "pronto") alertas.push({ tipo: "maquina", texto: `Máquina de ${s.nome ?? s.email}: ${s.status}${s.ultimo_erro ? ` (${s.ultimo_erro.slice(0, 120)})` : ""}.` });
+      else if (m.ultimo_backup === null || agora - m.ultimo_backup > 36 * 3600_000) alertas.push({ tipo: "backup", texto: `Máquina de ${s.nome ?? s.email}: sem backup há mais de 36 horas.` });
+    }
     const custo = maquinas.reduce((s, m) => s + m.custo, 0);
     const porPlano: Record<string, number> = {};
     const porSegmento: Record<string, number> = {};
@@ -141,6 +157,7 @@ export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | 
       por_plano: porPlano, por_segmento: porSegmento,
       maquinas, custo_maquinas: custo, maquinas_proprias: exc.length,
       versao_central: imagemMaisNova(o?.artefatos ?? null)?.versao ?? null,
+      alertas,
     });
   });
 }
