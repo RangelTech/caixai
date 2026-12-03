@@ -121,6 +121,7 @@ export interface LojaApi {
   comprovante_auto?: boolean;
   aviso_email?: boolean;
   aviso_whatsapp?: boolean;
+  os_comissao?: "tecnico" | "quem_cobrou";
   /** Endereço da loja (rodapé da loja online, retirada). */
   endereco?: EnderecoLoja | null;
 }

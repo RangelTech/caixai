@@ -63,6 +63,8 @@ export const ESQUEMA = {
       regime: c.textoNulo, endereco_json: { tipo: "json", nulo: true }, telefone: c.textoNulo, ativa: c.sim,
       /** Caixa (spec 67 §26): ao finalizar, emitir NFC-e e/ou imprimir comprovante sozinho. Nulo = perguntar na hora. */
       nfce_auto: { tipo: "booleano", nulo: true }, comprovante_auto: { tipo: "booleano", nulo: true },
+      /** OS (spec 80): a venda conta para "tecnico" (padrão) ou para "quem_cobrou" */
+      os_comissao: c.textoNulo,
       /** Envio automático da nota ao cliente (spec 67 §27.5): nulo = ligado. */
       aviso_email: { tipo: "booleano", nulo: true }, aviso_whatsapp: { tipo: "booleano", nulo: true },
       /** Formas de pagamento do caixa (spec 73 §3.2): quais, ordem, modo do Pix e do cartão. Nulo = padrão. */
@@ -796,6 +798,8 @@ export const ESQUEMA = {
       laudo: c.textoNulo, responsavel_id: c.uuidNulo, previsao: c.textoNulo, token: c.texto, aprovada_em: c.momentoNulo, aprovado_por: c.textoNulo,
       recusa_motivo: c.textoNulo, entregue_em: c.momentoNulo, recebido_por: c.textoNulo, assinatura: c.textoNulo, venda_id: c.uuidNulo,
       usuario_id: c.uuid, momento: c.momento,
+      /** quem fez o serviço (spec 80): recebe o crédito da venda no relatório por vendedor e na comissão */
+      tecnico_id: c.uuidNulo,
     },
     unicos: [["tenant_id", "loja_id", "numero"], ["token"]],
     indices: [["tenant_id", "loja_id", "status"]],

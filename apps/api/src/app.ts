@@ -612,6 +612,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     telefone: z.string().max(30).nullable().optional(),
     /** Caixa: emitir cupom fiscal (NFC-e) e/ou comprovante automaticamente ao finalizar a venda. */
     nfce_auto: z.boolean().optional(),
+    os_comissao: z.enum(["tecnico", "quem_cobrou"]).optional(),
     comprovante_auto: z.boolean().optional(),
     /** Envio automático da nota ao cliente por e-mail e WhatsApp (spec 67 §27.5). */
     aviso_email: z.boolean().optional(),
@@ -644,8 +645,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   rota("GET", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
-    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa", "nfce_auto", "comprovante_auto", "endereco_json", "aviso_email", "aviso_whatsapp"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
-    return c.json(r.map(({ endereco_json, ...l }) => ({ ...l, ativa: l.ativa === 1, nfce_auto: l.nfce_auto === 1, comprovante_auto: l.comprovante_auto === 1, aviso_email: l.aviso_email !== 0, aviso_whatsapp: l.aviso_whatsapp !== 0, endereco: endereco_json ? JSON.parse(endereco_json) : null })));
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa", "nfce_auto", "comprovante_auto", "endereco_json", "aviso_email", "aviso_whatsapp", "os_comissao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
+    return c.json(r.map(({ endereco_json, ...l }) => ({ ...l, ativa: l.ativa === 1, nfce_auto: l.nfce_auto === 1, comprovante_auto: l.comprovante_auto === 1, aviso_email: l.aviso_email !== 0, aviso_whatsapp: l.aviso_whatsapp !== 0, os_comissao: l.os_comissao === "quem_cobrou" ? "quem_cobrou" : "tecnico", endereco: endereco_json ? JSON.parse(endereco_json) : null })));
   });
 
   rota("PATCH", "/v1/lojas/:id", { tela: "empresa_lojas" }, async (c) => {
@@ -671,6 +672,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
           ...(e.telefone !== undefined ? { telefone: e.telefone ?? null } : {}),
           ...(e.ativa !== undefined ? { ativa: e.ativa ? 1 : 0 } : {}),
           ...(e.nfce_auto !== undefined ? { nfce_auto: e.nfce_auto ? 1 : 0 } : {}),
+          ...(e.os_comissao !== undefined ? { os_comissao: e.os_comissao } : {}),
           ...(e.comprovante_auto !== undefined ? { comprovante_auto: e.comprovante_auto ? 1 : 0 } : {}),
           ...(endereco !== undefined ? { endereco_json: endereco } : {}),
           ...(e.aviso_email !== undefined ? { aviso_email: e.aviso_email ? 1 : 0 } : {}),

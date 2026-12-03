@@ -26,6 +26,7 @@ interface OsLista {
 }
 interface OsDetalhe extends OsLista {
   token: string;
+  tecnico: string | null;
   laudo: string | null;
   observacoes: string | null;
   aprovado_por: string | null;
@@ -267,6 +268,7 @@ function PainelOs({ id, aoFechar }: { id: string; aoFechar: () => void }) {
           <span className="text-sm text-zinc-500">{o.cliente_nome}{o.telefone ? ` · ${o.telefone}` : ""}{o.previsao ? ` · previsão ${o.previsao.split("-").reverse().join("/")}` : ""}</span>
         </div>
         <div className="rounded-2xl bg-zinc-50 p-4 text-[15px]"><span className="font-medium">Defeito relatado:</span> {o.defeito}</div>
+        {o.tecnico && <div className="text-sm text-zinc-500">Técnico: <span className="font-medium text-zinc-800">{o.tecnico}</span> (a venda conta para ele)</div>}
 
         <div className="flex flex-wrap gap-2">
           {o.fotos.map((p) => <img key={p.id} src={p.imagem} alt={p.legenda ?? "Foto do equipamento"} className="size-20 rounded-xl object-cover" />)}

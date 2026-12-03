@@ -99,6 +99,24 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("POST", `/v1/os/${os.id}/itens`, { produto_id: troca })).json.erro).toBe("os_travada");
     });
 
+    it("a venda da OS conta para o técnico que fez o serviço (ou para quem cobrou, se a loja preferir)", async () => {
+      const tec = (await (await app.request("/v1/sessoes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "tec@at.com", senha: "senha-forte-1" }) })).json()).token as string;
+      const o = (await req("POST", "/v1/os", { cliente_nome: "Paulo Lima", equipamento: "Moto G52", defeito: "Não carrega" })).json;
+      await req("POST", `/v1/os/${o.id}/itens`, { produto_id: troca });
+      expect((await req("POST", `/v1/os/${o.id}/status`, { status: "execucao" }, tec)).json).toMatchObject({ status: "execucao", tecnico: "Téc" });
+      expect((await req("POST", `/v1/os/${o.id}/status`, { status: "pronta" })).json.tecnico).toBe("Téc");
+      const v = (await req("POST", `/v1/os/${o.id}/entregar`, { recebido_por: "Paulo", assinatura: ASSINATURA, pagamentos: [{ forma: "pix", valor: 15000 }] })).json.venda_id;
+      const per = `de=${AGORA - 86_400_000}&ate=${AGORA + 86_400_000}`;
+      const linhas = async () => (await req("GET", `/v1/relatorios/vendas?agrupar=operador&${per}`)).json.linhas as { nome: string; total: number }[];
+      expect(await linhas(), per).toContainEqual(expect.objectContaining({ nome: "Téc", total: 15000 }));
+      const loja = (await req("GET", "/v1/lojas")).json[0];
+      expect(loja.os_comissao).toBe("tecnico");
+      expect((await req("PATCH", `/v1/lojas/${loja.id}`, { os_comissao: "quem_cobrou" })).status).toBe(200);
+      expect((await linhas()).find((l) => l.nome === "Téc")).toBeUndefined();
+      await req("PATCH", `/v1/lojas/${loja.id}`, { os_comissao: "tecnico" });
+      expect(v).toBeTruthy();
+    });
+
     it("mexer no orçamento aprovado volta para aprovação; outra empresa não vê", async () => {
       const n = (await req("POST", "/v1/os", { cliente_nome: "João", equipamento: "Notebook Dell", defeito: "Não liga" })).json;
       await req("POST", `/v1/os/${n.id}/itens`, { produto_id: troca });

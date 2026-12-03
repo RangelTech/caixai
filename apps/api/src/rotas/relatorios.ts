@@ -35,6 +35,9 @@ export async function vendedorDas(tx: Tx, tenantId: string, vendas: { id: string
     for (const p of ps) if (p.venda_id && p.vendedor_id) m.set(p.venda_id, p.vendedor_id);
     const ags = await tx.selectFrom("agendamento as g").innerJoin("agenda_profissional as p", "p.id", "g.profissional_id").select(["g.venda_id", "p.usuario_id"]).where("g.tenant_id", "=", tenantId).where("g.venda_id", "in", lote).execute();
     for (const g of ags) if (g.venda_id && g.usuario_id) m.set(g.venda_id, g.usuario_id);
+    // OS: a venda é do técnico que fez o serviço, salvo se a loja escolheu "quem cobrou" (spec 80)
+    const oss = await tx.selectFrom("ordem_servico as o").innerJoin("loja as l", "l.id", "o.loja_id").select(["o.venda_id", "o.tecnico_id", "l.os_comissao"]).where("o.tenant_id", "=", tenantId).where("o.venda_id", "in", lote).execute();
+    for (const o of oss) if (o.venda_id && o.tecnico_id && o.os_comissao !== "quem_cobrou") m.set(o.venda_id, o.tecnico_id);
   }
   return m;
 }

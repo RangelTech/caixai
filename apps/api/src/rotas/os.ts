@@ -49,12 +49,13 @@ async function detalheOs(tx: Tx, tenantId: string, id: string, comFotos = true) 
   const servicos = itens.filter((i) => i.tipo === "servico").reduce((t, i) => t + i.total, 0);
   const pecas = itens.filter((i) => i.tipo !== "servico").reduce((t, i) => t + i.total, 0);
   const { versao: _v, sinc: _s, origem: _o, apagado_em: _a, ...limpo } = os;
-  return { ...limpo, itens, fotos, servicos, pecas, total: servicos + pecas };
+  const tecnico = os.tecnico_id ? ((await tx.selectFrom("usuario").select("nome").where("tenant_id", "=", tenantId).where("id", "=", os.tecnico_id).executeTakeFirst())?.nome ?? null) : null;
+  return { ...limpo, tecnico, itens, fotos, servicos, pecas, total: servicos + pecas };
 }
 
 export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Contexto) {
   const carregar = async (tx: Tx, s: Sessao, id: string) => {
-    const os = await tx.selectFrom("ordem_servico").select(["loja_id", "status"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+    const os = await tx.selectFrom("ordem_servico").select(["loja_id", "status", "tecnico_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
     if (!os) throw naoEncontrado("Ordem de serviço");
     exigirTela(s.acesso, "ordens_servico", os.loja_id);
     return { ...os, status: os.status as StatusOs };
@@ -63,6 +64,8 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
     if (!passoValido(de, para)) throw new ErroApi(409, "passo_invalido", `A OS está "${de}" e não pode ir para "${para}".`);
     const ctl = a.controle();
     await tx.updateTable("ordem_servico").set({ status: para, ...extra, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+    // quem põe a OS em execução ou pronta é o técnico que fez o serviço (se ninguém foi marcado antes)
+    if (para === "execucao" || para === "pronta") await tx.updateTable("ordem_servico").set({ tecnico_id: s.usuarioId }).where("id", "=", id).where("tecnico_id", "is", null).execute();
     await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "ordens_servico", acao: `os_${para}`, entidade: "ordem_servico", entidadeId: id, antes: { status: de }, depois: { status: para } });
   };
 
@@ -164,12 +167,18 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
   rota("PATCH", "/v1/os/:id", { tela: "ordens_servico" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ laudo: z.string().trim().max(4000).nullable().optional(), observacoes: z.string().trim().max(2000).nullable().optional(), previsao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), telefone: z.string().trim().max(20).nullable().optional() }));
+    const e = await corpo(c, z.object({ laudo: z.string().trim().max(4000).nullable().optional(), tecnico_id: z.uuid().nullable().optional(), observacoes: z.string().trim().max(2000).nullable().optional(), previsao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), telefone: z.string().trim().max(20).nullable().optional() }));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const os = await carregar(tx, s, id);
       if (os.status === "entregue" || os.status === "cancelada") throw new ErroApi(409, "os_encerrada", "Esta OS já foi encerrada.");
       const ctl = a.controle();
-      await tx.updateTable("ordem_servico").set({ ...e, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+      if (e.tecnico_id) {
+        const u = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.tecnico_id).executeTakeFirst();
+        if (!u) throw naoEncontrado("Técnico");
+      }
+      // quem escreve o laudo fez o serviço, se ninguém foi marcado
+      const tec = e.tecnico_id === undefined && e.laudo && !os.tecnico_id ? { tecnico_id: s.usuarioId } : {};
+      await tx.updateTable("ordem_servico").set({ ...e, ...tec, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
       return detalheOs(tx, s.tenantId, id);
     });
     return c.json(r);

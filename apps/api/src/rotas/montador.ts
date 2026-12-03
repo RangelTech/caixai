@@ -208,10 +208,10 @@ export const FONTES: Fonte[] = [
     descricao: "OS abertas no período: situação, técnico, equipamento e valor",
     tela: "ordens_servico",
     periodo: true,
-    campos: [F("data", "Abertura", "data"), F("numero", "Número", "numero"), F("situacao", "Situação", "texto"), F("cliente", "Cliente", "texto"), F("equipamento", "Equipamento", "texto"), F("responsavel", "Responsável", "texto"), F("loja", "Loja", "texto"), F("pecas", "Peças", "dinheiro"), F("servicos", "Serviços", "dinheiro"), F("total", "Total", "dinheiro")],
+    campos: [F("data", "Abertura", "data"), F("numero", "Número", "numero"), F("situacao", "Situação", "texto"), F("cliente", "Cliente", "texto"), F("equipamento", "Equipamento", "texto"), F("responsavel", "Técnico", "texto"), F("loja", "Loja", "texto"), F("pecas", "Peças", "dinheiro"), F("servicos", "Serviços", "dinheiro"), F("total", "Total", "dinheiro")],
     exemplos: [{ nome: "OS por situação", consulta: { fonte: "os", agrupar: [{ campo: "situacao" }], medidas: [{ agregacao: "contar" }, { agregacao: "soma", campo: "total" }] }, visual: "barras" }],
     async carregar(tx, t, lojas, de, ate) {
-      const r = await tx.selectFrom("ordem_servico").select(["id", "numero", "status", "cliente_nome", "equipamento", "responsavel_id", "loja_id", "momento"]).where("tenant_id", "=", t).where("loja_id", "in", lojas).where("momento", ">=", de).where("momento", "<=", ate).where("apagado_em", "is", null).limit(LIMITE).execute();
+      const r = await tx.selectFrom("ordem_servico").select(["id", "numero", "status", "cliente_nome", "equipamento", "responsavel_id", "tecnico_id", "loja_id", "momento"]).where("tenant_id", "=", t).where("loja_id", "in", lojas).where("momento", ">=", de).where("momento", "<=", ate).where("apagado_em", "is", null).limit(LIMITE).execute();
       const tot = new Map<string, { p: number; s: number }>();
       const ids = r.map((x) => x.id);
       for (let i = 0; i < ids.length; i += 900)
@@ -221,10 +221,10 @@ export const FONTES: Fonte[] = [
           else a.p += it.total;
           tot.set(it.os_id, a);
         }
-      const [us, ls] = await Promise.all([nomes(tx, t, "usuario", r.map((x) => x.responsavel_id)), nomes(tx, t, "loja", r.map((x) => x.loja_id))]);
+      const [us, ls] = await Promise.all([nomes(tx, t, "usuario", r.flatMap((x) => [x.responsavel_id, x.tecnico_id])), nomes(tx, t, "loja", r.map((x) => x.loja_id))]);
       return r.map((x) => {
         const a = tot.get(x.id) ?? { p: 0, s: 0 };
-        return { data: x.momento, numero: x.numero, situacao: SIT_OS[x.status] ?? x.status, cliente: x.cliente_nome, equipamento: x.equipamento, responsavel: x.responsavel_id ? (us.get(x.responsavel_id) ?? null) : null, loja: ls.get(x.loja_id) ?? null, pecas: a.p, servicos: a.s, total: a.p + a.s };
+        return { data: x.momento, numero: x.numero, situacao: SIT_OS[x.status] ?? x.status, cliente: x.cliente_nome, equipamento: x.equipamento, responsavel: x.tecnico_id ? (us.get(x.tecnico_id) ?? null) : x.responsavel_id ? (us.get(x.responsavel_id) ?? null) : null, loja: ls.get(x.loja_id) ?? null, pecas: a.p, servicos: a.s, total: a.p + a.s };
       });
     },
   },
