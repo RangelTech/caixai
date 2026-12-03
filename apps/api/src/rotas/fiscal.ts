@@ -488,8 +488,9 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     if (!v) throw naoEncontrado("Venda");
     exigirTela(s.acesso, nfce ? "pdv" : "notas", v.loja_id);
     if (v.status !== "concluida") throw new ErroApi(409, "venda_cancelada", "Venda cancelada não emite nota.");
-    const notas = await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).where("apagado_em", "is", null).orderBy("momento", "desc").execute();
-    // uma venda tem uma nota só: autorizada (NFC-e ou NF-e) ou em contingência bloqueia a outra
+    // a NFS-e (modelo 0) é do serviço: numa venda mista (OS com peças e mão de obra) ela convive com a NFC-e/NF-e das peças
+    const notas = (await tx.selectFrom("nota_fiscal").selectAll().where("tenant_id", "=", s.tenantId).where("venda_id", "=", vendaId).where("apagado_em", "is", null).orderBy("momento", "desc").execute()).filter((n) => n.modelo !== 0);
+    // uma venda tem uma nota de mercadoria só: autorizada (NFC-e ou NF-e) ou em contingência bloqueia a outra
     if (notas.some((n) => n.status === "autorizada" || n.status === "denegada")) throw new ErroApi(409, "ja_tem_nota", "Essa venda já tem nota autorizada.");
     if (notas.some((n) => n.status === "contingencia")) throw new ErroApi(409, "ja_tem_nota", "Essa venda já tem nota emitida em contingência.");
     const anterior = notas.find((n) => n.modelo === modelo && n.status !== "cancelada");

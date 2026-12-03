@@ -433,6 +433,13 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("GET", `/v1/notas/${r.json.id}`)).json).toMatchObject({ modelo: 0, total: 8000, venda_id: mista });
       expect((await req("POST", "/v1/nfse", { venda_id: mista })).json.erro).toBe("venda_ja_tem_nfse");
       expect((await req("GET", `/v1/vendas/${mista}`)).json).toMatchObject({ tem_servico: true, tem_mercadoria: true, nota: { modelo: 65, status: "autorizada" }, nfse: { modelo: 0, status: "autorizada" } });
+      // ordem inversa (OS da oficina): NFS-e da mão de obra primeiro, depois a NFC-e das peças
+      const os = await vender([{ produto_id: refri }, { produto_id: srv.json.id }], 8550);
+      expect((await req("POST", "/v1/nfse", { venda_id: os })).status).toBe(201);
+      const depois = await req("POST", `/v1/vendas/${os}/nfce`);
+      expect(depois.json.status, JSON.stringify(depois.json)).toBe("autorizada");
+      expect((await req("GET", `/v1/vendas/${os}`)).json).toMatchObject({ nota: { modelo: 65, status: "autorizada" }, nfse: { modelo: 0, status: "autorizada" } });
+      expect((await req("POST", `/v1/vendas/${os}/nfce`)).json.erro).toBe("ja_tem_nota");
       const soServico = await vender([{ produto_id: srv.json.id }], 8000);
       expect((await req("POST", `/v1/vendas/${soServico}/nfce`)).json.erro).toBe("venda_so_servico");
       const soProduto = await vender([{ produto_id: refri }], 550);
