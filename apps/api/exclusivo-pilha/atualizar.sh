@@ -13,6 +13,10 @@ for a in $(curl -fsS --retry 5 -H "$H" "$C/v1/exclusivo/pilha" | tr -d '[]{}"' |
   curl -fsS --retry 5 -H "$H" "$C/v1/exclusivo/pilha?a=$a" -o "pilha/$a.novo" && mv "pilha/$a.novo" "pilha/$a"
 done
 cp pilha/compose.yml compose.yml
+# os timers rodam as cópias em /usr/local/bin: trocar por rename (o processo em execução segue com o arquivo antigo)
+for s in backup atualizar; do
+  [ -s "pilha/$s.sh" ] && install -m 755 "pilha/$s.sh" "/usr/local/bin/caixai-$s.novo" && mv -f "/usr/local/bin/caixai-$s.novo" "/usr/local/bin/caixai-$s"
+done
 curl -fsS --retry 5 -H "$H" "$C/v1/exclusivo/ambiente" -o central.env.novo && mv central.env.novo central.env && chmod 600 central.env
 RESERVA="$(cat reserva 2>/dev/null || true)" bash pilha/pilha.sh "$HOST" "$SHAPE_HOST"
 
