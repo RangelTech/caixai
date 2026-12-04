@@ -7,7 +7,7 @@ const LISTAGENS = [
   "telas/Produtos.tsx", "telas/Estoque.tsx", "telas/Pessoas.tsx", "telas/Vendas.tsx", "telas/Pedidos.tsx", "telas/Os.tsx", "telas/Veiculos.tsx",
   "telas/Notas.tsx", "telas/Pagar.tsx", "telas/Receber.tsx", "telas/ReceberParcelas.tsx", "telas/Fechamentos.tsx", "telas/Relatorios.tsx",
   "telas/Montador.tsx", "telas/Fluxo.tsx", "telas/Equipe.tsx", "telas/Agenda.tsx", "telas/Conciliacao.tsx", "telas/Devolucao.tsx",
-  "telas/Terminais.tsx", "food/Delivery.tsx",
+  "telas/Terminais.tsx", "telas/ConferirExtrato.tsx", "food/Delivery.tsx",
 ];
 
 describe("listagens com Exportar", () => {

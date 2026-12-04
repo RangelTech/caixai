@@ -11,9 +11,13 @@ import { api, ErroApi } from "../api";
 import { Aviso, Botao, cn } from "../ui/base";
 import { Abas } from "../ui/painel";
 
+/** Abas de Configuração > Pagamentos (spec 81 item 49): uma coisa por aba, cada uma explicando o que é. */
 export const ABAS_PAGAMENTOS = [
   { caminho: "/pagamentos/formas", nome: "Formas no caixa" },
-  { caminho: "/pagamentos", nome: "Contas, Pix e banco" },
+  { caminho: "/pagamentos", nome: "Pix e link de pagamento" },
+  { caminho: "/pagamentos/maquininhas", nome: "Maquininhas" },
+  { caminho: "/pagamentos/banco", nome: "Banco" },
+  { caminho: "/pagamentos/testar", nome: "Testar" },
 ];
 
 interface Resposta {

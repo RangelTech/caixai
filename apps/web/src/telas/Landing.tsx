@@ -156,7 +156,7 @@ function SecaoServidorExclusivo() {
 const FATOS = [
   ["27 estados", "NFC-e e NF-e direto na SEFAZ de cada um"],
   ["20 adquirentes", "de maquininha ligadas ao caixa"],
-  ["13 bancos", "conectados para Pix, boleto e pagamentos"],
+  ["17 bancos", "com boleto automático; Pix direto no banco em 11"],
   ["R$ 0", "por nota fiscal emitida"],
 ] as const;
 
@@ -242,7 +242,7 @@ function JornadaHome() {
 }
 
 /** Página de venda do Caixaí (quem não está logado cai aqui). */
-const FAIXA = ["Vende sem internet", "NFC-e, NF-e e NFS-e", "Pix na hora", "Maquininha integrada", "Loja online", "Delivery e cardápio", "Agenda com link", "Ordem de serviço", "Ponto e folha", "13 bancos conectados", "Relatórios que você monta", "IA que atende no WhatsApp", "Do MEI ao Lucro Real"];
+const FAIXA = ["Vende sem internet", "NFC-e, NF-e e NFS-e", "Pix na hora", "Maquininha integrada", "Loja online", "Delivery e cardápio", "Agenda com link", "Ordem de serviço", "Ponto e folha", "17 bancos conectados", "Relatórios que você monta", "IA que atende no WhatsApp", "Do MEI ao Lucro Real"];
 
 export function Landing() {
   const [anual, setAnual] = useState(true); // abre no anual (o menor valor por mês)

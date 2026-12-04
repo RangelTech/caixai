@@ -859,6 +859,19 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const ordens = registrarOs(ctx);
   const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);
+  // toda chamada aos bancos fica registrada (sem segredos) para o painel interno e o ajuste do 1º cliente de cada banco
+  if (o.banco && !o.banco.next.aoChamar) {
+    o.banco = {
+      ...o.banco,
+      next: {
+        ...o.banco.next,
+        aoChamar: (r) =>
+          void a
+            .semTenant((tx) => tx.insertInto("banco_chamada").values({ id: uuidv7(), momento: a.agora(), cnpj: r.cnpj, servico: r.servico, metodo: r.metodo, ok: r.ok ? 1 : 0, http: r.http, mensagem: r.mensagem || null, ms: r.ms }).execute())
+            .catch(() => undefined),
+      },
+    };
+  }
   const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null, o.connecttef ?? null);
   const boletos = registrarBoletos(ctx, o.banco ?? null, (t, u, id) => pagamentos.boletoMercadoPago(t, u, id));
   registrarRemessa(ctx, o.banco ?? null);

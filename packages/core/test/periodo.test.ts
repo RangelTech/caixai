@@ -38,3 +38,29 @@ describe("vencimento da folha (spec 81 item 32)", () => {
     expect(diaUtilAteOuAntes("2027-01-01")).toBe("2026-12-31");
   });
 });
+
+import { BANCOS, consultasDeBaixa, servicosDoBanco } from "../src/index.js";
+
+describe("bancos pela NeXT (spec 81 itens 57, 58, 64)", () => {
+  it("regra de consulta dos pagos por banco", () => {
+    expect(consultasDeBaixa("itau", "2026-12-02", "2026-12-03")).toEqual([
+      { de: "2026-12-02", ate: "2026-12-02", situacao: 2 },
+      { de: "2026-12-03", ate: "2026-12-03", situacao: 2 },
+    ]);
+    expect(consultasDeBaixa("sicoob", "2026-12-01", "2026-12-03")).toEqual([
+      { de: "2026-12-01", ate: "2026-12-02", situacao: 2 },
+      { de: "2026-12-03", ate: "2026-12-03", situacao: 2 },
+    ]);
+    expect(consultasDeBaixa("bradesco", "2026-12-02", "2026-12-03")).toEqual([{ de: "2026-12-02", ate: "2026-12-03", situacao: 0 }]);
+    expect(consultasDeBaixa("inter", "2026-12-02", "2026-12-03")).toEqual([{ de: "2026-12-02", ate: "2026-12-03", situacao: 2 }]);
+    expect(consultasDeBaixa("bb", "2026-12-04", "2026-12-03")).toEqual([]);
+  });
+  it("catálogo: 17 bancos com boleto pela API (PenseBank fora até confirmar o código), Pix nos que a NeXT atende, códigos únicos", () => {
+    expect(BANCOS.filter((b) => b.tipoCobranca !== null)).toHaveLength(17);
+    expect(new Set(BANCOS.map((b) => b.codigo)).size).toBe(BANCOS.length);
+    expect(servicosDoBanco(BANCOS.find((b) => b.id === "santander")!)).toMatchObject({ pix: true, boleto: "api", extrato: false, pagfor: true });
+    expect(servicosDoBanco(BANCOS.find((b) => b.id === "caixa")!)).toMatchObject({ pix: false, boleto: "api" });
+    expect(servicosDoBanco(BANCOS.find((b) => b.id === "ailos")!)).toMatchObject({ pix: true, boleto: "arquivo" });
+    for (const b of BANCOS) if (b.psp !== null) expect(b.metodo).toMatch(/^ConfigPSP/);
+  });
+});

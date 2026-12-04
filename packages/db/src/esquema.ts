@@ -910,8 +910,17 @@ export const ESQUEMA = {
       canais_json: { tipo: "json", nulo: true },
       /** Conta do banco (conta_pagamento, provedor "next") que recebe o Pix "Meu banco" desta loja. */
       conta_banco_id: c.uuidNulo,
+      /** Conta do banco que emite o boleto desta loja (spec 81 item 66: boleto num banco, Pix noutro). Nulo = a mesma do Pix. */
+      conta_boleto_id: c.uuidNulo,
     },
     unicos: [["tenant_id", "loja_id"]],
+  },
+  banco_chamada: {
+    // registro de cada chamada à API de bancos (spec 81 item 74): sem corpo, senha nem token. Guarda 30 dias.
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, momento: c.momento, cnpj: c.texto, servico: c.texto, metodo: c.texto, ok: c.sim, http: c.inteiro, mensagem: c.textoNulo, ms: c.inteiro },
+    indices: [["momento"], ["cnpj", "momento"]],
   },
   extrato_lancamento: {
     // lançamento do extrato do banco importado para conciliar (spec 72 §7); identificador do banco evita duplicar
@@ -922,6 +931,13 @@ export const ESQUEMA = {
       contraparte: c.textoNulo, casado_tipo: c.textoNulo, casado_id: c.uuidNulo, situacao: c.texto, momento: c.momento,
     },
     indices: [["tenant_id", "conta_id", "identificador"], ["tenant_id", "situacao"]],
+  },
+  conciliacao_regra: {
+    // "lembrar" da conciliação (spec 81 item 79): lançamento do extrato com este texto vira tarifa/despesa ou é ignorado
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, texto: c.texto, acao: c.texto, categoria_id: c.uuidNulo, criado_em: c.momento },
+    indices: [["tenant_id"]],
   },
   boleto_remessa: {
     // arquivo de remessa CNAB gerado para o lojista subir no banco (boleto por arquivo, spec 72 §6.5)

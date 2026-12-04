@@ -217,6 +217,8 @@ setInterval(() => {
     void app.bancos.importarExtratos().catch((e) => console.error("extrato:", e instanceof Error ? e.message : e));
   }
 }, 5 * 60_000);
+// registro das chamadas aos bancos: guarda 30 dias (spec 81 item 74)
+setInterval(() => void armazem.semTenant((tx) => tx.deleteFrom("banco_chamada").where("momento", "<", Date.now() - 30 * 86_400_000).execute()).catch(() => undefined), 6 * 60 * 60_000);
 setInterval(() => void app.bancos.conferirPix().catch((e) => console.error("pix banco:", e instanceof Error ? e.message : e)), 60_000);
 setInterval(() => void app.lojaOnline.expirar().catch((e) => console.error("loja-online:", e instanceof Error ? e.message : e)), 5 * 60_000);
 // cobrança recorrente (mensalidades): gera os títulos dos próximos 10 dias, de hora em hora (não repete)

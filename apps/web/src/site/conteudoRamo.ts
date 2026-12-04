@@ -20,7 +20,7 @@ const c = (ramo: string, n: string) => `/site/c/${ramo}/${n}.webp`;
 
 /** Grupos que todo ramo tem (todo plano leva tudo). */
 const FISCAL: Recurso = { grupo: "Fiscal e reforma", icone: FileText, itens: ["NFC-e e NF-e em todos os estados", "NFS-e pelo emissor nacional", "Simples, MEI, presumido e lucro real", "IBS, CBS e cClassTrib sugeridos pelo NCM", "Contingência sem internet", "Situação da SEFAZ do seu estado na tela", "XML e DANFE para o contador"] };
-const DINHEIRO: Recurso = { grupo: "Dinheiro e bancos", icone: Landmark, itens: ["Pix pela sua chave, sem taxa", "Pix e boleto pela API de 13 bancos", "Maquininha integrada: Point, Stone, Cielo, Rede, Getnet, PagBank", "Link de pagamento no WhatsApp", "Contas a pagar e a receber", "Conciliação do extrato"] };
+const DINHEIRO: Recurso = { grupo: "Dinheiro e bancos", icone: Landmark, itens: ["Pix pela sua chave, sem taxa", "Boleto automático em 17 bancos e Pix direto no banco em 11", "Maquininha integrada: Point, Stone, Cielo, Rede, Getnet, PagBank", "Link de pagamento no WhatsApp", "Contas a pagar e a receber", "Conciliação do extrato"] };
 const EQUIPE: Recurso = { grupo: "Equipe e ponto", icone: Clock, itens: ["Ponto pelo celular com foto e localização", "Tablet de ponto com PIN e foto", "Espelho do mês com extra, falta e feriado", "Folha com salário, comissão e vales", "Custo da equipe por mês"] };
 const IA: Recurso = { grupo: "IA que trabalha", icone: Bot, itens: ["Atende no WhatsApp e no Instagram", "Responde com os números da sua empresa", "Lança conta, cadastra e marca horário", "Ajusta a tributação da reforma", "Ou conecte o seu Claude, ChatGPT ou Gemini"] };
 

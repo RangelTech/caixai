@@ -13,6 +13,18 @@ export interface OpcoesNext {
   ambiente: 1 | 2 | 3;
   url?: string;
   fetch?: typeof fetch;
+  /** Registro de cada chamada (spec 81 item 74): sem corpo, senha ou token; só o que ajuda a ajustar o banco. */
+  aoChamar?: (r: ChamadaNext) => void;
+}
+
+export interface ChamadaNext {
+  cnpj: string;
+  servico: string;
+  metodo: string;
+  ok: boolean;
+  http: number;
+  mensagem: string;
+  ms: number;
 }
 
 export class ErroNext extends Error {
@@ -27,6 +39,25 @@ export class ErroNext extends Error {
 const so = (s: string) => s.replace(/\D/g, "");
 
 async function chamar<T>(o: OpcoesNext, cliente: { cnpj: string; token: string }, servico: string, metodo: string, corpo: Record<string, unknown>): Promise<T> {
+  const inicio = Date.now();
+  const anotar = (ok: boolean, http: number, mensagem: string) => {
+    try {
+      o.aoChamar?.({ cnpj: so(cliente.cnpj), servico, metodo, ok, http, mensagem: mensagem.slice(0, 300), ms: Date.now() - inicio });
+    } catch {
+      /* o registro nunca derruba a chamada */
+    }
+  };
+  try {
+    const d = await chamarSemRegistro<T>(o, cliente, servico, metodo, corpo);
+    anotar(true, 200, "");
+    return d;
+  } catch (e) {
+    anotar(false, e instanceof ErroNext ? e.status : 0, e instanceof Error ? e.message : "erro");
+    throw e;
+  }
+}
+
+async function chamarSemRegistro<T>(o: OpcoesNext, cliente: { cnpj: string; token: string }, servico: string, metodo: string, corpo: Record<string, unknown>): Promise<T> {
   const f = o.fetch ?? fetch;
   const base = (o.url ?? "https://www.apinext.com.br/ws/v1").replace(/\/$/, "");
   let r: Response;
@@ -80,6 +111,10 @@ export interface CredenciaisBanco {
   certCer?: string | undefined;
   certPfx?: string | undefined;
   senhaPfx?: string | undefined;
+  /** certificado raiz da cadeia (Ailos) */
+  certRoot?: string | undefined;
+  /** chave de API (Asaas) */
+  apiKey?: string | undefined;
 }
 
 /** Configuração geral do Pix do CNPJ (chave, PSP e recebedor) e as credenciais do banco. */
@@ -92,8 +127,11 @@ export async function configurarPix(
 ) {
   await chamar(o, cliente, "pix", "Config", { TipoChave: recebedor.tipoChave, PSP: banco.psp, NomeRecebedor: recebedor.nome.slice(0, 25), CidadeRecebedor: recebedor.cidade.slice(0, 15), UFRecebedor: recebedor.uf, CEPRecebedor: so(recebedor.cep) });
   const corpo: Record<string, unknown> = { ChavePix: c.chavePix, Scopes: "" };
-  if (c.clientId) corpo.ClientId = c.clientId;
-  if (c.clientSecret) corpo.ClientSecret = c.clientSecret;
+  // Santander chama de Consumer Key/Secret (documentação da NeXT, ConfigPSPSantander)
+  const santander = banco.metodo === "ConfigPSPSantander";
+  if (c.clientId) corpo[santander ? "ConsumerKey" : "ClientId"] = c.clientId;
+  if (c.clientSecret) corpo[santander ? "ConsumerSecret" : "ClientSecret"] = c.clientSecret;
+  if (c.certRoot) corpo.ArqRoot = c.certRoot;
   if (c.devAppKey) corpo.DeveloperApplicationKey = c.devAppKey;
   if (c.certKey) corpo.ArqKey = c.certKey;
   if (c.certCer) corpo.ArqCer = c.certCer;
@@ -159,6 +197,8 @@ export async function configurarBoleto(
   if (c.clientId) corpo.ClientId = c.clientId;
   if (c.clientSecret) corpo.ClientSecret = c.clientSecret;
   if (c.devAppKey) corpo.KeyUser = c.devAppKey;
+  // Asaas: "autenticação pela chave de API do Asaas" (vai como KeyUser)
+  if (c.apiKey) corpo.KeyUser = c.apiKey;
   if (c.certKey) corpo.ArqKey = c.certKey;
   if (c.certCer) corpo.ArqCer = c.certCer;
   await chamar(o, cliente, "boleto", "Config", corpo);

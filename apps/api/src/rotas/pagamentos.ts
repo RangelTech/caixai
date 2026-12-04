@@ -21,7 +21,7 @@ import { clienteConnectTef, ErroConnectTef, formaDoSmartPos, idSmartPos, smartPo
 
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-const NOME_CAMPO_BANCO: Record<string, string> = { client_id: "Client ID", client_secret: "Client Secret", dev_app_key: "Developer Application Key", cert_key: "arquivo .key do certificado", cert_cer: "arquivo .crt/.cer do certificado", cert_pfx: "certificado .pfx", senha_pfx: "senha do .pfx" };
+const NOME_CAMPO_BANCO: Record<string, string> = { client_id: "Client ID", client_secret: "Client Secret", dev_app_key: "Developer Application Key", cert_key: "arquivo .key do certificado", cert_cer: "arquivo .crt/.cer do certificado", cert_pfx: "certificado .pfx", senha_pfx: "senha do .pfx" , cert_root: "Certificado raiz", api_key: "Chave de API" };
 
 export interface OpcoesPagamentos {
   /** Chave (32 bytes) que cifra o token do Mercado Pago no banco. */
@@ -966,8 +966,12 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const s = c.get("sessao");
     const contas = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("conta_pagamento").select(["id", "conta", "banco_json", "criado_em"]).where("tenant_id", "=", s.tenantId).where("provedor", "=", "next").where("apagado_em", "is", null).orderBy("criado_em").execute());
     const empresa = await a.semTenant((tx) => tx.selectFrom("tenant").select(["nome", "documento"]).where("id", "=", s.tenantId).executeTakeFirst());
+    // saúde da conexão (spec 81 item 68): o banco recusou alguma chamada nas últimas 24 h?
+    const docSaude = (empresa?.documento ?? "").replace(/\D/g, "");
+    const falhas = docSaude ? await a.semTenant((tx) => tx.selectFrom("banco_chamada").select(["metodo", "mensagem", "momento"]).where("cnpj", "=", docSaude).where("ok", "=", 0).where("momento", ">=", a.agora() - 86_400_000).orderBy("momento", "desc").limit(20).execute()) : [];
     return c.json({
       ligado: !!bancoOp,
+      falhas_24h: { quantidade: falhas.length, ultima: falhas[0] ? { metodo: falhas[0].metodo, mensagem: falhas[0].mensagem, momento: falhas[0].momento } : null },
       catalogo: BANCOS.map((b) => ({ ...b, carta: b.gerente ? cartaGerente(b, { nome: empresa?.nome ?? "", documento: empresa?.documento ?? null }) : null })),
       contas: contas.map((x) => ({ id: x.id, nome: x.conta, ...((typeof x.banco_json === "string" ? JSON.parse(x.banco_json) : x.banco_json) ?? {}) })),
     });
@@ -983,7 +987,8 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       z.object({
         loja: z.uuid().optional(),
         banco: z.enum(BANCOS.map((b) => b.id) as [BancoId, ...BancoId[]]),
-        chave_pix: z.string().trim().min(3).max(77),
+        /** obrigatória só para banco com Pix pela NeXT */
+        chave_pix: z.string().trim().min(3).max(77).optional(),
         client_id: z.string().trim().max(300).optional(),
         client_secret: z.string().trim().max(500).optional(),
         dev_app_key: z.string().trim().max(300).optional(),
@@ -991,12 +996,16 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         cert_cer: b64,
         cert_pfx: b64,
         senha_pfx: z.string().max(200).optional(),
+        cert_root: b64,
+        api_key: z.string().trim().max(500).optional(),
       }),
     );
     const loja = lojaPara(s, e.loja);
     const banco = bancoDe(e.banco)!;
-    const chave = normalizarChavePix(e.chave_pix);
-    if (!chave) throw new ErroApi(422, "chave_invalida", "Essa chave Pix não parece válida.");
+    // banco sem Pix pela NeXT (Caixa, Banrisul, Safra...): conecta só para boleto/extrato (spec 81 §N)
+    const temPix = banco.psp !== null && !!banco.metodo;
+    const chave = e.chave_pix ? normalizarChavePix(e.chave_pix) : null;
+    if (temPix && !chave) throw new ErroApi(422, "chave_invalida", e.chave_pix ? "Essa chave Pix não parece válida." : "Informe a chave Pix da conta.");
     for (const campo of banco.campos) {
       const v = (e as Record<string, unknown>)[campo];
       if (!v) throw new ErroApi(422, "campo_faltando", `Falta preencher: ${NOME_CAMPO_BANCO[campo]}.`);
@@ -1012,12 +1021,12 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     let tokenNext: string;
     try {
       tokenNext = await incluirCliente(o2.next, dados.t.documento, dados.t.nome);
-      await configurarPix(
+      if (temPix && chave) await configurarPix(
         o2.next,
         { cnpj: dados.t.documento, token: tokenNext },
-        { psp: banco.psp, metodo: banco.metodo },
+        { psp: banco.psp!, metodo: banco.metodo! },
         { tipoChave: TIPO_CHAVE_NEXT[chave.tipo] ?? 0, nome: dados.l.nome || dados.t.nome, cidade: dados.end.municipio ?? "", uf: dados.end.uf ?? "", cep: dados.end.cep ?? "" },
-        { chavePix: chave.chave, clientId: e.client_id, clientSecret: e.client_secret, devAppKey: e.dev_app_key, certKey: e.cert_key?.replace(/\s/g, ""), certCer: e.cert_cer?.replace(/\s/g, ""), certPfx: e.cert_pfx?.replace(/\s/g, ""), senhaPfx: e.senha_pfx },
+        { chavePix: chave.chave, clientId: e.client_id, clientSecret: e.client_secret, devAppKey: e.dev_app_key, certKey: e.cert_key?.replace(/\s/g, ""), certCer: e.cert_cer?.replace(/\s/g, ""), certPfx: e.cert_pfx?.replace(/\s/g, ""), senhaPfx: e.senha_pfx, certRoot: e.cert_root?.replace(/\s/g, ""), apiKey: e.api_key },
       );
     } catch (err) {
       throw new ErroApi(422, "banco_recusou", `O banco não aceitou os dados: ${err instanceof Error ? err.message : "erro"}. Confira as credenciais e o certificado.`);
@@ -1026,13 +1035,15 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     await a.emTenant(s.tenantId, async (tx) => {
       await tx
         .insertInto("conta_pagamento")
-        .values({ id, tenant_id: s.tenantId, provedor: "next", conexao: "api", conta: banco.nome, conta_id: banco.codigo, token_cifrado: cifrar(o2.chave, tokenNext), refresh_cifrado: null, expira_em: null, public_key: null, banco_json: JSON.stringify({ banco: banco.id, psp: banco.psp, chave: chave.chave, chave_tipo: chave.tipo, situacao: "nao_testado", testado_em: null }), ...a.controle() })
+        .values({ id, tenant_id: s.tenantId, provedor: "next", conexao: "api", conta: banco.nome, conta_id: banco.codigo, token_cifrado: cifrar(o2.chave, tokenNext), refresh_cifrado: null, expira_em: null, public_key: null, banco_json: JSON.stringify({ banco: banco.id, psp: temPix ? banco.psp : null, chave: chave?.chave ?? null, chave_tipo: chave?.tipo ?? null, situacao: "nao_testado", testado_em: null }), ...a.controle() })
         .execute();
-      // a loja passa a usar esta conta no "Meu banco"
-      const cfg = await tx.selectFrom("pix_config").select("id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
+      // a loja passa a usar esta conta no "Meu banco": Pix (se o banco tem) e boleto (se o banco não tem Pix, o boleto
+      // fica nesta conta; com Pix, o boleto segue a conta do Pix até alguém escolher outra)
+      const cfg = await tx.selectFrom("pix_config").select(["id", "conta_banco_id", "conta_boleto_id"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
       const ctl = a.controle();
-      if (cfg) await tx.updateTable("pix_config").set({ conta_banco_id: id, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", cfg.id).execute();
-      else await tx.insertInto("pix_config").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, chave: null, chave_tipo: null, nome_recebedor: null, cidade: null, canais_json: null, conta_banco_id: id, ...ctl }).execute();
+      const muda = { ...(temPix ? { conta_banco_id: id } : {}), ...(!temPix && banco.tipoCobranca !== null ? { conta_boleto_id: id } : {}) };
+      if (cfg) await tx.updateTable("pix_config").set({ ...muda, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", cfg.id).execute();
+      else await tx.insertInto("pix_config").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, chave: null, chave_tipo: null, nome_recebedor: null, cidade: null, canais_json: null, conta_banco_id: temPix ? id : null, conta_boleto_id: !temPix && banco.tipoCobranca !== null ? id : null, ...ctl }).execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "config_pagamentos", acao: "conectar_banco", entidade: "conta_pagamento", entidadeId: id, depois: { banco: banco.id } });
     });
     return c.json({ id, banco: banco.id, nome: banco.nome }, 201);

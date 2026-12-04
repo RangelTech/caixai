@@ -109,6 +109,12 @@ describe("boleto pelo banco do lojista via API NeXT (spec 72 §6)", () => {
     nx.st.pagos.set(refs.find((r) => r.id === t1)!.boleto_ref!, "50,00");
     expect(await app.bancos.baixarBoletos()).toBe(1);
     expect((await a.emTenant(tenant, (tx) => tx.selectFrom("titulo_receber").select("status").where("id", "=", t1).executeTakeFirstOrThrow())).status).toBe("pago");
+    // alterar no banco: novo vencimento (operação 1); o título acompanha (spec 81 item 59)
+    const alt = await req("POST", `/v1/receber/titulos/${t2}/boleto/alterar`, { vencimento: "2027-01-15" });
+    expect(alt.status, JSON.stringify(alt.json)).toBe(200);
+    expect(nx.st.chamadas.some((x) => x.metodo === "boleto/EnviarBoleto" && x.corpo.OperacaoCobranca === 1)).toBe(true);
+    expect((await a.emTenant(tenant, (tx) => tx.selectFrom("titulo_receber").select("vencimento").where("id", "=", t2).executeTakeFirstOrThrow())).vencimento).toBe("2027-01-15");
+    expect((await req("POST", `/v1/receber/titulos/${t2}/boleto/alterar`, {})).json.erro).toBe("nada_a_alterar");
     // cancelar no banco o que não foi pago
     expect((await req("POST", `/v1/receber/titulos/${t2}/boleto/cancelar`)).status).toBe(204);
     expect(nx.st.chamadas.some((x) => x.metodo === "boleto/EnviarBoleto" && x.corpo.OperacaoCobranca === 2)).toBe(true);
@@ -120,5 +126,14 @@ describe("boleto pelo banco do lojista via API NeXT (spec 72 §6)", () => {
     const r = await req("POST", "/v1/receber/boletos/emitir", { ids });
     expect(r.json.emitidos).toBe(2);
     expect(r.json.falhas).toHaveLength(1);
+  });
+  it("banco sem Pix (Caixa) emite boleto pela conta de boleto da loja; Ailos é boleto por arquivo (spec 81 §N)", async () => {
+    const cx = await req("POST", "/v1/bancos/conectar", { banco: "caixa" });
+    expect(cx.status, JSON.stringify(cx.json)).toBe(201);
+    const c = await req("POST", `/v1/bancos/${cx.json.id}/boleto`, { agencia: "1234", conta: "56789", digito_conta: "0", codigo_cedente: "123456" });
+    expect(c.status, JSON.stringify(c.json)).toBe(200);
+    expect(nx.st.chamadas.filter((x) => x.metodo === "boleto/Config").at(-1)!.corpo).toMatchObject({ TipoCobranca: 3, NumeroBanco: 104, IndicadorPix: false });
+    const ai = await req("POST", "/v1/bancos/conectar", { banco: "ailos", chave_pix: "11222333000181", client_id: "a", client_secret: "b", cert_key: "S0VZ", cert_cer: "Q0VS", cert_root: "Uk9PVA==" });
+    expect((await req("POST", `/v1/bancos/${ai.json.id}/boleto`, { agencia: "1", conta: "2" })).json.erro).toBe("boleto_por_arquivo");
   });
 });

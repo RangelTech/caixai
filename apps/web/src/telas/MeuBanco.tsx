@@ -3,10 +3,10 @@
  * "Conectar meu banco": escolher o banco, seguir o passo a passo (com a carta pronta para o gerente), colar as
  * credenciais e enviar o certificado, e testar com um Pix de R$ 1,00.
  */
-import type { Banco, CampoBanco } from "@caixai/core";
+import { servicosDoBanco, type Banco, type CampoBanco } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Check, Copy, Landmark } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { Modal } from "../pdv/modais";
 import { Aviso, Botao, Campo, Cartao, cn } from "../ui/base";
@@ -21,7 +21,8 @@ interface ContaBanco {
   id: string;
   nome: string;
   banco: string;
-  chave: string;
+  chave: string | null;
+  psp?: number | null;
   situacao?: string;
   boleto?: { agencia: string; conta: string; carteira?: string; multa_pct: number; juros_mes_pct: number; envio_auto: boolean } | null;
   extrato?: { ativo: boolean } | null;
@@ -35,8 +36,32 @@ const NOME_CAMPO: Record<CampoBanco, string> = {
   cert_cer: "Arquivo .crt ou .cer do certificado",
   cert_pfx: "Certificado .pfx (ou .p12)",
   senha_pfx: "Senha do certificado .pfx",
+  cert_root: "Certificado raiz da cadeia",
+  api_key: "Chave de API",
 };
-const ARQUIVO: Partial<Record<CampoBanco, string>> = { cert_key: ".key,.pem", cert_cer: ".crt,.cer,.pem", cert_pfx: ".pfx,.p12" };
+const ARQUIVO: Partial<Record<CampoBanco, string>> = { cert_key: ".key,.pem", cert_cer: ".crt,.cer,.pem", cert_pfx: ".pfx,.p12", cert_root: ".crt,.cer,.pem" };
+
+/** O que o banco faz, em chips (spec 81 itens 64 e 67). */
+function ChipsServicos({ b }: { b: Banco }) {
+  const s = servicosDoBanco(b);
+  const chips: [string, boolean][] = [
+    ["Pix", s.pix],
+    [s.boleto === "arquivo" ? "Boleto por arquivo" : "Boleto automático", s.boleto !== null],
+    ["Extrato", s.extrato],
+    ["Pagar contas", s.pagfor],
+  ];
+  return (
+    <span className="flex flex-wrap gap-1">
+      {chips
+        .filter(([, ok]) => ok)
+        .map(([n]) => (
+          <span key={n} className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+            {n}
+          </span>
+        ))}
+    </span>
+  );
+}
 
 /** Arquivo -> base64 (sem o prefixo data:). */
 export function base64DoArquivo(f: File): Promise<string> {
@@ -52,13 +77,14 @@ const COR_DIFICULDADE: Record<string, string> = { fácil: "bg-emerald-50 text-em
 
 export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["bancos"], queryFn: () => api<{ ligado: boolean; catalogo: BancoApi[]; contas: ContaBanco[] }>("GET", "/v1/bancos") });
+  const q = useQuery({ queryKey: ["bancos"], queryFn: () => api<{ ligado: boolean; catalogo: BancoApi[]; contas: ContaBanco[]; falhas_24h?: { quantidade: number; ultima: { metodo: string; mensagem: string | null } | null } }>("GET", "/v1/bancos") });
   const [assistente, setAssistente] = useState(false);
   const [testando, setTestando] = useState<string | null>(null);
   const [boleto, setBoleto] = useState<ContaBanco | null>(null);
   const [cnab, setCnab] = useState(false);
   const [conc, setConc] = useState<ContaBanco | null>(null);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const novoBanco = useRef<string | null>(null);
   const desconectar = useMutation({
     mutationFn: (id: string) => api("DELETE", `/v1/bancos/${id}`),
     onSuccess: () => (setMsg({ tipo: "ok", texto: "Banco desconectado. O Pix volta para a reserva configurada." }), void qc.invalidateQueries({ queryKey: ["bancos"] }), void qc.invalidateQueries({ queryKey: ["pix-config"] })),
@@ -86,6 +112,11 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
         )}
       </div>
       {!d.ligado && <Aviso tipo="info">A conexão com bancos ainda não está ligada neste servidor.</Aviso>}
+      {!!d.falhas_24h?.quantidade && (
+        <Aviso>
+          O banco recusou {d.falhas_24h.quantidade} pedido(s) nas últimas 24 horas{d.falhas_24h.ultima?.mensagem ? `: "${d.falhas_24h.ultima.mensagem}"` : ""}. Confira se a credencial ou o certificado não venceu. Enquanto isso, o Pix usa a forma reserva configurada.
+        </Aviso>
+      )}
       {d.contas.length > 0 && (
         <div className="flex flex-col divide-y divide-zinc-100 rounded-2xl border border-zinc-200">
           {d.contas.map((c) => (
@@ -93,17 +124,25 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
               <div className="flex-1">
                 <div className="font-medium">{c.nome}</div>
                 <div className="text-sm text-zinc-500">
-                  Chave {c.chave} · {c.boleto ? `boleto: ag. ${c.boleto.agencia}, conta ${c.boleto.conta}` : "boleto não configurado"}
+                  {[c.chave ? `Pix na chave ${c.chave}` : "sem Pix por este banco", c.boleto ? `boleto: ag. ${c.boleto.agencia}, conta ${c.boleto.conta}` : d.catalogo.find((b) => b.id === c.banco)?.tipoCobranca != null ? "boleto não configurado" : null, c.extrato?.ativo ? "extrato ligado" : null].filter(Boolean).join(" · ")}
                 </div>
               </div>
               {dono && (
                 <>
-                  <Botao variante="secundario" onClick={() => setTestando(c.id)}>
-                    Testar com R$ 1,00
-                  </Botao>
-                  <Botao variante="secundario" onClick={() => setBoleto(c)}>
-                    {c.boleto ? "Boleto" : "Configurar boleto"}
-                  </Botao>
+                  {c.chave && (
+                    <Botao variante="secundario" onClick={() => setTestando(c.id)}>
+                      Testar com R$ 1,00
+                    </Botao>
+                  )}
+                  {d.catalogo.find((b) => b.id === c.banco)?.tipoCobranca != null ? (
+                    <Botao variante="secundario" onClick={() => setBoleto(c)}>
+                      {c.boleto ? "Boleto" : "Configurar boleto"}
+                    </Botao>
+                  ) : (
+                    <Botao variante="secundario" onClick={() => (setMsg(null), setCnab(true))}>
+                      Boleto por arquivo
+                    </Botao>
+                  )}
                   {d.catalogo.find((b) => b.id === c.banco)?.extrato && (
                     <Botao variante="secundario" onClick={() => setConc(c)}>
                       {c.extrato?.ativo ? "Conciliação ativa" : "Ativar conciliação"}
@@ -124,12 +163,16 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
           catalogo={d.catalogo}
           loja={loja}
           aoFechar={() => setAssistente(false)}
+          aoEscolher={(id) => (novoBanco.current = id)}
           aoConectar={(id) => {
             setAssistente(false);
             void qc.invalidateQueries({ queryKey: ["bancos"] });
             void qc.invalidateQueries({ queryKey: ["pix-config"] });
-            setMsg({ tipo: "ok", texto: "Banco conectado. Faça o teste de R$ 1,00 para ver o Pix cair." });
-            setTestando(id);
+            const b = d.catalogo.find((x) => x.id === novoBanco.current);
+            if (b?.psp != null) {
+              setMsg({ tipo: "ok", texto: "Banco conectado. Faça o teste de R$ 1,00 para ver o Pix cair." });
+              setTestando(id);
+            } else setMsg({ tipo: "ok", texto: `Banco conectado. Agora configure o boleto (agência, conta e convênio) no botão "Configurar boleto".` });
           }}
         />
       )}
@@ -158,15 +201,22 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
   );
 }
 
-function Assistente({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoApi[]; loja: string; aoFechar: () => void; aoConectar: (id: string) => void }) {
-  const [banco, setBanco] = useState<BancoApi | null>(null);
+type Quero = "pix" | "boleto" | "extrato" | "pagfor";
+
+function Assistente({ catalogo, loja, aoFechar, aoConectar, aoEscolher }: { catalogo: BancoApi[]; loja: string; aoFechar: () => void; aoConectar: (id: string) => void; aoEscolher?: (id: string) => void }) {
+  const [banco, setBancoInterno] = useState<BancoApi | null>(null);
+  const setBanco = (b: BancoApi) => (setBancoInterno(b), aoEscolher?.(b.id));
+  const [quero, setQuero] = useState<Quero | null>(null);
+  const [busca, setBusca] = useState("");
+  const [fora, setFora] = useState(false);
+  const temPix = banco?.psp != null;
   const [passo, setPasso] = useState<1 | 2 | 3>(1);
   const [valores, setValores] = useState<Partial<Record<CampoBanco | "chave_pix", string>>>({});
   const [arquivos, setArquivos] = useState<Partial<Record<CampoBanco, string>>>({});
   const [copiado, setCopiado] = useState(false);
   const conectar = useMutation({
     mutationFn: async () => {
-      const corpo: Record<string, string> = { loja, banco: banco!.id, chave_pix: valores.chave_pix ?? "" };
+      const corpo: Record<string, string> = { loja, banco: banco!.id, ...(temPix ? { chave_pix: valores.chave_pix ?? "" } : {}) };
       for (const c of banco!.campos) {
         const v = ARQUIVO[c] ? arquivos[c] : valores[c];
         if (v) corpo[c] = v;
@@ -186,9 +236,32 @@ function Assistente({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoA
             </li>
           ))}
         </ol>
-        {passo === 1 && (
-          <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
-            {catalogo.map((b) => (
+        {passo === 1 && fora && <MeuBancoNaoEsta aoVoltar={() => setFora(false)} />}
+        {passo === 1 && !fora && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="O que eu quero">
+              <span className="mr-1 self-center text-sm text-zinc-500">O que eu quero:</span>
+              {(
+                [
+                  ["pix", "Pix"],
+                  ["boleto", "Boleto automático"],
+                  ["extrato", "Conferir extrato"],
+                  ["pagfor", "Pagar contas"],
+                ] as const
+              ).map(([v, n]) => (
+                <button key={v} type="button" aria-pressed={quero === v} onClick={() => setQuero(quero === v ? null : v)} className={cn("rounded-full border px-3 py-1 text-sm", quero === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700")}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            <Campo rotulo="Buscar banco" placeholder="Nome do banco" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <div className="grid max-h-[50vh] gap-3 overflow-y-auto sm:grid-cols-2 [&>*]:min-w-0">
+            {catalogo
+              .filter((b) => {
+                const sv = servicosDoBanco(b);
+                return (!busca.trim() || b.nome.toLowerCase().includes(busca.trim().toLowerCase())) && (!quero || (quero === "pix" ? sv.pix : quero === "boleto" ? sv.boleto === "api" : quero === "extrato" ? sv.extrato : sv.pagfor));
+              })
+              .map((b) => (
               <button
                 key={b.id}
                 type="button"
@@ -201,9 +274,15 @@ function Assistente({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoA
                   <span className={cn("rounded-full px-2 py-0.5 font-medium", COR_DIFICULDADE[b.dificuldade])}>{b.dificuldade}</span>
                   <span className="text-zinc-500">{b.tempo}</span>
                 </span>
-                {b.emTeste && <span className="text-xs text-amber-700">Em teste: libera depois do primeiro Pix real</span>}
+                <ChipsServicos b={b} />
+                {b.emTeste && <span className="text-xs text-zinc-500">Novo no Caixaí: acompanhamos o seu primeiro uso</span>}
               </button>
             ))}
+            <button type="button" onClick={() => setFora(true)} className="flex flex-col items-start gap-1 rounded-2xl border border-dashed border-zinc-300 bg-white p-4 text-left hover:border-zinc-500">
+              <span className="font-semibold">Meu banco não está na lista</span>
+              <span className="text-sm text-zinc-500">Veja como receber assim mesmo.</span>
+            </button>
+          </div>
           </div>
         )}
         {passo === 2 && banco && (
@@ -213,7 +292,12 @@ function Assistente({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoA
                 <li key={p}>{p}</li>
               ))}
             </ol>
-            {!banco.extrato && <Aviso tipo="info">Este banco não tem extrato pela integração: o Pix e o boleto funcionam, mas a conciliação completa do extrato fica de fora.</Aviso>}
+            <div className="text-sm">
+              Por este banco: <ChipsServicos b={banco} />
+            </div>
+            {!banco.extrato && <Aviso tipo="info">Este banco não manda o extrato pela integração: para conferir o extrato, importe o arquivo OFX do internet banking.</Aviso>}
+            {banco.psp === null && <Aviso tipo="info">O Pix deste banco não passa pela integração. Para Pix com baixa sozinha, use o Mercado Pago (aba Pix e link de pagamento) ou outro banco da lista.</Aviso>}
+            {banco.obs && <Aviso tipo="info">{banco.obs}</Aviso>}
             {banco.carta && (
               <div className="flex flex-col gap-2 rounded-2xl bg-zinc-50 p-4">
                 <div className="text-sm font-medium">Mensagem pronta para o seu gerente</div>
@@ -238,7 +322,8 @@ function Assistente({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoA
         )}
         {passo === 3 && banco && (
           <div className="flex flex-col gap-4">
-            <Campo rotulo="Chave Pix da conta" placeholder="CNPJ, e-mail, celular ou aleatória" value={valores.chave_pix ?? ""} onChange={(e) => setValores({ ...valores, chave_pix: e.target.value })} />
+            {temPix && <Campo rotulo="Chave Pix da conta" placeholder="CNPJ, e-mail, celular ou aleatória" value={valores.chave_pix ?? ""} onChange={(e) => setValores({ ...valores, chave_pix: e.target.value })} />}
+            {!banco.campos.length && <p className="text-sm text-zinc-600">Este banco não pede credencial aqui: depois de conectar, preencha agência, conta e o código do beneficiário em Configurar boleto.</p>}
             {banco.campos.map((c) =>
               ARQUIVO[c] ? (
                 <label key={c} className="flex flex-col gap-1.5 text-sm">
@@ -260,7 +345,7 @@ function Assistente({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoA
                   )}
                 </label>
               ) : (
-                <Campo key={c} rotulo={NOME_CAMPO[c]} type={c === "client_secret" || c === "senha_pfx" ? "password" : "text"} autoComplete="off" value={valores[c] ?? ""} onChange={(e) => setValores({ ...valores, [c]: e.target.value })} />
+                <Campo key={c} rotulo={NOME_CAMPO[c]} type={c === "client_secret" || c === "senha_pfx" || c === "api_key" ? "password" : "text"} autoComplete="off" value={valores[c] ?? ""} onChange={(e) => setValores({ ...valores, [c]: e.target.value })} />
               ),
             )}
             <p className="text-xs text-zinc-500">As credenciais vão direto para a integração bancária e não ficam guardadas no Caixaí.</p>
@@ -269,7 +354,7 @@ function Assistente({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoA
               <Botao variante="fantasma" onClick={() => setPasso(2)}>
                 Voltar
               </Botao>
-              <Botao carregando={conectar.isPending} disabled={!valores.chave_pix?.trim() || faltando.length > 0} onClick={() => conectar.mutate()}>
+              <Botao carregando={conectar.isPending} disabled={(temPix && !valores.chave_pix?.trim()) || faltando.length > 0} onClick={() => conectar.mutate()}>
                 Conectar
               </Botao>
             </div>
@@ -286,8 +371,8 @@ function ConfigurarBoleto({ conta, banco, loja, aoFechar, aoSalvar }: { conta: C
   const [f, setF] = useState<Record<string, string>>({ agencia: b?.agencia ?? "", digito_agencia: "", conta: b?.conta ?? "", digito_conta: "", convenio: "", codigo_cedente: "", carteira: b?.carteira ?? "", multa_pct: String(b?.multa_pct ?? 2), juros_mes_pct: String(b?.juros_mes_pct ?? 1), instrucoes: "" });
   const [envio, setEnvio] = useState(b?.envio_auto ?? true);
   const [arquivos, setArquivos] = useState<Record<string, string>>({});
-  // credenciais da API de cobrança: as mesmas do Pix; Banco do Brasil pede a Developer Application Key
-  const campos: CampoBanco[] = banco ? (banco.campos.includes("cert_pfx") ? ["client_id", "client_secret", "cert_key", "cert_cer"] : banco.campos.filter((c) => c !== "senha_pfx")) : [];
+  // credenciais da API de cobrança de cada banco (catálogo, spec 81 item 57)
+  const campos: CampoBanco[] = banco?.camposBoleto ?? [];
   const salvar = useMutation({
     mutationFn: () =>
       api("POST", `/v1/bancos/${conta.id}/boleto`, {
@@ -328,7 +413,7 @@ function ConfigurarBoleto({ conta, banco, loja, aoFechar, aoSalvar }: { conta: C
           <input type="checkbox" checked={envio} onChange={(e) => setEnvio(e.target.checked)} /> Mandar o boleto sozinho ao cliente (e-mail e WhatsApp) quando emitir
         </label>
         <div className="flex flex-col gap-3 rounded-2xl bg-zinc-50 p-4">
-          <div className="text-sm font-medium">Credenciais da API de cobrança (as mesmas do Pix, se o banco usar a mesma aplicação)</div>
+          <div className="text-sm font-medium">{campos.length ? "Credenciais da API de cobrança (as mesmas do Pix, se o banco usar a mesma aplicação)" : "Este banco não pede credencial de cobrança aqui."}</div>
           {campos.map((c) =>
             ARQUIVO[c] ? (
               <label key={c} className="flex flex-col gap-1.5 text-sm">
@@ -351,5 +436,33 @@ function ConfigurarBoleto({ conta, banco, loja, aoFechar, aoSalvar }: { conta: C
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Quando o banco do cliente não está na lista (spec 81 item 53 e deck "Meu banco não está na lista"). */
+function MeuBancoNaoEsta({ aoVoltar }: { aoVoltar: () => void }) {
+  return (
+    <div className="flex flex-col gap-3 text-[15px] text-zinc-700">
+      <p className="font-semibold">Dá para receber assim mesmo:</p>
+      <ul className="flex flex-col gap-2 pl-5 [&>li]:list-disc">
+        <li>
+          <strong>Boleto por arquivo (remessa e retorno):</strong> funciona com 17 bancos, entre eles Caixa, Santander, Banrisul, Sicredi, Unicred, Ailos, Cresol, BRB e Banco do Nordeste. O Caixaí gera o boleto e o arquivo; você sobe o arquivo no internet banking e depois sobe o retorno para dar baixa.
+        </li>
+        <li>
+          <strong>Pix:</strong> pelo Mercado Pago (baixa sozinha) ou pela chave Pix da sua conta (você confere no app do banco e confirma no Caixaí).
+        </li>
+        <li>
+          <strong>Conferir o extrato:</strong> importe o arquivo OFX que todo internet banking exporta (Fluxo de caixa).
+        </li>
+        <li>
+          <strong>Peça o seu banco:</strong> fale com o suporte do Caixaí; cada banco que aparece em clientes entra na integração.
+        </li>
+      </ul>
+      <div>
+        <Botao variante="fantasma" onClick={aoVoltar}>
+          Voltar para a lista
+        </Botao>
+      </div>
+    </div>
   );
 }

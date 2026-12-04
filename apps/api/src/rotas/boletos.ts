@@ -4,7 +4,7 @@
  * emitir os "a emitir" (faturar pedido / venda a prazo) e baixar os pagos (consulta em lote por período, que não gasta
  * cota). A cota de boletos do plano conta só o boleto registrado.
  */
-import { bancoDe, BANCOS, faltaParaBoleto, hojeEm, lerIni, montarIniBoleto, TIPO_CHAVE_NEXT, titulosDoRetorno, uuidv7, type BancoId, type SacadoBoleto } from "@caixai/core";
+import { bancoDe, BANCOS, consultasDeBaixa, faltaParaBoleto, hojeEm, lerIni, montarIniBoleto, TIPO_CHAVE_NEXT, titulosDoRetorno, uuidv7, type BancoId, type SacadoBoleto } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
@@ -35,9 +35,9 @@ export interface ConfigBoleto {
 
 interface MetaConta {
   banco: BancoId;
-  psp: number;
-  chave: string;
-  chave_tipo: string;
+  psp: number | null;
+  chave: string | null;
+  chave_tipo: string | null;
   boleto?: ConfigBoleto;
 }
 
@@ -53,9 +53,11 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
   /** Conta do banco com boleto configurado para a loja (a mesma do "Meu banco"). */
   async function contaBoletoDa(tx: Tx, tenantId: string, loja: string) {
     if (!bancoOp) return null;
-    const cfg = await tx.selectFrom("pix_config").select("conta_banco_id").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
-    if (!cfg?.conta_banco_id) return null;
-    return contaPorId(tx, tenantId, cfg.conta_banco_id);
+    const cfg = await tx.selectFrom("pix_config").select(["conta_banco_id", "conta_boleto_id"]).where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
+    // conta própria do boleto (spec 81 item 66) ou a mesma do Pix
+    const id = cfg?.conta_boleto_id ?? cfg?.conta_banco_id;
+    if (!id) return null;
+    return contaPorId(tx, tenantId, id);
   }
   async function contaPorId(tx: Tx, tenantId: string, id: string) {
     if (!bancoOp) return null;
@@ -75,9 +77,9 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
     const e = ler<{ logradouro?: string; numero?: string; bairro?: string; municipio?: string; uf?: string; cep?: string; complemento?: string }>(l?.endereco_json);
     const b = ct.meta.boleto!;
     return {
-      cedente: { nome: ct.empresa.nome, documento: ct.empresa.documento!, logradouro: e.logradouro ?? "", numero: e.numero ?? "", bairro: e.bairro ?? "", cidade: e.municipio ?? "", uf: e.uf ?? "", cep: e.cep ?? "", complemento: e.complemento ?? "", convenio: b.convenio ?? "", codigoCedente: b.codigo_cedente ?? "", carteira: b.carteira ?? "", modalidade: b.modalidade ?? "", chavePix: ct.meta.chave, tipoChavePix: TIPO_CHAVE_NEXT[ct.meta.chave_tipo] ?? 0 },
+      cedente: { nome: ct.empresa.nome, documento: ct.empresa.documento!, logradouro: e.logradouro ?? "", numero: e.numero ?? "", bairro: e.bairro ?? "", cidade: e.municipio ?? "", uf: e.uf ?? "", cep: e.cep ?? "", complemento: e.complemento ?? "", convenio: b.convenio ?? "", codigoCedente: b.codigo_cedente ?? "", carteira: b.carteira ?? "", modalidade: b.modalidade ?? "", chavePix: ct.meta.chave ?? "", tipoChavePix: ct.meta.chave_tipo ? (TIPO_CHAVE_NEXT[ct.meta.chave_tipo] ?? 0) : 0 },
       conta: { agencia: b.agencia, digitoAgencia: b.digito_agencia ?? "", conta: b.conta, digitoConta: b.digito_conta ?? "" },
-      banco: { numero: ct.banco.codigo, tipoCobranca: ct.banco.tipoCobranca },
+      banco: { numero: ct.banco.codigo, tipoCobranca: ct.banco.tipoCobranca ?? 0 },
     };
   }
 
@@ -107,18 +109,20 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
         client_id: z.string().trim().max(300).optional(),
         client_secret: z.string().trim().max(500).optional(),
         dev_app_key: z.string().trim().max(300).optional(),
+        api_key: z.string().trim().max(500).optional(),
         cert_key: b64,
         cert_cer: b64,
       }),
     );
     const ct = await a.emTenant(s.tenantId, (tx) => contaPorId(tx, s.tenantId, id));
     if (!ct) throw naoEncontrado("Conta do banco");
+    if (ct.banco.tipoCobranca === null) throw new ErroApi(422, "boleto_por_arquivo", `O boleto do ${ct.banco.nome} é por arquivo (remessa e retorno): configure em Contas a receber > Remessa e retorno.`);
     const cfg: ConfigBoleto = { agencia: e.agencia, digito_agencia: e.digito_agencia, conta: e.conta, digito_conta: e.digito_conta, convenio: e.convenio, codigo_cedente: e.codigo_cedente, carteira: e.carteira, modalidade: e.modalidade, multa_pct: e.multa_pct, juros_mes_pct: e.juros_mes_pct, instrucoes: e.instrucoes, envio_auto: e.envio_auto, configurado_em: a.agora() };
     const loja = e.loja ?? s.acesso.lojas[0]!;
     const ced = await a.emTenant(s.tenantId, (tx) => cedenteDe(tx, s.tenantId, loja, { ...ct, meta: { ...ct.meta, boleto: cfg } }));
     const cedenteIni = montarIniBoleto({ ...ced, titulos: [] });
     try {
-      await configurarBoleto(bancoOp.next, ct.cliente, { tipoCobranca: ct.banco.tipoCobranca, numeroBanco: Number(ct.banco.codigo), chavePix: ct.meta.chave, tipoChavePix: TIPO_CHAVE_NEXT[ct.meta.chave_tipo] ?? 0, cedenteIni, ...(e.instrucoes ? { instrucoes: e.instrucoes } : {}) }, { clientId: e.client_id, clientSecret: e.client_secret, devAppKey: e.dev_app_key, certKey: e.cert_key?.replace(/\s/g, ""), certCer: e.cert_cer?.replace(/\s/g, "") });
+      await configurarBoleto(bancoOp.next, ct.cliente, { tipoCobranca: ct.banco.tipoCobranca, numeroBanco: Number(ct.banco.codigo), chavePix: ct.meta.chave, tipoChavePix: ct.meta.chave_tipo ? (TIPO_CHAVE_NEXT[ct.meta.chave_tipo] ?? 0) : 0, cedenteIni, ...(e.instrucoes ? { instrucoes: e.instrucoes } : {}) }, { clientId: e.client_id, clientSecret: e.client_secret, devAppKey: e.dev_app_key, apiKey: e.api_key, certKey: e.cert_key?.replace(/\s/g, ""), certCer: e.cert_cer?.replace(/\s/g, "") });
     } catch (err) {
       throw new ErroApi(422, "banco_recusou", `O banco não aceitou a configuração do boleto: ${err instanceof Error ? err.message : "erro"}.`);
     }
@@ -306,6 +310,38 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
     return c.body(null, 204);
   });
 
+  /** Altera o boleto no banco (spec 81 item 59): novo vencimento e/ou valor (operação 1 do EnviarBoleto); o título acompanha. */
+  rota("POST", "/v1/receber/titulos/:id/boleto/alterar", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const loja = await lojaDoTitulo(s, id);
+    if (!bancoOp) throw new ErroApi(503, "sem_next", "A conexão com bancos ainda não está ligada neste servidor.");
+    const e = await corpo(c, z.object({ vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), valor: z.number().int().min(1).optional() }));
+    if (!e.vencimento && !e.valor) throw new ErroApi(422, "nada_a_alterar", "Informe o novo vencimento ou o novo valor.");
+    if (e.vencimento && e.vencimento < hoje()) throw new ErroApi(422, "vencimento_passado", "O novo vencimento não pode ser antes de hoje.");
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      const t = await tx.selectFrom("titulo_receber").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
+      if (t.boleto_status !== "emitido" || !t.boleto_ref) throw new ErroApi(409, "nao_emitido", "Este boleto não está emitido no banco.");
+      if (t.status === "pago") throw new ErroApi(409, "ja_pago", "Este título já está pago.");
+      const ct = t.conta_pagamento_id ? await contaPorId(tx, s.tenantId, t.conta_pagamento_id) : await contaBoletoDa(tx, s.tenantId, loja);
+      if (!ct?.meta.boleto) throw new ErroApi(409, "sem_boleto", "A conta do banco deste boleto não está mais conectada.");
+      const ced = await cedenteDe(tx, s.tenantId, loja, ct);
+      const venc = e.vencimento ?? t.vencimento;
+      const valor = e.valor ?? t.valor;
+      return { t, ct, venc, valor, ini: montarIniBoleto({ ...ced, titulos: [{ numeroDocumento: id.slice(-6), seuNumero: id.replace(/-/g, "").slice(-15), nossoNumero: t.boleto_ref, valor, vencimento: venc, emissao: hoje(), sacado: { nome: "", documento: "", logradouro: "", numero: "", bairro: "", cidade: "", uf: "", cep: "" } }] }) };
+    });
+    try {
+      await enviarBoleto(bancoOp.next, prep.ct.cliente, 1, prep.ini);
+    } catch (err) {
+      throw new ErroApi(422, "banco_recusou", `O banco não alterou o boleto: ${err instanceof Error ? err.message : "erro"}.`);
+    }
+    await a.emTenant(s.tenantId, async (tx) => {
+      await tx.updateTable("titulo_receber").set({ vencimento: prep.venc, valor: prep.valor, atualizado_em: a.agora() }).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "contas_receber", acao: "alterar_boleto", entidade: "titulo_receber", entidadeId: id, antes: { vencimento: prep.t.vencimento, valor: prep.t.valor }, depois: { vencimento: prep.venc, valor: prep.valor } });
+    });
+    return c.json({ id, vencimento: prep.venc, valor: prep.valor });
+  });
+
   /** Baixa um título pago no banco (valor pago e data de crédito do banco). Idempotente. */
   async function baixarPago(tx: Tx, tenantId: string, t: { id: string; cliente_id: string; loja_id: string; status: string }, valorPago: number) {
     if (t.status === "pago") return false;
@@ -375,10 +411,10 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
         for (const k of contas) {
           const ct = await a.emTenant(t.id, (tx) => contaPorId(tx, t.id, k.id)).catch(() => null);
           if (!ct?.meta.boleto) continue;
-          // Itaú lista liquidações de um dia por vez; os outros aceitam o período
-          const periodos = ct.banco.id === "itau" ? [{ de, ate: de }, { de: ate, ate }] : [{ de, ate }];
-          for (const p of periodos) {
-            const ret = await boletosPagos(bancoOp.next, ct.cliente, { numeroBanco: Number(ct.banco.codigo), ...p }).catch(() => null);
+          if (ct.banco.tipoCobranca === null) continue;
+          // cada banco tem a sua regra de consulta (spec 81 item 58): situação aceita e tamanho do período
+          for (const p of consultasDeBaixa(ct.banco.id, de, ate)) {
+            const ret = await boletosPagos(bancoOp.next, ct.cliente, { numeroBanco: Number(ct.banco.codigo), de: p.de, ate: p.ate, situacao: p.situacao }).catch(() => null);
             if (!ret) continue;
             for (const r of titulosDoRetorno(lerIni(ret as never)).filter((x) => x.pago && x.nossoNumero)) {
               n += await a

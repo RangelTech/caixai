@@ -32,7 +32,63 @@ const RETORNO_MP: Record<string, { tipo: "ok" | "erro"; texto: string }> = {
 
 /** Configurações > Pagamentos online (spec 67 §21.5): o dono liga a conta Mercado Pago que recebe o Pix e os links. */
 
-export function Pagamentos() {
+type AbaPagamentos = "pix" | "maquininhas" | "banco" | "testar";
+
+/** Quadro do topo de cada aba: o que é, para que serve (linguagem simples; termo técnico entre parênteses). */
+const EXPLICA: Record<AbaPagamentos, { titulo: string; descricao: string; texto: string }> = {
+  pix: {
+    titulo: "Pix e link de pagamento",
+    descricao: "Receber Pix com QR Code na tela e mandar link de pagamento para o cliente.",
+    texto: "O cliente aponta a câmera para o QR no caixa, no totem, na loja online ou no delivery, ou paga pelo link que você manda. O dinheiro cai direto na sua conta e a venda baixa sozinha. Escolha por onde recebe: Mercado Pago ou o seu próprio banco (aba Banco, sem taxa de intermediário).",
+  },
+  maquininhas: {
+    titulo: "Maquininhas",
+    descricao: "A maquininha de cartão recebe o valor direto do caixa, sem digitar.",
+    texto: "Point do Mercado Pago: grátis. Smart POS (maquininha com tela de 20 bancos: Stone, Cielo, Rede...): R$ 45 por mês cada. O caixa manda o valor, o cliente passa o cartão e a venda fecha sozinha.",
+  },
+  banco: {
+    titulo: "Banco",
+    descricao: "Conecte o banco da empresa uma vez e ligue o que ele tem.",
+    texto: "Boleto: o boleto sobe sozinho no banco, vai para o cliente e, quando ele paga, o título baixa sozinho (4 vezes ao dia). Pix do banco: o QR sai pelo seu banco. Conferir o extrato (conciliação bancária): o Caixaí lê o extrato e confere com o que foi vendido e pago. Pagar contas pelo banco: paga boletos e fornecedores sem entrar no internet banking.",
+  },
+  testar: {
+    titulo: "Testar",
+    descricao: "Faça uma cobrança de teste de R$ 1,00 e veja o cliente pagando.",
+    texto: "Use depois de ligar o Mercado Pago ou o banco: gera um Pix de teste igual ao que o cliente vê. Para o boleto, emita um de valor baixo em Contas a receber.",
+  },
+};
+
+function QuadroExplica({ aba }: { aba: AbaPagamentos }) {
+  return <div className="rounded-2xl border border-zinc-200 bg-zinc-50 px-5 py-4 text-sm leading-relaxed text-zinc-700">{EXPLICA[aba].texto}</div>;
+}
+
+/** Resumo do topo (spec 81 item 50): o que está ligado, cada um levando para a aba. */
+function ResumoPagamentos({ loja, mp }: { loja: string; mp: string | null }) {
+  const pix = useQuery({ queryKey: ["pix-config", loja], queryFn: () => api<{ disponivel: Record<string, boolean>; banco?: { banco: string } | null }>("GET", `/v1/pix/config?loja=${loja}`), retry: false });
+  const bancos = useQuery({ queryKey: ["bancos"], queryFn: () => api<{ contas: { id: string; nome: string; boleto?: unknown; extrato?: { ativo: boolean } | null }[] }>("GET", "/v1/bancos"), retry: false });
+  const sp = useQuery({ queryKey: ["smartpos", loja], queryFn: () => api<SmartPosLista>("GET", `/v1/pagamentos/smartpos?loja=${loja}`), retry: false });
+  const contas = bancos.data?.contas ?? [];
+  const nSmart = (sp.data?.maquininhas ?? []).filter((m) => m.ativa).length;
+  const itens: { rotulo: string; valor: string; ok: boolean; href: string }[] = [
+    { rotulo: "Pix", valor: pix.data?.disponivel?.banco ? "pelo banco" : mp ? `Mercado Pago (${mp})` : pix.data?.disponivel?.chave ? "pela chave (confere à mão)" : "não ligado", ok: !!(pix.data?.disponivel?.banco || mp), href: "#/pagamentos" },
+    { rotulo: "Maquininhas", valor: [mp && "Point", nSmart && `${nSmart} Smart POS`].filter(Boolean).join(" · ") || "nenhuma", ok: !!(mp || nSmart), href: "#/pagamentos/maquininhas" },
+    { rotulo: "Banco", valor: contas.length ? contas.map((c) => `${c.nome}${c.boleto ? " (boleto" + (c.extrato?.ativo ? " e extrato)" : ")") : c.extrato?.ativo ? " (extrato)" : ""}`).join(" · ") : "nenhum conectado", ok: contas.length > 0, href: "#/pagamentos/banco" },
+  ];
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      {itens.map((i) => (
+        <a key={i.rotulo} href={i.href} className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 transition-colors hover:border-zinc-300">
+          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+            <span className={cn("size-2 rounded-full", i.ok ? "bg-emerald-500" : "bg-zinc-300")} aria-hidden /> {i.rotulo}
+          </div>
+          <div className="mt-1 truncate text-sm font-medium text-zinc-900">{i.valor}</div>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export function Pagamentos({ aba = "pix" }: { aba?: AbaPagamentos }) {
   const { eu } = useSessao();
   const qc = useQueryClient();
   const lojas = useQuery({
@@ -93,8 +149,8 @@ export function Pagamentos() {
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
-      <Abas abas={ABAS_PAGAMENTOS} atual="/pagamentos" />
-      <Titulo titulo="Pagamentos online" descricao="Pix com QR na tela do caixa e link de pagamento para mandar ao cliente. O dinheiro cai direto na sua conta Mercado Pago." />
+      <Abas abas={ABAS_PAGAMENTOS} atual={aba === "pix" ? "/pagamentos" : `/pagamentos/${aba}`} />
+      <Titulo titulo={EXPLICA[aba].titulo} descricao={EXPLICA[aba].descricao} />
       {minhas.length > 1 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Loja">
           {minhas.map((l) => (
@@ -108,6 +164,9 @@ export function Pagamentos() {
           ))}
         </div>
       )}
+      {lojaAtual && <ResumoPagamentos loja={lojaAtual} mp={ligada ? (contas.data?.contas.find((c) => c.id === contas.data?.escolhida)?.conta ?? "conta") : null} />}
+      <QuadroExplica aba={aba} />
+      {aba === "pix" && (
       <Cartao className="flex flex-col gap-5 p-6">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -149,7 +208,7 @@ export function Pagamentos() {
             <p className="text-sm text-zinc-500">Você entra com o login do Mercado Pago (CPF ou CNPJ) e autoriza o Caixaí. Não precisa de chave de desenvolvedor. Dá para conectar mais de uma e escolher qual usar.</p>
             {!avancado && (
               <button type="button" className="w-fit text-sm text-zinc-500 underline-offset-4 hover:underline" onClick={() => setAvancado(true)}>
-                Prefiro colar o Access Token
+                Opções avançadas: colar o Access Token
               </button>
             )}
           </div>
@@ -175,10 +234,13 @@ export function Pagamentos() {
         {!eu.usuario.dono && <Aviso tipo="info">Só o dono da empresa escolhe a conta que recebe os pagamentos.</Aviso>}
         {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
       </Cartao>
-      {lojaAtual && <MeuBanco loja={lojaAtual} dono={!!eu.usuario.dono} />}
-      {lojaAtual && <ComoRecebePix loja={lojaAtual} dono={!!eu.usuario.dono} />}
-      {ligada && eu.usuario.dono && lojaAtual && <MaquininhaPoint loja={lojaAtual} />}
-      {eu.usuario.dono && lojaAtual && <SmartPos loja={lojaAtual} />}
+      )}
+      {aba === "pix" && lojaAtual && <ComoRecebePix loja={lojaAtual} dono={!!eu.usuario.dono} />}
+      {aba === "banco" && lojaAtual && <MeuBanco loja={lojaAtual} dono={!!eu.usuario.dono} />}
+      {aba === "maquininhas" && !ligada && <Aviso tipo="info">A Point do Mercado Pago aparece aqui depois de ligar a conta Mercado Pago na aba Pix e link de pagamento.</Aviso>}
+      {aba === "maquininhas" && ligada && eu.usuario.dono && lojaAtual && <MaquininhaPoint loja={lojaAtual} />}
+      {aba === "maquininhas" && eu.usuario.dono && lojaAtual && <SmartPos loja={lojaAtual} />}
+      {aba === "testar" && (
       <Cartao className="flex items-center justify-between gap-4 p-6">
         <div>
           <p className="font-semibold">Testar uma cobrança</p>
@@ -188,6 +250,7 @@ export function Pagamentos() {
           <QrCode className="h-4 w-4" aria-hidden /> Gerar Pix de teste
         </Botao>
       </Cartao>
+      )}
       {teste && lojaAtual && (
         <Modal titulo="Pix de teste" aoFechar={() => setTeste(false)}>
           <CobrancaNaTela

@@ -191,7 +191,13 @@ export function registrarFinanceiro({ a, rota, corpo, idDaRota, terminalLocal }:
     const s = c.get("sessao");
     const loja = lojaDe(s, c.req.query("loja"), "fluxo_caixa");
     const l = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["saldo_partida", "saldo_partida_em", "cartao_credito_dias", "cartao_debito_dias"]).where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst());
-    return c.json({ saldo_partida: l?.saldo_partida ?? null, saldo_partida_em: l?.saldo_partida_em ?? null, cartao_credito_dias: l?.cartao_credito_dias ?? 30, cartao_debito_dias: l?.cartao_debito_dias ?? 1 });
+    // saldo de cada banco vindo do extrato (OFX ou integração), para usar como partida (spec 81 item 80)
+    const contas = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("conta_pagamento").select(["conta", "banco_json"]).where("tenant_id", "=", s.tenantId).where("provedor", "in", ["next", "ofx"]).where("apagado_em", "is", null).execute());
+    const saldos_banco = contas
+      .map((k) => ({ conta: k.conta ?? "", ex: (typeof k.banco_json === "string" ? JSON.parse(k.banco_json) : (k.banco_json ?? {}))?.extrato as { saldo?: number; saldo_em?: string } | undefined }))
+      .filter((x) => typeof x.ex?.saldo === "number" && x.ex.saldo_em)
+      .map((x) => ({ conta: x.conta, saldo: x.ex!.saldo!, em: x.ex!.saldo_em! }));
+    return c.json({ saldo_partida: l?.saldo_partida ?? null, saldo_partida_em: l?.saldo_partida_em ?? null, cartao_credito_dias: l?.cartao_credito_dias ?? 30, cartao_debito_dias: l?.cartao_debito_dias ?? 1, saldos_banco });
   });
 
   rota("PUT", "/v1/financeiro/extrato/config", { tela: "fluxo_caixa" }, async (c) => {

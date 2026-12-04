@@ -53,7 +53,8 @@ describe("Pix pelo banco do lojista via API NeXT (spec 72 §3-§4, §8)", () => 
 
   it("catálogo dos 5 bancos e conexão do Inter (campos obrigatórios, cadastro automático na NeXT)", async () => {
     const cat = (await req("GET", "/v1/bancos")).json;
-    expect(cat.catalogo.map((b: { id: string }) => b.id)).toEqual(["inter", "sicoob", "bb", "itau", "bradesco"]);
+    expect(cat.catalogo.map((b: { id: string }) => b.id).slice(0, 7)).toEqual(["inter", "sicoob", "bb", "itau", "bradesco", "santander", "sicredi"]);
+    expect(cat.catalogo.length).toBeGreaterThanOrEqual(20);
     expect(cat.catalogo.find((b: { id: string }) => b.id === "itau").carta).toContain("Mercado do Banco");
     const base = { banco: "inter", chave_pix: "11.222.333/0001-81", client_id: "cid", client_secret: "csec", cert_key: "S0VZ" };
     expect((await req("POST", "/v1/bancos/conectar", base)).json.erro).toBe("campo_faltando");
@@ -117,5 +118,23 @@ describe("Pix pelo banco do lojista via API NeXT (spec 72 §3-§4, §8)", () => 
     expect((await req("DELETE", `/v1/bancos/${conta.id}`)).status).toBe(204);
     expect((await req("GET", "/v1/pix/config")).json.disponivel.banco).toBe(false);
     expect((await req("POST", "/v1/cobrancas", { tipo: "pix", valor: 300, descricao: "Venda 10", origem_tipo: "venda" })).json.modo).toBe("chave");
+  });
+  it("todos os bancos da NeXT (spec 81 §N): Caixa sem Pix conecta só para boleto; Santander usa Consumer Key; Ailos é boleto por arquivo", async () => {
+    const cx = await req("POST", "/v1/bancos/conectar", { banco: "caixa" });
+    expect(cx.status, JSON.stringify(cx.json)).toBe(201);
+    const cfgLoja = await a.emTenant(tenant, (tx) => tx.selectFrom("pix_config").select(["conta_banco_id", "conta_boleto_id"]).executeTakeFirstOrThrow());
+    expect(cfgLoja.conta_boleto_id).toBe(cx.json.id);
+    expect(nx.st.chamadas.some((c) => c.metodo.startsWith("pix/ConfigPSP") && c.cab.cli === "11222333000181" && c.metodo.includes("Caixa"))).toBe(false);
+    expect((await req("POST", "/v1/bancos/conectar", { banco: "santander", client_id: "ck" })).json.erro).toBe("chave_invalida");
+    const st = await req("POST", "/v1/bancos/conectar", { banco: "santander", chave_pix: "11.222.333/0001-81", client_id: "ck", client_secret: "cs", cert_pfx: "UEZY", senha_pfx: "123" });
+    expect(st.status, JSON.stringify(st.json)).toBe(201);
+    expect(nx.st.chamadas.find((c) => c.metodo === "pix/ConfigPSPSantander")!.corpo).toMatchObject({ ConsumerKey: "ck", ConsumerSecret: "cs", ArqPFX: "UEZY" });
+    const ai = await req("POST", "/v1/bancos/conectar", { banco: "ailos", chave_pix: "11.222.333/0001-81", client_id: "a", client_secret: "b", cert_key: "S0VZ", cert_cer: "Q0VS", cert_root: "Uk9PVA==" });
+    expect(ai.status, JSON.stringify(ai.json)).toBe(201);
+    expect(nx.st.chamadas.find((c) => c.metodo === "pix/ConfigPSPAilos")!.corpo).toMatchObject({ ArqRoot: "Uk9PVA==" });
+    // cada chamada fica registrada sem segredo (spec 81 item 74)
+    const log = await a.semTenant((tx) => tx.selectFrom("banco_chamada").selectAll().execute());
+    expect(log.some((l) => l.metodo === "ConfigPSPSantander" && l.ok === 1)).toBe(true);
+    expect(JSON.stringify(log)).not.toMatch(/NXT-LOJA|csec|"cs"|UEZY/);
   });
 });

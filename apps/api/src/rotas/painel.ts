@@ -138,6 +138,14 @@ export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | 
       if (x.cobranca === "recusada") alertas.push({ tipo: "cobranca", texto: `${x.empresa}: cobrança recusada no cartão. Falar com o cliente antes do acesso ser suspenso.` });
       if (x.valor_mes > 0 && (x.ultima_venda === null || agora - x.ultima_venda > 7 * DIA)) alertas.push({ tipo: "uso", texto: `${x.empresa}: paga e não vende há mais de 7 dias. Risco de cancelar: ligar e ajudar.` });
     }
+    // bancos: chamadas recusadas nas últimas 24 h (spec 81 item 74), agrupadas por serviço e método
+    const recusas = await a.semTenant((tx) => tx.selectFrom("banco_chamada").select(["servico", "metodo", "mensagem"]).where("ok", "=", 0).where("momento", ">=", agora - DIA).execute());
+    const porMetodo = new Map<string, { n: number; ultima: string }>();
+    for (const r of recusas) {
+      const k = `${r.servico}/${r.metodo}`;
+      porMetodo.set(k, { n: (porMetodo.get(k)?.n ?? 0) + 1, ultima: r.mensagem ?? "" });
+    }
+    for (const [k, v] of porMetodo) alertas.push({ tipo: "banco", texto: `Banco: ${v.n} chamada(s) recusada(s) em ${k} nas últimas 24 h. Última: ${v.ultima.slice(0, 120)}` });
     for (const s of exc) {
       const m = maquinas.find((y) => y.nome === s.nome_maquina)!;
       if (s.status !== "pronto") alertas.push({ tipo: "maquina", texto: `Máquina de ${s.nome ?? s.email}: ${s.status}${s.ultimo_erro ? ` (${s.ultimo_erro.slice(0, 120)})` : ""}.` });

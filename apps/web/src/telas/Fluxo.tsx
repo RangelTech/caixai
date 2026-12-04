@@ -14,8 +14,8 @@ import { Seletor, Vazio } from "../ui/busca";
 import { Exportar } from "../ui/Exportar";
 import { descreverFiltroDatas, FiltroDatas, queryFiltroDatas, type ValorFiltroDatas } from "../ui/FiltroDatas";
 import { CampoDinheiro, reais } from "../ui/numeros";
-import { PainelLateral } from "../ui/painel";
-import { ConciliacaoBancaria } from "./Conciliacao";
+import { ABAS_FLUXO } from "./ConferirExtrato";
+import { Abas, PainelLateral } from "../ui/painel";
 import { dataBr } from "./Receber";
 
 interface Lancamento {
@@ -47,6 +47,7 @@ interface Config {
   saldo_partida_em: string | null;
   cartao_credito_dias: number;
   cartao_debito_dias: number;
+  saldos_banco?: { conta: string; saldo: number; em: string }[];
 }
 
 /** Períodos em AAAA-MM-DD no horário do computador (mantido para os atalhos antigos e testes). */
@@ -83,6 +84,7 @@ export function Fluxo() {
 
   return (
     <>
+      <Abas abas={ABAS_FLUXO} atual="/fluxo" />
       <Titulo
         titulo="Fluxo de caixa"
         descricao="Como um extrato: o que entrou, o que saiu e o que está para entrar e sair, com o saldo de cada dia."
@@ -102,9 +104,6 @@ export function Fluxo() {
           </div>
         }
       />
-      <div className="mb-6">
-        <ConciliacaoBancaria />
-      </div>
       <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4">
         <FiltroDatas valor={datas} aoMudar={setDatas} semCampo semVencidos />
         <Seletor
@@ -237,6 +236,30 @@ function ConfigSaldo({ aoFechar }: { aoFechar: () => void }) {
     >
       <div className="flex flex-col gap-4">
         <p className="text-sm text-zinc-600">Quanto a loja tinha somando o dinheiro do caixa e os bancos num dia. Daí para frente, o Caixaí soma o que entrou e saiu e mostra o saldo de cada dia.</p>
+        {!!c.data?.saldos_banco?.length && (
+          <div className="flex flex-col gap-2 rounded-2xl bg-zinc-50 p-3 text-sm">
+            <span className="font-medium">Saldo que veio do extrato dos bancos</span>
+            {c.data.saldos_banco.map((x) => (
+              <span key={x.conta} className="flex justify-between gap-3 text-zinc-600">
+                <span className="truncate">{x.conta}</span>
+                <span className="tabular-nums">
+                  {reais(x.saldo)} em {dataBr(x.em)}
+                </span>
+              </span>
+            ))}
+            <Botao
+              variante="secundario"
+              onClick={() => {
+                const lista = c.data!.saldos_banco!;
+                setValor(lista.reduce((t, x) => t + x.saldo, 0));
+                setData(lista.map((x) => x.em).sort()[0]!);
+              }}
+            >
+              Usar o saldo dos bancos
+            </Botao>
+            <span className="text-xs text-zinc-500">Some o dinheiro do caixa, se houver, antes de salvar.</span>
+          </div>
+        )}
         <CampoDinheiro rotulo="Saldo (caixa + bancos)" valor={v} aoMudar={setValor} />
         <Campo rotulo="Nesse dia" type="date" value={dt} onChange={(x) => setData(x.target.value)} />
         <p className="pt-2 text-sm text-zinc-600">Em quantos dias o dinheiro do cartão cai na conta (para o extrato mostrar no dia certo):</p>
