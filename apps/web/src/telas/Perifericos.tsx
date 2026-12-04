@@ -186,7 +186,7 @@ export function Perifericos() {
     <>
       <Titulo
         titulo="Periféricos"
-        descricao="Impressora do cupom, gaveta e balança. Eles funcionam pelo Caixaí instalado no computador do caixa."
+        descricao="Impressora, gaveta, balança e leitor. Eles funcionam no aplicativo Caixaí instalado no computador (caixa, balcão, totem, cozinha...)."
         acao={
           <Botao
             onClick={() => (
@@ -210,7 +210,12 @@ export function Perifericos() {
       />
       {!instalado && (
         <div className="mb-6">
-          <Aviso tipo="info">Você está no navegador. Cadastre aqui, mas o teste, a impressão e a balança funcionam no computador do caixa.</Aviso>
+          <Aviso tipo="info">
+            Você está no navegador. Cadastre aqui; o teste, a impressão e a balança funcionam no aplicativo Caixaí instalado no computador.{" "}
+            <a href="#/aparelhos" className="font-medium underline underline-offset-4">
+              Baixar o aplicativo
+            </a>
+          </Aviso>
         </div>
       )}
       {msg && (
