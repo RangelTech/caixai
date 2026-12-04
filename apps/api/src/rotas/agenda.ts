@@ -569,7 +569,12 @@ export function registrarAgenda({ a, rota, corpo, idDaRota, whatsapp, terminalLo
     const ix = await linkDo(c.req.param("token") ?? "");
     const dia = c.req.query("dia") ?? "";
     if (!DIA.test(dia)) throw new ErroApi(422, "dia", "Escolha o dia.");
-    const r = await a.emTenant(ix.tenant_id, (tx) => livresPublico(tx, ix.tenant_id, ix.loja_id, c.req.query("servico") ?? "", c.req.query("profissional") || null, dia));
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const servico = c.req.query("servico") ?? "";
+    const prof = c.req.query("profissional") || null;
+    if (!UUID.test(servico)) throw new ErroApi(422, "servico", "Escolha o serviço.");
+    if (prof && !UUID.test(prof)) throw new ErroApi(422, "profissional", "Profissional inválido.");
+    const r = await a.emTenant(ix.tenant_id, (tx) => livresPublico(tx, ix.tenant_id, ix.loja_id, servico, prof, dia));
     return c.json(r);
   });
 
@@ -589,7 +594,12 @@ export function registrarAgenda({ a, rota, corpo, idDaRota, whatsapp, terminalLo
       if (!vaga) throw new ErroApi(409, "horario_indisponivel", "Esse horário acabou de ser ocupado. Escolha outro.");
       const sv = await servicoOnline(tx, tenantId, e.servico_id);
       const prof = await profDe(tx, tenantId, vaga.profissional_id);
-      const g = await marcar(tx, { tenantId, loja, prof, inicio: e.inicio, duracao: sv.duracao_min ?? 30, tipo: "atendimento", servico: sv, clienteId: null, clienteNome: e.nome, telefone: e.telefone, localTipo: "empresa", endereco: null, observacao: e.observacao ?? null, titulo: null, origem, usuarioId: null, encaixe: false });
+      // corrida: a vaga estava livre na lista, mas outro cliente marcou antes da trava. Quem é de fora nunca vê o
+      // título do agendamento que bateu (é o nome de outro cliente): só "escolha outro".
+      const g = await marcar(tx, { tenantId, loja, prof, inicio: e.inicio, duracao: sv.duracao_min ?? 30, tipo: "atendimento", servico: sv, clienteId: null, clienteNome: e.nome, telefone: e.telefone, localTipo: "empresa", endereco: null, observacao: e.observacao ?? null, titulo: null, origem, usuarioId: null, encaixe: false }).catch((err: unknown) => {
+        if (err instanceof ErroApi && (err.codigo === "horario_ocupado" || err.codigo === "fora_da_jornada")) throw new ErroApi(409, "horario_indisponivel", "Esse horário acabou de ser ocupado. Escolha outro.");
+        throw err;
+      });
       const lj = await tx.selectFrom("loja").select("nome").where("id", "=", loja).executeTakeFirst();
       return { g, prof, sv, cfg: await configDe(tx, tenantId, loja), loja: lj?.nome ?? "" };
     });

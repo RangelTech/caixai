@@ -120,7 +120,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
     ],
   },
   beleza: {
-    capa: { tela: c("beleza", "02_ficha_e_comanda"), cel: c("clinica", "cliente_horario"), legenda: "A ficha da cliente com a comanda e a cliente marcando pelo link." },
+    capa: { tela: c("beleza", "02_ficha_e_comanda"), cel: c("beleza", "04_cliente_marca_pelo_link"), legenda: "A ficha da cliente com a comanda e a cliente marcando pelo link." },
     numeros: [
       ["1 cobrança", "serviço, extra e produto na mesma comanda"],
       ["Por profissional", "comissão calculada sozinha"],

@@ -291,7 +291,7 @@ export const RAMOS: Ramo[] = [
     nome: "Salão, barbearia e estética",
     curto: "Beleza",
     icone: Scissors,
-    fotos: [a("clinica")],
+    fotos: [a("beleza")],
     titulo: "A cliente volta porque você lembra de tudo.",
     chamada: "Agenda por profissional, ficha com a fórmula da coloração e as alergias, comanda com serviço e produto numa cobrança só e a comissão de cada profissional calculada.",
     pessoas: [
@@ -311,7 +311,7 @@ export const RAMOS: Ramo[] = [
       {
         quem: "A sua cliente",
         frase: "Marca pelo link ou pelo WhatsApp, a qualquer hora.",
-        passos: [{ titulo: "Escolhe o horário", texto: "Só aparece horário livre de verdade, com a profissional que faz o serviço.", img: c("clinica", "cliente_horario"), cel: true }],
+        passos: [{ titulo: "Escolhe o serviço e o horário", texto: "Os serviços com foto, tempo e preço. Só aparece horário livre de verdade, com a profissional que faz o serviço.", img: c("beleza", "04_cliente_marca_pelo_link"), cel: true }],
       },
     ],
     ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA marca o horário pelo WhatsApp com a profissional certa." },

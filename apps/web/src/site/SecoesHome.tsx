@@ -2,7 +2,7 @@
  * Seções da home que viraram experiência (spec 73 §7b): a IA ajudando o dono (cenários com a tela real), o financeiro
  * ligado aos bancos (vitrine de telas + logos), o suporte com a equipe e onde a empresa fica (mapa).
  */
-import { BarChart3, Building2, CalendarCheck, CircleCheck, Clock, CreditCard, HandCoins, Landmark, Lightbulb, MapPin, MessageCircle, MousePointerClick, Plug, QrCode, Receipt, Settings2, Store, TrendingUp, Truck, Wallet, Wrench, type LucideIcon } from "lucide-react";
+import { BarChart3, Building2, CalendarCheck, CircleCheck, Clock, CreditCard, FileCheck2, HandCoins, Landmark, Lightbulb, ListChecks, MapPin, MessageCircle, MousePointerClick, Plug, QrCode, Receipt, Settings2, Store, TrendingUp, Truck, Wallet, Wrench, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../ui/base";
 import { BotaoDemo, Tela, WHATS_DEMO } from "./Moldura";
@@ -154,6 +154,10 @@ export function SecaoIa() {
 }
 
 const TELAS_FINANCEIRO: ItemVitrine[] = [
+  { icone: Landmark, titulo: "Conecte o seu banco", texto: "Diga o que você quer (Pix, boleto automático, conferir extrato, pagar contas) e a lista mostra os bancos que fazem, com a dificuldade e o tempo de cada um.", img: c("bancos", "b02_lista_bancos") },
+  { icone: ListChecks, titulo: "O passo a passo do seu banco", texto: "Onde entrar no internet banking, quais permissões marcar e o que trazer de volta. As credenciais ficam cifradas.", img: c("bancos", "b04_passo_a_passo") },
+  { icone: FileCheck2, titulo: "Extrato conferido", texto: "O extrato entra sozinho (ou pelo arquivo OFX). O que bateu com vendas e contas casa sozinho; o resto fica para você identificar.", img: c("bancos", "b09_conferir_extrato") },
+  { icone: Plug, titulo: "Banco fora da lista? Funciona", texto: "Boleto por arquivo em 17 bancos (Caixa, Santander, Sicredi, Banrisul...), Pix pela sua chave e extrato em OFX.", img: c("bancos", "b05_nao_esta_na_lista") },
   { icone: Settings2, titulo: "Cada caixa recebe do seu jeito", texto: "Pix pelo banco, pelo Mercado Pago ou pela sua chave; cartão direto na maquininha que você já tem (Stone, Cielo, Rede, Getnet, PagBank) ou na Point. A ordem vira atalho no caixa.", img: c("supermercado", "05_formas") },
   { icone: QrCode, titulo: "Pix na tela do caixa", texto: "O operador escolhe Pix e o cliente paga no QR com o valor certo. Pela API do banco a venda fecha sozinha.", img: c("supermercado", "07_pagamento") },
   { icone: Receipt, titulo: "Boleto e contas a receber", texto: "Boletos pela API do seu banco, por cliente: a vencer, vencidos e pagos. O retorno do banco dá baixa sozinho.", img: c("distribuidora", "financeiro_receber") },
