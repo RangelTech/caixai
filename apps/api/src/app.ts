@@ -428,8 +428,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const s = c.get("sessao");
     const dados = await a.emTenant(s.tenantId, async (tx) => {
       const u = await tx.selectFrom("usuario").select(["id", "nome", "email", "dono"]).where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).executeTakeFirstOrThrow();
-      const t0 = await tx.selectFrom("tenant").select(["id", "nome", "plano", "demonstracao", "telas_ocultas"]).where("id", "=", s.tenantId).executeTakeFirst();
-      const t = t0 ? { id: t0.id, nome: t0.nome, plano: t0.plano, demonstracao: t0.demonstracao === 1 } : { id: s.tenantId, nome: "", plano: null, demonstracao: false };
+      const t0 = await tx.selectFrom("tenant").select(["id", "nome", "plano", "demonstracao", "telas_ocultas", "logo_id"]).where("id", "=", s.tenantId).executeTakeFirst();
+      const t = t0 ? { id: t0.id, nome: t0.nome, plano: t0.plano, demonstracao: t0.demonstracao === 1, logo: t0.logo_id ? `/v1/publico/fotos/${t0.id}/${t0.logo_id}` : null } : { id: s.tenantId, nome: "", plano: null, demonstracao: false, logo: null };
       const ocultas: string[] = t0?.telas_ocultas ? (JSON.parse(t0.telas_ocultas) as string[]) : [];
       return { u, t, ocultas };
     });
@@ -664,6 +664,25 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     await a.semTenant((tx) => tx.updateTable("tenant").set({ ...(e.nome ? { nome: e.nome } : {}), ...(ocultas ? { telas_ocultas: ocultas.length ? JSON.stringify(ocultas) : null } : {}), atualizado_em: a.agora() }).where("id", "=", s.tenantId).execute());
     await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "alterar", entidade: "tenant", entidadeId: s.tenantId, depois: e }));
     return c.json({ nome: e.nome, telas_ocultas: ocultas });
+  });
+
+  /** Logo da empresa (spec 83): JPEG/PNG reduzido no aparelho; fica com as imagens públicas (mesmo endereço das fotos). */
+  rota("PUT", "/v1/empresa/logo", { tela: "empresa_lojas" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma imagem JPEG, PNG ou WebP.").max(900_000, "Imagem grande demais (até ~650 KB).") }));
+    const id = uuidv7();
+    await a.emTenant(s.tenantId, async (tx) => {
+      await tx.insertInto("loja_online_imagem").values({ id, tenant_id: s.tenantId, imagem: e.imagem, momento: a.agora(), ...a.controle() }).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "alterar", entidade: "tenant", entidadeId: s.tenantId, depois: { logo_id: id } });
+    });
+    await a.semTenant((tx) => tx.updateTable("tenant").set({ logo_id: id, atualizado_em: a.agora() }).where("id", "=", s.tenantId).execute());
+    return c.json({ logo: `/v1/publico/fotos/${s.tenantId}/${id}` });
+  });
+  rota("DELETE", "/v1/empresa/logo", { tela: "empresa_lojas" }, async (c) => {
+    const s = c.get("sessao");
+    await a.semTenant((tx) => tx.updateTable("tenant").set({ logo_id: null, atualizado_em: a.agora() }).where("id", "=", s.tenantId).execute());
+    await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "alterar", entidade: "tenant", entidadeId: s.tenantId, depois: { logo_id: null } }));
+    return c.body(null, 204);
   });
 
   rota("GET", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {

@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { CID10 } from "../dados/cid10.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
-import { auditar } from "../servicos/empresa.js";
+import { auditar, logoDaEmpresa } from "../servicos/empresa.js";
 import { extrairTexto } from "../servicos/extrair.js";
 import type { ModeloIa } from "../servicos/ia.js";
 
@@ -272,7 +272,7 @@ export function registrarConsultorio({ a, rota, corpo, idDaRota }: Contexto, o: 
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "consultorio", acao: "imprimir_documento", entidade: "cliente", entidadeId: x.cliente_id, depois: { registro: id, tipo: x.tipo } });
       const e = l.endereco_json ? (JSON.parse(l.endereco_json) as Record<string, string>) : {};
       return {
-        clinica: { nome: emp.nome, unidade: l.nome, telefone: l.telefone, endereco: [e.logradouro && `${e.logradouro}, ${e.numero ?? "s/n"}`, e.bairro, e.municipio && `${e.municipio}/${e.uf ?? ""}`].filter(Boolean).join(" - ") },
+        clinica: { nome: emp.nome, logo: await logoDaEmpresa(tx, s.tenantId), unidade: l.nome, telefone: l.telefone, endereco: [e.logradouro && `${e.logradouro}, ${e.numero ?? "s/n"}`, e.bairro, e.municipio && `${e.municipio}/${e.uf ?? ""}`].filter(Boolean).join(" - ") },
         paciente: { nome: cl.nome, documento: cl.documento }, profissional: x.profissional ?? x.autor, tipo: x.tipo, titulo: x.titulo, texto: x.texto, dados: x.dados_json ? JSON.parse(x.dados_json) : null, data: x.momento,
       };
     });

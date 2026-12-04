@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Store } from "lucide-react";
+import { ImagePlus, Plus, Store, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, baixarGet, ErroApi, type EnderecoLoja, type LojaApi } from "../api";
+import { api, BASE, baixarGet, ErroApi, type EnderecoLoja, type LojaApi } from "../api";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo } from "../ui/base";
 import { Interruptor, Linha } from "../ui/busca";
@@ -66,6 +66,7 @@ export function Empresa() {
             <Aviso tipo={msg.tipo === "ok" ? "ok" : "erro"}>{msg.texto}</Aviso>
           </div>
         )}
+        <LogoDaEmpresa />
       </Cartao>
       <ModulosNoMenu />
       <div className="mb-4 flex items-center justify-between">
@@ -325,5 +326,56 @@ function ContaDaEmpresa({ nomeEmpresa }: { nomeEmpresa: string }) {
         </div>
       </PainelLateral>
     </Cartao>
+  );
+}
+
+/** Logo (spec 83): reduzido no aparelho (lado maior 512 px); PNG mantém o fundo transparente. */
+async function reduzirLogo(f: File): Promise<string> {
+  const img = await createImageBitmap(f);
+  const escala = Math.min(1, 512 / Math.max(img.width, img.height));
+  const cv = document.createElement("canvas");
+  cv.width = Math.max(1, Math.round(img.width * escala));
+  cv.height = Math.max(1, Math.round(img.height * escala));
+  cv.getContext("2d")!.drawImage(img, 0, 0, cv.width, cv.height);
+  const png = cv.toDataURL("image/png");
+  if (png.length < 850_000) return png;
+  const g = cv.getContext("2d")!;
+  g.globalCompositeOperation = "destination-over";
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, cv.width, cv.height);
+  return cv.toDataURL("image/jpeg", 0.85);
+}
+
+/** Logo da empresa: aparece no menu, na receita/atestado e no PDF de orçamento e pedido. */
+function LogoDaEmpresa() {
+  const { eu } = useSessao();
+  const qc = useQueryClient();
+  const [erro, setErro] = useState<string | null>(null);
+  const enviar = useMutation({
+    mutationFn: async (f: File) => api("PUT", "/v1/empresa/logo", { imagem: await reduzirLogo(f) }),
+    onSuccess: () => (setErro(null), void qc.invalidateQueries({ queryKey: ["eu"] })),
+    onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não foi possível enviar o logo."),
+  });
+  const tirar = useMutation({ mutationFn: () => api("DELETE", "/v1/empresa/logo"), onSuccess: () => void qc.invalidateQueries({ queryKey: ["eu"] }) });
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-4 border-t border-zinc-100 pt-6">
+      <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50">
+        {eu.empresa.logo ? <img src={`${BASE}${eu.empresa.logo}`} alt="Logo da empresa" className="size-full object-contain p-1" /> : <ImagePlus className="size-6 text-zinc-400" aria-hidden />}
+      </div>
+      <div className="min-w-[220px] flex-1">
+        <p className="font-medium">Logo da empresa</p>
+        <p className="text-sm text-zinc-500">Aparece no menu, na receita e no atestado, e no PDF do orçamento e do pedido. PNG ou JPEG.</p>
+        {erro && <p className="mt-1 text-sm text-red-600">{erro}</p>}
+      </div>
+      <label className="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-medium shadow-sm hover:bg-zinc-50">
+        <ImagePlus className="size-4" aria-hidden /> {enviar.isPending ? "Enviando…" : eu.empresa.logo ? "Trocar logo" : "Enviar logo"}
+        <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) enviar.mutate(f); }} />
+      </label>
+      {eu.empresa.logo && (
+        <Botao variante="fantasma" carregando={tirar.isPending} onClick={() => tirar.mutate()}>
+          <Trash2 className="size-4" aria-hidden /> Tirar
+        </Botao>
+      )}
+    </div>
   );
 }

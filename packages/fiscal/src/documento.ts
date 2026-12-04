@@ -9,7 +9,8 @@ export interface DocumentoComercial {
   numero: number;
   emitidoEm: string; // dd/mm/aaaa
   validade?: string | null; // dd/mm/aaaa
-  empresa: { nome: string; documento?: string | null; endereco?: string | null; telefone?: string | null };
+  /** logo: data URL JPEG ou PNG (spec 83); outro formato é ignorado. */
+  empresa: { nome: string; documento?: string | null; endereco?: string | null; telefone?: string | null; logo?: string | null };
   cliente?: { nome: string; documento?: string | null; telefone?: string | null; endereco?: string | null } | null;
   vendedor?: string | null;
   itens: { codigo: string; descricao: string; unidade: string; quantidade: number; precoUnitario: number; desconto: number; total: number }[];
@@ -50,15 +51,32 @@ export async function gerarDocumentoComercialPdf(d: DocumentoComercial): Promise
   const direita = (t: string, xFim: number, yy: number, tam = 10, fonte = f) => texto(t, xFim - fonte.widthOfTextAtSize(seguro(t), tam), yy, tam, fonte);
   const larg = A4.w - 2 * M;
 
-  // cabeçalho
-  texto(cortar(d.empresa.nome, fb, 16, larg * 0.62), M, y - 4, 16, fb);
+  // cabeçalho (com o logo da empresa à esquerda, quando houver)
+  let xe = M;
+  const lg = /^data:image\/(png|jpeg);base64,(.+)$/.exec(d.empresa.logo ?? "");
+  if (lg) {
+    try {
+      const bytes = Uint8Array.from(Buffer.from(lg[2]!, "base64"));
+      const img = lg[1] === "png" ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
+      const alt = 44;
+      const w = Math.min(110, (img.width / img.height) * alt);
+      const h = (img.height / img.width) * w;
+      pg.drawImage(img, { x: M, y: y - h + 10, width: w, height: h });
+      xe = M + w + 10;
+    } catch {
+      // logo inválido não impede o documento
+    }
+  }
+  const largNome = larg * 0.62 - (xe - M);
+  texto(cortar(d.empresa.nome, fb, 16, largNome), xe, y - 4, 16, fb);
   direita(`${d.tipo} nº ${d.numero}`, A4.w - M, y - 4, 16, fb);
   y -= 22;
   const sub = [d.empresa.documento ? `CNPJ/CPF ${d.empresa.documento}` : "", d.empresa.telefone ?? ""].filter(Boolean).join("  ·  ");
-  if (sub) texto(sub, M, y, 9, f, cinza);
+  if (sub) texto(sub, xe, y, 9, f, cinza);
   direita(`Emitido em ${d.emitidoEm}`, A4.w - M, y, 9);
   y -= 12;
-  if (d.empresa.endereco) texto(cortar(d.empresa.endereco, f, 9, larg * 0.62), M, y, 9, f, cinza);
+  if (d.empresa.endereco) texto(cortar(d.empresa.endereco, f, 9, largNome), xe, y, 9, f, cinza);
+  if (lg && xe > M) y -= 8;
   if (d.validade) direita(`Válido até ${d.validade}`, A4.w - M, y, 9, fb);
   y -= 14;
   pg.drawLine({ start: { x: M, y }, end: { x: A4.w - M, y }, thickness: 0.8, color: linha });

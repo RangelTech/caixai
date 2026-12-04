@@ -93,7 +93,7 @@ export async function api<T = unknown>(metodo: "GET" | "POST" | "PUT" | "PATCH" 
 // ---- formatos devolvidos pela API ----
 export interface Eu {
   usuario: { id: string; nome: string; email: string; dono: boolean };
-  empresa: { id: string; nome: string; plano: string | null; demonstracao?: boolean };
+  empresa: { id: string; nome: string; plano: string | null; demonstracao?: boolean; logo?: string | null };
   telas: string[];
   /** Telas que o dono tirou do menu (Empresa › Módulos no menu). */
   ocultas?: string[];

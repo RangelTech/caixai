@@ -32,4 +32,23 @@ describe("orçamento e pedido em PDF", () => {
     expect(await pdf(`/v1/pedidos/${ped.id}?pdf=1`)).toEqual({ status: 200, tipo: "application/pdf", inicio: "%PDF-" });
     expect((await req("GET", `/v1/pedidos/${ped.id}`)).json.numero).toBe(ped.numero);
   });
+  it("logo da empresa (spec 83): enviar, aparece no /v1/eu e no PDF; tirar volta ao padrão", async () => {
+    // PNG 1x1 vermelho
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+    expect((await req("PUT", "/v1/empresa/logo", { imagem: "data:text/plain;base64,AAAA" })).status).toBe(422);
+    const r = await req("PUT", "/v1/empresa/logo", { imagem: png });
+    expect(r.status).toBe(200);
+    const eu = (await req("GET", "/v1/eu")).json;
+    expect(eu.empresa.logo).toBe(r.json.logo);
+    const foto = await app.request(eu.empresa.logo);
+    expect(foto.headers.get("content-type")).toBe("image/png");
+    const p = (await req("POST", "/v1/produtos", { descricao: "Blusa", preco: 5000, controla_estoque: false })).json.id;
+    const o = (await req("POST", "/v1/orcamentos", { itens: [{ produto_id: p, quantidade: 1000 }], validade_dias: 7 })).json;
+    const b = await app.request(`/v1/orcamentos/${o.id}?pdf=1`, { headers: { authorization: `Bearer ${tk}` } });
+    const txt = Buffer.from(await b.arrayBuffer()).toString("latin1");
+    expect(txt.startsWith("%PDF-")).toBe(true);
+    expect(txt).toContain("/Subtype /Image");
+    expect((await req("DELETE", "/v1/empresa/logo")).status).toBe(204);
+    expect((await req("GET", "/v1/eu")).json.empresa.logo).toBeNull();
+  });
 });

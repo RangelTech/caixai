@@ -1,7 +1,7 @@
 import { BadgeCheck, HardHat, Route, Stethoscope, Banknote, BarChart3, Boxes, Building2, Calculator, CalendarClock, Car, ChefHat, Clock, Coins, Download, FileCog, FileHeart, IdCard, ListChecks, ShieldCheck, ShoppingBasket, Store, Tag, Wrench, LayoutGrid, ClipboardList, FileCheck2, Sparkles, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users, Bike, MessageCircle, CreditCard, Briefcase, CalendarDays } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, ErroApi, type StatusLocal } from "../api";
+import { api, BASE, ErroApi, type StatusLocal } from "../api";
 import { useCaminho, useSessao } from "../app";
 import { montarMenu, ocultasDoJeito } from "../menu";
 import { cn } from "../ui/base";
@@ -47,7 +47,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
     <div className="flex min-h-full flex-col md:flex-row">
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 md:hidden">
         <div className="flex min-w-0 items-center gap-3">
-          <img src="./icone-256.png" alt="Caixaí" className="size-8 shrink-0 rounded-lg" />
+          <img src={eu.empresa.logo ? `${BASE}${eu.empresa.logo}` : "./icone-256.png"} alt={eu.empresa.nome || "Caixaí"} className="size-8 shrink-0 rounded-lg object-contain" />
           <span className="truncate text-sm font-semibold">{eu.empresa.nome || "Caixaí"}</span>
         </div>
         <button aria-label="Abrir menu" onClick={() => setMenuAberto(true)} className="rounded-lg p-2 text-zinc-700 hover:bg-zinc-100">
@@ -57,7 +57,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
       {menuAberto && <div className="fixed inset-0 z-40 bg-zinc-900/30 md:hidden" onClick={() => setMenuAberto(false)} aria-hidden />}
       <aside className={cn("fixed inset-y-0 left-0 z-50 flex h-screen w-[264px] shrink-0 flex-col border-r border-zinc-200 bg-white px-4 py-5 transition-transform duration-200 md:sticky md:top-0 md:z-auto md:w-[248px] md:translate-x-0", menuAberto ? "translate-x-0" : "-translate-x-full")}>
         <div className="mb-8 flex items-center gap-3 px-2">
-          <img src="./icone-256.png" alt="Caixaí" className="size-8 rounded-lg" />
+          <img src={eu.empresa.logo ? `${BASE}${eu.empresa.logo}` : "./icone-256.png"} alt={eu.empresa.nome || "Caixaí"} className="size-8 rounded-lg object-contain" />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">{eu.empresa.nome || "Caixaí"}</div>
             <div className="truncate text-xs text-zinc-500">{eu.usuario.nome}</div>

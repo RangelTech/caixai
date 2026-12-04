@@ -53,6 +53,8 @@ export const ESQUEMA = {
       demonstracao: c.nao,
       /** Telas que o dono tirou do menu (spec 77): JSON de ids. Só esconde do menu; o acesso continua pelo perfil. */
       telas_ocultas: c.textoNulo,
+      /** Logo da empresa (spec 83): id de uma imagem em loja_online_imagem; aparece no menu, nos impressos e nos PDFs. */
+      logo_id: c.uuidNulo,
       /** Conta encerrada pelo dono (spec 81 item 25): inativa, nada apagado; reativar ou excluir só pelos sócios. */
       encerrada_em: c.momentoNulo,
       /** Dados pessoais excluídos a pedido (LGPD): clientes e usuários anonimizados, documentos fiscais mantidos. */

@@ -28,7 +28,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { aplicarAdicionais } from "../servicos/adicionais.js";
 import { TETO_DESCONTO_PB, autorizar } from "../servicos/autorizacao.js";
 import { sessaoAberta } from "../servicos/caixa.js";
-import { auditar } from "../servicos/empresa.js";
+import { auditar, logoDaEmpresa } from "../servicos/empresa.js";
 import { gravarVenda } from "../servicos/vendas.js";
 import { saldos } from "./estoque.js";
 
@@ -66,7 +66,7 @@ async function pdfDocumento(tx: Tx, tenantId: string, tipo: "orcamento" | "pedid
     numero: r.numero,
     emitidoEm: dataBr(r.momento),
     validade: tipo === "orcamento" && r.validade ? dataBr(String(r.validade)) : null,
-    empresa: { nome: loja?.nome || empresa?.nome || "Loja", documento: loja?.cnpj ?? empresa?.documento ?? null, endereco: endTxt, telefone: loja?.telefone ?? null },
+    empresa: { nome: loja?.nome || empresa?.nome || "Loja", documento: loja?.cnpj ?? empresa?.documento ?? null, endereco: endTxt, telefone: loja?.telefone ?? null, logo: await logoDaEmpresa(tx, tenantId) },
     cliente: cli ? { nome: cli.nome, documento: cli.documento, telefone: cli.telefone, endereco: ce ? [ce.logradouro && `${ce.logradouro}, ${ce.numero ?? "s/n"}`, ce.bairro, ce.municipio && `${ce.municipio}/${ce.uf ?? ""}`].filter(Boolean).join(" - ") : null } : null,
     vendedor: r.vendedor ?? null,
     itens: (r.itens ?? []).map((i: Record<string, any>) => ({ codigo: i.codigo, descricao: i.descricao, unidade: i.unidade, quantidade: i.quantidade, precoUnitario: i.preco_unitario, desconto: i.desconto ?? 0, total: i.total })),

@@ -122,3 +122,11 @@ export async function atualizarPerfisPadrao(a: Armazem): Promise<{ empresas: num
   }
   return { empresas: tenants.length, perfis, telas };
 }
+
+/** Logo da empresa (spec 83) como data URL, para os impressos e PDFs; null quando a empresa não enviou. */
+export async function logoDaEmpresa(tx: Tx, tenantId: string): Promise<string | null> {
+  const t = await tx.selectFrom("tenant").select("logo_id").where("id", "=", tenantId).executeTakeFirst();
+  if (!t?.logo_id) return null;
+  const img = await tx.selectFrom("loja_online_imagem").select("imagem").where("tenant_id", "=", tenantId).where("id", "=", t.logo_id).where("apagado_em", "is", null).executeTakeFirst();
+  return img?.imagem ?? null;
+}

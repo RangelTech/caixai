@@ -390,7 +390,7 @@ function IaApoio({ clienteId, anexos }: { clienteId: string; anexos: { id: strin
 
 /** Imprime (ou salva em PDF) receita, atestado, pedido de exames ou evolução com o cabeçalho da clínica. */
 export async function imprimirDocumento(registroId: string) {
-  const d = await api<{ clinica: { nome: string; unidade: string; telefone: string | null; endereco: string }; paciente: { nome: string; documento: string | null }; profissional: string; tipo: string; titulo: string | null; texto: string; data: number }>("GET", `/v1/consultorio/documento/${registroId}`);
+  const d = await api<{ clinica: { nome: string; logo?: string | null; unidade: string; telefone: string | null; endereco: string }; paciente: { nome: string; documento: string | null }; profissional: string; tipo: string; titulo: string | null; texto: string; data: number }>("GET", `/v1/consultorio/documento/${registroId}`);
   const esc = (s: string) => s.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]!);
   const w = window.open("", "_blank");
   if (!w) return;
@@ -400,7 +400,7 @@ export async function imprimirDocumento(registroId: string) {
     header h1{font-size:20px;margin:0}header p{font-size:12px;margin:4px 0;color:#444}h2{font-size:18px;text-align:center;margin:24px 0;text-transform:uppercase;letter-spacing:1px}
     .p{font-size:14px;margin-bottom:20px}.t{font-size:15px;line-height:1.7;white-space:pre-wrap}footer{margin-top:80px;text-align:center;font-size:13px}footer .l{border-top:1px solid #111;width:300px;margin:0 auto 6px}
   </style></head><body>
-  <header><h1>${esc(d.clinica.nome)}</h1><p>${esc([d.clinica.endereco, d.clinica.telefone].filter(Boolean).join(" · "))}</p></header>
+  <header>${d.clinica.logo && /^data:image\//.test(d.clinica.logo) ? `<img src="${d.clinica.logo}" style="max-height:64px;max-width:200px;margin-bottom:8px">` : ""}<h1>${esc(d.clinica.nome)}</h1><p>${esc([d.clinica.endereco, d.clinica.telefone].filter(Boolean).join(" · "))}</p></header>
   <h2>${esc(d.titulo ?? d.tipo)}</h2>
   <div class="p"><b>Paciente:</b> ${esc(d.paciente.nome)}${d.paciente.documento ? ` · ${esc(d.paciente.documento)}` : ""}</div>
   <div class="t">${esc(d.texto)}</div>
