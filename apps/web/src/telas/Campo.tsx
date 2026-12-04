@@ -70,6 +70,7 @@ interface Detalhe extends Omit<OsCampo, "atrasada"> {
   medicoes: Record<string, string>;
   checklist: Record<string, boolean>;
   cobranca_motivo: string | null;
+  cliente_tem_documento: boolean;
   tipo: string | null;
   exigencias: Exigencias;
   faltando: string[];
@@ -442,7 +443,7 @@ function Atendimento({ id, aoVoltar }: { id: string; aoVoltar: () => void }) {
             )}
             <div className="text-lg font-semibold">
               {o.cobranca === "nao_cobrar" || !o.total ? "Sem cobrança" : `Total ${reais(o.total)}`}
-              {o.cobranca === "depois" && o.total > 0 && <span className="block text-sm font-normal text-zinc-500">Vai por boleto para o cliente.</span>}
+              {o.cobranca === "depois" && o.total > 0 && <span className="block text-sm font-normal text-zinc-500">{o.cliente_tem_documento ? "Vai por boleto para o cliente." : "Boleto precisa do CPF ou CNPJ do cliente: peça e avise o suporte antes de concluir."}</span>}
             </div>
             {o.cobranca === "na_hora" && o.total > 0 ? (
               <div className="grid grid-cols-2 gap-2">
@@ -669,7 +670,7 @@ function Despacho() {
   };
   const colunas: { id: string | null; nome: string; sub: string; os: OsCampo[] }[] = [
     { id: null, nome: "Fila", sub: "sem técnico, sem data ou não atendidas", os: (d.data?.fila ?? []).filter(passa) },
-    ...(d.data?.tecnicos ?? []).map((t) => ({ id: t.id, nome: t.nome, sub: t.ultimo_ponto ? `visto ${new Date(t.ultimo_ponto.momento).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })}` : "sem posição hoje", os: (d.data?.os ?? []).filter((o) => o.tecnico_id === t.id).filter(passa) })),
+    ...(d.data?.tecnicos ?? []).map((t) => ({ id: t.id, nome: t.nome, sub: t.ultimo_ponto ? `visto ${new Date(t.ultimo_ponto.momento).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })}` : "sem posição hoje", os: (d.data?.os ?? []).filter((o) => o.tecnico_id === t.id && o.etapa !== "nao_atendida").filter(passa) })),
   ];
   const doDia = d.data?.os ?? [];
   const pontosMapa = doDia.map((o) => [o.endereco.logradouro, o.endereco.numero, o.endereco.cidade].filter(Boolean).join(" ")).slice(0, 9);
