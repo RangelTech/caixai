@@ -12,6 +12,9 @@ pg.types.setTypeParser(20, (v: string) => {
 
 export function kyselyPostgres(url: string, max = 10): { db: Kysely<Banco>; pool: pg.Pool } {
   const pool = new pg.Pool({ connectionString: url, max, application_name: "caixai" });
+  // conexão parada que o Postgres derruba (reinício do banco, rede): sem este ouvinte o Node trata como erro não
+  // tratado e o processo cai (medido em 04/12 na VM caixai-prod). A conexão morta sai do pool e a próxima é nova.
+  pool.on("error", (e) => console.error("postgres: conexão ociosa caiu:", e.message));
   return { db: new Kysely<Banco>({ dialect: new PostgresDialect({ pool }) }), pool };
 }
 
