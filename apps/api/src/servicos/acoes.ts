@@ -71,6 +71,24 @@ export const FERRAMENTAS_ACAO: FerramentaModelo[] = [
       parameters: obj({ valor: reaisArg("Valor"), descricao: { type: "string" }, cliente: { type: "string", description: "Nome do cliente cadastrado (opcional)" } }, ["valor", "descricao"]),
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "abrir_chamado_campo",
+      description: "Abre um chamado de atendimento na casa do cliente (técnico em campo: internet sem sinal, instalação, manutenção) e, se disser, já agenda o dia, a janela e o técnico.",
+      parameters: obj(
+        {
+          cliente_nome: { type: "string" }, telefone: { type: "string" }, contrato: { type: "string", description: "Número do contrato do cliente (opcional)" },
+          rua: { type: "string" }, numero: { type: "string" }, bairro: { type: "string" }, cidade: { type: "string" }, referencia: { type: "string" },
+          problema: { type: "string", description: "O que o cliente relatou" },
+          dia: data, janela_ini: { type: "string", description: "HH:MM" }, janela_fim: { type: "string", description: "HH:MM" },
+          tecnico: { type: "string", description: "Nome do técnico (opcional; sem ele vai para a fila do despacho)" },
+          urgente: { type: "boolean" },
+        },
+        ["cliente_nome", "rua", "problema"],
+      ),
+    },
+  },
 ];
 
 export const NOMES_ACAO = new Set(FERRAMENTAS_ACAO.map((f) => f.function.name));
@@ -212,6 +230,30 @@ export async function executarAcao(nome: string, argumentosJson: string, chamar:
       if (r.status >= 400) return falhou("gerar link de pagamento", r);
       const j = r.json as { link?: string; qr_code?: string; modo?: string };
       return resp(`feito: link de ${reais(valor / 100)}`, { feito: true, link: j.link ?? null, pix_copia_e_cola: j.link ? null : (j.qr_code ?? null), observacao: j.link ? "Mande o link ao cliente." : "Sem Mercado Pago conectado sai um Pix copia e cola em vez de link." });
+    }
+    case "abrir_chamado_campo": {
+      if (s("cliente_nome").length < 2 || s("rua").length < 2 || s("problema").length < 3) return resp("chamado (faltam dados)", { erro: "Preciso do nome do cliente, do endereço (rua) e do problema." });
+      const comJanela = /^\d{4}-\d{2}-\d{2}$/.test(s("dia")) && /^\d{2}:\d{2}$/.test(s("janela_ini")) && /^\d{2}:\d{2}$/.test(s("janela_fim"));
+      let tecnico: { id: string; nome: string } | null = null;
+      if (s("tecnico")) {
+        const ts = (await chamar(`/v1/campo/tecnicos${comJanela ? `?data=${s("dia")}` : ""}`)).json;
+        const lista = Array.isArray(ts) ? (ts as { id: string; nome: string }[]) : [];
+        const alvo = s("tecnico").toLowerCase();
+        const achados = lista.filter((t) => t.nome.toLowerCase().includes(alvo));
+        if (achados.length !== 1) return resp("chamado (qual técnico?)", { erro: achados.length ? "Mais de um técnico com esse nome." : "Não achei esse técnico.", tecnicos: lista.map((t) => t.nome) });
+        tecnico = achados[0]!;
+      }
+      const onde = [`${s("rua")}, ${s("numero") || "s/n"}`, s("bairro"), s("cidade")].filter(Boolean).join(" - ");
+      const o_que = `abrir chamado para ${s("cliente_nome")} em ${onde} ("${s("problema")}")${comJanela ? ` no dia ${br(s("dia"))} das ${s("janela_ini")} às ${s("janela_fim")}` : " sem data (vai para a fila)"}${tecnico ? ` com ${tecnico.nome}` : ""}`;
+      if (!confirmado) return previa(o_que);
+      const r = await chamar("/v1/campo/chamados", "POST", {
+        cliente_nome: s("cliente_nome"), ...(s("telefone") ? { telefone: s("telefone") } : {}), ...(s("contrato") ? { contrato: s("contrato") } : {}), problema: s("problema"),
+        endereco: { logradouro: s("rua"), numero: s("numero") || "s/n", ...(s("bairro") ? { bairro: s("bairro") } : {}), ...(s("cidade") ? { cidade: s("cidade") } : {}), ...(s("referencia") ? { referencia: s("referencia") } : {}) },
+        ...(comJanela ? { data: s("dia"), janela_ini: s("janela_ini"), janela_fim: s("janela_fim") } : {}), ...(tecnico ? { tecnico_id: tecnico.id } : {}), prioridade: args.urgente === true ? "urgente" : "normal",
+      });
+      if (r.status >= 400) return falhou("abrir chamado", r);
+      const j = r.json as { numero?: number; link?: string };
+      return resp(`feito: chamado nº ${j.numero} aberto`, { feito: true, numero: j.numero ?? null, link_acompanhamento: j.link ?? null });
     }
     default:
       return resp("ação desconhecida", { erro: `Ação ${nome} não existe.` });

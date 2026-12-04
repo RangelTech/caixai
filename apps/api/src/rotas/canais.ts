@@ -34,6 +34,8 @@ export interface DependenciasCanais {
     o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number },
   ) => Promise<{ id: string; numero: number; total: number; itens: { descricao: string; quantidade: number; total: number }[] }>;
   linkPagamento: (tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null) => Promise<string | null>;
+  /** Técnico em campo (spec 81 item 91): o atendente abre o chamado e ele cai na fila do despacho. */
+  campo?: { abrirDeFora: (tenantId: string, loja: string, d: { cliente_nome: string; telefone: string; problema: string; endereco: string; contrato?: string }) => Promise<{ numero: number; link: string }> };
   /** Agenda (spec 67 §25): a IA marca horário pelas mesmas regras do link público. */
   agenda?: {
     servicosOnline: (tenantId: string, loja: string) => Promise<{ id: string; descricao: string; preco: number; duracao_min: number | null }[]>;
@@ -108,6 +110,14 @@ const FERRAMENTAS_ATENDENTE: FerramentaModelo[] = [
       name: "agendar_horario",
       description: "Marca o horário depois que o cliente ESCOLHEU o serviço, o dia e o horário e disse o nome. 'inicio' é o número que horarios_livres devolveu.",
       parameters: { type: "object", properties: { servico_id: { type: "string" }, inicio: { type: "number" }, nome_cliente: { type: "string" } }, required: ["servico_id", "inicio", "nome_cliente"] },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "abrir_chamado_tecnico",
+      description: "SÓ para empresa que atende na casa do cliente (provedor de internet, manutenção, instalação): abre o chamado de visita técnica quando o cliente relata um problema. Antes, pergunte o endereço completo e confirme o problema. O suporte marca o dia depois.",
+      parameters: { type: "object", properties: { nome_cliente: { type: "string" }, endereco: { type: "string", description: "Rua, número, bairro e cidade" }, problema: { type: "string" }, contrato: { type: "string", description: "Número do contrato, se o cliente souber" } }, required: ["nome_cliente", "endereco", "problema"] },
     },
   },
   {
@@ -467,6 +477,22 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
         return { resumo: `horário marcado: ${r.servico} ${r.quando}`, conteudo: JSON.stringify({ marcado: true, quando: r.quando, servico: r.servico, com: r.profissional }) };
       } catch (err) {
         return { resumo: "horário indisponível", conteudo: JSON.stringify({ erro: err instanceof Error ? err.message : "Não deu para marcar. Ofereça outro horário." }) };
+      }
+    }
+    if (ch.nome === "abrir_chamado_tecnico") {
+      const temCampo = await a.emTenant(cv.tenantId, (tx) => tx.selectFrom("campo_tipo").select("id").where("tenant_id", "=", cv.tenantId).where("apagado_em", "is", null).executeTakeFirst());
+      if (!d.campo || !temCampo) return { resumo: "sem atendimento em campo", conteudo: "Esta empresa não abre chamado de visita por aqui. Use chamar_atendente." };
+      const fone = soDigitos(cv.contatoRef);
+      if (cv.teste) return { resumo: "chamado de teste (não gravado)", conteudo: JSON.stringify({ numero: "TESTE", aviso: "No teste o chamado não é gravado. Diga ao cliente que o suporte vai marcar o horário." }) };
+      if (fone.length < 10) return { resumo: "sem telefone", conteudo: "Não tenho o telefone do cliente; chame um atendente." };
+      const problema = String(args.problema ?? "").trim().slice(0, 1000);
+      const endereco = String(args.endereco ?? "").trim();
+      if (problema.length < 3 || endereco.length < 5) return { resumo: "chamado sem dados", conteudo: "Pergunte o endereço completo e o problema antes de abrir." };
+      try {
+        const r = await d.campo.abrirDeFora(cv.tenantId, cv.loja, { cliente_nome: String(args.nome_cliente ?? "Cliente").slice(0, 120), telefone: fone, problema: `${problema} (aberto pelo WhatsApp)`, endereco, ...(args.contrato ? { contrato: String(args.contrato).slice(0, 40) } : {}) });
+        return { resumo: `chamado nº ${r.numero} aberto`, conteudo: JSON.stringify({ aberto: true, numero: r.numero, acompanhar: r.link, proximo_passo: "O suporte vai marcar o dia e o horário e avisar por aqui." }) };
+      } catch (err) {
+        return { resumo: "chamado não aberto", conteudo: JSON.stringify({ erro: err instanceof Error ? err.message : "Não deu para abrir. Chame um atendente." }) };
       }
     }
     if (ch.nome === "chamar_atendente") {

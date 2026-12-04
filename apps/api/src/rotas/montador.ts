@@ -229,6 +229,51 @@ export const FONTES: Fonte[] = [
     },
   },
   {
+    id: "campo",
+    nome: "Técnico em campo",
+    descricao: "Atendimentos na rua: técnico, situação, tempo até chegar e no local, primeira visita, motivo de não atendida, cobrado e avaliação",
+    tela: "campo_despacho",
+    periodo: true,
+    campos: [
+      F("data", "Abertura", "data"), F("numero", "OS", "numero"), F("tecnico", "Técnico", "texto"), F("situacao", "Situação", "texto"), F("motivo", "Motivo (não atendida)", "texto"),
+      F("cliente", "Cliente", "texto"), F("bairro", "Bairro", "texto"), F("cidade", "Cidade", "texto"), F("prioridade", "Prioridade", "texto"), F("cobranca", "Cobrança", "texto"),
+      F("ate_chegar", "Até chegar (min)", "numero"), F("no_local", "No local (min)", "numero"), F("primeira_visita", "Resolvido na 1ª visita", "texto"), F("avaliacao", "Avaliação", "numero"), F("cobrado", "Cobrado", "dinheiro"),
+    ],
+    exemplos: [
+      { nome: "Atendimentos por técnico", consulta: { fonte: "campo", agrupar: [{ campo: "tecnico" }], medidas: [{ agregacao: "contar" }, { agregacao: "soma", campo: "cobrado" }] }, visual: "barras" },
+      { nome: "Não atendidas por motivo", consulta: { fonte: "campo", agrupar: [{ campo: "motivo" }], medidas: [{ agregacao: "contar" }] }, visual: "pizza" },
+    ],
+    async carregar(tx, t, lojas, de, ate) {
+      const r = await tx
+        .selectFrom("os_campo")
+        .innerJoin("ordem_servico", "ordem_servico.id", "os_campo.os_id")
+        .select(["ordem_servico.numero", "ordem_servico.cliente_nome", "ordem_servico.momento", "ordem_servico.venda_id", "os_campo.tecnico_id", "os_campo.etapa", "os_campo.nao_atendida_motivo", "os_campo.endereco_json", "os_campo.prioridade", "os_campo.cobranca", "os_campo.criado_em", "os_campo.chegada_em", "os_campo.concluida_em", "os_campo.visitas", "os_campo.avaliacao"])
+        .where("os_campo.tenant_id", "=", t)
+        .where("ordem_servico.loja_id", "in", lojas)
+        .where("ordem_servico.momento", ">=", de)
+        .where("ordem_servico.momento", "<=", ate)
+        .where("os_campo.apagado_em", "is", null)
+        .limit(LIMITE)
+        .execute();
+      const us = await nomes(tx, t, "usuario", r.map((x) => x.tecnico_id));
+      const vendas = r.filter((x) => x.venda_id).map((x) => x.venda_id!);
+      const tot = new Map<string, number>();
+      for (let i = 0; i < vendas.length; i += 900) for (const v of await tx.selectFrom("venda").select(["id", "total"]).where("tenant_id", "=", t).where("id", "in", vendas.slice(i, i + 900)).execute()) tot.set(v.id, v.total);
+      const ETAPA: Record<string, string> = { agendada: "Agendada", aceita: "Aceita", a_caminho: "A caminho", no_local: "No local", concluida: "Concluída", nao_atendida: "Não atendida" };
+      const MOTIVO: Record<string, string> = { cliente_ausente: "Cliente ausente", endereco_errado: "Endereço errado", falta_material: "Falta material", chuva: "Chuva", acesso_negado: "Sem acesso", outro: "Outro" };
+      const COB: Record<string, string> = { nao_cobrar: "Não cobrar", na_hora: "Na hora", depois: "Depois (boleto)" };
+      const min = (x: number | null, y: number | null) => (x && y && y > x ? Math.round((y - x) / 60_000) : null);
+      return r.map((x) => {
+        const e = JSON.parse(x.endereco_json) as { bairro?: string; cidade?: string };
+        return {
+          data: x.momento, numero: x.numero, tecnico: x.tecnico_id ? (us.get(x.tecnico_id) ?? null) : "Sem técnico", situacao: ETAPA[x.etapa] ?? x.etapa, motivo: x.nao_atendida_motivo ? (MOTIVO[x.nao_atendida_motivo] ?? x.nao_atendida_motivo) : null,
+          cliente: x.cliente_nome, bairro: e.bairro ?? null, cidade: e.cidade ?? null, prioridade: x.prioridade === "urgente" ? "Urgente" : "Normal", cobranca: COB[x.cobranca] ?? x.cobranca,
+          ate_chegar: min(x.criado_em, x.chegada_em), no_local: min(x.chegada_em, x.concluida_em), primeira_visita: x.etapa === "concluida" ? (x.visitas <= 1 ? "Sim" : "Não") : null, avaliacao: x.avaliacao, cobrado: x.venda_id ? (tot.get(x.venda_id) ?? 0) : 0,
+        };
+      });
+    },
+  },
+  {
     id: "agenda",
     nome: "Agenda",
     descricao: "Horários marcados: profissional, serviço, cliente, como marcou e se compareceu",

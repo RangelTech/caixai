@@ -235,78 +235,95 @@ export function registrarCampo({ a, rota, corpo, idDaRota, whatsapp }: Contexto,
   });
 
   /** Abrir chamado (spec 81 item 91): cliente, endereço, problema; agenda e manda para o técnico já na abertura. */
+  const EntradaChamado = z.object({
+    loja: z.uuid().optional(),
+    cliente_id: z.uuid().optional(),
+    cliente_nome: z.string().trim().max(120).optional(),
+    telefone: z.string().trim().max(30).optional(),
+    contrato: z.string().trim().max(40).optional(),
+    endereco: Endereco,
+    ...coord,
+    problema: z.string().trim().min(3, "Conte o problema.").max(1000),
+    tipo_id: z.uuid().optional(),
+    equipamento: z.string().trim().max(120).optional(),
+    data: dia.optional(),
+    janela_ini: hhmm.optional(),
+    janela_fim: hhmm.optional(),
+    prioridade: z.enum(["normal", "urgente"]).default("normal"),
+    contato_nome: z.string().trim().max(120).optional(),
+    contato_tel: z.string().trim().max(30).optional(),
+    tecnico_id: z.uuid().optional(),
+    cobranca: z.enum(["nao_cobrar", "na_hora", "depois"]).default("na_hora"),
+    cobranca_motivo: z.string().trim().max(200).optional(),
+    itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1).max(999_000).default(1000) })).max(30).default([]),
+    forcar: z.boolean().default(false),
+  });
+
+  type Chamado = z.infer<typeof EntradaChamado>;
+  async function criarChamado(s: Sessao, loja: string, e: Chamado) {
+  if ((e.janela_ini && !e.janela_fim) || (!e.janela_ini && e.janela_fim) || (e.janela_ini && e.janela_fim && e.janela_ini >= e.janela_fim)) throw new ErroApi(422, "janela", "A janela precisa de início e fim (ex.: 14:00 às 16:00).");
+  if (e.cobranca === "nao_cobrar" && !e.cobranca_motivo) throw new ErroApi(422, "motivo_nao_cobrar", "Diga por que não cobra (garantia, contrato, cortesia).");
+  // conflito de horário do técnico avisa antes de gravar
+  if (e.tecnico_id && e.data && e.janela_ini && e.janela_fim && !e.forcar) {
+    const ch = await a.emTenant(s.tenantId, (tx) => conflito(tx, s.tenantId, e.tecnico_id!, e.data!, e.janela_ini!, e.janela_fim!));
+    if (ch) throw new ErroApi(409, "conflito_horario", `O técnico já tem a OS ${ch.numero} (${ch.cliente_nome}) das ${ch.janela_ini} às ${ch.janela_fim}.`);
+  }
+  const osId = await o.abrirOs(s, loja, { ...(e.cliente_id ? { cliente_id: e.cliente_id } : {}), ...(e.cliente_nome ? { cliente_nome: e.cliente_nome } : {}), ...(e.telefone ? { telefone: e.telefone } : {}), equipamento: e.equipamento ?? "Atendimento em campo", defeito: e.problema });
+  const token = randomBytes(18).toString("base64url");
+  const r = await a.emTenant(s.tenantId, async (tx) => {
+    if (e.tecnico_id) {
+      const t = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.tecnico_id).where("ativo", "=", 1).executeTakeFirst();
+      if (!t) throw naoEncontrado("Técnico");
+      await tx.updateTable("ordem_servico").set({ tecnico_id: e.tecnico_id }).where("tenant_id", "=", s.tenantId).where("id", "=", osId).execute();
+    }
+    if (e.tipo_id && !(await tx.selectFrom("campo_tipo").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.tipo_id).executeTakeFirst())) throw naoEncontrado("Tipo de serviço");
+    await tx
+      .insertInto("os_campo")
+      .values({
+        id: uuidv7(), tenant_id: s.tenantId, os_id: osId, tipo_id: e.tipo_id ?? null, endereco_json: JSON.stringify(e.endereco), lat: micro(e.lat), lng: micro(e.lng),
+        data: e.data ?? null, janela_ini: e.janela_ini ?? null, janela_fim: e.janela_fim ?? null, prioridade: e.prioridade, contato_nome: e.contato_nome ?? null, contato_tel: e.contato_tel ?? null,
+        contrato: e.contrato ?? null, tecnico_id: e.tecnico_id ?? null, etapa: "agendada", aceita_em: null, a_caminho_em: null, chegada_em: null, concluida_em: null,
+        diagnostico: null, medicoes_json: null, checklist_json: null, cobranca: e.cobranca, cobranca_motivo: e.cobranca_motivo ?? null, dinheiro_com_tecnico: null,
+        nao_atendida_motivo: null, visitas: 0, assinatura_nome: null, assinatura_doc: null, token, avaliacao: null, avaliacao_comentario: null, ...a.controle(),
+      })
+      .execute();
+    for (const it of e.itens) {
+      const p = await tx.selectFrom("produto").select(["descricao", "unidade", "preco", "tipo"]).where("tenant_id", "=", s.tenantId).where("id", "=", it.produto_id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Produto");
+      await tx.insertInto("os_item").values({ id: uuidv7(), tenant_id: s.tenantId, os_id: osId, produto_id: it.produto_id, tipo: p.tipo === "servico" ? "servico" : "peca", descricao: p.descricao, unidade: p.unidade, quantidade: it.quantidade, preco_unitario: p.preco, total: Math.round((it.quantidade * p.preco) / 1000), momento: a.agora(), ...a.controle() }).execute();
+    }
+    await evento(tx, s, osId, "aberta", undefined, undefined, e.problema.slice(0, 200));
+    await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "campo_despacho", acao: "campo_chamado", entidade: "ordem_servico", entidadeId: osId, depois: { tecnico_id: e.tecnico_id ?? null, data: e.data ?? null } });
+    return tx.selectFrom("ordem_servico").select(["numero", "cliente_id", "telefone", "cliente_nome"]).where("id", "=", osId).executeTakeFirstOrThrow();
+  });
+  await a.semTenant((tx) => tx.insertInto("campo_indice").values({ id: uuidv7(), token, tenant_id: s.tenantId, os_id: osId, criado_em: a.agora() }).execute());
+  // o cliente recebe a marcação (spec 81 item 92)
+  if (e.data && e.janela_ini) {
+    const quando = `${e.data.split("-").reverse().join("/")}, das ${e.janela_ini} às ${e.janela_fim}`;
+    await avisarCliente(s, osId, r.cliente_id, e.contato_tel ?? r.telefone, `Olá, ${r.cliente_nome.split(" ")[0]}! Seu atendimento nº ${r.numero} está marcado para ${quando}. Acompanhe: ${link(token)}`).catch(() => false);
+  }
+    return { id: osId, numero: r.numero, token, link: link(token) };
+  }
+
+  /** Abrir chamado (spec 81 item 91): cliente, endereço, problema; agenda e manda para o técnico já na abertura. */
   rota("POST", "/v1/campo/chamados", { tela: "campo_despacho" }, async (c) => {
     const s = c.get("sessao");
-    const e = await corpo(
-      c,
-      z.object({
-        loja: z.uuid().optional(),
-        cliente_id: z.uuid().optional(),
-        cliente_nome: z.string().trim().max(120).optional(),
-        telefone: z.string().trim().max(30).optional(),
-        contrato: z.string().trim().max(40).optional(),
-        endereco: Endereco,
-        ...coord,
-        problema: z.string().trim().min(3, "Conte o problema.").max(1000),
-        tipo_id: z.uuid().optional(),
-        equipamento: z.string().trim().max(120).optional(),
-        data: dia.optional(),
-        janela_ini: hhmm.optional(),
-        janela_fim: hhmm.optional(),
-        prioridade: z.enum(["normal", "urgente"]).default("normal"),
-        contato_nome: z.string().trim().max(120).optional(),
-        contato_tel: z.string().trim().max(30).optional(),
-        tecnico_id: z.uuid().optional(),
-        cobranca: z.enum(["nao_cobrar", "na_hora", "depois"]).default("na_hora"),
-        cobranca_motivo: z.string().trim().max(200).optional(),
-        itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1).max(999_000).default(1000) })).max(30).default([]),
-        forcar: z.boolean().default(false),
-      }),
-    );
-    const loja = lojaDe(s, e.loja, "campo_despacho");
-    if ((e.janela_ini && !e.janela_fim) || (!e.janela_ini && e.janela_fim) || (e.janela_ini && e.janela_fim && e.janela_ini >= e.janela_fim)) throw new ErroApi(422, "janela", "A janela precisa de início e fim (ex.: 14:00 às 16:00).");
-    if (e.cobranca === "nao_cobrar" && !e.cobranca_motivo) throw new ErroApi(422, "motivo_nao_cobrar", "Diga por que não cobra (garantia, contrato, cortesia).");
-    // conflito de horário do técnico avisa antes de gravar
-    if (e.tecnico_id && e.data && e.janela_ini && e.janela_fim && !e.forcar) {
-      const ch = await a.emTenant(s.tenantId, (tx) => conflito(tx, s.tenantId, e.tecnico_id!, e.data!, e.janela_ini!, e.janela_fim!));
-      if (ch) throw new ErroApi(409, "conflito_horario", `O técnico já tem a OS ${ch.numero} (${ch.cliente_nome}) das ${ch.janela_ini} às ${ch.janela_fim}.`);
-    }
-    const osId = await o.abrirOs(s, loja, { ...(e.cliente_id ? { cliente_id: e.cliente_id } : {}), ...(e.cliente_nome ? { cliente_nome: e.cliente_nome } : {}), ...(e.telefone ? { telefone: e.telefone } : {}), equipamento: e.equipamento ?? "Atendimento em campo", defeito: e.problema });
-    const token = randomBytes(18).toString("base64url");
-    const r = await a.emTenant(s.tenantId, async (tx) => {
-      if (e.tecnico_id) {
-        const t = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.tecnico_id).where("ativo", "=", 1).executeTakeFirst();
-        if (!t) throw naoEncontrado("Técnico");
-        await tx.updateTable("ordem_servico").set({ tecnico_id: e.tecnico_id }).where("tenant_id", "=", s.tenantId).where("id", "=", osId).execute();
-      }
-      if (e.tipo_id && !(await tx.selectFrom("campo_tipo").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", e.tipo_id).executeTakeFirst())) throw naoEncontrado("Tipo de serviço");
-      await tx
-        .insertInto("os_campo")
-        .values({
-          id: uuidv7(), tenant_id: s.tenantId, os_id: osId, tipo_id: e.tipo_id ?? null, endereco_json: JSON.stringify(e.endereco), lat: micro(e.lat), lng: micro(e.lng),
-          data: e.data ?? null, janela_ini: e.janela_ini ?? null, janela_fim: e.janela_fim ?? null, prioridade: e.prioridade, contato_nome: e.contato_nome ?? null, contato_tel: e.contato_tel ?? null,
-          contrato: e.contrato ?? null, tecnico_id: e.tecnico_id ?? null, etapa: "agendada", aceita_em: null, a_caminho_em: null, chegada_em: null, concluida_em: null,
-          diagnostico: null, medicoes_json: null, checklist_json: null, cobranca: e.cobranca, cobranca_motivo: e.cobranca_motivo ?? null, dinheiro_com_tecnico: null,
-          nao_atendida_motivo: null, visitas: 0, assinatura_nome: null, assinatura_doc: null, token, avaliacao: null, avaliacao_comentario: null, ...a.controle(),
-        })
-        .execute();
-      for (const it of e.itens) {
-        const p = await tx.selectFrom("produto").select(["descricao", "unidade", "preco", "tipo"]).where("tenant_id", "=", s.tenantId).where("id", "=", it.produto_id).where("apagado_em", "is", null).executeTakeFirst();
-        if (!p) throw naoEncontrado("Produto");
-        await tx.insertInto("os_item").values({ id: uuidv7(), tenant_id: s.tenantId, os_id: osId, produto_id: it.produto_id, tipo: p.tipo === "servico" ? "servico" : "peca", descricao: p.descricao, unidade: p.unidade, quantidade: it.quantidade, preco_unitario: p.preco, total: Math.round((it.quantidade * p.preco) / 1000), momento: a.agora(), ...a.controle() }).execute();
-      }
-      await evento(tx, s, osId, "aberta", undefined, undefined, e.problema.slice(0, 200));
-      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "campo_despacho", acao: "campo_chamado", entidade: "ordem_servico", entidadeId: osId, depois: { tecnico_id: e.tecnico_id ?? null, data: e.data ?? null } });
-      return tx.selectFrom("ordem_servico").select(["numero", "cliente_id", "telefone", "cliente_nome"]).where("id", "=", osId).executeTakeFirstOrThrow();
-    });
-    await a.semTenant((tx) => tx.insertInto("campo_indice").values({ id: uuidv7(), token, tenant_id: s.tenantId, os_id: osId, criado_em: a.agora() }).execute());
-    // o cliente recebe a marcação (spec 81 item 92)
-    if (e.data && e.janela_ini) {
-      const quando = `${e.data.split("-").reverse().join("/")}, das ${e.janela_ini} às ${e.janela_fim}`;
-      await avisarCliente(s, osId, r.cliente_id, e.contato_tel ?? r.telefone, `Olá, ${r.cliente_nome.split(" ")[0]}! Seu atendimento nº ${r.numero} está marcado para ${quando}. Acompanhe: ${link(token)}`).catch(() => false);
-    }
-    return c.json({ id: osId, numero: r.numero, token, link: link(token) }, 201);
+    const e = await corpo(c, EntradaChamado);
+    return c.json(await criarChamado(s, lojaDe(s, e.loja, "campo_despacho"), e), 201);
   });
+
+  /**
+   * Chamado aberto de fora (atendente IA no WhatsApp): vai para a fila do despacho, em nome do dono, sem data. O suporte
+   * marca o dia e o técnico depois.
+   */
+  async function abrirDeFora(tenantId: string, loja: string, d: { cliente_nome: string; telefone: string; problema: string; endereco: string; contrato?: string }) {
+    const dono = await a.emTenant(tenantId, (tx) => tx.selectFrom("usuario").select("id").where("tenant_id", "=", tenantId).where("dono", "=", 1).where("apagado_em", "is", null).executeTakeFirstOrThrow());
+    const fone = d.telefone.replace(/\D/g, "");
+    const cliente = fone.length >= 8 ? (await a.emTenant(tenantId, (tx) => tx.selectFrom("cliente").select(["id", "telefone"]).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).execute())).find((x) => (x.telefone ?? "").replace(/\D/g, "").endsWith(fone.slice(-9))) : undefined;
+    const s = { tenantId, usuarioId: dono.id } as Sessao;
+    const e = EntradaChamado.parse({ ...(cliente ? { cliente_id: cliente.id } : { cliente_nome: d.cliente_nome }), telefone: d.telefone, ...(d.contrato ? { contrato: d.contrato } : {}), problema: d.problema, endereco: { logradouro: d.endereco.slice(0, 120), numero: "s/n" } });
+    return criarChamado(s, loja, e);
+  }
 
   rota("GET", "/v1/campo/despacho", { tela: "campo_despacho" }, async (c) => {
     const s = c.get("sessao");
@@ -664,4 +681,5 @@ export function registrarCampo({ a, rota, corpo, idDaRota, whatsapp }: Contexto,
     });
     return c.json({ ok: true });
   });
+  return { abrirDeFora };
 }

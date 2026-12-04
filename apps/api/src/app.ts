@@ -875,7 +875,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarInicio(ctx);
   registrarFood(ctx);
   const ordens = registrarOs(ctx);
-  registrarCampo(ctx, { urlPublica, abrirOs: ordens.abrirOs });
+  const campo = registrarCampo(ctx, { urlPublica, abrirOs: ordens.abrirOs });
   const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);
   // toda chamada aos bancos fica registrada (sem segredos) para o painel interno e o ajuste do 1º cliente de cada banco
@@ -904,7 +904,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
   registrarVendedor(ctx, ia.modeloDa);
   const iaBase = registrarIaBase(ctx, { modeloDa: ia.modeloDa, ...(o.buscarLink ? { buscarLink: o.buscarLink } : {}) });
-  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, agenda });
+  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, campo, agenda });
   ctx.whatsapp.avisar = canais.avisar;
   ctx.whatsapp.conectado = canais.conectado;
   const regua = registrarRegua(ctx, (t, l, u, v, d, or, cl) => pagamentos.linkPagamento(t, l, u, v, d, or, cl, true));

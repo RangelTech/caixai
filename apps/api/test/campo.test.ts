@@ -1,6 +1,7 @@
 import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
+import { executarAcao } from "../src/servicos/acoes.js";
 
 // 04/12/2026 09:00 em Brasília
 const AGORA = Date.UTC(2026, 11, 4, 12, 0);
@@ -104,5 +105,21 @@ describe("técnico em campo: chamado, despacho, passo a passo, evidências, cobr
     expect(joao).toMatchObject({ os: 1, concluidas: 1, primeira_visita_pct: 100, valor_cobrado: 8000, avaliacao_media: 5 });
     expect(rel.tecnicos.find((t: { tecnico: string }) => t.tecnico === "Pedro Técnico")).toMatchObject({ nao_atendidas: 1 });
     expect(rel.nao_atendidas_por_motivo).toEqual({ cliente_ausente: 1 });
+  });
+
+  it("a IA do sistema abre o chamado com confirmação em dois passos", async () => {
+    const chamar = async (caminho: string, metodo = "GET", corpo?: unknown) => req("suporte", metodo, caminho, corpo);
+    const args = { cliente_nome: "Carla Souza", telefone: "62988887777", rua: "Av. T-9", numero: "1200", bairro: "Bueno", cidade: "Goiânia", problema: "Roteador piscando vermelho", dia: "2026-12-05", janela_ini: "08:00", janela_fim: "10:00", tecnico: "pedro" };
+    const previa = JSON.parse((await executarAcao("abrir_chamado_campo", JSON.stringify({ ...args, confirmado: false }), chamar as never)).conteudo);
+    expect(previa.nao_gravado).toBe(true);
+    const feito = JSON.parse((await executarAcao("abrir_chamado_campo", JSON.stringify({ ...args, confirmado: true }), chamar as never)).conteudo);
+    expect(feito).toMatchObject({ feito: true, numero: expect.any(Number) });
+    expect((await req("pedro", "GET", "/v1/campo/agenda?data=2026-12-05")).json.os.map((x: { cliente_nome: string }) => x.cliente_nome)).toEqual(["Carla Souza"]);
+  });
+
+  it("montador de relatórios: fonte do campo por técnico", async () => {
+    const r = await req("dono", "POST", "/v1/montador/consulta", { fonte: "campo", de: AGORA - 86_400_000, ate: AGORA + 86_400_000, agrupar: [{ campo: "tecnico" }], medidas: [{ agregacao: "contar" }, { agregacao: "soma", campo: "cobrado" }] });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(JSON.stringify(r.json)).toContain("João Técnico");
   });
 });
