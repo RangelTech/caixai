@@ -842,6 +842,9 @@ interface Modelo {
   nome: string;
   perfil: Perfil;
   padrao: boolean;
+  /** quantos produtos usam (o padrão soma os sem modelo) */
+  produtos?: number;
+  sem_modelo?: number;
 }
 
 const ICMS = [
@@ -973,6 +976,7 @@ export function ModelosTributarios() {
         acao={<Botao onClick={() => abrir("novo")}>Novo modelo</Botao>}
       />
       <Abas abas={ABAS} atual="/notas/modelos" />
+      {lista.isSuccess && <CatalogoDoRamo semModelo={lista.data.find((m) => m.padrao)?.sem_modelo ?? 0} temModelos={lista.data.length > 0} />}
       <div className="flex flex-col gap-3">
         {(lista.data ?? []).map((m) => (
           <Linha key={m.id} aoClicar={() => abrir(m)}>
@@ -983,7 +987,10 @@ export function ModelosTributarios() {
                 {m.perfil.aliq_icms_bp ? ` ${bpParaPercentual(m.perfil.aliq_icms_bp)}%` : ""} · PIS/COFINS {PIS.find((x) => x.valor === m.perfil.pis_cofins)?.nome.toLowerCase()}
               </div>
             </div>
-            {m.padrao && <Selo tom="marca">Padrão</Selo>}
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="text-sm text-zinc-500">{m.produtos ?? 0} produto{m.produtos === 1 ? "" : "s"}</span>
+              {m.padrao && <Selo tom="marca">Padrão</Selo>}
+            </div>
           </Linha>
         ))}
         {lista.isSuccess && lista.data.length === 0 && <Vazio>Nenhum modelo ainda. Crie o primeiro: ele vira o padrão dos produtos.</Vazio>}
@@ -1087,6 +1094,7 @@ export function ModelosTributarios() {
             ]}
             aoMudar={(v) => setPadrao(v === 1)}
           />
+          {editando && editando !== "novo" && <TrocarEmLote key={editando.id} de={editando} produtos={editando.produtos ?? 0} modelos={lista.data ?? []} />}
         </div>
       </PainelLateral>
     </>
@@ -1180,5 +1188,110 @@ export function SituacaoSefaz() {
         </div>
       )}
     </>
+  );
+}
+
+/** Começar com os modelos do ramo (spec 81 item 44) e aplicar a sugestão pelo NCM nos produtos sem modelo (item 45). */
+function CatalogoDoRamo({ semModelo, temModelos }: { semModelo: number; temModelos: boolean }) {
+  const qc = useQueryClient();
+  const cat = useQuery({ queryKey: ["modelos-catalogo"], queryFn: () => api<{ aviso: string; ramos: { ramo: string; nome: string; modelos: { chave: string; nome: string; explica: string }[] }[] }>("GET", "/v1/fiscal/modelos/catalogo") });
+  const [aberto, setAberto] = useState(!temModelos);
+  const [ramo, setRamo] = useState("mercado");
+  const [msg, setMsg] = useState<string | null>(null);
+  const atualizar = () => {
+    void qc.invalidateQueries({ queryKey: ["modelos"] });
+    void qc.invalidateQueries({ queryKey: ["modelos-tributarios"] });
+  };
+  const criar = useMutation({
+    mutationFn: () => api<{ criados: string[]; ja_tinha: string[] }>("POST", "/v1/fiscal/modelos/catalogo", { ramo }),
+    onSuccess: (r) => {
+      setMsg(r.criados.length ? `Criados: ${r.criados.join(", ")}.` : "Você já tem todos os modelos desse ramo.");
+      atualizar();
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Não deu para criar."),
+  });
+  const sugerir = useMutation({
+    mutationFn: () => api<{ trocados: number }>("POST", "/v1/fiscal/modelos/trocar", { pela_sugestao: true }),
+    onSuccess: (r) => {
+      setMsg(r.trocados ? `${r.trocados} produto(s) receberam o modelo sugerido pelo NCM.` : "Nenhum produto sem modelo tem NCM que dê para sugerir.");
+      atualizar();
+    },
+  });
+  const r = cat.data?.ramos.find((x) => x.ramo === ramo);
+  return (
+    <Cartao className="mb-4 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="font-medium">Modelos prontos do seu ramo</div>
+          <div className="text-sm text-zinc-500">Cria os modelos mais comuns de uma vez. {cat.data?.aviso}</div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {semModelo > 0 && temModelos && (
+            <Botao variante="secundario" carregando={sugerir.isPending} onClick={() => sugerir.mutate()}>
+              Sugerir pelo NCM ({semModelo} sem modelo)
+            </Botao>
+          )}
+          {!aberto && (
+            <Botao variante="secundario" onClick={() => setAberto(true)}>
+              Ver modelos do ramo
+            </Botao>
+          )}
+        </div>
+      </div>
+      {aberto && cat.data && (
+        <>
+          <Seletor rotulo="Qual é o seu ramo?" valor={ramo} opcoes={cat.data.ramos.map((x) => ({ valor: x.ramo, nome: x.nome }))} aoMudar={setRamo} />
+          <ul className="flex flex-col gap-1 text-sm text-zinc-600">
+            {r?.modelos.map((m) => (
+              <li key={m.chave}>
+                <span className="font-medium text-zinc-800">{m.nome}:</span> {m.explica}
+              </li>
+            ))}
+          </ul>
+          <div>
+            <Botao carregando={criar.isPending} onClick={() => criar.mutate()}>
+              Começar com os modelos do meu ramo
+            </Botao>
+          </div>
+        </>
+      )}
+      {msg && <Aviso tipo="info">{msg}</Aviso>}
+    </Cartao>
+  );
+}
+
+/** Trocar em lote (spec 81 item 46): leva todos os produtos de um modelo para outro. */
+function TrocarEmLote({ de, produtos, modelos }: { de: Modelo; produtos: number; modelos: Modelo[] }) {
+  const qc = useQueryClient();
+  const outros = modelos.filter((m) => m.id !== de.id);
+  const [para, setPara] = useState(outros[0]?.id ?? "");
+  const [msg, setMsg] = useState<string | null>(null);
+  const trocar = useMutation({
+    mutationFn: () => api<{ trocados: number }>("POST", "/v1/fiscal/modelos/trocar", { de: de.id, para }),
+    onSuccess: (r) => {
+      setMsg(`${r.trocados} produto(s) mudaram de modelo.`);
+      void qc.invalidateQueries({ queryKey: ["modelos"] });
+      void qc.invalidateQueries({ queryKey: ["modelos-tributarios"] });
+    },
+  });
+  if (!outros.length || produtos - (de.sem_modelo ?? 0) <= 0) return null;
+  return (
+    <div className="flex flex-col gap-2 border-t border-zinc-100 pt-4">
+      <div className="text-sm font-medium text-zinc-800">Trocar em lote</div>
+      <div className="text-sm text-zinc-500">Leva os {produtos - (de.sem_modelo ?? 0)} produto(s) deste modelo para outro.</div>
+      <select className="h-11 rounded-xl border border-zinc-200 bg-white px-3 text-[15px]" value={para} onChange={(e) => setPara(e.target.value)} aria-label="Modelo novo">
+        {outros.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.nome}
+          </option>
+        ))}
+      </select>
+      <div>
+        <Botao variante="secundario" carregando={trocar.isPending} onClick={() => trocar.mutate()}>
+          Trocar todos
+        </Botao>
+      </div>
+      {msg && <Aviso tipo="info">{msg}</Aviso>}
+    </div>
   );
 }

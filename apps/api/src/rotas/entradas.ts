@@ -7,6 +7,12 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { saldos } from "./estoque.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
+import { modeloDaChave, sugerirChave } from "../servicos/catalogoModelos.js";
+
+function modeloSugerido(modelos: Parameters<typeof modeloDaChave>[0], ncm: string | null, cfop: string | null): string | null {
+  const sug = sugerirChave(ncm, cfop);
+  return sug ? (modeloDaChave(modelos, sug.chave)?.id ?? null) : null;
+}
 
 function lojaDe(s: Sessao, pedida: string | undefined): string {
   const l = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
@@ -166,6 +172,8 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
       if (faltando.length) throw new ErroApi(422, "itens_sem_produto", `Escolha o produto de: ${faltando.slice(0, 3).map((i) => i.descricao).join("; ")}.`);
 
       let entradas = 0;
+      // produto novo já entra com o modelo tributário sugerido pelo NCM e pelo CFOP do fornecedor (spec 81 item 45)
+      const modelos = await tx.selectFrom("modelo_tributario").select(["id", "nome", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
       for (const item of n.itens) {
         const x = escolhas.get(item.n)!;
         if (x.ignorar) continue;
@@ -183,7 +191,7 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
             .insertInto("produto")
             .values({
               id: produtoId, tenant_id: s.tenantId, codigo: cod, descricao: x.novo!.descricao, tipo: "produto", unidade: x.novo!.unidade.toUpperCase(), por_peso: 0, preco: x.novo!.preco, custo: null,
-              controla_estoque: 1, estoque_minimo: null, categoria_id: null, ncm: item.ncm, cest: item.cest, modelo_tributario_id: null, ativo: 1, no_cardapio: 1, busca: textoBusca(x.novo!.descricao, cod), ...a.controle(),
+              controla_estoque: 1, estoque_minimo: null, categoria_id: null, ncm: item.ncm, cest: item.cest, modelo_tributario_id: modeloSugerido(modelos, item.ncm, item.cfop), ativo: 1, no_cardapio: 1, busca: textoBusca(x.novo!.descricao, cod), ...a.controle(),
             })
             .execute();
         }

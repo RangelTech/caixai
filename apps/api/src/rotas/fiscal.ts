@@ -75,6 +75,7 @@ import { cestsDoNcm } from "../servicos/cest.js";
 import { travarSequencia } from "../servicos/trava.js";
 import { buscarCclass, cclassExiste, fonteReforma, sugestaoReforma } from "../servicos/reforma.js";
 import { transporteAdnDemo, transporteDemo, transporteNfseDemo } from "../servicos/sefazDemo.js";
+import { modeloDaChave, modelosDoRamo, nomeDaChave, RAMOS_CATALOGO, sugerirChave, type RamoCatalogo } from "../servicos/catalogoModelos.js";
 
 /** Responsável técnico (infRespTec): a Rangel Tech, que desenvolve o Caixaí. Vários estados recusam a NF-e sem ele. */
 const RESP_TEC_PADRAO = { cnpj: "65505647000110", contato: "Rangel Tech", email: "comercial@rangeltech.net", fone: "6299671998" };
@@ -417,8 +418,16 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
 
   rota("GET", "/v1/fiscal/modelos", { tela: "produtos" }, async (c) => {
     const s = c.get("sessao");
-    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("modelo_tributario").select(["id", "nome", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
-    return c.json(r.map((m) => ({ id: m.id, nome: m.nome, perfil: JSON.parse(m.perfil_json), padrao: m.padrao === 1 })));
+    const [r, uso] = await a.emTenant(s.tenantId, (tx) =>
+      Promise.all([
+        tx.selectFrom("modelo_tributario").select(["id", "nome", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute(),
+        tx.selectFrom("produto").select(["modelo_tributario_id", (eb) => eb.fn.countAll<number>().as("n")]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).groupBy("modelo_tributario_id").execute(),
+      ]),
+    );
+    const qtd = (id: string | null) => Number(uso.find((u) => u.modelo_tributario_id === id)?.n ?? 0);
+    const padrao = r.find((m) => m.padrao === 1);
+    // produto sem modelo usa o padrão: a contagem do padrão soma os dois e diz quantos são "sem modelo"
+    return c.json(r.map((m) => ({ id: m.id, nome: m.nome, perfil: JSON.parse(m.perfil_json), padrao: m.padrao === 1, produtos: qtd(m.id) + (m.id === padrao?.id ? qtd(null) : 0), ...(m.id === padrao?.id ? { sem_modelo: qtd(null) } : {}) })));
   });
 
   async function gravarModelo(tx: Tx, s: Sessao, id: string, e: { nome: string; perfil: PerfilTributario & { origem?: number }; padrao: boolean }, novo: boolean) {
@@ -477,6 +486,83 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       await gravarModelo(tx, s, id, e as never, false);
     });
     return c.json({ ok: true });
+  });
+
+  // ---------- catálogo por ramo, sugestão pelo NCM e troca em lote (spec 81 itens 44, 45 e 46) ----------
+  async function regimeDaEmpresa(tx: Tx, tenantId: string) {
+    const l = await tx.selectFrom("loja").select("regime").where("tenant_id", "=", tenantId).where("apagado_em", "is", null).orderBy("criado_em").executeTakeFirst();
+    return l?.regime ?? "simples";
+  }
+
+  rota("GET", "/v1/fiscal/modelos/catalogo", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const regime = await a.emTenant(s.tenantId, (tx) => regimeDaEmpresa(tx, s.tenantId));
+    return c.json({ regime, aviso: "Modelos de partida para Goiás. Confira com o seu contador antes de emitir.", ramos: RAMOS_CATALOGO.map((r) => ({ ramo: r.ramo, nome: r.nome, modelos: modelosDoRamo(r.ramo, regime) })) });
+  });
+
+  rota("POST", "/v1/fiscal/modelos/catalogo", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ ramo: z.enum(RAMOS_CATALOGO.map((r) => r.ramo) as [RamoCatalogo, ...RamoCatalogo[]]), chaves: z.array(z.string()).max(20).optional() }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const regime = await regimeDaEmpresa(tx, s.tenantId);
+      const lista = (modelosDoRamo(e.ramo, regime) ?? []).filter((m) => !e.chaves || e.chaves.includes(m.chave));
+      const criados: string[] = [];
+      const ja: string[] = [];
+      for (const m of lista) {
+        const modelos = await tx.selectFrom("modelo_tributario").select(["id", "nome", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
+        const existe = modelos.find((x) => (JSON.parse(x.perfil_json) as { catalogo?: string }).catalogo === m.chave || x.nome.toLowerCase() === m.nome.toLowerCase());
+        if (existe) {
+          ja.push(existe.nome);
+          continue;
+        }
+        // o primeiro modelo comum vira o padrão se a empresa ainda não tem um
+        const padrao = (m.chave === "tributada" || m.chave === "refeicao") && !modelos.some((x) => x.padrao === 1);
+        await gravarModelo(tx, s, uuidv7(), { nome: m.nome, perfil: m.perfil, padrao }, true);
+        criados.push(m.nome);
+      }
+      return { criados, ja_tinha: ja };
+    });
+    return c.json(r, r.criados.length ? 201 : 200);
+  });
+
+  rota("GET", "/v1/fiscal/modelos/sugestao", { tela: "produtos" }, async (c) => {
+    const s = c.get("sessao");
+    const sug = sugerirChave(c.req.query("ncm"), c.req.query("cfop"));
+    if (!sug) return c.json({ chave: null, modelo: null, motivo: null });
+    const modelos = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("modelo_tributario").select(["id", "nome", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute());
+    const m = modeloDaChave(modelos, sug.chave);
+    return c.json({ chave: sug.chave, nome: nomeDaChave(sug.chave), motivo: sug.motivo, modelo: m ? { id: m.id, nome: m.nome } : null });
+  });
+
+  /** Trocar o modelo de vários produtos: de um modelo (ou "sem modelo") para outro, só os escolhidos, ou aplicar a sugestão pelo NCM nos produtos sem modelo. */
+  rota("POST", "/v1/fiscal/modelos/trocar", { tela: "notas" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ de: z.uuid().nullable().optional(), para: z.uuid().nullable().optional(), produto_ids: z.array(z.uuid()).max(5000).optional(), pela_sugestao: z.boolean().default(false) }));
+    if (!e.pela_sugestao && e.para === undefined) throw new ErroApi(422, "sem_destino", "Escolha o modelo novo.");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const modelos = await tx.selectFrom("modelo_tributario").select(["id", "nome", "perfil_json", "padrao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute();
+      if (e.para && !modelos.some((m) => m.id === e.para)) throw naoEncontrado("Modelo");
+      let q = tx.selectFrom("produto").select(["id", "ncm", "modelo_tributario_id"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null);
+      if (e.produto_ids) q = q.where("id", "in", e.produto_ids.length ? e.produto_ids : ["00000000-0000-0000-0000-000000000000"]);
+      if (e.pela_sugestao) q = q.where("modelo_tributario_id", "is", null);
+      else if (e.de !== undefined) q = e.de === null ? q.where("modelo_tributario_id", "is", null) : q.where("modelo_tributario_id", "=", e.de);
+      const prods = await q.execute();
+      let trocados = 0;
+      for (const p of prods) {
+        let alvo: string | null | undefined = e.para;
+        if (e.pela_sugestao) {
+          const sug = sugerirChave(p.ncm);
+          alvo = sug ? modeloDaChave(modelos, sug.chave)?.id : undefined;
+          if (!alvo) continue;
+        }
+        if (alvo === undefined || alvo === p.modelo_tributario_id) continue;
+        const ctl = a.controle();
+        await tx.updateTable("produto").set({ modelo_tributario_id: alvo, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", p.id).execute();
+        trocados++;
+      }
+      return { trocados };
+    });
+    return c.json(r);
   });
 
   // ================= emissão da nota da venda (NFC-e no caixa, NF-e para cliente identificado) =================
