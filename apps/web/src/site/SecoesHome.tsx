@@ -343,7 +343,7 @@ export function SecaoSuporte() {
           <figure className="overflow-hidden rounded-3xl">
             <img src="/site/amb/suporte_implantacao.webp" alt="Técnico implantando o caixa numa loja" loading="lazy" className="aspect-[4/3] w-full object-cover" />
           </figure>
-          <p className="col-span-2 text-sm text-zinc-500">Treinamento em sala, implantação no local e atendimento remoto.</p>
+          <p className="col-span-2 text-sm text-zinc-500">Treinamento em sala, implantação no local e atendimento remoto. Em dias úteis, começamos a tratar o seu pedido em até 24 horas úteis; o que para a venda vem primeiro.</p>
         </div>
       </div>
     </section>

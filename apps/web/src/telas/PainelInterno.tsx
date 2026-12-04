@@ -14,6 +14,8 @@ type Cliente = {
   lojas: number; usuarios: number; point: number; smartpos: number; segmento: string;
   maquina: { tipo: string; endereco: string | null; status: string; versao: string | null };
   vendas_30d: number; faturamento_30d: number; ticket_medio_30d: number; ultima_venda: number | null;
+  encerrada_em?: number | null; dados_excluidos_em?: number | null;
+  cancelamento?: { tipo: string; motivo: string; detalhe: string | null; momento: number } | null;
 };
 type Resumo = {
   clientes_pagantes: number; demonstracoes: number; total_empresas: number; mrr: number; ticket_medio: number; rendeu_total: number;
@@ -166,12 +168,29 @@ function Conteudo({ token, aoSair }: { token: string; aoSair: () => void }) {
           </div>
         </div>
       </main>
-      {aberto && <RaioX c={aberto} aoFechar={() => setAberto(null)} />}
+      {aberto && <RaioX c={aberto} token={token} aoFechar={() => setAberto(null)} aoMudar={() => (setAberto(null), void clientes.refetch())} />}
     </div>
   );
 }
 
-function RaioX({ c, aoFechar }: { c: Cliente; aoFechar: () => void }) {
+function RaioX({ c, token, aoFechar, aoMudar }: { c: Cliente; token: string; aoFechar: () => void; aoMudar: () => void }) {
+  const [erro, setErro] = useState<string | null>(null);
+  const acao = async (caminho: string, corpo: unknown) => {
+    setErro(null);
+    const r = await fetch(`${BASE}${caminho}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Painel ${token}` }, body: JSON.stringify(corpo) });
+    if (!r.ok) return setErro(((await r.json().catch(() => ({}))) as { mensagem?: string }).mensagem ?? "Não deu certo.");
+    aoMudar();
+  };
+  const reativar = () => {
+    const motivo = window.prompt("Motivo para reativar (fica registrado):");
+    if (motivo && motivo.trim().length >= 3) void acao(`/v1/painel/empresas/${c.id}/reativar`, { motivo: motivo.trim() });
+  };
+  const excluir = () => {
+    const pedido = window.prompt("Exclusão dos dados pessoais (LGPD). Clientes e usuários serão anonimizados; documentos fiscais ficam. Descreva o pedido do titular (data, canal):");
+    if (!pedido || pedido.trim().length < 3) return;
+    if (window.prompt("Para confirmar, digite EXCLUIR") !== "EXCLUIR") return;
+    void acao(`/v1/painel/empresas/${c.id}/excluir-dados`, { confirmacao: "EXCLUIR", pedido: pedido.trim() });
+  };
   const linhas: [string, string][] = [
     ["Empresa", c.empresa], ["CPF/CNPJ", c.documento ?? "—"], ["Dono", `${c.dono ?? "—"} (${c.email ?? "sem e-mail"})`], ["Cliente desde", data(c.criado_em)],
     ["Plano", `${c.plano}${c.periodo ? ` (${c.periodo})` : ""}`], ["Cobrança", `${c.cobranca}${c.forma ? ` pela ${c.forma}` : ""}${c.valido_ate ? `, vale até ${data(c.valido_ate)}` : ""}`],
@@ -187,6 +206,24 @@ function RaioX({ c, aoFechar }: { c: Cliente; aoFechar: () => void }) {
           <div><div className="text-xs font-bold uppercase tracking-wider text-[#FF6B1A]">Raio-x do cliente</div><h2 className="text-2xl font-bold">{c.empresa}</h2></div>
           <button type="button" onClick={aoFechar} className="rounded-xl px-3 py-2 text-sm hover:bg-zinc-100">Fechar</button>
         </div>
+        {(c.encerrada_em || c.cancelamento) && (
+          <div className="mb-4 flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            {c.encerrada_em && <div className="font-semibold">Conta encerrada em {data(c.encerrada_em)}{c.dados_excluidos_em ? ` · dados pessoais excluídos em ${data(c.dados_excluidos_em)}` : ""}</div>}
+            {c.cancelamento && (
+              <div>
+                Último pedido: {c.cancelamento.tipo} · motivo {c.cancelamento.motivo}
+                {c.cancelamento.detalhe ? ` · "${c.cancelamento.detalhe}"` : ""} · {data(c.cancelamento.momento)}
+              </div>
+            )}
+            {c.encerrada_em && (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={reativar} className="rounded-xl bg-zinc-900 px-3 py-2 text-white">Reativar empresa</button>
+                {!c.dados_excluidos_em && <button type="button" onClick={excluir} className="rounded-xl border border-red-300 px-3 py-2 text-red-700">Excluir dados pessoais</button>}
+              </div>
+            )}
+            {erro && <div className="text-red-700">{erro}</div>}
+          </div>
+        )}
         <dl className="divide-y divide-zinc-100">
           {linhas.map(([k, v]) => <div key={k} className="grid grid-cols-[170px_1fr] gap-3 py-2.5 text-sm"><dt className="text-zinc-500">{k}</dt><dd className="font-medium">{v}</dd></div>)}
         </dl>

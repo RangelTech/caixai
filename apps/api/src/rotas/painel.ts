@@ -76,7 +76,8 @@ export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | 
   /** Uma linha por empresa, com tudo que interessa para a decisão. */
   async function clientes() {
     const agora = a.agora();
-    const tenants = await a.semTenant((tx) => tx.selectFrom("tenant").select(["id", "nome", "documento", "plano", "ativo", "demonstracao", "criado_em"]).execute());
+    const tenants = await a.semTenant((tx) => tx.selectFrom("tenant").select(["id", "nome", "documento", "plano", "ativo", "demonstracao", "criado_em", "encerrada_em", "dados_excluidos_em"]).execute());
+    const cancelamentos = await a.semTenant((tx) => tx.selectFrom("cancelamento").select(["tenant_id", "tipo", "motivo", "detalhe", "momento"]).orderBy("momento", "desc").execute());
     const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().orderBy("atualizado_em", "desc").execute());
     const exc = await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo").selectAll().where("status", "!=", "cancelado").execute());
     const linhas = [];
@@ -102,6 +103,8 @@ export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | 
       linhas.push({
         id: t.id, empresa: t.nome, documento: t.documento, dono: d.dono?.nome ?? null, email: d.dono?.email ?? as?.email ?? null,
         demonstracao: t.demonstracao === 1, ativo: t.ativo === 1, criado_em: t.criado_em,
+        encerrada_em: t.encerrada_em ?? null, dados_excluidos_em: t.dados_excluidos_em ?? null,
+        cancelamento: cancelamentos.find((x) => x.tenant_id === t.id) ?? null,
         plano, periodo: as?.periodo ?? null, cobranca: as?.status ?? (t.demonstracao === 1 ? "demonstração" : "sem assinatura"), forma: as ? "Cakto" : null, valido_ate: as?.valido_ate ?? null,
         valor_mes: Math.round(valorMes * 100) / 100, rendeu: Math.round(valorMes * Math.max(1, meses) * 100) / 100,
         lojas: d.lojas, usuarios: d.usuarios, point: d.maqs.length - smartpos, smartpos,
@@ -111,6 +114,45 @@ export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | 
     }
     return linhas;
   }
+
+  /** Reativar uma conta encerrada (spec 81 item 25): só os sócios, com motivo. */
+  rota("POST", "/v1/painel/empresas/:id/reativar", { publica: true }, async (c) => {
+    exigir(c);
+    const id = c.req.param("id") ?? "";
+    const e = await corpo(c, z.object({ motivo: z.string().trim().min(3).max(300) }));
+    const n = await a.semTenant(async (tx) => {
+      const r = await tx.updateTable("tenant").set({ ativo: 1, encerrada_em: null, atualizado_em: a.agora() }).where("id", "=", id).where("encerrada_em", "is not", null).executeTakeFirst();
+      await tx.updateTable("loja_online_indice").set({ ativo: 1 }).where("tenant_id", "=", id).where("novo_apelido", "is", null).execute();
+      await tx.insertInto("cancelamento").values({ id: crypto.randomUUID(), tenant_id: id, tipo: "reativada", motivo: "painel", detalhe: e.motivo, usuario_id: null, momento: a.agora() }).execute();
+      return Number(r.numUpdatedRows);
+    });
+    if (!n) throw new ErroApi(404, "nao_encontrado", "Empresa encerrada não encontrada.");
+    return c.json({ ok: true });
+  });
+
+  /**
+   * Excluir os dados pessoais a pedido (LGPD, spec 81 item 25): clientes e usuários anonimizados, ninguém mais entra.
+   * Documentos fiscais e o movimento ficam (obrigação legal de 5 anos). Só em conta já encerrada.
+   */
+  rota("POST", "/v1/painel/empresas/:id/excluir-dados", { publica: true }, async (c) => {
+    exigir(c);
+    const id = c.req.param("id") ?? "";
+    const e = await corpo(c, z.object({ confirmacao: z.literal("EXCLUIR"), pedido: z.string().trim().min(3).max(300) }));
+    const t = await a.semTenant((tx) => tx.selectFrom("tenant").select(["encerrada_em"]).where("id", "=", id).executeTakeFirst());
+    if (!t?.encerrada_em) throw new ErroApi(409, "nao_encerrada", "Só dá para excluir os dados de uma conta encerrada.");
+    const agora = a.agora();
+    await a.emTenant(id, async (tx) => {
+      await tx.updateTable("cliente").set({ nome: "Cliente removido", documento: null, telefone: null, email: null, endereco_json: null, observacao: null, busca: "cliente removido", atualizado_em: agora }).where("tenant_id", "=", id).execute();
+      const us = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", id).execute();
+      for (const u of us) await tx.updateTable("usuario").set({ nome: "Usuário removido", email: `removido+${u.id}@caixai.invalid`, senha_hash: randomBytes(32).toString("hex"), ativo: 0, atualizado_em: agora }).where("id", "=", u.id).execute();
+    });
+    await a.semTenant(async (tx) => {
+      await tx.deleteFrom("login_indice").where("tenant_id", "=", id).execute();
+      await tx.updateTable("tenant").set({ dados_excluidos_em: agora, atualizado_em: agora }).where("id", "=", id).execute();
+      await tx.insertInto("cancelamento").values({ id: crypto.randomUUID(), tenant_id: id, tipo: "dados_excluidos", motivo: "pedido_titular", detalhe: e.pedido, usuario_id: null, momento: agora }).execute();
+    });
+    return c.json({ ok: true, dados_excluidos_em: agora });
+  });
 
   rota("GET", "/v1/painel/clientes", { publica: true }, async (c) => {
     exigir(c);

@@ -141,8 +141,8 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
         const tenant = ja?.tenant_id ?? (await empresaDoDono(email));
         const status = DESLIGA.has(evento) ? "cancelada" : RECUSA.has(evento) ? "recusada" : "ativa";
         await a.semTenant(async (tx) => {
-          if (ja) await tx.updateTable("loja_adicional").set({ status, valido_ate: RECUSA.has(evento) ? ja.valido_ate : ate, tenant_id: tenant, atualizado_em: agoraAd }).where("id", "=", ja.id).execute();
-          else if (pago) await tx.insertInto("loja_adicional").values({ id: uuidv7(), pedido: d.id!, email, plano: planoAd, status, tenant_id: tenant, valido_ate: ate, criado_em: agoraAd, atualizado_em: agoraAd }).execute();
+          if (ja) await tx.updateTable("loja_adicional").set({ status, valido_ate: RECUSA.has(evento) ? ja.valido_ate : ate, tenant_id: tenant, cakto_assinatura: d.subscription?.id ?? ja.cakto_assinatura, atualizado_em: agoraAd }).where("id", "=", ja.id).execute();
+          else if (pago) await tx.insertInto("loja_adicional").values({ id: uuidv7(), pedido: d.id!, email, plano: planoAd, status, tenant_id: tenant, valido_ate: ate, criado_em: agoraAd, atualizado_em: agoraAd, cakto_assinatura: d.subscription?.id ?? null }).execute();
         });
         aplicados++;
         continue;
@@ -189,8 +189,8 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
         [status, validoAte] = ["teste", ja?.valido_ate ?? fim + 12 * 3_600_000];
       }
       await a.semTenant(async (tx) => {
-        if (ja) await tx.updateTable("assinatura").set({ status, periodo, valido_ate: validoAte, pedido: d.id ?? ja.pedido, evento, documento: documento ?? ja.documento, atualizado_em: agora }).where("id", "=", ja.id).execute();
-        else await tx.insertInto("assinatura").values({ id: uuidv7(), email, nome: d.customer?.name ?? null, telefone: d.customer?.phone ?? null, plano, periodo, status, pedido: d.id ?? null, evento, tenant_id: null, valido_ate: validoAte, documento, criado_em: agora, atualizado_em: agora }).execute();
+        if (ja) await tx.updateTable("assinatura").set({ status, periodo, valido_ate: validoAte, pedido: d.id ?? ja.pedido, evento, documento: documento ?? ja.documento, cakto_assinatura: d.subscription?.id ?? ja.cakto_assinatura, atualizado_em: agora }).where("id", "=", ja.id).execute();
+        else await tx.insertInto("assinatura").values({ id: uuidv7(), email, nome: d.customer?.name ?? null, telefone: d.customer?.phone ?? null, plano, periodo, status, pedido: d.id ?? null, evento, tenant_id: null, valido_ate: validoAte, documento, criado_em: agora, atualizado_em: agora , cakto_assinatura: d.subscription?.id ?? null }).execute();
       });
       await aplicar(email);
       // primeira compra e ainda sem conta: manda o link pessoal de criar o acesso (primeiro paga, depois cadastra)

@@ -55,6 +55,8 @@ import { registrarVeiculos } from "./rotas/veiculos.js";
 import { registrarEnvios } from "./rotas/envios.js";
 import { registrarMontador } from "./rotas/montador.js";
 import { registrarPainel, type OpcoesPainel } from "./rotas/painel.js";
+import { registrarConta } from "./rotas/conta.js";
+import { criarCakto } from "./rotas/checkout.js";
 import { criarCobrancaSmartPos, empresaDoDonoPorEmail, type OpcoesSmartPosCakto } from "./servicos/smartposCobranca.js";
 import { registrarIaBase, type BuscarLink } from "./rotas/iaBase.js";
 import { registrarBoletos } from "./rotas/boletos.js";
@@ -189,6 +191,15 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     conferir: (d) => conferirSenha(d.senha, d.hashGuardado),
   };
   const provedorLogin = o.login ?? loginPadrao;
+  /** A senha confere numa empresa encerrada? (só para dar a mensagem certa no login) */
+  async function contaEncerradaComSenha(email: string, senha: string): Promise<boolean> {
+    const ixs = await a.semTenant((tx) => tx.selectFrom("login_indice as li").innerJoin("tenant as t", "t.id", "li.tenant_id").select(["li.tenant_id", "li.usuario_id"]).where("li.email", "=", email).where("t.ativo", "=", 0).where("t.encerrada_em", "is not", null).execute());
+    for (const ix of ixs) {
+      const u = await a.emTenant(ix.tenant_id, (tx) => tx.selectFrom("usuario").select("senha_hash").where("tenant_id", "=", ix.tenant_id).where("id", "=", ix.usuario_id).executeTakeFirst());
+      if (u && (await conferirSenha(senha, u.senha_hash))) return true;
+    }
+    return false;
+  }
 
   async function autenticar(c: Context<Env>): Promise<Sessao> {
     const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
@@ -361,6 +372,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       : await conferirSenha(e.senha, null);
     if (!alvo || !usuario || !ok || usuario.ativo !== 1) {
       registrarErro(`email:${e.email}`, 10);
+      // conta encerrada (spec 81 item 25): com a senha certa, diz o que aconteceu e como voltar
+      if (!alvo && (await contaEncerradaComSenha(e.email, e.senha))) throw new ErroApi(403, "conta_encerrada", "Esta conta foi encerrada. Para reativar ou pedir a exclusão dos dados, fale com o suporte: comercial@rangeltech.net ou WhatsApp (62) 98561-3482.");
       throw new ErroApi(401, "credenciais", "E-mail ou senha não conferem.");
     }
     tentativas.delete(`email:${e.email}`);
@@ -896,6 +909,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarPdv(ctx);
   registrarCaixa(ctx);
   registrarCheckout(ctx, o.checkout ?? null);
+  // conta: exportar, cancelar assinatura e encerrar (spec 81 itens 25 e 26)
+  registrarConta(ctx, { cancelarCakto: o.checkout ? (id) => criarCakto(o.checkout!).cancelarAssinatura(id) : null });
   registrarImpressao(ctx);
   const loja = registrarLoja(ctx, {
     chave: o.pagamentos?.chave ?? o.canais?.chave ?? randomBytes(32),

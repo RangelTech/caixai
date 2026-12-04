@@ -48,6 +48,14 @@ export function quandoBloquear(fn: (detalhe: unknown, mensagem: string) => void)
   aoBloquear = fn;
 }
 
+/** GET que devolve um arquivo (ex.: planilha com os dados da empresa). */
+export async function baixarGet(caminho: string): Promise<Blob> {
+  const t = token.ler();
+  const r = await fetch(`${BASE}${caminho}`, { headers: t ? { authorization: `Bearer ${t}` } : {} });
+  if (!r.ok) throw new ErroApi(r.status, "arquivo", "Não deu para gerar o arquivo.");
+  return r.blob();
+}
+
 /** POST que devolve um arquivo (ex.: PDF de tabela, spec 81 item 39). */
 export async function baixarDaApi(caminho: string, corpo: unknown): Promise<Blob> {
   const t = token.ler();

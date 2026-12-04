@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Store } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, ErroApi, type EnderecoLoja, type LojaApi } from "../api";
+import { api, baixarGet, ErroApi, type EnderecoLoja, type LojaApi } from "../api";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo } from "../ui/base";
 import { Interruptor, Linha } from "../ui/busca";
@@ -140,6 +140,7 @@ export function Empresa() {
           </div>
         )}
       </PainelLateral>
+      {eu.usuario.dono && <ContaDaEmpresa nomeEmpresa={eu.empresa.nome} />}
     </>
   );
 }
@@ -214,6 +215,115 @@ function ModulosNoMenu() {
           </div>
         ))}
       </div>
+    </Cartao>
+  );
+}
+
+const MOTIVOS: [string, string][] = [
+  ["preco", "Achei caro"],
+  ["faltou_funcao", "Faltou alguma função"],
+  ["dificil_de_usar", "Difícil de usar"],
+  ["fechei_a_empresa", "Fechei a empresa"],
+  ["troquei_de_sistema", "Troquei de sistema"],
+  ["suporte", "Problema com o suporte"],
+  ["outro", "Outro motivo"],
+];
+
+/** Conta da empresa (spec 81 itens 25 e 26): baixar os dados, cancelar a assinatura, encerrar a conta. Só o dono. */
+function ContaDaEmpresa({ nomeEmpresa }: { nomeEmpresa: string }) {
+  const [modal, setModal] = useState<"cancelar" | "encerrar" | null>(null);
+  const [motivo, setMotivo] = useState("preco");
+  const [detalhe, setDetalhe] = useState("");
+  const [confirmacao, setConfirmacao] = useState("");
+  const [senha, setSenha] = useState("");
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const baixar = useMutation({
+    mutationFn: async () => {
+      const b = await baixarGet("/v1/empresa/exportar");
+      const url = URL.createObjectURL(b);
+      const el = document.createElement("a");
+      el.href = url;
+      el.download = "dados-da-empresa.xlsx";
+      el.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    },
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não deu para baixar." }),
+  });
+  const cancelar = useMutation({
+    mutationFn: () => api<{ pendentes: number }>("POST", "/v1/assinatura/cancelar", { motivo, ...(detalhe.trim() ? { detalhe: detalhe.trim() } : {}) }),
+    onSuccess: (r) => (setModal(null), setMsg({ tipo: "ok", texto: r.pendentes ? "Pedido de cancelamento registrado. O suporte conclui o cancelamento na plataforma de pagamento e avisa você. O acesso vale até o fim do período pago." : "Assinatura cancelada. O acesso vale até o fim do período pago." })),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não deu para cancelar." }),
+  });
+  const encerrar = useMutation({
+    mutationFn: () => api("POST", "/v1/empresa/encerrar", { confirmacao, senha, motivo, ...(detalhe.trim() ? { detalhe: detalhe.trim() } : {}) }),
+    onSuccess: () => (window.alert("Conta encerrada. Para reativar ou pedir a exclusão dos dados, fale com o suporte."), location.reload()),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não deu para encerrar." }),
+  });
+  const seletorMotivo = (
+    <label className="flex flex-col gap-1.5 text-sm">
+      <span className="font-medium">Por que você está saindo?</span>
+      <select className="h-11 rounded-xl border border-zinc-200 px-3" value={motivo} onChange={(e) => setMotivo(e.target.value)}>
+        {MOTIVOS.map(([v, n]) => (
+          <option key={v} value={v}>
+            {n}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <Cartao className="mt-8 flex flex-col gap-4 p-6">
+      <div>
+        <h2 className="text-lg font-semibold">Conta</h2>
+        <p className="text-sm text-zinc-500">Só o dono vê esta parte.</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Botao variante="secundario" carregando={baixar.isPending} onClick={() => (setMsg(null), baixar.mutate())}>
+          Baixar meus dados (planilha)
+        </Botao>
+        <Botao variante="secundario" onClick={() => (setMsg(null), setModal("cancelar"))}>
+          Cancelar assinatura
+        </Botao>
+        <Botao variante="perigo" onClick={() => (setMsg(null), setModal("encerrar"))}>
+          Encerrar conta
+        </Botao>
+      </div>
+      {msg && <Aviso tipo={msg.tipo === "ok" ? "ok" : "erro"}>{msg.texto}</Aviso>}
+      <PainelLateral
+        aberto={modal === "cancelar"}
+        titulo="Cancelar assinatura"
+        aoFechar={() => setModal(null)}
+        rodape={
+          <Botao variante="perigo" carregando={cancelar.isPending} onClick={() => cancelar.mutate()}>
+            Cancelar assinatura
+          </Botao>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-zinc-600">A cobrança para. Você continua usando até o fim do período já pago, e a conta e os dados continuam aqui: dá para voltar a assinar quando quiser.</p>
+          {seletorMotivo}
+          <Campo rotulo="Quer contar mais? (opcional)" value={detalhe} onChange={(e) => setDetalhe(e.target.value)} />
+        </div>
+      </PainelLateral>
+      <PainelLateral
+        aberto={modal === "encerrar"}
+        titulo="Encerrar conta"
+        aoFechar={() => setModal(null)}
+        rodape={
+          <Botao variante="perigo" disabled={confirmacao.trim().toLowerCase() !== nomeEmpresa.trim().toLowerCase() || !senha} carregando={encerrar.isPending} onClick={() => encerrar.mutate()}>
+            Encerrar a conta
+          </Botao>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Aviso tipo="info">
+            Ao encerrar: ninguém mais entra, os computadores do caixa param de sincronizar, a loja online e o cardápio saem do ar e as assinaturas são canceladas. Nada é apagado. Para reativar ou pedir a exclusão dos dados, fale com o suporte. Antes, baixe os seus dados.
+          </Aviso>
+          {seletorMotivo}
+          <Campo rotulo={`Para confirmar, digite o nome da empresa: ${nomeEmpresa}`} value={confirmacao} onChange={(e) => setConfirmacao(e.target.value)} />
+          <Campo rotulo="Sua senha" type="password" autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} />
+        </div>
+      </PainelLateral>
     </Cartao>
   );
 }

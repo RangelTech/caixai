@@ -53,6 +53,10 @@ export const ESQUEMA = {
       demonstracao: c.nao,
       /** Telas que o dono tirou do menu (spec 77): JSON de ids. Só esconde do menu; o acesso continua pelo perfil. */
       telas_ocultas: c.textoNulo,
+      /** Conta encerrada pelo dono (spec 81 item 25): inativa, nada apagado; reativar ou excluir só pelos sócios. */
+      encerrada_em: c.momentoNulo,
+      /** Dados pessoais excluídos a pedido (LGPD): clientes e usuários anonimizados, documentos fiscais mantidos. */
+      dados_excluidos_em: c.momentoNulo,
     },
   },
   loja: {
@@ -932,6 +936,13 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "conta_id", "identificador"], ["tenant_id", "situacao"]],
   },
+  cancelamento: {
+    // motivo de cancelar a assinatura ou encerrar a conta (spec 81 itens 25 e 26), para o painel interno
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, tipo: c.texto, motivo: c.texto, detalhe: c.textoNulo, usuario_id: c.uuidNulo, momento: c.momento },
+    indices: [["tenant_id"], ["momento"]],
+  },
   smartpos_assinatura: {
     // cobrança da maquininha Smart POS (spec 81 itens 18 a 23): uma assinatura de R$ 45/mês na Cakto por maquininha
     porTenant: false,
@@ -1312,6 +1323,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, email: c.texto, nome: c.textoNulo, telefone: c.textoNulo, plano: c.texto, periodo: c.texto, status: c.texto, pedido: c.textoNulo,
       evento: c.textoNulo, tenant_id: c.uuidNulo, criado_em: c.momento, atualizado_em: c.momento,
+      /** id da assinatura na Cakto (para cancelar pela API, spec 81 item 26) */
+      cakto_assinatura: c.textoNulo,
       /** Até quando vale (fim do teste ou do período pago + folga). status: teste | ativa | recusada | cancelada. */
       valido_ate: c.momentoNulo,
       /** CPF/CNPJ de quem pagou (Cakto customer.docNumber): o teste vale uma vez por documento. */
@@ -1340,7 +1353,7 @@ export const ESQUEMA = {
     // status: ativa | recusada | cancelada; vale até valido_ate (próxima cobrança + folga)
     porTenant: false,
     controle: false,
-    colunas: { id: c.uuid, pedido: c.texto, email: c.texto, plano: c.texto, status: c.texto, tenant_id: c.uuidNulo, valido_ate: c.momento, criado_em: c.momento, atualizado_em: c.momento },
+    colunas: { id: c.uuid, pedido: c.texto, email: c.texto, plano: c.texto, status: c.texto, tenant_id: c.uuidNulo, valido_ate: c.momento, criado_em: c.momento, atualizado_em: c.momento, cakto_assinatura: c.textoNulo },
     unicos: [["pedido"]],
     indices: [["email"], ["tenant_id"]],
   },
