@@ -1,4 +1,4 @@
-import { FORMAS, encargos, exigirTela, hojeEm, situacao, textoBusca, uuidv7, valorEfetivo, type Forma } from "@caixai/core";
+import { FORMAS, dentroDoPeriodo, encargos, exigirTela, filtroTitulos, hojeEm, situacao, textoBusca, uuidv7, valorEfetivo, type Forma } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { sql } from "kysely";
 import { z } from "zod";
@@ -187,6 +187,49 @@ export function registrarReceber({ a, rota, corpo, terminalLocal }: Contexto) {
   const hoje = () => hojeEm("America/Sao_Paulo", a.agora());
 
   /** Visão por cliente: quem deve, quanto, quanto está vencido. A tela começa por aqui. */
+  /**
+   * Parcelas por data (spec 81 item 34): todas as parcelas, de todos os clientes, filtradas por vencimento, recebimento
+   * ou emissão (atalhos ou de/até), situação, forma (crediário ou boleto) e busca; com os totais do filtro.
+   */
+  rota("GET", "/v1/receber/parcelas", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const h = hoje();
+    const f = filtroTitulos({ atalho: c.req.query("atalho"), de: c.req.query("de"), ate: c.req.query("ate"), campo: c.req.query("campo") }, h);
+    const sit = c.req.query("situacao") ?? "aberto";
+    const forma = c.req.query("forma");
+    const q = textoBusca(c.req.query("q") ?? "");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const tits = await titulosComSaldo(tx, s.tenantId, {});
+      if (!tits.length) return [];
+      const ids = tits.map((t) => t.id);
+      const extra = new Map((await tx.selectFrom("titulo_receber").select(["id", "momento", "boleto_url"]).where("tenant_id", "=", s.tenantId).where("id", "in", ids).execute()).map((x) => [x.id, x]));
+      const ultima = new Map(
+        (await tx.selectFrom("baixa").select(["titulo_id", sql<number>`max(momento)`.as("m")]).where("tenant_id", "=", s.tenantId).where("titulo_id", "in", ids).groupBy("titulo_id").execute()).map((x) => [x.titulo_id, hojeEm("America/Sao_Paulo", Number(x.m))]),
+      );
+      const nomes = new Map(
+        (await tx.selectFrom("cliente").select(["id", "nome", "busca"]).where("tenant_id", "=", s.tenantId).where("id", "in", [...new Set(tits.map((t) => t.cliente_id))]).execute()).map((x) => [x.id, x]),
+      );
+      return tits.map((t) => {
+        const st = situacao(t, h);
+        const cl = nomes.get(t.cliente_id);
+        const ex = extra.get(t.id);
+        return {
+          id: t.id, cliente_id: t.cliente_id, cliente: cl?.nome ?? "", busca: cl?.busca ?? "", parcela: t.parcela, parcelas: t.parcelas, vencimento: t.vencimento,
+          valor: t.valor, pago: t.pago, saldo: t.saldo, situacao: st, forma: t.forma ?? "crediario", boleto_status: t.boleto_status, boleto_linha: t.boleto_linha ?? null, boleto_url: ex?.boleto_url ?? null,
+          recebido_em: ultima.get(t.id) ?? null, emissao: ex ? hojeEm("America/Sao_Paulo", ex.momento) : t.vencimento,
+        };
+      });
+    });
+    const lista = r
+      .filter((t) => sit === "todos" || (sit === "aberto" ? t.saldo > 0 : sit === "pago" ? t.saldo === 0 && t.situacao !== "cancelado" : t.situacao === sit))
+      .filter((t) => dentroDoPeriodo(f, { vencimento: t.vencimento, pagamento: t.recebido_em, emissao: t.emissao }))
+      .filter((t) => !f.soVencidos || (t.saldo > 0 && t.vencimento < h))
+      .filter((t) => !forma || t.forma === forma)
+      .filter((t) => !q || t.busca.includes(q))
+      .map(({ busca: _b, ...t }) => t);
+    return c.json({ parcelas: lista, filtro: { quantidade: lista.length, valor: lista.reduce((x, t) => x + t.valor, 0), recebido: lista.reduce((x, t) => x + t.pago, 0), aberto: lista.reduce((x, t) => x + t.saldo, 0) } });
+  });
+
   rota("GET", "/v1/receber/clientes", { tela: "contas_receber" }, async (c) => {
     const s = c.get("sessao");
     const q = textoBusca(c.req.query("q") ?? "");

@@ -11,6 +11,7 @@ import { api, BASE, ErroApi } from "../api";
 import { Aviso, Botao, Campo, cn, Selo, Titulo } from "../ui/base";
 import { CampoDinheiro, reais } from "../ui/numeros";
 import { CampoFoto } from "../ui/CampoFoto";
+import { Exportar } from "../ui/Exportar";
 
 interface Funcionario {
   id: string;
@@ -118,6 +119,13 @@ export function EquipeTela() {
         descricao="Quem trabalha na loja: salário, jornada, PIN do ponto e o link para bater pelo celular."
         acao={
           <div className="flex flex-wrap gap-2">
+            <Exportar
+              dados={() => ({
+                nome: "Funcionários",
+                colunas: ["Nome", "CPF", "Cargo", "Telefone", "Vínculo", "Base", "Valor (R$)", "Admissão"],
+                linhas: fs.map((f) => [f.nome, f.cpf ?? "", f.cargo ?? "", f.telefone ?? "", NOME_VINCULO[f.vinculo] ?? f.vinculo, f.base_pagamento, f.valor / 100, f.admissao ? f.admissao.split("-").reverse().join("/") : ""]),
+              })}
+            />
             <Botao variante="secundario" carregando={importar.isPending} onClick={() => importar.mutate()}>
               <Users className="size-4" aria-hidden /> Trazer quem já usa o sistema
             </Botao>
@@ -307,9 +315,20 @@ export function PontoTela() {
         titulo="Ponto"
         descricao="Quem está na loja agora, o espelho do mês e os ajustes. Toque num horário para ver a foto."
         acao={
-          <Botao variante="secundario" onClick={() => setTotemNovo({ nome: "Tablet da entrada" })}>
-            <MonitorSmartphone className="size-4" aria-hidden /> Parear totem
-          </Botao>
+          <div className="flex flex-wrap gap-2">
+            {esp.data && (
+              <Exportar
+                dados={() => ({
+                  nome: `Espelho de ponto ${esp.data!.funcionario.nome} ${mes.split("-").reverse().join("-")}`,
+                  colunas: ["Dia", "Feriado", "Marcações", "Trabalhado", "Previsto", "Extra", "Falta"],
+                  linhas: esp.data!.dias.map((d) => [d.dia.split("-").reverse().join("/"), d.feriado ?? "", d.marcacoes.map((m) => new Date(m.momento).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })).join(" "), hm(d.trabalhados), hm(d.previstos), hm(d.extra), hm(d.falta)]),
+                })}
+              />
+            )}
+            <Botao variante="secundario" onClick={() => setTotemNovo({ nome: "Tablet da entrada" })}>
+              <MonitorSmartphone className="size-4" aria-hidden /> Parear totem
+            </Botao>
+          </div>
         }
       />
       {msg && (
@@ -492,6 +511,19 @@ export function FolhaTela() {
         acao={
           <div className="flex items-center gap-2">
             <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="h-10 rounded-xl border border-zinc-200 px-3 text-sm" aria-label="Mês" />
+            <Exportar
+              dados={() => ({
+                nome: `Folha de pagamento ${mes.split("-").reverse().join("-")}`,
+                subtitulo: "INSS, IRRF e encargos estimados: conferir com o contador",
+                colunas: ["Funcionário", "Cargo", "Situação", "Salário", "Extras", "Faltas", "Comissão", "Bônus", "Bruto", "INSS", "IRRF", "Adiantado", "Descontos", "Líquido", "FGTS", "Custo empresa"],
+                linhas: (folha.data?.linhas ?? []).map((l) => [l.nome, l.cargo ?? "", l.status, l.salario / 100, l.extras / 100, l.faltas / 100, l.comissao / 100, l.bonus / 100, l.bruto / 100, l.inss / 100, l.irrf / 100, l.adiantado / 100, l.descontos / 100, l.liquido / 100, l.fgts / 100, l.custo_empresa / 100]),
+              })}
+            />
+            {(folha.data?.linhas ?? []).some((l) => l.status !== "aberta") && (
+              <a href={`#/pagar?q=${encodeURIComponent(`Folha ${mes}`)}`} className="flex h-10 items-center rounded-xl px-3 text-sm font-medium text-zinc-700 underline-offset-4 hover:underline">
+                Ver no Contas a pagar
+              </a>
+            )}
             <Botao disabled={!abertas} carregando={fechar.isPending} onClick={() => (setMsg(null), (mes < mesAtual() || window.confirm("O mês ainda não acabou. Fechar agora congela as horas até hoje. Fechar mesmo assim?")) && fechar.mutate())}>
               Fechar o mês
             </Botao>

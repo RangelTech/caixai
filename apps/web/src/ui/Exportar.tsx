@@ -5,6 +5,7 @@
 import { gerarCsv, gerarXlsx, type Celula } from "@caixai/core";
 import { Download, FileSpreadsheet, FileText, Mail, MessageCircle, Printer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { baixarDaApi } from "../api";
 import { cn } from "./base";
 import { EnviarArquivo, useCanaisEnvio, type Canal } from "./EnviarArquivo";
 
@@ -68,7 +69,7 @@ export function Exportar({ dados, className }: { dados: () => DadosExportar | Pr
     document.addEventListener("mousedown", fora);
     return () => document.removeEventListener("mousedown", fora);
   }, [aberto]);
-  const fazer = async (tipo: "xlsx" | "csv" | "pdf") => {
+  const fazer = async (tipo: "xlsx" | "csv" | "pdf" | "pdf_arquivo") => {
     setAberto(false);
     // a janela do PDF abre já no clique (senão o navegador bloqueia) e recebe o conteúdo depois
     const w = tipo === "pdf" ? window.open("", "_blank") : null;
@@ -77,6 +78,11 @@ export function Exportar({ dados, className }: { dados: () => DadosExportar | Pr
       const d = await dados();
       if (tipo === "xlsx") baixar(`${arquivo(d.nome)}.xlsx`, gerarXlsx([{ aba: d.nome, colunas: d.colunas, linhas: d.linhas }]) as BlobPart, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
       else if (tipo === "csv") baixar(`${arquivo(d.nome)}.csv`, gerarCsv({ aba: d.nome, colunas: d.colunas, linhas: d.linhas }), "text/csv;charset=utf-8");
+      else if (tipo === "pdf_arquivo") {
+        // PDF pronto do servidor (cabeçalho da loja, filtro no subtítulo, colunas e página): spec 81 item 39
+        const b = await baixarDaApi("/v1/envios/pdf", { tabela: { nome: d.nome, ...(d.subtitulo ? { subtitulo: d.subtitulo } : {}), colunas: d.colunas, linhas: d.linhas } });
+        baixar(`${arquivo(d.nome)}.pdf`, b, "application/pdf");
+      }
       else if (w) {
         w.document.open();
         w.document.write(htmlParaImprimir(d));
@@ -99,7 +105,8 @@ export function Exportar({ dados, className }: { dados: () => DadosExportar | Pr
           {(
             [
               ["xlsx", FileSpreadsheet, "Excel (.xlsx)"],
-              ["pdf", Printer, "PDF (imprimir)"],
+              ["pdf_arquivo", FileText, "PDF (baixar)"],
+              ["pdf", Printer, "Imprimir"],
               ["csv", FileText, "CSV"],
             ] as const
           ).map(([t, I, rot]) => (

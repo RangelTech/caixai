@@ -44,6 +44,32 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
     });
     afterAll(async () => a.fechar());
 
+    it("parcelas por data (spec 81 item 34): vencidos, período livre, totais do filtro", async () => {
+      const v = (await req("GET", "/v1/receber/parcelas?atalho=vencidos")).json;
+      expect(v.parcelas.map((p: { vencimento: string }) => p.vencimento)).toEqual(["2026-10-10", "2026-11-10"]);
+      expect(v.filtro).toMatchObject({ quantidade: 2, valor: 20000, recebido: 0, aberto: 20000 });
+      expect(v.parcelas[0]).toMatchObject({ cliente: "João Silva", forma: "crediario", situacao: "vencido" });
+      const dez = (await req("GET", "/v1/receber/parcelas?situacao=todos&campo=vencimento&de=2026-12-01&ate=2026-12-31")).json;
+      expect(dez.parcelas.map((p: { vencimento: string }) => p.vencimento)).toEqual(["2026-12-10"]);
+      expect((await req("GET", "/v1/receber/parcelas?situacao=todos&campo=pagamento&atalho=hoje")).json.filtro.quantidade).toBe(0);
+      expect((await req("GET", "/v1/receber/parcelas?q=maria")).json.parcelas).toEqual([]);
+    });
+
+    it("fluxo como extrato (spec 81 item 35): saldo de partida, atrasado entra hoje, saldo dia a dia", async () => {
+      expect((await req("GET", "/v1/financeiro/extrato?de=2026-11-25&ate=2026-12-31")).json.sem_partida).toBe(true);
+      expect((await req("PUT", "/v1/financeiro/extrato/config", { saldo_partida: 100000, saldo_partida_em: "2026-11-01" })).status).toBe(200);
+      const e = (await req("GET", "/v1/financeiro/extrato?de=2026-11-25&ate=2026-12-31")).json;
+      expect(e).toMatchObject({ sem_partida: false, saldo_inicial: 100000 });
+      expect(e.dias.map((d: { dia: string; saldo: number }) => [d.dia, d.saldo])).toEqual([
+        ["2026-11-25", 120000],
+        ["2026-12-10", 130000],
+      ]);
+      expect(e.dias[0].lancamentos.every((l: { previsto: boolean; descricao: string }) => l.previsto && l.descricao.startsWith("Atrasado: João Silva"))).toBe(true);
+      expect(e.totais).toMatchObject({ entra: 0, entra_previsto: 30000, saldo_final: 130000 });
+      expect((await req("GET", "/v1/financeiro/extrato?de=2026-11-25&ate=2026-12-31&tipo=realizado")).json.dias).toEqual([]);
+      expect((await req("GET", "/v1/financeiro/extrato/config")).json).toMatchObject({ saldo_partida: 100000, cartao_credito_dias: 30, cartao_debito_dias: 1 });
+    });
+
     it("visão por cliente: em aberto, vencido e atraso", async () => {
       const r = (await req("GET", "/v1/receber/clientes")).json;
       expect(r.total).toBe(30000);

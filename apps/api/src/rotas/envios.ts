@@ -226,6 +226,15 @@ export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }:
     if (e.formato === "csv") return { bytes: new TextEncoder().encode(gerarCsv({ aba: t.nome, colunas: t.colunas, linhas: t.linhas })), nome: nomeArquivo(t.nome, "csv"), mime: "text/csv", titulo: t.nome };
     return { bytes: await gerarPdfTabela({ titulo: t.nome, subtitulo: t.subtitulo, colunas: t.colunas, linhas: t.linhas, rodape: lojaNome }), nome: nomeArquivo(t.nome, "pdf"), mime: "application/pdf", titulo: t.nome };
   }
+  /** PDF da tabela para baixar (spec 81 item 39): o mesmo PDF do envio, com o nome da loja no rodapé. */
+  rota("POST", "/v1/envios/pdf", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ tabela: Tabela }));
+    const loja = await a.emTenant(s.tenantId, async (tx) => (await tx.selectFrom("loja").select(["nome"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("criado_em").executeTakeFirst())?.nome ?? "Sua loja");
+    const arq = await montarArquivo({ canal: "email", para: "-", formato: "pdf", tabela: e.tabela }, loja);
+    return new Response(Buffer.from(arq.bytes), { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${arq.nome}"` } });
+  });
+
   rota("POST", "/v1/envios/arquivo", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, EnvioArquivo);

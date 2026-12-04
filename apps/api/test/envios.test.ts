@@ -65,6 +65,15 @@ describe("envio de documentos ao cliente (spec 67 §27.5)", () => {
     expect(emails.at(-1)!.assunto).toMatch(/Pedido nº/);
   });
 
+  it("PDF de qualquer listagem para baixar (spec 81 item 39)", async () => {
+    const r = await app.request("/v1/envios/pdf", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${dono}` }, body: JSON.stringify({ tabela: { nome: "Contas a pagar", subtitulo: "Este mês", colunas: ["Vencimento", "Valor (R$)"], linhas: [["05/12/2026", 150.5]] } }) });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("application/pdf");
+    expect(r.headers.get("content-disposition")).toContain(".pdf");
+    expect(new TextDecoder().decode(new Uint8Array(await r.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+    expect((await app.request("/v1/envios/pdf", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
+  });
+
   it("link de consulta: QR da NFC-e e portal da NF-e", () => {
     expect(linkConsultaNota("<infNFeSupl><qrCode><![CDATA[https://sefaz.go/qr?p=1]]></qrCode></infNFeSupl>", 65, "x")).toBe("https://sefaz.go/qr?p=1");
     expect(linkConsultaNota("<qrCode>https://sefaz.go/qr?p=2</qrCode>", 65, null)).toBe("https://sefaz.go/qr?p=2");

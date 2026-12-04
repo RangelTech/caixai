@@ -9,6 +9,7 @@ import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Titulo, cn } from "../ui/base";
 import { CampoDinheiro, reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
+import { Exportar } from "../ui/Exportar";
 import QRCode from "qrcode";
 import { useEffect } from "react";
 import { ListaCardapio, RevisaoSacola } from "./Cardapio";
@@ -439,9 +440,21 @@ export function Delivery() {
         titulo="Delivery"
         descricao="Pedidos para entregar: do preparo até a porta do cliente."
         acao={
-          <Botao tamanho="lg" onClick={() => (setCriado(null), setNovo(true))}>
-            <Plus className="size-4" aria-hidden /> Novo delivery
-          </Botao>
+          <div className="flex flex-wrap gap-2">
+            <Exportar
+              dados={async () => {
+                const lista = await qc.fetchQuery({ queryKey: ["delivery"], queryFn: () => api<Card[]>("GET", "/v1/delivery") });
+                return {
+                  nome: "Delivery",
+                  colunas: ["Pedido", "Hora", "Cliente", "Telefone", "Bairro", "Endereço", "Situação", "Entregador", "Forma", "Taxa (R$)", "Total (R$)"],
+                  linhas: lista.map((x) => [x.numero, new Date(x.momento).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), x.nome ?? "", x.telefone ?? "", x.bairro ?? "", x.endereco ?? "", x.coluna, x.entregador ?? "", x.pago_online ? "pago online" : (x.forma_prevista ?? ""), x.taxa_entrega / 100, x.total / 100]),
+                };
+              }}
+            />
+            <Botao tamanho="lg" onClick={() => (setCriado(null), setNovo(true))}>
+              <Plus className="size-4" aria-hidden /> Novo delivery
+            </Botao>
+          </div>
         }
       />
       <div className="mb-6 flex flex-wrap gap-2" role="tablist">

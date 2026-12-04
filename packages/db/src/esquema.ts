@@ -65,6 +65,14 @@ export const ESQUEMA = {
       nfce_auto: { tipo: "booleano", nulo: true }, comprovante_auto: { tipo: "booleano", nulo: true },
       /** OS (spec 80): a venda conta para "tecnico" (padrão) ou para "quem_cobrou" */
       os_comissao: c.textoNulo,
+      /** dia do mês em que a folha é paga (spec 81 item 32); nulo = 5. Cai no dia útil anterior se for fim de semana ou feriado. */
+      folha_dia: c.inteiroNulo,
+      /** Saldo de partida do extrato do fluxo de caixa (spec 81 item 80): quanto a loja tinha (caixa + bancos) no dia `saldo_partida_em`. */
+      saldo_partida: c.inteiroNulo,
+      saldo_partida_em: c.textoNulo,
+      /** Em quantos dias o dinheiro do cartão cai na conta (spec 81 item 36). Nulo: crédito 30, débito 1. */
+      cartao_credito_dias: c.inteiroNulo,
+      cartao_debito_dias: c.inteiroNulo,
       /** Envio automático da nota ao cliente (spec 67 §27.5): nulo = ligado. */
       aviso_email: { tipo: "booleano", nulo: true }, aviso_whatsapp: { tipo: "booleano", nulo: true },
       /** Formas de pagamento do caixa (spec 73 §3.2): quais, ordem, modo do Pix e do cartão. Nulo = padrão. */

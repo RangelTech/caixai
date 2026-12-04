@@ -14,6 +14,7 @@ import { FotoPessoa } from "../ui/CampoFoto";
 
 export const ABAS_RECEBER = [
   { caminho: "/receber", nome: "Clientes e parcelas" },
+  { caminho: "/receber/parcelas", nome: "Parcelas por data" },
   { caminho: "/receber/mensalidades", nome: "Mensalidades" },
 ];
 

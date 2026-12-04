@@ -9,6 +9,7 @@ import { api, ErroApi } from "../api";
 import { Modal } from "../pdv/modais";
 import { Aviso, Botao, Campo, Cartao, cn } from "../ui/base";
 import { reais } from "../ui/numeros";
+import { Exportar } from "../ui/Exportar";
 
 interface Lanc {
   id: string;
@@ -47,9 +48,18 @@ export function ConciliacaoBancaria() {
           </p>
           {ativas.some((c) => c.extrato?.erro) && <p className="text-sm text-amber-700">Último erro do banco: {ativas.find((c) => c.extrato?.erro)?.extrato?.erro}</p>}
         </div>
-        <Botao variante="secundario" carregando={importar.isPending} onClick={() => (setMsg(null), importar.mutate())}>
-          <RefreshCw className="size-4" aria-hidden /> Ler extrato agora
-        </Botao>
+        <div className="flex flex-wrap gap-2">
+          <Exportar
+            dados={() => ({
+              nome: "Conciliação bancária",
+              colunas: ["Data", "Descrição", "Contraparte", "Situação", "Casou com", "Valor (R$)"],
+              linhas: [...d.a_identificar, ...d.conciliados].map((l) => [dataBr(l.data), l.descricao, l.contraparte ?? "", l.situacao, l.casado_tipo ?? "", (l.credito ? 1 : -1) * (l.valor / 100)]),
+            })}
+          />
+          <Botao variante="secundario" carregando={importar.isPending} onClick={() => (setMsg(null), importar.mutate())}>
+            <RefreshCw className="size-4" aria-hidden /> Ler extrato agora
+          </Botao>
+        </div>
       </div>
       {msg && <Aviso tipo="ok">{msg}</Aviso>}
       <div>

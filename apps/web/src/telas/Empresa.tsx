@@ -9,7 +9,7 @@ import { PainelLateral } from "../ui/painel";
 import { buscarCep, formatarDocumento, formatarTelefone } from "./Pessoas";
 import { montarMenu } from "../menu";
 
-type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string; nfce_auto: boolean; comprovante_auto: boolean; endereco: EnderecoLoja; aviso_email: boolean; aviso_whatsapp: boolean; os_tecnico: boolean };
+type Rascunho = { id?: string; nome: string; cnpj: string; telefone: string; nfce_auto: boolean; comprovante_auto: boolean; endereco: EnderecoLoja; aviso_email: boolean; aviso_whatsapp: boolean; os_tecnico: boolean; folha_dia: string };
 const SEM_ENDERECO: EnderecoLoja = { cep: "", logradouro: "", numero: "", complemento: null, bairro: "", municipio: "", uf: "", cMun: null };
 const enderecoPronto = (e: EnderecoLoja) => e.cep.replace(/\D/g, "").length === 8 && e.logradouro.trim().length >= 2 && e.numero.trim() && e.bairro.trim().length >= 2 && e.municipio.trim().length >= 2 && /^[A-Z]{2}$/.test(e.uf);
 
@@ -34,7 +34,7 @@ export function Empresa() {
     mutationFn: (r: Rascunho) => {
       const end = r.endereco;
       if (end.cep && !enderecoPronto(end)) throw new ErroApi(422, "endereco", "Endereço incompleto: CEP, rua, número, bairro, cidade e UF.");
-      const corpo = { nome: r.nome, cnpj: r.cnpj.replace(/\D/g, "") || null, telefone: r.telefone.replace(/\D/g, "") || null, nfce_auto: r.nfce_auto, comprovante_auto: r.comprovante_auto, aviso_email: r.aviso_email, aviso_whatsapp: r.aviso_whatsapp, os_comissao: r.os_tecnico ? "tecnico" : "quem_cobrou", ...(end.cep ? { endereco: { ...end, complemento: end.complemento || null } } : {}) };
+      const corpo = { nome: r.nome, cnpj: r.cnpj.replace(/\D/g, "") || null, telefone: r.telefone.replace(/\D/g, "") || null, nfce_auto: r.nfce_auto, comprovante_auto: r.comprovante_auto, aviso_email: r.aviso_email, aviso_whatsapp: r.aviso_whatsapp, os_comissao: r.os_tecnico ? "tecnico" : "quem_cobrou", folha_dia: r.folha_dia ? Math.min(31, Math.max(1, Number(r.folha_dia))) : null, ...(end.cep ? { endereco: { ...end, complemento: end.complemento || null } } : {}) };
       return r.id ? api("PATCH", `/v1/lojas/${r.id}`, corpo) : api("POST", "/v1/lojas", corpo);
     },
     onSuccess: () => (setEdicao(null), void qc.invalidateQueries({ queryKey: ["lojas"] })),
@@ -70,13 +70,13 @@ export function Empresa() {
       <ModulosNoMenu />
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold">Lojas</h2>
-        <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "", nfce_auto: false, comprovante_auto: false, endereco: SEM_ENDERECO, aviso_email: true, aviso_whatsapp: true, os_tecnico: true }))}>
+        <Botao variante="secundario" onClick={() => (setErro(null), setEdicao({ nome: "", cnpj: "", telefone: "", nfce_auto: false, comprovante_auto: false, endereco: SEM_ENDERECO, aviso_email: true, aviso_whatsapp: true, os_tecnico: true, folha_dia: "" }))}>
           <Plus className="size-4" aria-hidden /> Nova loja
         </Botao>
       </div>
       <div className="flex flex-col gap-3">
         {(lojas.data ?? []).map((l) => (
-          <Linha key={l.id} aoClicar={() => (setErro(null), setEdicao({ id: l.id, nome: l.nome, cnpj: formatarDocumento(l.cnpj), telefone: formatarTelefone(l.telefone), nfce_auto: !!l.nfce_auto, comprovante_auto: !!l.comprovante_auto, endereco: l.endereco ? { ...SEM_ENDERECO, ...l.endereco } : SEM_ENDERECO, aviso_email: l.aviso_email !== false, aviso_whatsapp: l.aviso_whatsapp !== false, os_tecnico: l.os_comissao !== "quem_cobrou" }))}>
+          <Linha key={l.id} aoClicar={() => (setErro(null), setEdicao({ id: l.id, nome: l.nome, cnpj: formatarDocumento(l.cnpj), telefone: formatarTelefone(l.telefone), nfce_auto: !!l.nfce_auto, comprovante_auto: !!l.comprovante_auto, endereco: l.endereco ? { ...SEM_ENDERECO, ...l.endereco } : SEM_ENDERECO, aviso_email: l.aviso_email !== false, aviso_whatsapp: l.aviso_whatsapp !== false, os_tecnico: l.os_comissao !== "quem_cobrou", folha_dia: l.folha_dia ? String(l.folha_dia) : "" }))}>
             <div className="flex min-w-0 items-center gap-4">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600">
                 <Store className="size-5" aria-hidden />
@@ -127,6 +127,14 @@ export function Empresa() {
               <Interruptor rotulo="Enviar por e-mail (XML e DANFE)" marcado={edicao.aviso_email} aoMudar={(v) => setEdicao({ ...edicao, aviso_email: v })} />
               <Interruptor rotulo="Enviar no WhatsApp da loja" ajuda="Com o WhatsApp conectado em Canais." marcado={edicao.aviso_whatsapp} aoMudar={(v) => setEdicao({ ...edicao, aviso_whatsapp: v })} />
               <Interruptor rotulo="Venda da OS conta para o técnico" ajuda="No relatório por vendedor e na comissão, a venda da ordem de serviço vai para quem fez o serviço, não para quem cobrou." marcado={edicao.os_tecnico} aoMudar={(v) => setEdicao({ ...edicao, os_tecnico: v })} />
+              <Campo
+                rotulo="Dia do pagamento dos salários"
+                inputMode="numeric"
+                placeholder="5"
+                ajuda="Ao fechar a folha, os salários vão para o Contas a pagar nesse dia do mês seguinte (fim de semana ou feriado, no dia útil anterior)."
+                value={edicao.folha_dia}
+                onChange={(e) => setEdicao({ ...edicao, folha_dia: e.target.value.replace(/\D/g, "").slice(0, 2) })}
+              />
             </div>
             {erro && <Aviso>{erro}</Aviso>}
           </div>

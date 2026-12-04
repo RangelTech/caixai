@@ -27,7 +27,7 @@ describe("exportar listagem", () => {
       </QueryClientProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: /Exportar/ }));
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent?.trim())).toEqual(["Excel (.xlsx)", "PDF (imprimir)", "CSV", "Enviar por e-mail"]);
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent?.trim())).toEqual(["Excel (.xlsx)", "PDF (baixar)", "Imprimir", "CSV", "Enviar por e-mail"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Excel (.xlsx)" }));
     await vi.waitFor(() => expect(cliques).toHaveLength(1));
     expect(cliques[0]).toMatch(/^clientes-de-sao-paulo-\d{4}-\d{2}-\d{2}\.xlsx$/);

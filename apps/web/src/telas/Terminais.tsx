@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Monitor } from "lucide-react";
 import { api } from "../api";
 import { Botao, Cartao, Selo, Titulo } from "../ui/base";
+import { Exportar } from "../ui/Exportar";
 
 interface TerminalApi {
   id: string;
@@ -35,7 +36,19 @@ export function Terminais() {
 
   return (
     <>
-      <Titulo titulo="Computadores" descricao="Onde o Caixaí está instalado. Para instalar em outro, baixe o app e entre com a conta do dono ou do gerente." />
+      <Titulo
+        titulo="Computadores"
+        descricao="Onde o Caixaí está instalado. Para instalar em outro, baixe o app e entre com a conta do dono ou do gerente."
+        acao={
+          <Exportar
+            dados={() => ({
+              nome: "Computadores",
+              colunas: ["Nome", "Sistema", "Versão do app", "Visto", "Ativo", "Servidor da loja"],
+              linhas: (lista.data ?? []).map((t) => [t.nome, t.sistema ? (SISTEMA[t.sistema] ?? t.sistema) : "", t.versao_app ?? "", quandoVisto(t.visto_em), t.ativo ? "sim" : "não", t.servidor_loja ? "sim" : "não"]),
+            })}
+          />
+        }
+      />
       {lista.data?.length === 0 && (
         <Cartao>
           <p className="text-zinc-500">Nenhum computador ativado ainda.</p>

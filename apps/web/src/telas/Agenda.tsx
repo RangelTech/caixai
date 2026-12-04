@@ -7,6 +7,7 @@ import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
 import { Interruptor, Vazio } from "../ui/busca";
 import { reais } from "../ui/numeros";
+import { Exportar } from "../ui/Exportar";
 import { TelaCheia } from "../ui/painel";
 import { Qr } from "./Canais";
 import type { ClienteMini } from "./PedidoEditor";
@@ -98,6 +99,20 @@ export function Agenda() {
         descricao={`Horários marcados, visitas e o link para o cliente agendar sozinho.`}
         acao={
           <div className="flex flex-wrap gap-2">
+            <Exportar
+              dados={() => ({
+                nome: "Agenda",
+                subtitulo: `${de.split("-").reverse().join("/")} a ${ate.split("-").reverse().join("/")}`,
+                colunas: ["Data", "Início", "Fim", rotulo, "Tipo", "Cliente", "Telefone", "Serviço", "Situação", "Local"],
+                linhas: ags
+                  .slice()
+                  .sort((x, y) => x.inicio - y.inicio)
+                  .map((g) => {
+                    const h = (ms: number) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+                    return [new Date(g.inicio).toLocaleDateString("pt-BR"), h(g.inicio), h(g.fim), profs.find((p) => p.id === g.profissional_id)?.nome ?? "", g.tipo, g.cliente_nome ?? "", g.telefone ?? "", g.titulo, g.status, g.endereco ?? g.local_tipo];
+                  }),
+              })}
+            />
             {cfg.data?.pode_configurar && (
               <Botao variante="secundario" onClick={() => setConfig(true)}>
                 <Settings2 className="size-4" aria-hidden /> Configurar

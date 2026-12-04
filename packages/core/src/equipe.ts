@@ -67,6 +67,26 @@ export function feriadoNacional(dia: string): string | null {
   return null;
 }
 
+/** Dia útil igual ou anterior (spec 81 item 32): recua de sábado, domingo e feriado nacional. AAAA-MM-DD. */
+export function diaUtilAteOuAntes(dia: string): string {
+  let t = Date.parse(`${dia}T12:00:00Z`);
+  for (let i = 0; i < 10; i++) {
+    const d = new Date(t);
+    const iso = d.toISOString().slice(0, 10);
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6 && !feriadoNacional(iso)) return iso;
+    t -= 86_400_000;
+  }
+  return dia;
+}
+
+/** Vencimento do salário do mês de referência AAAA-MM: o dia `dia` (padrão 5) do mês seguinte, no dia útil igual ou anterior. */
+export function vencimentoFolha(mes: string, dia: number | null | undefined): string {
+  const [ano, m] = mes.split("-").map(Number);
+  const ultimo = new Date(Date.UTC(ano!, m! + 1, 0)).getUTCDate();
+  const d = Math.min(Math.max(dia ?? 5, 1), ultimo);
+  return diaUtilAteOuAntes(new Date(Date.UTC(ano!, m!, d)).toISOString().slice(0, 10));
+}
+
 /** Minutos previstos no dia pela jornada (0 se não é dia de trabalho). */
 export function minutosPrevistos(j: JornadaPonto, diaSemana: number): number {
   if (!j.dias.includes(diaSemana)) return 0;

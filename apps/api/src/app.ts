@@ -616,6 +616,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     /** Caixa: emitir cupom fiscal (NFC-e) e/ou comprovante automaticamente ao finalizar a venda. */
     nfce_auto: z.boolean().optional(),
     os_comissao: z.enum(["tecnico", "quem_cobrou"]).optional(),
+    /** dia do pagamento da folha (1 a 31; nulo = 5) */
+    folha_dia: z.number().int().min(1).max(31).nullable().optional(),
     comprovante_auto: z.boolean().optional(),
     /** Envio automático da nota ao cliente por e-mail e WhatsApp (spec 67 §27.5). */
     aviso_email: z.boolean().optional(),
@@ -648,7 +650,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   rota("GET", "/v1/lojas", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
-    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa", "nfce_auto", "comprovante_auto", "endereco_json", "aviso_email", "aviso_whatsapp", "os_comissao"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja").select(["id", "nome", "cnpj", "telefone", "ativa", "nfce_auto", "comprovante_auto", "endereco_json", "aviso_email", "aviso_whatsapp", "os_comissao", "folha_dia"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute());
     return c.json(r.map(({ endereco_json, ...l }) => ({ ...l, ativa: l.ativa === 1, nfce_auto: l.nfce_auto === 1, comprovante_auto: l.comprovante_auto === 1, aviso_email: l.aviso_email !== 0, aviso_whatsapp: l.aviso_whatsapp !== 0, os_comissao: l.os_comissao === "quem_cobrou" ? "quem_cobrou" : "tecnico", endereco: endereco_json ? JSON.parse(endereco_json) : null })));
   });
 
@@ -676,6 +678,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
           ...(e.ativa !== undefined ? { ativa: e.ativa ? 1 : 0 } : {}),
           ...(e.nfce_auto !== undefined ? { nfce_auto: e.nfce_auto ? 1 : 0 } : {}),
           ...(e.os_comissao !== undefined ? { os_comissao: e.os_comissao } : {}),
+          ...(e.folha_dia !== undefined ? { folha_dia: e.folha_dia } : {}),
           ...(e.comprovante_auto !== undefined ? { comprovante_auto: e.comprovante_auto ? 1 : 0 } : {}),
           ...(endereco !== undefined ? { endereco_json: endereco } : {}),
           ...(e.aviso_email !== undefined ? { aviso_email: e.aviso_email ? 1 : 0 } : {}),

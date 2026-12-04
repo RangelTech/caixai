@@ -125,6 +125,12 @@ describe("equipe: funcionários, ponto e folha", () => {
     const pagar = (await req("GET", "/v1/pagar")).json;
     const titulos = pagar.contas;
     expect(titulos.some((t: { descricao: string; valor: number }) => t.descricao === "Salário Ana Recepção 12/2026" && t.valor === la.liquido)).toBe(true);
+    // spec 81: categoria "Folha de pagamento" e filtro por data/categoria no contas a pagar
+    expect(titulos.find((t: { documento: string }) => t.documento === "Folha 2026-12").categoria).toBe("Folha de pagamento");
+    const cat = (await req("GET", "/v1/financeiro/categorias")).json.find((x: { nome: string }) => x.nome === "Folha de pagamento");
+    const filtrado = (await req("GET", `/v1/pagar?situacao=todos&campo=vencimento&de=2027-01-05&ate=2027-01-05&categoria_id=${cat.id}`)).json;
+    expect(filtrado.filtro.quantidade).toBe(2);
+    expect((await req("GET", "/v1/pagar?situacao=todos&campo=vencimento&de=2027-02-01")).json.filtro.quantidade).toBe(0);
     expect((await req("POST", "/v1/folha/lancamentos", { funcionario_id: ana, mes: "2026-12", tipo: "bonus", valor: 100 })).json.erro).toBe("folha_fechada");
     expect((await req("GET", "/v1/folha?mes=2026-12")).json.linhas.every((l: { status: string }) => l.status === "fechada")).toBe(true);
     expect((await req("POST", "/v1/folha/fechar", { mes: "2026-12" })).json.fechadas).toBe(0);

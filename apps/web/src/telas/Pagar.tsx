@@ -7,6 +7,7 @@ import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Exportar } from "../ui/Exportar";
 import { CaixaBusca, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
+import { descreverFiltroDatas, FILTRO_DATAS_VAZIO, FiltroDatas, queryFiltroDatas, type ValorFiltroDatas } from "../ui/FiltroDatas";
 import { PainelLateral } from "../ui/painel";
 import { ComoPagarNoBanco, NOME_SITUACAO_BANCO, PagarPeloBanco, type FormaBanco } from "./PagarBanco";
 import { dataBr } from "./Receber";
@@ -34,10 +35,19 @@ const hojeIso = () => new Date().toLocaleDateString("en-CA");
 
 export function Pagar() {
   const qc = useQueryClient();
-  const [situacao, setSituacao] = useState<"aberto" | "pago" | "cancelado">("aberto");
-  const [busca, setBusca] = useState("");
+  const [situacao, setSituacao] = useState<"aberto" | "pago" | "cancelado" | "todos">("aberto");
+  // busca pode vir no link (ex.: a folha manda #/pagar?q=Folha 2026-12)
+  const [busca, setBusca] = useState(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("q") ?? "");
   const termo = useAtrasado(busca);
-  const r = useQuery({ queryKey: ["pagar", situacao, termo], queryFn: () => api<{ contas: Conta[]; total_aberto: number; vencido: number; vence_7_dias: number }>("GET", `/v1/pagar?situacao=${situacao}&q=${encodeURIComponent(termo)}`), placeholderData: (a) => a });
+  const [datas, setDatas] = useState<ValorFiltroDatas>(FILTRO_DATAS_VAZIO);
+  const [categoriaFiltro, setCategoriaFiltro] = useState("");
+  const [formaFiltro, setFormaFiltro] = useState("");
+  const extra = [queryFiltroDatas(datas), categoriaFiltro && `categoria_id=${categoriaFiltro}`, formaFiltro && `forma=${formaFiltro}`].filter(Boolean).join("&");
+  const r = useQuery({
+    queryKey: ["pagar", situacao, termo, extra],
+    queryFn: () => api<{ contas: Conta[]; total_aberto: number; vencido: number; vence_7_dias: number; filtro: { quantidade: number; valor: number; pago: number; aberto: number } }>("GET", `/v1/pagar?situacao=${situacao}&q=${encodeURIComponent(termo)}${extra ? `&${extra}` : ""}`),
+    placeholderData: (a) => a,
+  });
   const categorias = useQuery({ queryKey: ["cat-fin"], queryFn: () => api<{ id: string; nome: string }[]>("GET", "/v1/financeiro/categorias") });
   const [aberta, setAberta] = useState<Conta | null>(null);
   const [nova, setNova] = useState<Nova | null>(null);
@@ -94,7 +104,7 @@ export function Pagar() {
           <Exportar
             dados={() => ({
               nome: "Contas a pagar",
-              subtitulo: `Situação: ${situacao}${termo ? ` · busca "${termo}"` : ""}`,
+              subtitulo: [`Situação: ${situacao}`, termo && `busca "${termo}"`, descreverFiltroDatas(datas), categoriaFiltro && `categoria: ${categorias.data?.find((x) => x.id === categoriaFiltro)?.nome ?? ""}`, formaFiltro && `forma: ${formaFiltro}`].filter(Boolean).join(" · "),
               colunas: ["Vencimento", "Descrição", "Fornecedor", "Categoria", "Documento", "Parcela", "Situação", "Valor (R$)", "Saldo (R$)"],
               linhas: (r.data?.contas ?? []).map((c) => [c.vencimento.split("-").reverse().join("/"), c.descricao, c.fornecedor ?? "", c.categoria ?? "", c.documento ?? "", c.parcelas > 1 ? `${c.parcela}/${c.parcelas}` : "", c.situacao, c.valor / 100, c.saldo / 100]),
             })}
@@ -128,6 +138,7 @@ export function Pagar() {
               ["aberto", "Em aberto"],
               ["pago", "Pagas"],
               ["cancelado", "Canceladas"],
+              ["todos", "Todas"],
             ] as const
           ).map(([v, n]) => (
             <button key={v} onClick={() => setSituacao(v)} className={cn("rounded-lg px-4 py-2 text-sm font-medium transition-all", situacao === v ? "bg-white shadow-sm" : "text-zinc-600")}>
@@ -136,6 +147,40 @@ export function Pagar() {
           ))}
         </div>
       </div>
+      <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4">
+        <FiltroDatas valor={datas} aoMudar={setDatas} />
+        <div className="flex flex-wrap gap-3">
+          <Seletor rotulo="Categoria" valor={categoriaFiltro} aoMudar={setCategoriaFiltro} opcoes={[{ valor: "", nome: "Todas" }, ...(categorias.data ?? []).map((x) => ({ valor: x.id, nome: x.nome }))]} />
+          <Seletor
+            rotulo="Pagar pelo banco"
+            valor={formaFiltro}
+            aoMudar={setFormaFiltro}
+            opcoes={[
+              { valor: "", nome: "Todas" },
+              { valor: "boleto", nome: "Só boletos" },
+              { valor: "pix", nome: "Pix" },
+              { valor: "ted", nome: "TED" },
+              { valor: "sem", nome: "Sem forma definida" },
+            ]}
+          />
+        </div>
+      </div>
+      {r.data?.filtro && (
+        <div className="mb-3 flex flex-wrap gap-x-6 gap-y-1 px-1 text-sm text-zinc-600" aria-live="polite">
+          <span>
+            <strong className="text-zinc-900">{r.data.filtro.quantidade}</strong> conta(s)
+          </span>
+          <span>
+            Total <strong className="tabular-nums text-zinc-900">{reais(r.data.filtro.valor)}</strong>
+          </span>
+          <span>
+            Pago <strong className="tabular-nums text-emerald-700">{reais(r.data.filtro.pago)}</strong>
+          </span>
+          <span>
+            Em aberto <strong className="tabular-nums text-zinc-900">{reais(r.data.filtro.aberto)}</strong>
+          </span>
+        </div>
+      )}
       <div className="flex flex-col gap-3">
         {(r.data?.contas ?? []).map((c) => (
           <Linha key={c.id} aoClicar={() => (setErro(null), setForma("pix"), setValor(null), setJuros(null), setAberta(c))}>

@@ -4,6 +4,7 @@ import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
 import { Linha, Vazio } from "../ui/busca";
 import { reais } from "../ui/numeros";
+import { Exportar } from "../ui/Exportar";
 import { Abas, PainelLateral } from "../ui/painel";
 import { useContextoIa } from "../ia/contexto";
 
@@ -208,7 +209,21 @@ export function ComprasRecebidas({ abas }: { abas: { caminho: string; nome: stri
   });
   return (
     <>
-      <Titulo titulo="Notas fiscais" descricao="O que a sua loja recebeu: mercadorias (NF-e de compra) e serviços (NFS-e)." />
+      <Titulo
+        titulo="Notas fiscais"
+        descricao="O que a sua loja recebeu: mercadorias (NF-e de compra) e serviços (NFS-e)."
+        acao={
+          tipo === "mercadorias" ? (
+            <Exportar
+              dados={() => ({
+                nome: "Compras recebidas",
+                colunas: ["Emissão", "Número", "Série", "Fornecedor", "Situação", "Total (R$)"],
+                linhas: (lista.data ?? []).map((e) => [e.emissao ? e.emissao.slice(0, 10).split("-").reverse().join("/") : "", e.numero, e.serie, e.fornecedor ?? "", e.status, e.total / 100]),
+              })}
+            />
+          ) : undefined
+        }
+      />
       <Abas abas={abas} atual="/notas/compras" />
       <div className="mb-6 flex gap-1 rounded-xl bg-zinc-100 p-1 sm:w-fit">
         {(

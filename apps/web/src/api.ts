@@ -48,6 +48,14 @@ export function quandoBloquear(fn: (detalhe: unknown, mensagem: string) => void)
   aoBloquear = fn;
 }
 
+/** POST que devolve um arquivo (ex.: PDF de tabela, spec 81 item 39). */
+export async function baixarDaApi(caminho: string, corpo: unknown): Promise<Blob> {
+  const t = token.ler();
+  const r = await fetch(`${BASE}${caminho}`, { method: "POST", headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(corpo) });
+  if (!r.ok) throw new ErroApi(r.status, "arquivo", "Não deu para gerar o arquivo.");
+  return r.blob();
+}
+
 export async function api<T = unknown>(metodo: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", caminho: string, corpo?: unknown): Promise<T> {
   const t = token.ler();
   let r: Response;
@@ -122,6 +130,7 @@ export interface LojaApi {
   aviso_email?: boolean;
   aviso_whatsapp?: boolean;
   os_comissao?: "tecnico" | "quem_cobrou";
+  folha_dia?: number | null;
   /** Endereço da loja (rodapé da loja online, retirada). */
   endereco?: EnderecoLoja | null;
 }

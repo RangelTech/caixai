@@ -4,7 +4,7 @@
  * Rotas públicas do ponto usam token "pt1.<tenant>.<segredo>" (link pessoal) e "tt1.<tenant>.<segredo>" (totem):
  * o tenant vem no token e o segredo é conferido pelo hash, dentro do RLS.
  */
-import { calcularFolha, distanciaMetros, exigirTela, feriadoNacional, minutosPrevistos, minutosTrabalhados, mesReferencia, proximaMarcacao, saldoDia, uuidv7, VINCULOS, BASES_PAGAMENTO, type JornadaPonto, type TipoMarcacao } from "@caixai/core";
+import { calcularFolha, vencimentoFolha, distanciaMetros, exigirTela, feriadoNacional, minutosPrevistos, minutosTrabalhados, mesReferencia, proximaMarcacao, saldoDia, uuidv7, VINCULOS, BASES_PAGAMENTO, type JornadaPonto, type TipoMarcacao } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -39,6 +39,9 @@ const jornadaDe = (j: string | null): JornadaPonto => {
 };
 /** Foto do ponto: JPEG/PNG em data URL, até ~200 KB. */
 const Foto = z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Foto inválida.").max(280_000);
+
+/** Categoria das contas de salário que a folha gera (spec 81 item 30). */
+export const CATEGORIA_FOLHA = "Folha de pagamento";
 
 function lojaDa(s: Sessao, pedida: string | undefined, tela: "equipe" | "ponto" | "folha"): string {
   const loja = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
@@ -530,8 +533,15 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
     const loja = lojaDa(s, e.loja_id, "folha");
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const linhas = (await folhaDe(tx, s.tenantId, loja, e.mes)).filter((l) => l.status === "aberta" && (!e.funcionarios || e.funcionarios.includes(l.funcionario_id)));
-      const [ano, m] = e.mes.split("-").map(Number);
-      const venc = new Date(Date.UTC(ano!, m!, 5)).toISOString().slice(0, 10);
+      // vencimento: dia de pagamento da loja (padrão 5) no mês seguinte, recuando para dia útil (spec 81 item 32)
+      const dia = (await tx.selectFrom("loja").select("folha_dia").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst())?.folha_dia ?? null;
+      const venc = vencimentoFolha(e.mes, dia);
+      // categoria "Folha de pagamento" (spec 81 item 30): criada na primeira vez, para aparecer nos relatórios e no fluxo
+      let categoria = (await tx.selectFrom("categoria_financeira").select("id").where("tenant_id", "=", s.tenantId).where("nome", "=", CATEGORIA_FOLHA).where("apagado_em", "is", null).executeTakeFirst())?.id ?? null;
+      if (!categoria && linhas.some((l) => (l as unknown as { liquido: number }).liquido > 0)) {
+        categoria = uuidv7();
+        await tx.insertInto("categoria_financeira").values({ id: categoria, tenant_id: s.tenantId, nome: CATEGORIA_FOLHA, tipo: "despesa", ...a.controle() }).execute();
+      }
       let n = 0;
       for (const l of linhas) {
         const calc = l as unknown as { liquido: number; custo_empresa: number };
@@ -540,7 +550,7 @@ export function registrarEquipe({ a, rota, corpo }: Contexto) {
           tituloId = uuidv7();
           await tx
             .insertInto("titulo_pagar")
-            .values({ id: tituloId, tenant_id: s.tenantId, loja_id: loja, fornecedor_id: null, categoria_id: null, descricao: `Salário ${l.nome} ${e.mes.split("-").reverse().join("/")}`, documento: `Folha ${e.mes}`, vencimento: venc, valor: calc.liquido, status: "aberto", grupo_id: null, parcela: 1, parcelas: 1, origem_tipo: "folha", origem_id: l.funcionario_id, momento: a.agora(), ...a.controle() })
+            .values({ id: tituloId, tenant_id: s.tenantId, loja_id: loja, fornecedor_id: null, categoria_id: categoria, descricao: `Salário ${l.nome} ${e.mes.split("-").reverse().join("/")}`, documento: `Folha ${e.mes}`, vencimento: venc, valor: calc.liquido, status: "aberto", grupo_id: null, parcela: 1, parcelas: 1, origem_tipo: "folha", origem_id: l.funcionario_id, momento: a.agora(), ...a.controle() })
             .execute();
         }
         const { status: _s, folha_id: _f, funcionario_id: _id, nome: _n, cargo: _c, vinculo: _v, ...guardar } = l as Record<string, unknown>;
