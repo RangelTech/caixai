@@ -694,6 +694,12 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, fornecedor_id: c.uuidNulo, chave: c.texto, numero: c.inteiro, serie: c.inteiro,
       emissao: c.texto, total: c.inteiro, status: c.texto, xml: c.texto, usuario_id: c.uuid, momento: c.momento, lancada_em: c.momentoNulo,
+      /** De onde veio (spec 81 item 40): "xml" (subiu o arquivo) ou "sefaz" (buscado pela distribuição). Nulo = xml. */
+      fonte: c.textoNulo,
+      /** Manifestação do destinatário: ciencia | confirmacao | desconhecimento | nao_realizada */
+      manifestacao: c.textoNulo,
+      emitente_cnpj: c.textoNulo,
+      emitente_nome: c.textoNulo,
     },
     indices: [["tenant_id", "loja_id", "momento"]],
     unicos: [["tenant_id", "chave"]],
@@ -953,6 +959,13 @@ export const ESQUEMA = {
     },
     unicos: [["pedido"]],
     indices: [["tenant_id"]],
+  },
+  dfe_controle: {
+    // último NSU da distribuição de documentos por CNPJ (spec 81 item 40) e quando a SEFAZ deixa buscar de novo
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, cnpj: c.texto, ult_nsu: c.texto, ultima_busca: c.momentoNulo, proxima_busca: c.momentoNulo, ultimo_cstat: c.textoNulo, erro: c.textoNulo },
+    indices: [["tenant_id", "cnpj"]],
   },
   conciliacao_regra: {
     // "lembrar" da conciliação (spec 81 item 79): lançamento do extrato com este texto vira tarifa/despesa ou é ignorado

@@ -897,7 +897,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const conciliacao = registrarConciliacao(ctx, o.banco ?? null);
   registrarBalanca(ctx);
   registrarFinanceiro(ctx);
-  registrarFiscal(ctx, o.fiscal ?? null, o.contingencia ?? null);
+  const fiscalApi = registrarFiscal(ctx, o.fiscal ?? null, o.contingencia ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
   const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
   registrarVendedor(ctx, ia.modeloDa);
@@ -930,7 +930,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarPainel(ctx, o.painel ?? null, criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a)));
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas }, notasSefaz: { buscarTodas: fiscalApi.buscarTodasNotasSefaz } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

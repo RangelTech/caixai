@@ -229,6 +229,9 @@ setInterval(() => {
     void app.bancos.importarExtratos().catch((e) => console.error("extrato:", e instanceof Error ? e.message : e));
   }
 }, 5 * 60_000);
+// notas contra o CNPJ na SEFAZ: de 6 em 6 horas (spec 81 item 40); a primeira 10 min depois de subir
+setTimeout(() => void app.notasSefaz.buscarTodas().catch((e) => console.error("sefaz dfe:", e instanceof Error ? e.message : e)), 10 * 60_000);
+setInterval(() => void app.notasSefaz.buscarTodas().catch((e) => console.error("sefaz dfe:", e instanceof Error ? e.message : e)), 6 * 60 * 60_000);
 // registro das chamadas aos bancos: guarda 30 dias (spec 81 item 74)
 setInterval(() => void armazem.semTenant((tx) => tx.deleteFrom("banco_chamada").where("momento", "<", Date.now() - 30 * 86_400_000).execute()).catch(() => undefined), 6 * 60 * 60_000);
 setInterval(() => void app.bancos.conferirPix().catch((e) => console.error("pix banco:", e instanceof Error ? e.message : e)), 60_000);

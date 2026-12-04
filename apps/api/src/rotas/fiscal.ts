@@ -60,6 +60,8 @@ import {
   montarCte,
   urlCte,
   type DadosCte,
+  distribuicaoPorNsu,
+  manifestar,
 } from "@caixai/fiscal";
 import { z } from "zod";
 import type { Context } from "hono";
@@ -1869,4 +1871,142 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     });
     return c.json({ ok: true });
   });
+
+  // ================= notas contra o CNPJ pela SEFAZ (spec 81 item 40) =================
+  const HORA = 3_600_000;
+  /** Busca as NF-e emitidas contra o CNPJ de cada loja com certificado: resumo -> ciência sozinha -> XML completo. */
+  async function buscarNotasSefaz(tenantId: string, so?: { loja?: string; manual?: boolean }): Promise<{ novas: number; completas: number; proxima: number | null }> {
+    if (!f) return { novas: 0, completas: 0, proxima: null };
+    // empresa de demonstração: a SEFAZ é simulada e não tem distribuição
+    if ((await a.semTenant((tx) => tx.selectFrom("tenant").select("demonstracao").where("id", "=", tenantId).executeTakeFirst()))?.demonstracao === 1) return { novas: 0, completas: 0, proxima: null };
+    const fs = f;
+    const lojas = await a.emTenant(tenantId, (tx) => tx.selectFrom("loja").select(["id", "cnpj", "endereco_json"]).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).execute());
+    const dono = await a.emTenant(tenantId, (tx) => tx.selectFrom("usuario").select("id").where("tenant_id", "=", tenantId).where("dono", "=", 1).where("apagado_em", "is", null).executeTakeFirst());
+    let novas = 0;
+    let completas = 0;
+    let proxima: number | null = null;
+    const vistos = new Set<string>();
+    for (const l of lojas.filter((x) => (!so?.loja || x.id === so.loja) && x.cnpj)) {
+      if (vistos.has(l.cnpj!)) continue;
+      vistos.add(l.cnpj!);
+      const cf = await a.emTenant(tenantId, (tx) => configDaLoja(tx, tenantId, l.id));
+      if (!cf?.certificado_cifrado || !cf.senha_cifrada || !dono) continue;
+      const ctl = await a.emTenant(tenantId, (tx) => tx.selectFrom("dfe_controle").selectAll().where("tenant_id", "=", tenantId).where("cnpj", "=", l.cnpj!).executeTakeFirst());
+      if (ctl?.proxima_busca && ctl.proxima_busca > a.agora()) {
+        proxima = ctl.proxima_busca;
+        if (so?.manual) throw new ErroApi(429, "sefaz_aguarde", `A SEFAZ só deixa buscar de novo às ${new Date(ctl.proxima_busca).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })} (regra da SEFAZ depois de uma busca sem nota nova).`);
+        continue;
+      }
+      const uf = (JSON.parse(l.endereco_json ?? "{}") as Endereco).uf ?? "GO";
+      const amb = (cf.ambiente === 1 ? 1 : 2) as 1 | 2;
+      const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
+      const cli = { uf, ambiente: amb, cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) };
+      let ult = ctl?.ult_nsu ?? "0";
+      let ultimoCstat: string | null = null;
+      let erro: string | null = null;
+      let alcancou = false;
+      for (let volta = 0; volta < 10; volta++) {
+        let r;
+        try {
+          r = await distribuicaoPorNsu(cli, l.cnpj!, ult);
+        } catch (e) {
+          erro = e instanceof Error ? e.message : "erro";
+          break;
+        }
+        ultimoCstat = r.cStat;
+        if (r.cStat !== "138") break;
+        for (const d of r.documentos.filter((x) => x.chave && (x.tipo === "resumo" || x.tipo === "completa"))) {
+          const ja = await a.emTenant(tenantId, (tx) => tx.selectFrom("entrada_nota").select(["id", "status"]).where("tenant_id", "=", tenantId).where("chave", "=", d.chave!).executeTakeFirst());
+          if (d.tipo === "completa") {
+            if (ja && ja.status !== "sefaz_resumo") continue;
+            const campos = { numero: d.numero ?? 0, serie: d.serie ?? 0, emissao: d.emissao ?? "", total: d.valor ?? 0, xml: d.xml, emitente_cnpj: d.emitenteCnpj, emitente_nome: d.emitenteNome };
+            const c2 = a.controle();
+            await a.emTenant(tenantId, async (tx) => {
+              if (ja) await tx.updateTable("entrada_nota").set({ ...campos, status: "conferindo", atualizado_em: c2.atualizado_em, versao: c2.versao, origem: c2.origem, sinc: c2.sinc }).where("id", "=", ja.id).execute();
+              else await tx.insertInto("entrada_nota").values({ id: uuidv7(), tenant_id: tenantId, loja_id: l.id, fornecedor_id: null, chave: d.chave!, ...campos, status: "conferindo", usuario_id: dono.id, momento: a.agora(), lancada_em: null, fonte: "sefaz", manifestacao: null, ...c2 }).execute();
+            });
+            completas++;
+          } else if (!ja && d.situacao !== "3") {
+            await a.emTenant(tenantId, (tx) => tx.insertInto("entrada_nota").values({ id: uuidv7(), tenant_id: tenantId, loja_id: l.id, fornecedor_id: null, chave: d.chave!, numero: d.numero ?? 0, serie: d.serie ?? 0, emissao: d.emissao ?? "", total: d.valor ?? 0, xml: d.xml, emitente_cnpj: d.emitenteCnpj, emitente_nome: d.emitenteNome, status: "sefaz_resumo", usuario_id: dono.id, momento: a.agora(), lancada_em: null, fonte: "sefaz", manifestacao: null, ...a.controle() }).execute());
+            novas++;
+            // ciência da operação sozinha: é ela que libera o XML completo na próxima busca
+            const m = await manifestar({ ...cli, cert }, { tipo: "ciencia", ambiente: amb, cnpj: l.cnpj!, chave: d.chave!, dhEvento: dhAgora() }, Date.now() % 1e15).catch(() => null);
+            if (m?.aceito) await a.emTenant(tenantId, (tx) => tx.updateTable("entrada_nota").set({ manifestacao: "ciencia", atualizado_em: a.agora() }).where("tenant_id", "=", tenantId).where("chave", "=", d.chave!).execute());
+          }
+        }
+        ult = r.ultNSU;
+        if (r.ultNSU >= r.maxNSU) {
+          alcancou = true;
+          break;
+        }
+      }
+      // sem nada novo (137) ou consumo indevido (656): a SEFAZ manda esperar 1 hora
+      // e quando já pegou tudo (último NSU = máximo), a regra também é esperar 1 hora
+      const espera = ultimoCstat === "137" || ultimoCstat === "656" || alcancou ? a.agora() + HORA : null;
+      proxima = espera ?? proxima;
+      const dados = { ult_nsu: ult, ultima_busca: a.agora(), proxima_busca: espera, ultimo_cstat: ultimoCstat, erro };
+      await a.emTenant(tenantId, async (tx) => {
+        if (ctl) await tx.updateTable("dfe_controle").set(dados).where("id", "=", ctl.id).execute();
+        else await tx.insertInto("dfe_controle").values({ id: uuidv7(), tenant_id: tenantId, cnpj: l.cnpj!, ...dados }).execute();
+      });
+    }
+    return { novas, completas, proxima };
+  }
+  const dhAgora = () => {
+    const d = new Date(a.agora() - 3 * HORA);
+    return `${d.toISOString().slice(0, 19)}-03:00`;
+  };
+
+  rota("POST", "/v1/entradas/sefaz/buscar", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    if (!f) throw new ErroApi(503, "fiscal_desligado", "A emissão fiscal não está ligada neste servidor.");
+    const e = await corpo(c, z.object({ loja: z.uuid().optional() }));
+    const r = await buscarNotasSefaz(s.tenantId, { ...(e.loja ? { loja: e.loja } : {}), manual: true });
+    return c.json(r);
+  });
+
+  rota("GET", "/v1/entradas/sefaz", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const ctl = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("dfe_controle").select(["cnpj", "ultima_busca", "proxima_busca", "ultimo_cstat", "erro"]).where("tenant_id", "=", s.tenantId).execute());
+    return c.json({ ligado: !!f, controles: ctl });
+  });
+
+  /** Confirmar, desconhecer ou dizer que a operação não aconteceu (manifestação do destinatário). */
+  rota("POST", "/v1/entradas/:id/manifestar", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const fs = await fiscalDo(s.tenantId);
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ tipo: z.enum(["confirmacao", "desconhecimento", "nao_realizada"]), justificativa: z.string().trim().max(255).optional() }));
+    const prep = await a.emTenant(s.tenantId, async (tx) => {
+      const n = await tx.selectFrom("entrada_nota").select(["id", "loja_id", "chave", "status"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      if (!n) throw naoEncontrado("Nota recebida");
+      const l = await tx.selectFrom("loja").select(["cnpj", "endereco_json"]).where("id", "=", n.loja_id).executeTakeFirst();
+      const cf = await configDaLoja(tx, s.tenantId, n.loja_id);
+      if (!cf?.certificado_cifrado || !cf.senha_cifrada || !l?.cnpj) throw new ErroApi(409, "sem_certificado", "Cadastre o certificado digital da loja em Notas > Configuração.");
+      return { n, cnpj: l.cnpj, uf: (JSON.parse(l.endereco_json ?? "{}") as Endereco).uf ?? "GO", amb: (cf.ambiente === 1 ? 1 : 2) as 1 | 2, cert: lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8")) };
+    });
+    let m;
+    try {
+      m = await manifestar({ uf: prep.uf, ambiente: prep.amb, cert: prep.cert, ...(fs.transporte ? { transporte: fs.transporte } : {}) }, { tipo: e.tipo, ambiente: prep.amb, cnpj: prep.cnpj, chave: prep.n.chave, dhEvento: dhAgora(), ...(e.justificativa ? { justificativa: e.justificativa } : {}) }, Date.now() % 1e15);
+    } catch (err) {
+      throw new ErroApi(422, "manifestacao", err instanceof Error ? err.message : "Não deu para registrar.");
+    }
+    if (!m.aceito) throw new ErroApi(422, "sefaz_recusou", `A SEFAZ não registrou: ${m.cStat ?? "?"} ${m.xMotivo ?? ""}`.trim());
+    await a.emTenant(s.tenantId, async (tx) => {
+      await tx.updateTable("entrada_nota").set({ manifestacao: e.tipo, ...(e.tipo !== "confirmacao" ? { status: "recusada" } : {}), atualizado_em: a.agora() }).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: prep.n.loja_id, tela: "estoque", acao: `manifestar_${e.tipo}`, entidade: "entrada_nota", entidadeId: id, depois: { protocolo: m.protocolo } });
+    });
+    return c.json({ ok: true, protocolo: m.protocolo });
+  });
+
+  return {
+    /** De 6 em 6 horas: busca as notas de todas as empresas com certificado (decisão do Lucas, 03/12). */
+    async buscarTodasNotasSefaz() {
+      if (!f) return 0;
+      const ts = await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("ativo", "=", 1).execute());
+      let n = 0;
+      for (const t of ts) n += (await buscarNotasSefaz(t.id).catch(() => ({ novas: 0, completas: 0 }))).novas;
+      return n;
+    },
+  };
 }

@@ -91,7 +91,7 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
       tx
         .selectFrom("entrada_nota as e")
         .leftJoin("fornecedor as f", "f.id", "e.fornecedor_id")
-        .select(["e.id", "e.numero", "e.serie", "e.emissao", "e.total", "e.status", "e.momento", "f.nome as fornecedor"])
+        .select(["e.id", "e.numero", "e.serie", "e.emissao", "e.total", "e.status", "e.momento", "e.fonte", "e.manifestacao", "e.emitente_nome", "e.chave", "f.nome as fornecedor"])
         .where("e.tenant_id", "=", s.tenantId)
         .where("e.loja_id", "=", loja)
         .where("e.apagado_em", "is", null)
@@ -108,14 +108,21 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const e = await tx.selectFrom("entrada_nota").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!e) return null;
+      // resumo da SEFAZ (sem itens): mostra o que veio e espera o XML completo
+      if (e.status === "sefaz_resumo" || (e.fonte === "sefaz" && !e.xml.includes("<det "))) return { resumo: e };
       const n = ler(e.xml);
       const f = e.fornecedor_id ? await tx.selectFrom("fornecedor").select(["id", "nome"]).where("id", "=", e.fornecedor_id).executeTakeFirst() : null;
       return { e, n, f, itens: await conferir(tx, s.tenantId, e.fornecedor_id, n) };
     });
     if (!r) throw naoEncontrado("Entrada");
+    if ("resumo" in r) {
+      const e = r.resumo;
+      exigirTela(s.acesso, "estoque", e.loja_id);
+      return c.json({ id, status: e.status, chave: e.chave, numero: e.numero, serie: e.serie, emissao: e.emissao, total: e.total, autorizada: true, fornecedor: e.emitente_nome ? { id: null, nome: e.emitente_nome } : null, duplicatas: [], itens: [], fonte: e.fonte, manifestacao: e.manifestacao, resumo: true });
+    }
     exigirTela(s.acesso, "estoque", r.e.loja_id);
     if (c.req.query("pdf") === "1") return c.body((await gerarDanfePdf(r.e.xml)) as unknown as ArrayBuffer, 200, { "content-type": "application/pdf", "content-disposition": `inline; filename="${r.n.chave}.pdf"` });
-    return c.json({ id, status: r.e.status, chave: r.n.chave, numero: r.n.numero, serie: r.n.serie, emissao: r.n.emissao, total: r.n.total, autorizada: r.n.autorizada, fornecedor: r.f, duplicatas: r.n.duplicatas, itens: r.itens });
+    return c.json({ id, status: r.e.status, fonte: r.e.fonte, manifestacao: r.e.manifestacao, resumo: false, chave: r.n.chave, numero: r.n.numero, serie: r.n.serie, emissao: r.n.emissao, total: r.n.total, autorizada: r.n.autorizada, fornecedor: r.f, duplicatas: r.n.duplicatas, itens: r.itens });
   });
 
   rota("POST", "/v1/entradas/:id/lancar", { tela: "estoque" }, async (c) => {
@@ -146,6 +153,9 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
       if (!en) throw naoEncontrado("Entrada");
       exigirTela(s.acesso, "estoque", en.loja_id);
       if (en.status === "lancada") throw new ErroApi(409, "ja_lancada", "Essa nota já foi lançada.");
+      // nota que chegou só como resumo da SEFAZ: o XML completo vem na próxima busca, depois da ciência
+      if (en.status === "sefaz_resumo") throw new ErroApi(409, "so_resumo", "A SEFAZ mandou só o resumo desta nota. O XML completo chega na próxima busca (até 6 horas), aí dá para lançar.");
+      if (en.status === "recusada") throw new ErroApi(409, "recusada", "Esta nota foi recusada (desconhecida ou não realizada).");
       const n = ler(en.xml);
       const forn = en.fornecedor_id ? await tx.selectFrom("fornecedor").select("nome").where("id", "=", en.fornecedor_id).executeTakeFirst() : undefined;
       const escolhas = new Map(e.itens.map((i) => [i.n, i]));

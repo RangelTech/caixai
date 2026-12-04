@@ -126,10 +126,24 @@ interface EntradaLista {
   status: string;
   momento: number;
   fornecedor: string | null;
+  /** spec 81 item 40: veio da SEFAZ, manifestação e quem emitiu */
+  fonte?: string | null;
+  manifestacao?: string | null;
+  emitente_nome?: string | null;
 }
+
+const SITUACAO_ENTRADA: Record<string, { nome: string; tom: "marca" | "neutro" | "alerta" }> = {
+  lancada: { nome: "Lançada", tom: "marca" },
+  conferindo: { nome: "Conferindo", tom: "neutro" },
+  sefaz_resumo: { nome: "Chegou da SEFAZ (aguardando o XML)", tom: "alerta" },
+  recusada: { nome: "Recusada", tom: "neutro" },
+};
 interface EntradaDetalhe {
   id: string;
   status: string;
+  fonte?: string | null;
+  manifestacao?: string | null;
+  resumo?: boolean;
   chave: string;
   numero: number;
   total: number;
@@ -200,6 +214,37 @@ export function ComprasRecebidas({ abas }: { abas: { caminho: string; nome: stri
   const det = useQuery({ queryKey: ["entrada", aberta], queryFn: () => api<EntradaDetalhe>("GET", `/v1/entradas/${aberta}`), enabled: !!aberta });
   const [devolvendo, setDevolvendo] = useState(false);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const qc = useQueryClient();
+  const recarregar = () => (void qc.invalidateQueries({ queryKey: ["entradas"] }), void qc.invalidateQueries({ queryKey: ["entrada"] }));
+  // spec 81 item 40: buscar na SEFAZ as notas emitidas contra o CNPJ
+  const buscarSefaz = useMutation({
+    mutationFn: () => api<{ novas: number; completas: number }>("POST", "/v1/entradas/sefaz/buscar", {}),
+    onSuccess: (r) => (setAviso({ tipo: "ok", texto: r.novas || r.completas ? `${r.novas} nota(s) nova(s) e ${r.completas} com o XML completo.` : "Nenhuma nota nova na SEFAZ agora. A próxima busca automática é em até 6 horas." }), recarregar()),
+    onError: (x) => setAviso({ tipo: "erro", texto: x instanceof ErroApi ? x.message : "Não deu para buscar." }),
+  });
+  // spec 81 item 43: vários XMLs de uma vez
+  const importarXmls = useMutation({
+    mutationFn: async (arquivos: File[]) => {
+      let ok = 0;
+      const falhas: string[] = [];
+      for (const f of arquivos) {
+        try {
+          await api("POST", "/v1/entradas/xml", { xml: await f.text() });
+          ok++;
+        } catch (x) {
+          falhas.push(`${f.name}: ${x instanceof ErroApi ? x.message : "erro"}`);
+        }
+      }
+      return { ok, falhas };
+    },
+    onSuccess: (r) => (setAviso({ tipo: r.falhas.length ? "erro" : "ok", texto: `${r.ok} nota(s) importada(s).${r.falhas.length ? ` Não entraram: ${r.falhas.slice(0, 5).join("; ")}${r.falhas.length > 5 ? "…" : ""}` : ""}` }), recarregar()),
+  });
+  const manifestar = useMutation({
+    mutationFn: (v: { tipo: string; justificativa?: string }) => api("POST", `/v1/entradas/${aberta}/manifestar`, v),
+    onSuccess: (_r, v) => (setMsg({ tipo: "ok", texto: v.tipo === "confirmacao" ? "Operação confirmada na SEFAZ." : "Registrado na SEFAZ: você não reconhece esta nota." }), recarregar()),
+    onError: (x) => setMsg({ tipo: "erro", texto: x instanceof ErroApi ? x.message : "Não deu para registrar." }),
+  });
   const e = det.data;
   useContextoIa({
     tela: "notas",
@@ -214,13 +259,22 @@ export function ComprasRecebidas({ abas }: { abas: { caminho: string; nome: stri
         descricao="O que a sua loja recebeu: mercadorias (NF-e de compra) e serviços (NFS-e)."
         acao={
           tipo === "mercadorias" ? (
+            <div className="flex flex-wrap gap-2">
+            <Botao variante="secundario" carregando={buscarSefaz.isPending} onClick={() => (setAviso(null), buscarSefaz.mutate())}>
+              Buscar notas na SEFAZ
+            </Botao>
+            <label className="flex h-11 cursor-pointer items-center rounded-xl border border-zinc-200 bg-white px-4 text-sm font-medium">
+              {importarXmls.isPending ? "Importando…" : "Importar XMLs"}
+              <input type="file" accept=".xml" multiple className="hidden" onChange={(x) => (x.target.files?.length && importarXmls.mutate([...x.target.files]), (x.target.value = ""))} />
+            </label>
             <Exportar
               dados={() => ({
                 nome: "Compras recebidas",
                 colunas: ["Emissão", "Número", "Série", "Fornecedor", "Situação", "Total (R$)"],
-                linhas: (lista.data ?? []).map((e) => [e.emissao ? e.emissao.slice(0, 10).split("-").reverse().join("/") : "", e.numero, e.serie, e.fornecedor ?? "", e.status, e.total / 100]),
+                linhas: (lista.data ?? []).map((e) => [e.emissao ? e.emissao.slice(0, 10).split("-").reverse().join("/") : "", e.numero, e.serie, e.fornecedor ?? e.emitente_nome ?? "", SITUACAO_ENTRADA[e.status]?.nome ?? e.status, e.total / 100]),
               })}
             />
+            </div>
           ) : undefined
         }
       />
@@ -237,6 +291,16 @@ export function ComprasRecebidas({ abas }: { abas: { caminho: string; nome: stri
           </button>
         ))}
       </div>
+      {aviso && tipo === "mercadorias" && (
+        <div className="mb-4">
+          <Aviso tipo={aviso.tipo}>{aviso.texto}</Aviso>
+        </div>
+      )}
+      {tipo === "mercadorias" && (lista.data ?? []).some((x) => x.fonte === "sefaz" && (!x.manifestacao || x.manifestacao === "ciencia") && x.status !== "lancada" && Date.now() - x.momento > 10 * 86_400_000) && (
+        <div className="mb-4">
+          <Aviso tipo="info">Há notas da SEFAZ paradas há mais de 10 dias. Confirme ou recuse: a manifestação tem prazo legal.</Aviso>
+        </div>
+      )}
       {tipo === "servicos" && <ServicosTomados />}
       <div className={cn("flex flex-col gap-3", tipo !== "mercadorias" && "hidden")}>
         {(lista.data ?? []).map((x) => (
@@ -246,11 +310,12 @@ export function ComprasRecebidas({ abas }: { abas: { caminho: string; nome: stri
                 NF-e nº {x.numero} <span className="text-zinc-400">· série {x.serie}</span>
               </div>
               <div className="truncate text-sm text-zinc-500">
-                {x.fornecedor ?? "Fornecedor"} · {new Date(x.momento).toLocaleDateString("pt-BR")}
+                {x.fornecedor ?? x.emitente_nome ?? "Fornecedor"} · {new Date(x.momento).toLocaleDateString("pt-BR")}
+                {x.fonte === "sefaz" ? " · veio da SEFAZ" : ""}
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-3">
-              <Selo tom={x.status === "lancada" ? "marca" : "neutro"}>{x.status === "lancada" ? "Lançada" : "Conferindo"}</Selo>
+              <Selo tom={SITUACAO_ENTRADA[x.status]?.tom ?? "neutro"}>{SITUACAO_ENTRADA[x.status]?.nome ?? x.status}</Selo>
               <span className="w-28 text-right font-semibold tabular-nums">{reais(x.total)}</span>
             </div>
           </Linha>
@@ -277,6 +342,29 @@ export function ComprasRecebidas({ abas }: { abas: { caminho: string; nome: stri
               <span className="text-[15px] text-zinc-600">{e.fornecedor?.nome ?? "Fornecedor"}</span>
               <span className="text-2xl font-bold tabular-nums">{reais(e.total)}</span>
             </div>
+            {e.fonte === "sefaz" && (!e.manifestacao || e.manifestacao === "ciencia") && e.status !== "lancada" && (
+              <div className="flex flex-col gap-2 rounded-2xl bg-zinc-50 p-4 text-sm">
+                <span className="font-medium">Esta nota chegou pela SEFAZ. Você reconhece esta compra?</span>
+                {e.resumo && <span className="text-zinc-600">Por enquanto veio só o resumo; o XML com os itens chega na próxima busca.</span>}
+                <div className="flex flex-wrap gap-2">
+                  <Botao variante="secundario" carregando={manifestar.isPending} onClick={() => manifestar.mutate({ tipo: "confirmacao" })}>
+                    Sim, confirmar
+                  </Botao>
+                  <Botao variante="fantasma" onClick={() => window.confirm("Registrar na SEFAZ que você NÃO reconhece esta nota?") && manifestar.mutate({ tipo: "desconhecimento" })}>
+                    Não reconheço
+                  </Botao>
+                  <Botao
+                    variante="fantasma"
+                    onClick={() => {
+                      const j = window.prompt("Por que a operação não aconteceu? (mínimo 15 letras)");
+                      if (j && j.trim().length >= 15) manifestar.mutate({ tipo: "nao_realizada", justificativa: j.trim() });
+                    }}
+                  >
+                    A compra não aconteceu
+                  </Botao>
+                </div>
+              </div>
+            )}
             {!devolvendo && (
               <div className="flex flex-col gap-2">
                 {e.itens.map((i) => (

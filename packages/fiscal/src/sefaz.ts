@@ -60,16 +60,18 @@ export function decodificarResposta(b: Buffer, contentType: string): string {
 }
 
 /** Método de cada serviço (o "action" do SOAP 1.2). PE (Axis) recusa sem ele: "no SOAPAction header!". */
-const ACAO: Record<Servico, string> = {
+const ACAO: Record<string, string> = {
   NFeStatusServico4: "nfeStatusServicoNF",
   NFeAutorizacao4: "nfeAutorizacaoLote",
   NFeRetAutorizacao4: "nfeRetAutorizacaoLote",
   NFeConsultaProtocolo4: "nfeConsultaNF",
   NFeRecepcaoEvento4: "nfeRecepcaoEvento",
   NFeInutilizacao4: "nfeInutilizacaoNF",
+  // distribuição de documentos do Ambiente Nacional (spec 81 item 40)
+  NFeDistribuicaoDFe: "nfeDistDFeInteresse",
 };
 export function acaoSoap(soap: string): string | null {
-  const servico = /\/nfe\/wsdl\/(\w+)"/.exec(soap)?.[1] as Servico | undefined;
+  const servico = /\/nfe\/wsdl\/(\w+)"/.exec(soap)?.[1];
   return servico && ACAO[servico] ? `http://www.portalfiscal.inf.br/nfe/wsdl/${servico}/${ACAO[servico]}` : null;
 }
 
