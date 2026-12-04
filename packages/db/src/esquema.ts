@@ -936,6 +936,8 @@ export const ESQUEMA = {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, usuario_id: c.uuidNulo, cor: c.textoNulo, ativo: c.sim, online: c.sim,
       /** {"1":[["08:00","12:00"],["14:00","18:00"]], ...} dia da semana 0=domingo */
       jornada_json: c.texto, servicos_json: c.textoNulo,
+      /** clínica (spec 82): conselho e registro (CRM 12345/GO) e especialidade, impressos na receita e no atestado */
+      conselho: c.textoNulo, especialidade: c.textoNulo,
     },
     indices: [["tenant_id", "loja_id"]],
   },
@@ -1164,8 +1166,22 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, cliente_id: c.uuid, agendamento_id: c.uuidNulo, profissional: c.textoNulo, usuario_id: c.uuid,
       autor: c.texto, tipo: c.texto, titulo: c.textoNulo, texto: c.texto, momento: c.momento, substitui_id: c.uuidNulo,
+      /** spec 82: evolução estruturada (SOAP + CID), itens da receita, dias do atestado, exames pedidos */
+      dados_json: { tipo: "json", nulo: true },
     },
     indices: [["tenant_id", "cliente_id", "momento"]],
+  },
+  consulta: {
+    // spec 82: o atendimento clínico de um horário da agenda (chegada, início, fim, rascunho salvo sozinho, cobrança)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, agendamento_id: c.uuid, cliente_id: c.uuid, usuario_id: c.uuidNulo, chegada_em: c.momentoNulo, inicio_em: c.momentoNulo,
+      fim_em: c.momentoNulo, rascunho_json: { tipo: "json", nulo: true },
+      /** recepcao (particular: a recepção cobra) | convenio | retorno (sem cobrança) */
+      cobranca: c.textoNulo, convenio: c.textoNulo,
+    },
+    unicos: [["tenant_id", "agendamento_id"]],
   },
   ficha_anexo: {
     // spec 78: exame, laudo, foto de antes e depois (imagem ou PDF em data URL, até 3 MB); só na nuvem

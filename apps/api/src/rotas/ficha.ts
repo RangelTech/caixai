@@ -113,7 +113,7 @@ export function registrarFicha({ a, rota, corpo, idDaRota }: Contexto) {
       }
       const u = await tx.selectFrom("usuario").select("nome").where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).executeTakeFirst();
       const rid = uuidv7();
-      await tx.insertInto("ficha_registro").values({ id: rid, tenant_id: s.tenantId, loja_id: loja, cliente_id: id, agendamento_id: e.agendamento_id ?? null, profissional, usuario_id: s.usuarioId, autor: u?.nome ?? "Usuário", tipo: e.substitui_id ? "correcao" : e.agendamento_id ? "atendimento" : "anotacao", titulo: e.titulo ?? null, texto: e.texto, momento: a.agora(), substitui_id: e.substitui_id ?? null, ...a.controle() }).execute();
+      await tx.insertInto("ficha_registro").values({ id: rid, tenant_id: s.tenantId, loja_id: loja, cliente_id: id, agendamento_id: e.agendamento_id ?? null, profissional, usuario_id: s.usuarioId, autor: u?.nome ?? "Usuário", tipo: e.substitui_id ? "correcao" : e.agendamento_id ? "atendimento" : "anotacao", titulo: e.titulo ?? null, texto: e.texto, momento: a.agora(), substitui_id: e.substitui_id ?? null, ...a.controle() , dados_json: null }).execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "ficha_clientes", acao: "registrar_ficha", entidade: "cliente", entidadeId: id, depois: { registro: rid, substitui: e.substitui_id ?? null } });
       return { id: rid };
     });

@@ -28,6 +28,7 @@ import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFood } from "./rotas/food.js";
 import { registrarOs } from "./rotas/os.js";
 import { registrarCampo } from "./rotas/campo.js";
+import { registrarConsultorio } from "./rotas/consultorio.js";
 import { registrarAgenda } from "./rotas/agenda.js";
 import { registrarRelatorios } from "./rotas/relatorios.js";
 import { registrarPagamentos, type OpcoesBanco, type OpcoesPagamentos } from "./rotas/pagamentos.js";
@@ -903,6 +904,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
   const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
   registrarVendedor(ctx, ia.modeloDa);
+  registrarConsultorio(ctx, { modeloDa: ia.modeloDa });
   const iaBase = registrarIaBase(ctx, { modeloDa: ia.modeloDa, ...(o.buscarLink ? { buscarLink: o.buscarLink } : {}) });
   const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, campo, agenda });
   ctx.whatsapp.avisar = canais.avisar;

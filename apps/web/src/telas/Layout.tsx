@@ -1,14 +1,14 @@
-import { BadgeCheck, HardHat, Route, Banknote, BarChart3, Boxes, Building2, Calculator, CalendarClock, Car, ChefHat, Clock, Coins, Download, FileCog, FileHeart, IdCard, ListChecks, ShieldCheck, ShoppingBasket, Store, Tag, Wrench, LayoutGrid, ClipboardList, FileCheck2, Sparkles, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users, Bike, MessageCircle, CreditCard, Briefcase, CalendarDays } from "lucide-react";
+import { BadgeCheck, HardHat, Route, Stethoscope, Banknote, BarChart3, Boxes, Building2, Calculator, CalendarClock, Car, ChefHat, Clock, Coins, Download, FileCog, FileHeart, IdCard, ListChecks, ShieldCheck, ShoppingBasket, Store, Tag, Wrench, LayoutGrid, ClipboardList, FileCheck2, Sparkles, Menu, TrendingUp, Wallet, Cloud, HandCoins, Printer, Receipt, ScanBarcode, CloudOff, Home, LogOut, Monitor, Package, RefreshCw, Truck, UserRound, Users, Bike, MessageCircle, CreditCard, Briefcase, CalendarDays } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, ErroApi, type StatusLocal } from "../api";
 import { useCaminho, useSessao } from "../app";
-import { montarMenu } from "../menu";
+import { montarMenu, ocultasDoJeito } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
 
 /** Um ícone por tela do catálogo (spec 81 item 1): tela nova sem ícone falha no teste do Layout. */
-export const ICONES: Record<string, typeof Home> = { relatorios: BarChart3, ordens_servico: Wrench, campo: HardHat, campo_despacho: Route, ficha_clientes: FileHeart, agenda: CalendarDays, mesas_comandas: LayoutGrid, cozinha: ChefHat, notas: FileCheck2, contas_pagar: Wallet, fluxo_caixa: TrendingUp, pedidos: ClipboardList, vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck, delivery: Bike, forca_vendas: Briefcase, canais: MessageCircle, config_pagamentos: CreditCard, balcao: ShoppingBasket, caixa_sessao: Coins, autorizacoes_caixa: ShieldCheck, fechamentos_caixa: Calculator, pedidos_equipe: ListChecks, loja_online: Store, agenda_equipe: CalendarClock, veiculos: Car, etiquetas: Tag, equipe: IdCard, ponto: Clock, folha: Banknote, ia: Sparkles, config_fiscal: FileCog, assinatura: BadgeCheck };
+export const ICONES: Record<string, typeof Home> = { relatorios: BarChart3, ordens_servico: Wrench, consultorio: Stethoscope, campo: HardHat, campo_despacho: Route, ficha_clientes: FileHeart, agenda: CalendarDays, mesas_comandas: LayoutGrid, cozinha: ChefHat, notas: FileCheck2, contas_pagar: Wallet, fluxo_caixa: TrendingUp, pedidos: ClipboardList, vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck, delivery: Bike, forca_vendas: Briefcase, canais: MessageCircle, config_pagamentos: CreditCard, balcao: ShoppingBasket, caixa_sessao: Coins, autorizacoes_caixa: ShieldCheck, fechamentos_caixa: Calculator, pedidos_equipe: ListChecks, loja_online: Store, agenda_equipe: CalendarClock, veiculos: Car, etiquetas: Tag, equipe: IdCard, ponto: Clock, folha: Banknote, ia: Sparkles, config_fiscal: FileCog, assinatura: BadgeCheck };
 
 /** Indicador fixo de conexão e fila de sincronização (spec §12). */
 export function IndicadorSync({ status }: { status: StatusLocal }) {
@@ -33,7 +33,9 @@ export function IndicadorSync({ status }: { status: StatusLocal }) {
 export function Layout({ children, status }: { children: ReactNode; status: StatusLocal | null }) {
   const { eu, sair } = useSessao();
   const caminho = useCaminho();
-  const grupos = montarMenu(eu.telas, undefined, eu.ocultas ?? []);
+  // jeito de atender (spec 82): clínica, salão ou oficina mostram telas diferentes
+  const jeito = useQuery({ queryKey: ["agenda-config"], queryFn: () => api<{ ficha_modelo: "saude" | "beleza" | null }>("GET", "/v1/agenda/config"), enabled: eu.telas.includes("agenda"), retry: false, staleTime: 300_000 });
+  const grupos = montarMenu(eu.telas, undefined, [...(eu.ocultas ?? []), ...ocultasDoJeito(jeito.data ? jeito.data.ficha_modelo : undefined)]);
   const ativo = (c: string) => caminho === c || caminho.startsWith(`${c}/`);
   const [menuAberto, setMenuAberto] = useState(false);
   // no celular o menu é uma gaveta: fecha ao trocar de tela

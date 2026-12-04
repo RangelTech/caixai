@@ -59,7 +59,7 @@ describe("terminal instalado sincronizando com a nuvem por HTTP", () => {
     expect(r.recebidas).toBeGreaterThan(8);
     expect(Number.isFinite(diferenca)).toBe(true);
     const perfis = await local.emTenant(dono.tenantId, (tx) => tx.selectFrom("perfil").select("nome").execute());
-    expect(perfis).toHaveLength(13);
+    expect(perfis).toHaveLength(14);
     const u = await local.emTenant(dono.tenantId, (tx) => tx.selectFrom("usuario").selectAll().executeTakeFirstOrThrow());
     expect(u.email).toBe("rita@sol.com");
     expect(u.senha_hash).toBeNull();

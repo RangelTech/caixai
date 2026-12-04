@@ -118,8 +118,13 @@ function FichaCliente({ id, agendamento, modelo }: { id: string; agendamento: st
     onSuccess: () => (setMsg({ tipo: "ok", texto: "Anexo salvo na ficha." }), atualizar()),
     onError: erro,
   });
+  // comanda (spec 82 B): serviços extras e produtos somam ao serviço marcado e entram na mesma venda
+  const [extras, setExtras] = useState<{ id: string; descricao: string; preco: number }[]>([]);
+  const [busca, setBusca] = useState("");
+  const catalogo = useQuery({ queryKey: ["agenda-catalogo", busca], queryFn: () => api<{ id: string; descricao: string; preco: number }[]>("GET", `/v1/comanda/catalogo?q=${encodeURIComponent(busca)}`), enabled: busca.trim().length >= 2 });
+  const totalComanda = (ag.data?.servico?.preco ?? 0) + extras.reduce((t, x) => t + x.preco, 0);
   const concluir = useMutation({
-    mutationFn: (forma: string) => api("POST", `/v1/agenda/${agendamento}/concluir`, ag.data?.servico?.preco ? { pagamentos: [{ forma, valor: ag.data.servico.preco }] } : {}),
+    mutationFn: (forma: string) => api("POST", `/v1/agenda/${agendamento}/concluir`, { ...(totalComanda ? { pagamentos: [{ forma, valor: totalComanda }] } : {}), extras: extras.map((x) => ({ produto_id: x.id })) }),
     onSuccess: () => (setMsg({ tipo: "ok", texto: "Atendimento concluído e cobrado. A venda está em Vendas (a NFS-e sai de lá)." }), atualizar(), void qc.invalidateQueries({ queryKey: ["agenda"] })),
     onError: erro,
   });
@@ -172,7 +177,23 @@ function FichaCliente({ id, agendamento, modelo }: { id: string; agendamento: st
       {emAtendimento && (
         <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
           <div className="flex items-center gap-2 font-semibold text-emerald-900"><Stethoscope className="size-5" aria-hidden /> Atendimento de hoje · {emAtendimento.titulo} · {quando(emAtendimento.inicio)}</div>
-          <div className="text-sm text-emerald-900">Escreva o registro abaixo. No fim, conclua e cobre {ag.data?.servico?.preco ? reais(ag.data.servico.preco) : ""}.</div>
+          <div className="text-sm text-emerald-900">Escreva o registro abaixo. No fim, conclua e cobre a comanda.</div>
+          <div className="flex flex-col gap-2 rounded-xl bg-white p-3 text-sm">
+            {ag.data?.servico && (
+              <div className="flex justify-between"><span>{ag.data.servico.descricao}</span><span className="tabular-nums">{reais(ag.data.servico.preco)}</span></div>
+            )}
+            {extras.map((x, n) => (
+              <div key={n} className="flex justify-between">
+                <span>{x.descricao}</span>
+                <span className="flex items-center gap-2 tabular-nums">{reais(x.preco)}<button type="button" aria-label={`Tirar ${x.descricao}`} className="text-zinc-400 hover:text-red-600" onClick={() => setExtras(extras.filter((_, k) => k !== n))}>×</button></span>
+              </div>
+            ))}
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Somar serviço ou produto (ex.: escova, pomada)" className="h-10 rounded-lg border border-zinc-200 px-3" aria-label="Somar à comanda" />
+            {busca.trim().length >= 2 && (catalogo.data ?? []).map((p) => (
+              <button key={p.id} type="button" className="flex justify-between rounded-lg px-2 py-1 text-left hover:bg-zinc-50" onClick={() => (setExtras([...extras, p]), setBusca(""))}><span>{p.descricao}</span><span className="tabular-nums">{reais(p.preco)}</span></button>
+            ))}
+            <div className="flex justify-between border-t border-zinc-100 pt-2 font-semibold"><span>Total da comanda</span><span className="tabular-nums">{reais(totalComanda)}</span></div>
+          </div>
           <div className="flex flex-wrap gap-2">
             {[["pix", "Pix"], ["cartao_credito", "Crédito"], ["cartao_debito", "Débito"], ["dinheiro", "Dinheiro"]].map(([v, n]) => (
               <button key={v} type="button" disabled={concluir.isPending} onClick={() => concluir.mutate(v!)} className="h-10 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50">

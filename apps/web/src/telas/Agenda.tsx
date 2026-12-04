@@ -22,6 +22,9 @@ export interface Profissional {
   online: boolean;
   jornada: Jornada;
   servicos: string[];
+  /** clínica (spec 82): CRM/CRO/CRP e especialidade, saem na receita e no atestado */
+  conselho?: string | null;
+  especialidade?: string | null;
 }
 export interface Agendamento {
   id: string;
@@ -652,7 +655,7 @@ function ConfigAgenda({ aoFechar }: { aoFechar: () => void }) {
   const [editando, setEditando] = useState<(Partial<Profissional> & { nome: string; jornada: Jornada }) | null>(null);
   const salvarProf = useMutation({
     mutationFn: () => {
-      const corpo = { nome: editando!.nome.trim(), usuario_id: editando!.usuario_id ?? null, online: editando!.online ?? true, jornada: editando!.jornada, servicos: editando!.servicos ?? [], cor: editando!.cor ?? null };
+      const corpo = { nome: editando!.nome.trim(), usuario_id: editando!.usuario_id ?? null, online: editando!.online ?? true, jornada: editando!.jornada, servicos: editando!.servicos ?? [], cor: editando!.cor ?? null, conselho: editando!.conselho?.trim() || null, especialidade: editando!.especialidade?.trim() || null };
       return editando!.id ? api("PATCH", `/v1/agenda/profissionais/${editando!.id}`, corpo) : api("POST", "/v1/agenda/profissionais", corpo);
     },
     onSuccess: () => (setEditando(null), setMsg("Salvo."), void qc.invalidateQueries({ queryKey: ["agenda-profs"] })),
@@ -686,9 +689,10 @@ function ConfigAgenda({ aoFechar }: { aoFechar: () => void }) {
               ))}
             </div>
             <div>
-              <div className="mb-2 text-sm font-medium text-zinc-800">Ao iniciar o atendimento, abrir</div>
+              <div className="mb-1 text-sm font-medium text-zinc-800">Como sua empresa atende?</div>
+              <div className="mb-2 text-sm text-zinc-500">Muda o que abre ao iniciar o atendimento e as telas do menu.</div>
               <div className="flex flex-wrap gap-2">
-                {([[null, "Ordem de serviço (oficina, técnico)"], ["saude", "Prontuário (clínica, consultório)"], ["beleza", "Ficha da cliente (salão, estética)"]] as const).map(([v, n]) => (
+                {([["saude", "Clínica e consultório (prontuário)"], ["beleza", "Salão, barbearia e estética (ficha e comanda)"], [null, "Oficina e assistência (ordem de serviço)"]] as const).map(([v, n]) => (
                   <button key={String(v)} type="button" onClick={() => setGeral({ ...g, ficha_modelo: v })} className={cn("h-10 rounded-full border px-4 text-sm transition", g.ficha_modelo === v ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 text-zinc-700 hover:border-zinc-300")}>
                     {n}
                   </button>
@@ -717,6 +721,12 @@ function ConfigAgenda({ aoFechar }: { aoFechar: () => void }) {
           {editando && (
             <div className="flex flex-col gap-4 rounded-2xl border border-zinc-300 p-5">
               <Campo rotulo="Nome" autoFocus value={editando.nome} onChange={(e) => setEditando({ ...editando, nome: e.target.value })} />
+              {cfg.data?.ficha_modelo === "saude" && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Campo rotulo="Conselho e registro" placeholder="CRM 12345/GO" value={editando.conselho ?? ""} onChange={(e) => setEditando({ ...editando, conselho: e.target.value })} />
+                  <Campo rotulo="Especialidade" placeholder="Clínica médica" value={editando.especialidade ?? ""} onChange={(e) => setEditando({ ...editando, especialidade: e.target.value })} />
+                </div>
+              )}
               {(usuarios.data ?? []).length > 0 && (
                 <div className="flex flex-col gap-2">
                   <span className="text-sm font-medium text-zinc-700">Usa o sistema? (vê a própria agenda)</span>

@@ -16,6 +16,7 @@ export const ROTAS_PRONTAS: Partial<Record<Tela, string>> = {
   delivery: "/delivery",
   loja_online: "/loja-online",
   ordens_servico: "/os",
+  consultorio: "/consultorio",
   campo: "/campo",
   campo_despacho: "/campo/despacho",
   ficha_clientes: "/fichas",
@@ -37,6 +38,17 @@ export const ROTAS_PRONTAS: Partial<Record<Tela, string>> = {
   perifericos: "/perifericos",
   config_pagamentos: "/pagamentos",
 };
+
+/**
+ * Jeito de atender da loja (spec 82): o menu mostra as telas do jeito escolhido em Agenda › Configurar.
+ * As outras continuam no perfil (o link direto abre); só saem do menu. Sem a configuração (sem a tela da agenda), nada sai.
+ */
+export function ocultasDoJeito(modo: "saude" | "beleza" | null | undefined): Tela[] {
+  if (modo === undefined) return [];
+  if (modo === "saude") return ["ordens_servico", "campo", "campo_despacho"];
+  if (modo === "beleza") return ["consultorio", "ordens_servico", "campo", "campo_despacho"];
+  return ["consultorio"];
+}
 
 export interface ItemMenu {
   tela: Tela;
