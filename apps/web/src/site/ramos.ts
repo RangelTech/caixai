@@ -2,7 +2,7 @@
  * Conteúdo das páginas por ramo (spec 73 §7): cada ramo conta o dia de cada pessoa do negócio, passo a passo, com print real
  * do sistema (cases de demonstração em produção). Prints em /site/c/<ramo>/<print>.webp; fotos de ambiente em /site/amb/<ramo>.webp, geradas por IA (sem crédito a dar).
  */
-import { Bike, Car, ChefHat, Dumbbell, Laptop, Pill, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
+import { Bike, Car, ChefHat, Dumbbell, HardHat, Laptop, Pill, Scissors, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
 
 export interface Passo {
   titulo: string;
@@ -244,33 +244,38 @@ export const RAMOS: Ramo[] = [
   },
   {
     id: "clinica",
-    nome: "Clínica, salão e serviços",
-    curto: "Serviços",
+    nome: "Clínica e consultório",
+    curto: "Clínica",
     icone: Stethoscope,
     fotos: [a("clinica")],
-    titulo: "Agenda cheia, sem ninguém preso ao telefone.",
-    chamada: "Agenda da equipe em tempo real, link para o cliente marcar sozinho e a IA confirmando horário pelo WhatsApp.",
+    titulo: "O paciente chega, o prontuário já está pronto.",
+    chamada: "Agenda da equipe, fila do consultório, evolução com CID-10, receita e atestado impressos com o seu conselho, e uma IA que lê os exames do paciente para você.",
     pessoas: [
       {
         quem: "A recepção",
-        frase: "Ela vê o dia de todos os profissionais numa tela.",
+        frase: "Ela vê o dia de todos os profissionais e avisa quando o paciente chega.",
         passos: [
           { titulo: "A agenda do dia", texto: "Cada profissional com sua cor e jornada. Encaixe, bloqueio e situação de cada horário.", img: c("clinica", "recepcao_dia") },
-          { titulo: "A semana inteira", texto: "Os horários livres de cada um, semana a semana, para remarcar sem caderno.", img: c("clinica", "recepcao_semana") },
+          { titulo: "\"Chegou\" e a fila anda", texto: "Marca a chegada e o paciente aparece na fila do consultório. Quem foi atendido aparece para cobrar.", img: c("clinica", "04_recepcao_fila") },
         ],
       },
       {
-        quem: "O seu cliente",
+        quem: "O seu paciente",
         frase: "Ele marca sozinho, a qualquer hora.",
         passos: [
-          { titulo: "Escolhe o serviço", texto: "Abre o seu link e vê cada serviço com preço e duração.", img: c("clinica", "cliente_link"), cel: true },
+          { titulo: "Escolhe o serviço", texto: "Abre o seu link e vê cada consulta com preço e duração.", img: c("clinica", "cliente_link"), cel: true },
           { titulo: "Escolhe o horário", texto: "Só aparece horário livre de verdade. Confirma e recebe o lembrete.", img: c("clinica", "cliente_horario"), cel: true },
         ],
       },
       {
-        quem: "O WhatsApp da clínica",
-        frase: "A IA atende enquanto a recepção atende quem está na frente dela.",
-        passos: [{ titulo: "Marca pela conversa", texto: "O cliente pede um horário, a IA olha a agenda, oferece os livres e confirma. Se for algo que ela não sabe, chama a recepção.", img: c("clinica", "ia_atendimento") }],
+        quem: "O médico, o dentista, o psicólogo",
+        frase: "Atende com o histórico na frente e sai com os documentos prontos.",
+        passos: [
+          { titulo: "A fila do consultório", texto: "Na recepção, em atendimento, atendido. As alergias aparecem em vermelho já na fila.", img: c("clinica", "01_consultorio_fila") },
+          { titulo: "Evolução com CID-10", texto: "Queixa, história, exame, hipótese com a tabela CID-10 oficial e conduta. O rascunho salva sozinho.", img: c("clinica", "02_atendimento_tres_colunas") },
+          { titulo: "IA que lê os exames", texto: "Resume o histórico, aponta o que mudou no exame em PDF e responde sobre os documentos do paciente. É apoio: a conduta é sua.", img: c("clinica", "03_ia_analisa_exame") },
+          { titulo: "Receita e atestado na hora", texto: "Impressos com o cabeçalho da clínica, o seu nome e o seu conselho. Ficam no prontuário e não se editam.", img: c("clinica", "06_receita_impressa") },
+        ],
       },
       {
         quem: "Você, a dona",
@@ -278,8 +283,79 @@ export const RAMOS: Ramo[] = [
         passos: [{ titulo: "Pergunta à IA", texto: "\"Quantos atendimentos hoje? Quem faltou na semana?\" A resposta vem da agenda real, por profissional.", img: c("clinica", "dono_ia") }],
       },
     ],
-    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA só oferece horário livre de verdade e confirma na hora." },
-    destaques: ["Agenda em tempo real", "Link para o cliente marcar", "IA marca pelo WhatsApp", "Lembrete e confirmação", "NFS-e do serviço", "Pagamento no Pix ou link"],
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA marca horário pelo WhatsApp e, no consultório, lê os exames do paciente para o profissional." },
+    destaques: ["Fila do consultório", "Evolução com CID-10", "Receita e atestado impressos", "IA lê os exames", "Prontuário com sigilo", "Link para o paciente marcar"],
+  },
+  {
+    id: "beleza",
+    nome: "Salão, barbearia e estética",
+    curto: "Beleza",
+    icone: Scissors,
+    fotos: [a("clinica")],
+    titulo: "A cliente volta porque você lembra de tudo.",
+    chamada: "Agenda por profissional, ficha com a fórmula da coloração e as alergias, comanda com serviço e produto numa cobrança só e a comissão de cada profissional calculada.",
+    pessoas: [
+      {
+        quem: "A recepção",
+        frase: "Agenda de cada profissional na mesma tela.",
+        passos: [{ titulo: "O dia do salão", texto: "Quem está na cadeira, quem chega e os horários livres de cada profissional.", img: c("beleza", "01_agenda_do_dia") }],
+      },
+      {
+        quem: "A profissional",
+        frase: "Abre a ficha, faz o serviço, fecha a comanda.",
+        passos: [
+          { titulo: "Ficha da cliente e comanda", texto: "Alergias e preferências em destaque. Soma escova, hidratação ou o produto vendido e cobra tudo de uma vez; a venda conta na comissão dela.", img: c("beleza", "02_ficha_e_comanda") },
+          { titulo: "O jeito do salão", texto: "Em Agenda › Configurar você escolhe \"Salão, barbearia e estética\": o menu mostra ficha e comanda, sem telas que o salão não usa.", img: c("beleza", "03_configurar_jeito") },
+        ],
+      },
+      {
+        quem: "A sua cliente",
+        frase: "Marca pelo link ou pelo WhatsApp, a qualquer hora.",
+        passos: [{ titulo: "Escolhe o horário", texto: "Só aparece horário livre de verdade, com a profissional que faz o serviço.", img: c("clinica", "cliente_horario"), cel: true }],
+      },
+    ],
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA marca o horário pelo WhatsApp com a profissional certa." },
+    destaques: ["Agenda por profissional", "Ficha com fórmula e alergias", "Comanda com produtos", "Comissão automática", "Link para a cliente marcar", "IA no WhatsApp"],
+  },
+  {
+    id: "campo",
+    nome: "Provedor e técnico em campo",
+    curto: "Campo",
+    icone: HardHat,
+    fotos: [c("campo", "05_despacho_quadro")],
+    titulo: "Chamado aberto, técnico na rua, cliente sabendo de tudo.",
+    chamada: "Para provedor de internet, manutenção e instalação: o suporte distribui no quadro, o técnico atende pelo celular com foto, GPS e assinatura, e cobra na hora.",
+    pessoas: [
+      {
+        quem: "O suporte",
+        frase: "Abre o chamado e manda para o técnico livre.",
+        passos: [
+          { titulo: "Abrir o chamado", texto: "Cliente, contrato, endereço, problema, janela de horário e se cobra ou não. O cliente recebe a marcação no WhatsApp.", img: c("campo", "06_despacho_abrir_chamado") },
+          { titulo: "Quadro do dia", texto: "Uma coluna por técnico. Arraste para atribuir ou reagendar; atrasadas em vermelho; não atendidas voltam para a fila.", img: c("campo", "05_despacho_quadro") },
+        ],
+      },
+      {
+        quem: "O técnico",
+        frase: "Um botão por vez no celular, até sem sinal.",
+        passos: [
+          { titulo: "Minha agenda", texto: "Os atendimentos do dia na ordem do horário, com endereço, mapa e telefone.", img: c("campo", "01_tecnico_agenda"), cel: true },
+          { titulo: "Evidências com hora e GPS", texto: "Fotos de antes e depois, serial do equipamento, sinal medido e checklist. Sem elas a OS não fecha.", img: c("campo", "03_tecnico_no_local_evidencias"), cel: true },
+          { titulo: "Assina e cobra", texto: "O cliente assina na tela; Pix com QR, maquininha, link, dinheiro no acerto ou boleto para depois.", img: c("campo", "04_tecnico_concluido"), cel: true },
+        ],
+      },
+      {
+        quem: "O seu cliente",
+        frase: "Acompanha pelo link e avalia o atendimento.",
+        passos: [{ titulo: "A caminho, no local, concluído", texto: "Vê o técnico chegando, o que foi feito, as fotos e dá a nota de 1 a 5.", img: c("campo", "09_cliente_acompanha"), cel: true }],
+      },
+      {
+        quem: "Você, o dono",
+        frase: "O campo vira número.",
+        passos: [{ titulo: "Relatório por técnico", texto: "Resolvido na 1ª visita, tempo no local, não atendidas por motivo, valor cobrado e avaliação.", img: c("campo", "08_relatorio_campo") }],
+      },
+    ],
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O cliente conta o problema no WhatsApp e a IA abre o chamado na fila do suporte." },
+    destaques: ["Despacho com arrastar", "Técnico no celular", "Fotos com hora e GPS", "Cobrança na rua", "Funciona sem sinal", "Cliente acompanha e avalia"],
   },
   {
     id: "moda",

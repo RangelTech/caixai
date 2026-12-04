@@ -19,12 +19,14 @@ const NO_TITULO: Record<string, string> = {
   farmacia: "farmácia",
   moda: "loja",
   academia: "academia",
-  clinica: "salão",
+  clinica: "clínica",
+  beleza: "salão",
+  campo: "provedor",
   eletronicos: "comércio",
 };
-const ORDEM = ["mercado", "food", "atacado", "auto", "farmacia", "moda", "academia", "clinica", "eletronicos"];
+const ORDEM = ["mercado", "food", "atacado", "auto", "farmacia", "moda", "academia", "clinica", "beleza", "campo", "eletronicos"];
 /** Gênero do artigo: "o seu mercado" / "a sua farmácia". */
-const FEMININO = new Set(["oficina", "farmácia", "loja", "academia"]);
+const FEMININO = new Set(["oficina", "farmácia", "loja", "academia", "clínica"]);
 
 /** Primeira tela, antes do carrossel: título genérico ("o seu negócio") e um painel que serve a qualquer ramo. */
 const GERAL = { palavra: "negócio", tela: "/site/c/supermercado/16_relatorios.webp", legenda: "Relatórios de vendas por dia, produto, pagamento e vendedor." };
