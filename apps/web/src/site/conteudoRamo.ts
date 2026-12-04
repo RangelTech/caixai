@@ -102,7 +102,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
     ],
   },
   clinica: {
-    capa: { tela: c("clinica", "recepcao_dia"), cel: c("clinica", "cliente_horario"), legenda: "A agenda do dia da equipe e o paciente escolhendo o horário pelo link." },
+    capa: { tela: c("clinica", "02_atendimento_tres_colunas"), cel: c("clinica", "cliente_horario"), legenda: "O atendimento com evolução, CID-10 e IA, e o paciente marcando pelo link." },
     numeros: [
       ["24 h", "o cliente marca sozinho pelo seu link"],
       ["Só livre", "a IA e o link só oferecem horário vago"],
@@ -111,10 +111,43 @@ export const CONTEUDO: Record<string, Conteudo> = {
     recursos: [
       { grupo: "Agenda", icone: CalendarClock, itens: ["Dia e semana de toda a equipe", "Jornada e cor por profissional", "Encaixe e bloqueio", "Situação: marcado, confirmado, atendido, faltou", "Duração por serviço"] },
       { grupo: "Cliente", icone: Users, itens: ["Link para marcar sozinho", "Lembrete e confirmação", "Confirmação pelo WhatsApp"] },
-      { grupo: "Cobrança", icone: Banknote, itens: ["Pix ou link antes do horário", "Recebe no caixa ao fim do atendimento"] },
+      { grupo: "Consultório", icone: FileText, itens: ["Fila do dia com alergias em destaque", "Evolução com CID-10 oficial", "Receita, atestado e exames impressos", "IA que lê os exames do paciente", "Prontuário com sigilo e leitura registrada"] },
+      { grupo: "Cobrança", icone: Banknote, itens: ["Particular, convênio ou retorno", "Recebe no caixa ao fim do atendimento"] },
       FISCAL,
       DINHEIRO,
       EQUIPE,
+      IA,
+    ],
+  },
+  beleza: {
+    capa: { tela: c("beleza", "02_ficha_e_comanda"), cel: c("clinica", "cliente_horario"), legenda: "A ficha da cliente com a comanda e a cliente marcando pelo link." },
+    numeros: [
+      ["1 cobrança", "serviço, extra e produto na mesma comanda"],
+      ["Por profissional", "comissão calculada sozinha"],
+      ["24 h", "a cliente marca pelo link ou pelo WhatsApp"],
+    ],
+    recursos: [
+      { grupo: "Agenda", icone: CalendarClock, itens: ["Agenda por profissional e por serviço", "Encaixe e bloqueio", "Link para a cliente marcar", "IA marca pelo WhatsApp"] },
+      { grupo: "Ficha e comanda", icone: ClipboardList, itens: ["Alergias e cuidados em destaque", "Fórmula da coloração e preferências", "Fotos de antes e depois", "Comanda com serviços extras e produtos", "Comissão de cada profissional"] },
+      FISCAL,
+      DINHEIRO,
+      EQUIPE,
+      IA,
+    ],
+  },
+  campo: {
+    capa: { tela: c("campo", "05_despacho_quadro"), cel: c("campo", "01_tecnico_agenda"), legenda: "O quadro do despacho e a agenda do técnico no celular." },
+    numeros: [
+      ["Foto + GPS", "evidência com hora e lugar em cada visita"],
+      ["Sem sinal", "o celular guarda e envia quando volta"],
+      ["Nota 1 a 5", "o cliente acompanha e avalia pelo link"],
+    ],
+    recursos: [
+      { grupo: "Despacho", icone: Truck, itens: ["Chamado com endereço, contrato e janela", "Quadro por técnico com arrastar", "Atrasadas em vermelho, não atendidas na fila", "Chamado aberto pela IA do WhatsApp"] },
+      { grupo: "Técnico", icone: Wrench, itens: ["Aceitar, a caminho, cheguei", "Fotos, serial, medições e checklist obrigatórios", "Materiais do catálogo", "Assinatura do cliente na tela", "Pix, maquininha, link, dinheiro ou boleto"] },
+      { grupo: "Gestão", icone: Users, itens: ["Resolvido na 1ª visita e tempo no local", "Não atendidas por motivo", "Valor cobrado e avaliação por técnico"] },
+      FISCAL,
+      DINHEIRO,
       IA,
     ],
   },
