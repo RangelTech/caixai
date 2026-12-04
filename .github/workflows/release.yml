@@ -1,5 +1,5 @@
 name: Release
-# Publica a imagem da nuvem + release-manifest. NAO faz deploy (so o vps_rt_infra implanta).
+# Publica a imagem da nuvem + release-manifest. NAO faz deploy: quem implanta e o RangelTech/caixai_infra (VM propria caixai-prod, spec 84).
 on:
   workflow_dispatch:
     inputs:
@@ -37,4 +37,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ inputs.version }}"
-          gh release create "$V" release-manifest.json image.tar.gz --title "$V" --notes "Artefato docker-archive. Deploy: somente vps_rt_infra." --target "${GITHUB_SHA}" || gh release upload "$V" release-manifest.json image.tar.gz --clobber
+          gh release create "$V" release-manifest.json image.tar.gz --title "$V" --notes "Artefato docker-archive. Deploy: somente caixai_infra." --target "${GITHUB_SHA}" || gh release upload "$V" release-manifest.json image.tar.gz --clobber
