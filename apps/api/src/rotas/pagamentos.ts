@@ -740,7 +740,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     );
     const loja = lojaPara(s, e.loja);
     // quem pode cobrar: caixa, contas a receber, mesas, OS ou pedidos
-    if (!(["pdv", "contas_receber", "mesas_comandas", "ordens_servico", "pedidos"] as const).some((t) => podeAcessar(s.acesso, t, loja)))
+    if (!(["pdv", "contas_receber", "mesas_comandas", "ordens_servico", "pedidos", "campo"] as const).some((t) => podeAcessar(s.acesso, t, loja)))
       throw new ErroApi(403, "sem_tela", "Você não tem acesso a cobranças.");
     const { id, modo, r } = await criarCobranca(s.tenantId, loja, s.usuarioId, { ...e, terminal_sessao: s.terminalId });
     return c.json(

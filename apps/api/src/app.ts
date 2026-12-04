@@ -27,6 +27,7 @@ import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFood } from "./rotas/food.js";
 import { registrarOs } from "./rotas/os.js";
+import { registrarCampo } from "./rotas/campo.js";
 import { registrarAgenda } from "./rotas/agenda.js";
 import { registrarRelatorios } from "./rotas/relatorios.js";
 import { registrarPagamentos, type OpcoesBanco, type OpcoesPagamentos } from "./rotas/pagamentos.js";
@@ -874,6 +875,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarInicio(ctx);
   registrarFood(ctx);
   const ordens = registrarOs(ctx);
+  registrarCampo(ctx, { urlPublica, abrirOs: ordens.abrirOs });
   const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);
   // toda chamada aos bancos fica registrada (sem segredos) para o painel interno e o ajuste do 1º cliente de cada banco

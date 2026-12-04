@@ -849,11 +849,54 @@ export const ESQUEMA = {
     // fotos do equipamento na entrada (JPEG reduzido no aparelho, até ~600 KB)
     porTenant: true,
     controle: true,
-    colunas: { id: c.uuid, tenant_id: c.uuid, os_id: c.uuid, imagem: c.texto, legenda: c.textoNulo, momento: c.momento },
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, os_id: c.uuid, imagem: c.texto, legenda: c.textoNulo, momento: c.momento,
+      /** campo (spec 81 item 89): antes, depois, equipamento, medicao, nao_atendida; GPS em microgaus (graus x 1e6) */
+      tipo: c.textoNulo, lat: c.inteiroNulo, lng: c.inteiroNulo,
+    },
     indices: [["os_id"]],
   },
   os_indice: {
     // sem RLS: o link de aprovação do orçamento acha a empresa pelo token
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, os_id: c.uuid, criado_em: c.momento },
+    unicos: [["token"]],
+  },
+  os_campo: {
+    // OS em campo (spec 81 itens 85 a 96): onde, quando, quem, o passo a passo do técnico na rua e a cobrança
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, os_id: c.uuid, tipo_id: c.uuidNulo, endereco_json: c.json, lat: c.inteiroNulo, lng: c.inteiroNulo,
+      data: c.textoNulo, janela_ini: c.textoNulo, janela_fim: c.textoNulo, prioridade: c.texto, contato_nome: c.textoNulo, contato_tel: c.textoNulo,
+      contrato: c.textoNulo, tecnico_id: c.uuidNulo,
+      /** agendada -> aceita -> a_caminho -> no_local -> concluida | nao_atendida (volta para a fila do despacho) */
+      etapa: c.texto, aceita_em: c.momentoNulo, a_caminho_em: c.momentoNulo, chegada_em: c.momentoNulo, concluida_em: c.momentoNulo,
+      diagnostico: c.textoNulo, medicoes_json: { tipo: "json", nulo: true }, checklist_json: { tipo: "json", nulo: true },
+      /** nao_cobrar (garantia, contrato, cortesia) | na_hora | depois; quem decide é a OS (o técnico só segue) */
+      cobranca: c.texto, cobranca_motivo: c.textoNulo, dinheiro_com_tecnico: c.inteiroNulo,
+      nao_atendida_motivo: c.textoNulo, visitas: c.inteiro, assinatura_nome: c.textoNulo, assinatura_doc: c.textoNulo,
+      token: c.texto, avaliacao: c.inteiroNulo, avaliacao_comentario: c.textoNulo,
+    },
+    unicos: [["tenant_id", "os_id"], ["token"]],
+    indices: [["tenant_id", "data"], ["tenant_id", "tecnico_id", "data"]],
+  },
+  campo_tipo: {
+    // tipo de serviço em campo e as evidências obrigatórias (fotos antes/depois, serial, medições, checklist, assinatura)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, exigencias_json: c.json, ativo: c.sim },
+  },
+  campo_evento: {
+    // linha do tempo da OS de campo (aceitar, a caminho, cheguei com GPS, não atendida...) e último ponto do técnico
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, os_id: c.uuid, usuario_id: c.uuidNulo, etapa: c.texto, momento: c.momento, lat: c.inteiroNulo, lng: c.inteiroNulo, obs: c.textoNulo },
+    indices: [["os_id"], ["tenant_id", "usuario_id", "momento"]],
+  },
+  campo_indice: {
+    // sem RLS: o link de acompanhamento do cliente final acha a empresa pelo token
     porTenant: false,
     controle: false,
     colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, os_id: c.uuid, criado_em: c.momento },

@@ -69,7 +69,7 @@ export function linkWhatsApp(telefone: string | null, texto: string): string {
 }
 
 /** Reduz a foto no aparelho (lado maior 1280 px, JPEG) antes de enviar. */
-async function reduzirFoto(f: File): Promise<string> {
+export async function reduzirFoto(f: File): Promise<string> {
   const img = await createImageBitmap(f);
   const escala = Math.min(1, 1280 / Math.max(img.width, img.height));
   const cv = document.createElement("canvas");
@@ -80,7 +80,7 @@ async function reduzirFoto(f: File): Promise<string> {
 }
 
 /** Quadro de assinatura com o dedo ou a caneta. */
-function Assinatura({ aoMudar }: { aoMudar: (png: string | null) => void }) {
+export function Assinatura({ aoMudar }: { aoMudar: (png: string | null) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const desenhando = useRef(false);
   const ponto = (e: React.PointerEvent<HTMLCanvasElement>) => {

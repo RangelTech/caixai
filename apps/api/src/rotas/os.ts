@@ -227,7 +227,7 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
       await carregar(tx, s, id);
       const n = await tx.selectFrom("os_foto").select((eb) => eb.fn.countAll().as("n")).where("tenant_id", "=", s.tenantId).where("os_id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (Number(n?.n ?? 0) >= 8) throw new ErroApi(422, "muitas_fotos", "Até 8 fotos por OS.");
-      await tx.insertInto("os_foto").values({ id: uuidv7(), tenant_id: s.tenantId, os_id: id, imagem: e.imagem, legenda: e.legenda ?? null, momento: a.agora(), ...a.controle() }).execute();
+      await tx.insertInto("os_foto").values({ id: uuidv7(), tenant_id: s.tenantId, os_id: id, imagem: e.imagem, legenda: e.legenda ?? null, tipo: null, lat: null, lng: null, momento: a.agora(), ...a.controle() }).execute();
       return detalheOs(tx, s.tenantId, id);
     });
     return c.json(r, 201);

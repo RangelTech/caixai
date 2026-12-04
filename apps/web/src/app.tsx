@@ -30,6 +30,7 @@ import { Pagar } from "./telas/Pagar";
 import { Pedidos } from "./telas/Pedidos";
 import { Agenda } from "./telas/Agenda";
 import { AgendaPublica, AgendamentoCliente } from "./telas/AgendaPublica";
+import { AcompanharCampo, TelasCampo } from "./telas/Campo";
 import { Perifericos } from "./telas/Perifericos";
 import { Receber } from "./telas/Receber";
 import { Vendas } from "./telas/Vendas";
@@ -160,6 +161,8 @@ function Raiz() {
   // cardápio de delivery: o cliente pede de casa, sem login
   if (caminho.startsWith("/d/")) return <CardapioDelivery token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   // agenda: o cliente marca horário pelo link e depois confirma ou cancela, sem login
+  // técnico em campo: o cliente final acompanha e avalia, sem login
+  if (caminho.startsWith("/c/")) return <AcompanharCampo token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   if (caminho.startsWith("/ag/")) return <AgendaPublica token={caminho.slice(4).split(/[/?]/)[0] ?? ""} />;
   if (caminho.startsWith("/h/")) return <AgendamentoCliente token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   // ponto sem login: link pessoal do funcionário (celular) e totem pareado da loja
@@ -277,6 +280,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
     );
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
   if (caminho.startsWith("/os")) return <OrdensServico />;
+  if (caminho.startsWith("/campo")) return <TelasCampo caminho={caminho} />;
   if (caminho.startsWith("/fichas")) return <FichasTela />;
   if (caminho.startsWith("/agenda")) return <Agenda />;
   if (caminho.startsWith("/relatorios")) return <Relatorios />;

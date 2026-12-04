@@ -16,6 +16,8 @@ export const ROTAS_PRONTAS: Partial<Record<Tela, string>> = {
   delivery: "/delivery",
   loja_online: "/loja-online",
   ordens_servico: "/os",
+  campo: "/campo",
+  campo_despacho: "/campo/despacho",
   ficha_clientes: "/fichas",
   agenda: "/agenda",
   relatorios: "/relatorios",
