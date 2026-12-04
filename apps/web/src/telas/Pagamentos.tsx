@@ -350,6 +350,8 @@ function LinhaPoint({ m, n, padrao, caixas, ocupado, aoPadrao, aoSalvar, rotulo,
 type SmartPosLista = {
   disponivel: boolean;
   conectada: boolean;
+  /** cobrança de R$ 45/mês por maquininha (spec 81 itens 18 a 23); null = não cobra neste servidor */
+  cobranca?: { ligada: boolean; pagas: number; em_uso: number; preco: number; link: string | null } | null;
   teste: boolean;
   maquininhas: { point_id: string; nome: string; terminal_id: string | null; smartpos_id: string | null; adquirente: string | null; ativa: boolean }[];
   caixas: { id: string; nome: string }[];
@@ -370,7 +372,11 @@ function SmartPos({ loja }: { loja: string }) {
   const atualizar = () => ["smartpos", "pagamentos-status", "maquininhas"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
   const erro = (e: unknown) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível falar com as maquininhas agora." });
   const conectar = useMutation({ mutationFn: () => api("POST", "/v1/pagamentos/smartpos/conectar", {}), onSuccess: () => (setMsg({ tipo: "ok", texto: "Empresa conectada. Agora ligue as maquininhas." }), atualizar()), onError: erro });
-  const gerarQr = useMutation({ mutationFn: () => api<{ qr_code: string }>("POST", "/v1/pagamentos/smartpos/qrcode", { loja }), onSuccess: (r) => (setMsg(null), setQr(r.qr_code)), onError: erro });
+  const gerarQr = useMutation({
+    mutationFn: () => api<{ qr_code: string }>("POST", "/v1/pagamentos/smartpos/qrcode", { loja }),
+    onSuccess: (r) => (setMsg(null), setQr(r.qr_code)),
+    onError: (e) => (e instanceof ErroApi && e.codigo === "smartpos_sem_assinatura" ? setMsg({ tipo: "erro", texto: "Para ligar mais uma maquininha, pague a assinatura dela (R$ 45 por mês) no botão acima. Assim que o pagamento cair, o QR libera." }) : erro(e)),
+  });
   const salvar = useMutation({
     mutationFn: (v: { id: string; nome: string; terminal_id: string | null }) => api("PUT", `/v1/pagamentos/maquininhas/${encodeURIComponent(v.id)}`, { loja, nome: v.nome, terminal_id: v.terminal_id }),
     onSuccess: () => (setMsg({ tipo: "ok", texto: "Maquininha salva." }), atualizar()),
@@ -387,8 +393,21 @@ function SmartPos({ loja }: { loja: string }) {
   }
   if (q.isLoading) return null;
   if (!d?.disponivel) return null;
+  const cob = d.cobranca;
   return (
     <Cartao className="flex flex-col gap-5 p-6">
+      {cob?.ligada && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-zinc-50 px-4 py-3 text-sm">
+          <span>
+            <strong>{cob.pagas}</strong> maquininha(s) paga(s) · {cob.em_uso} em uso · {reais(cob.preco)} por mês cada (cobrança separada na Cakto, dá para cancelar tirando a maquininha)
+          </span>
+          {cob.link && (
+            <a href={cob.link} target="_blank" rel="noreferrer" className="flex h-10 items-center rounded-xl bg-zinc-900 px-4 font-medium text-white">
+              Pagar mais uma ({reais(cob.preco)}/mês)
+            </a>
+          )}
+        </div>
+      )}
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-zinc-100">

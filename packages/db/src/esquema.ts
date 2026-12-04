@@ -932,6 +932,17 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "conta_id", "identificador"], ["tenant_id", "situacao"]],
   },
+  smartpos_assinatura: {
+    // cobrança da maquininha Smart POS (spec 81 itens 18 a 23): uma assinatura de R$ 45/mês na Cakto por maquininha
+    porTenant: false,
+    controle: false,
+    colunas: {
+      id: c.uuid, pedido: c.texto, assinatura: c.textoNulo, email: c.texto, tenant_id: c.uuidNulo, status: c.texto, valido_ate: c.momentoNulo,
+      criado_em: c.momento, atualizado_em: c.momento,
+    },
+    unicos: [["pedido"]],
+    indices: [["tenant_id"]],
+  },
   conciliacao_regra: {
     // "lembrar" da conciliação (spec 81 item 79): lançamento do extrato com este texto vira tarifa/despesa ou é ignorado
     porTenant: true,

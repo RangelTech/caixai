@@ -1,4 +1,5 @@
 import { enviarEmSegundoPlano } from "../servicos/email.js";
+import type { CobrancaSmartPos } from "../servicos/smartposCobranca.js";
 /**
  * Assinatura do Caixaí pela Cakto (spec 67 §23.3). Não há teste grátis sem cartão: o teste de 7 dias é a oferta mensal
  * da Cakto com trial (cartão cadastrado, cobra no 8º dia). A compra ativa o plano na empresa cujo dono tem o mesmo e-mail;
@@ -36,12 +37,12 @@ interface DadosCakto {
   product?: { id?: string; name?: string };
   customer?: { email?: string; name?: string; phone?: string; docNumber?: string };
   /** Assinatura da Cakto: quantas cobranças já passaram e quando é a próxima (no teste, a primeira). */
-  subscription?: { status?: string; trial_days?: number; paid_payments_quantity?: number; next_payment_date?: string | null } | null;
+  subscription?: { id?: string; status?: string; trial_days?: number; paid_payments_quantity?: number; next_payment_date?: string | null } | null;
 }
 
 
 
-export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: string | null, controle: ControleAssinatura, linkConvite: (email: string, nome: string | null) => string | null = () => null, exclusivo: ((d: DadosCompraExclusivo) => Promise<unknown>) | null = null) {
+export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: string | null, controle: ControleAssinatura, linkConvite: (email: string, nome: string | null) => string | null = () => null, exclusivo: ((d: DadosCompraExclusivo) => Promise<unknown>) | null = null, smartpos: CobrancaSmartPos | null = null) {
   /** Põe o plano em todas as empresas em que o e-mail é dono. */
   async function aplicar(email: string) {
     const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", email).orderBy("atualizado_em", "desc").orderBy("id", "desc").executeTakeFirst());
@@ -118,6 +119,12 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
         else if (DESLIGA.has(evento)) await estornarPacote(d.id);
         else continue;
         aplicados++;
+        continue;
+      }
+      // maquininha Smart POS (spec 81 itens 18 a 23): uma assinatura de R$ 45/mês por maquininha
+      if (smartpos?.produto && d.product?.id === smartpos.produto) {
+        const ok = await smartpos.aoWebhook({ pago: PAGO.has(evento) && (evento !== "purchase_approved" || Number(d.amount ?? 0) > 0), recusa: RECUSA.has(evento), desliga: DESLIGA.has(evento) }, d);
+        if (ok) aplicados++;
         continue;
       }
       // loja adicional (80% do plano): cada assinatura paga soma 1 loja e os caixas dela ao limite da empresa do dono

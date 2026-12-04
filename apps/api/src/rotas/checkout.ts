@@ -58,6 +58,11 @@ export function criarCakto(o: OpcoesCheckout) {
       if (r.status >= 300) throw new ErroApi(503, "pagamento_indisponivel", "Não deu para consultar o pagamento agora.");
       return (await r.json()) as Record<string, unknown>;
     },
+    /** Cancela uma assinatura (spec 81 item 21: tirar a maquininha Smart POS). */
+    async cancelarAssinatura(id: string) {
+      const r = await f(`${API}/public_api/subscriptions/${encodeURIComponent(id)}/cancel/`, { method: "POST", headers: { "user-agent": UA, authorization: `Bearer ${await tk()}` } });
+      if (r.status >= 300 && r.status !== 400) throw new ErroApi(503, "pagamento_indisponivel", "Não deu para cancelar a assinatura agora.");
+    },
   };
 }
 

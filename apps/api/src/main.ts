@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { criarCakto } from "./rotas/checkout.js";
 import { fileURLToPath } from "node:url";
 import { correioSmtp } from "./servicos/email.js";
 import { consultarCnpjBrasilApi } from "./servicos/documento.js";
@@ -189,7 +190,18 @@ const painel = process.env.RT_ADMIN_USUARIO && process.env.RT_ADMIN_SENHA
       produtoPorPlano: exclusivo.produto,
     }
   : null;
-const app = criarApp(armazem, { painel, exclusivo, connecttef, shape, ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
+// cobrança da Smart POS (spec 81 itens 18 a 23): produto e oferta de R$ 45/mês na Cakto do Caixaí
+const smartposCakto =
+  process.env.CAIXAI_SMARTPOS_PRODUTO && process.env.CAIXAI_SMARTPOS_OFERTA
+    ? {
+        produto: process.env.CAIXAI_SMARTPOS_PRODUTO,
+        oferta: process.env.CAIXAI_SMARTPOS_OFERTA,
+        ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET
+          ? { cancelar: (id: string) => criarCakto({ clientId: process.env.CAIXAI_CAKTO_CLIENT_ID!, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET! }).cancelarAssinatura(id) }
+          : {}),
+      }
+    : null;
+const app = criarApp(armazem, { painel, exclusivo, connecttef, shape, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
 // perfis prontos de empresas antigas ganham as telas e perfis novos (só acrescenta)
 void atualizarPerfisPadrao(armazem).then((r) => console.log(`perfis prontos: ${r.perfis} criados, ${r.telas} telas novas em ${r.empresas} empresas`)).catch((e) => console.error("perfis prontos:", e));
 // servidor exclusivo: cria a máquina paga, acompanha a instalação, desliga quem parou de pagar (a cada minuto)

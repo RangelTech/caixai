@@ -4,6 +4,7 @@
  * usuários, maquininhas, segmento pelo uso, movimento do negócio dele, máquina própria ou nuvem; e as máquinas com custo.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { CobrancaSmartPos } from "../servicos/smartposCobranca.js";
 import { PLANOS, SERVIDOR_EXCLUSIVO, type PlanoId } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { z } from "zod";
@@ -47,7 +48,7 @@ async function segmentoDe(tx: Tx, t: string): Promise<string> {
   return "Varejo";
 }
 
-export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | null) {
+export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | null, cobSmart: CobrancaSmartPos | null = null) {
   const segredo = o?.segredo || randomBytes(32).toString("hex");
   const assinar = (exp: number) => `${exp}.${createHmac("sha256", segredo).update(String(exp)).digest("hex")}`;
   const valido = (tk: string | undefined) => {
@@ -79,6 +80,8 @@ export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | 
     const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().orderBy("atualizado_em", "desc").execute());
     const exc = await a.semTenant((tx) => tx.selectFrom("servidor_exclusivo").selectAll().where("status", "!=", "cancelado").execute());
     const linhas = [];
+    // com a cobrança da Smart POS ligada, conta o que está pago na Cakto (e não só o que está pareado)
+    const pagasSp = cobSmart?.ligada ? await cobSmart.pagasPorEmpresa() : null;
     for (const t of tenants) {
       const as = ass.find((x) => x.tenant_id === t.id) ?? null;
       const d = await a.emTenant(t.id, async (tx) => {
@@ -92,7 +95,7 @@ export function registrarPainel({ a, rota, corpo }: Contexto, o: OpcoesPainel | 
       });
       const exclusivo = exc.find((x) => as && x.email === as.email) ?? null;
       const plano = as?.plano ?? t.plano ?? "sem plano";
-      const smartpos = d.maqs.filter((m) => m.point_id.startsWith("ctef_")).length;
+      const smartpos = pagasSp ? (pagasSp.get(t.id) ?? 0) : d.maqs.filter((m) => m.point_id.startsWith("ctef_")).length;
       const valorMes = as && ["ativa", "recusada"].includes(as.status) ? mensal(plano, as.periodo) + (exclusivo ? (SERVIDOR_EXCLUSIVO[plano as PlanoId]?.mensal ?? 0) / 100 : 0) + smartpos * PRECO_SMARTPOS : 0;
       const meses = as ? Math.max(0, Math.floor((Math.min(agora, as.valido_ate ?? agora) - as.criado_em) / (30 * DIA))) : 0;
       const totalVendas = d.vendas.reduce((s, v) => s + v.total, 0) / 100;

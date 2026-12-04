@@ -34,6 +34,9 @@ export function textoMedidor(m: Pick<Medidor, "usado" | "limite" | "pacote">): s
 
 export function MeuPlano() {
   const q = useQuery({ queryKey: ["plano-uso"], queryFn: () => api<Uso>("GET", "/v1/plano/uso") });
+  // maquininhas Smart POS pagas (spec 81 item 22): cada uma é uma assinatura de R$ 45/mês na Cakto
+  const sp = useQuery({ queryKey: ["smartpos-cobranca"], queryFn: () => api<{ cobranca?: { ligada: boolean; pagas: number; em_uso: number; preco: number; link: string | null } | null }>("GET", "/v1/pagamentos/smartpos"), retry: false });
+  const cob = sp.data?.cobranca;
   const d = q.data;
   const acima = d?.acima ? PLANOS_SITE.find((p) => p.id === d.acima) : null;
   const mesNome = d ? new Date(`${d.mes}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) : "";
@@ -48,6 +51,20 @@ export function MeuPlano() {
       {q.isError && <Aviso>{q.error instanceof ErroApi ? q.error.message : "Falha ao carregar."}</Aviso>}
       {d && (
         <div className="flex flex-col gap-6">
+          {cob?.ligada && cob.pagas > 0 && (
+            <Cartao className="flex flex-wrap items-center justify-between gap-4 [&>*]:min-w-0">
+              <div>
+                <div className="text-sm text-zinc-500">Maquininhas Smart POS</div>
+                <div className="text-lg font-semibold">
+                  {cob.pagas} × {reais(cob.preco)} = {reais(cob.pagas * cob.preco)}/mês
+                </div>
+                <div className="text-sm text-zinc-500">Cobrança separada na Cakto, uma por maquininha. Tirar a maquininha cancela a dela.</div>
+              </div>
+              <a href="#/pagamentos/maquininhas" className="text-sm font-medium underline underline-offset-4">
+                Ver maquininhas
+              </a>
+            </Cartao>
+          )}
           <Cartao className="flex flex-wrap items-center justify-between gap-4 [&>*]:min-w-0">
             <div>
               <div className="text-sm text-zinc-500">Seu plano</div>

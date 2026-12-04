@@ -55,6 +55,7 @@ import { registrarVeiculos } from "./rotas/veiculos.js";
 import { registrarEnvios } from "./rotas/envios.js";
 import { registrarMontador } from "./rotas/montador.js";
 import { registrarPainel, type OpcoesPainel } from "./rotas/painel.js";
+import { criarCobrancaSmartPos, empresaDoDonoPorEmail, type OpcoesSmartPosCakto } from "./servicos/smartposCobranca.js";
 import { registrarIaBase, type BuscarLink } from "./rotas/iaBase.js";
 import { registrarBoletos } from "./rotas/boletos.js";
 import { registrarRemessa } from "./rotas/remessa.js";
@@ -76,6 +77,8 @@ export interface ProvedorLogin {
 }
 
 export interface OpcoesApp {
+  /** Cobrança da Smart POS na Cakto (spec 81 itens 18 a 23): produto e oferta de R$ 45/mês. Sem isso, não cobra. */
+  smartposCakto?: OpcoesSmartPosCakto;
   /** Painel interno dos sócios (spec 80). */
   painel?: OpcoesPainel | null;
   /** Testes: troca a busca de link da base de conhecimento da IA (sem rede). */
@@ -836,7 +839,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   // ---------------- módulos ----------------
   const ctx: Contexto = { a, rota, corpo, idDaRota, terminalLocal: o.terminalLocal ?? (() => null), imprimir: o.imprimir ?? null, perifericos: o.perifericos ?? null, assinatura: cobranca, correio: o.correio ?? null, whatsapp: { avisar: async () => false, conectado: async () => false }, ganchos: { pedidoPago: () => undefined, notaAutorizada: () => undefined } };
   const exclusivo = registrarExclusivo(ctx, o.exclusivo ?? null);
-  const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca, linkConvite, exclusivo.registrarCompra);
+  const cobrancaSmartPosW = criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a));
+  const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca, linkConvite, exclusivo.registrarCompra, cobrancaSmartPosW);
   registrarCadastros(ctx);
   registrarVeiculos(ctx);
   registrarEstoque(ctx);
@@ -872,7 +876,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       },
     };
   }
-  const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null, o.connecttef ?? null);
+  const cobrancaSmartPos = criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a));
+  const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null, o.connecttef ?? null, cobrancaSmartPos);
   const boletos = registrarBoletos(ctx, o.banco ?? null, (t, u, id) => pagamentos.boletoMercadoPago(t, u, id));
   registrarRemessa(ctx, o.banco ?? null);
   registrarPagFor(ctx, o.banco ?? null);
@@ -907,7 +912,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   ctx.ganchos.pedidoPago = loja.pedidoPago;
   const envios = registrarEnvios(ctx, { urlPublica, pdfComercial: comercial.pdf });
   registrarMontador(ctx);
-  registrarPainel(ctx, o.painel ?? null);
+  registrarPainel(ctx, o.painel ?? null, criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a)));
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
   return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas } });
