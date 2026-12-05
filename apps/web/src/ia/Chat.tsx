@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, CircleCheck, FileSpreadsheet, Loader2, Send, Sparkles, Square } from "lucide-react";
+import { ArrowUp, CircleCheck, FileSpreadsheet, FileText, Loader2, Paperclip, Send, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
@@ -32,13 +32,33 @@ export function Chat({
   const campo = useRef<HTMLTextAreaElement>(null);
   const atual = useRef<string | null>(conversaId);
   const [envio, setEnvio] = useState<ConteudoEnvio | null>(null);
+  /** Arquivos anexados à próxima pergunta (Excel, CSV, PDF, imagem): vão para o agente. */
+  const [anexos, setAnexos] = useState<{ nome: string; base64: string; tamanho: number }[]>([]);
+  const [erroAnexo, setErroAnexo] = useState<string | null>(null);
+  const seletor = useRef<HTMLInputElement>(null);
+  async function anexar(lista: FileList | null) {
+    setErroAnexo(null);
+    const novos: { nome: string; base64: string; tamanho: number }[] = [];
+    for (const f of Array.from(lista ?? [])) {
+      if (f.size > 15 * 1024 * 1024) {
+        setErroAnexo(`${f.name} passa de 15 MB.`);
+        continue;
+      }
+      const b = new Uint8Array(await f.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      novos.push({ nome: f.name, base64: btoa(bin), tamanho: f.size });
+    }
+    setAnexos((a) => [...a, ...novos].slice(0, 5));
+    if (seletor.current) seletor.current.value = "";
+  }
   const canaisEnvio = useCanaisEnvio();
   const canalPadrao = canaisEnvio.data?.whatsapp ? "whatsapp" : "email";
   /** Arquivo gerado pela IA → base64 (o link é público e vale 1 hora). */
   const arquivoParaEnvio = (f: { nome: string; url: string }): ConteudoEnvio => ({
     tipo: "arquivo",
     nome: f.nome,
-    mime: f.nome.endsWith(".csv") ? "text/csv" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    mime: f.nome.endsWith(".csv") ? "text/csv" : f.nome.endsWith(".pdf") ? "application/pdf" : f.nome.endsWith(".png") ? "image/png" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     base64: async () => {
       const b = new Uint8Array(await (await fetch(f.url)).arrayBuffer());
       let bin = "";
@@ -68,12 +88,14 @@ export function Chat({
   }, [msgs]);
 
   async function enviar(pergunta: string) {
-    const p = pergunta.trim();
+    const arquivos = anexos;
+    const p = pergunta.trim() || (arquivos.length ? "Veja o arquivo que mandei." : "");
     if (!p || respondendo) return;
     setTexto("");
+    setAnexos([]);
     setRespondendo(true);
     const idIa = `ia-${Date.now()}`;
-    setMsgs((m) => [...m, { id: `u-${Date.now()}`, papel: "usuario", texto: p }, { id: idIa, papel: "ia", texto: "" }]);
+    setMsgs((m) => [...m, { id: `u-${Date.now()}`, papel: "usuario", texto: p, ...(arquivos.length ? { anexos: arquivos.map((a) => a.nome) } : {}) }, { id: idIa, papel: "ia", texto: "" }]);
     const ctl = new AbortController();
     parar.current = ctl;
     const anexar = (t: string, erro = false) => setMsgs((m) => m.map((x) => (x.id === idIa ? { ...x, texto: x.texto + t, ...(erro ? { erro } : {}) } : x)));
@@ -83,6 +105,7 @@ export function Chat({
         conversaId: atual.current,
         contexto,
         sinal: ctl.signal,
+        ...(arquivos.length ? { arquivos: arquivos.map(({ nome, base64 }) => ({ nome, base64 })) } : {}),
         aoEvento: (e) => {
           if (e.tipo === "inicio" && !atual.current) {
             atual.current = e.conversa_id;
@@ -148,8 +171,13 @@ export function Chat({
         <div className="flex flex-col gap-4">
           {msgs.map((m) =>
             m.papel === "usuario" ? (
-              <div key={m.id} className="ml-10 self-end whitespace-pre-wrap rounded-2xl rounded-br-md bg-zinc-900 px-4 py-2.5 text-[15px] text-white">
-                {m.texto}
+              <div key={m.id} className="ml-10 flex flex-col items-end gap-1.5 self-end">
+                {m.anexos?.map((n) => (
+                  <span key={n} className="flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700">
+                    <Paperclip className="size-3.5 text-zinc-400" aria-hidden /> {n}
+                  </span>
+                ))}
+                <div className="whitespace-pre-wrap rounded-2xl rounded-br-md bg-zinc-900 px-4 py-2.5 text-[15px] text-white">{m.texto}</div>
               </div>
             ) : (
               <div key={m.id} className={cn("mr-6 text-[15px] leading-relaxed", m.erro ? "text-red-700" : "text-zinc-800")}>
@@ -162,7 +190,7 @@ export function Chat({
                 {m.arquivos?.map((f) => (
                   <div key={f.url} className="mb-2 flex flex-wrap items-center gap-2">
                     <a href={f.url} download={f.nome} className="flex w-fit items-center gap-2.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-medium text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50">
-                      <FileSpreadsheet className="size-5 text-emerald-600" aria-hidden /> Baixar {f.nome}
+                      {f.nome.endsWith(".pdf") ? <FileText className="size-5 text-red-600" aria-hidden /> : <FileSpreadsheet className="size-5 text-emerald-600" aria-hidden />} Baixar {f.nome}
                     </a>
                     <button type="button" onClick={() => setEnvio(arquivoParaEnvio(f))} className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-700 hover:bg-zinc-50">
                       <Send className="size-4" aria-hidden /> Enviar
@@ -188,7 +216,24 @@ export function Chat({
           void enviar(texto);
         }}
       >
+        {(anexos.length > 0 || erroAnexo) && (
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            {anexos.map((a, i) => (
+              <span key={`${a.nome}-${i}`} className="flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700">
+                <Paperclip className="size-3.5 text-zinc-400" aria-hidden /> {a.nome} <span className="text-zinc-400">{Math.max(1, Math.round(a.tamanho / 1024))} KB</span>
+                <button type="button" aria-label={`Tirar ${a.nome}`} onClick={() => setAnexos((l) => l.filter((_, j) => j !== i))} className="rounded p-0.5 text-zinc-400 hover:text-zinc-800">
+                  <X className="size-3.5" />
+                </button>
+              </span>
+            ))}
+            {erroAnexo && <span className="text-xs text-red-600">{erroAnexo}</span>}
+          </div>
+        )}
         <div className="flex items-end gap-2 rounded-2xl border border-zinc-200 bg-white p-2 focus-within:border-zinc-400">
+          <input ref={seletor} type="file" multiple hidden accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.txt,.xml,.json" onChange={(e) => void anexar(e.target.files)} />
+          <button type="button" aria-label="Anexar arquivo" title="Anexar Excel, CSV, PDF ou imagem" disabled={respondendo || anexos.length >= 5} onClick={() => seletor.current?.click()} className="flex size-10 shrink-0 items-center justify-center rounded-xl text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30">
+            <Paperclip className="size-4" />
+          </button>
           <textarea
             ref={campo}
             rows={1}
@@ -210,7 +255,7 @@ export function Chat({
               <Square className="size-4" />
             </button>
           ) : (
-            <button type="submit" aria-label="Enviar" disabled={!texto.trim()} className="flex size-10 items-center justify-center rounded-xl bg-zinc-900 text-white transition-opacity disabled:opacity-30">
+            <button type="submit" aria-label="Enviar" disabled={!texto.trim() && !anexos.length} className="flex size-10 items-center justify-center rounded-xl bg-zinc-900 text-white transition-opacity disabled:opacity-30">
               <ArrowUp className="size-4" />
             </button>
           )}

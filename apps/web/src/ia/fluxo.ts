@@ -8,6 +8,8 @@ export interface MensagemChat {
   erro?: boolean;
   /** O que a IA executou nesta resposta (ações com "feito: ..."). */
   feitos?: string[];
+  /** Arquivos que a pessoa mandou junto com a pergunta (só os nomes, para mostrar). */
+  anexos?: string[];
   /** Planilhas que a IA gerou nesta resposta (botão de baixar; o link vale 1 hora). */
   arquivos?: { nome: string; url: string }[];
   /** O agente assumiu esta resposta (o laço rápido não resolveu, ou a conversa já estava com ele). */
@@ -78,12 +80,12 @@ export function lerEventos(acumulado: string): { eventos: EventoIa[]; resto: str
 }
 
 /** Pergunta à IA e chama `aoEvento` a cada pedaço da resposta. */
-export async function perguntar(o: { mensagem: string; conversaId: string | null; contexto: ContextoIa | null; aoEvento: (e: EventoIa) => void; sinal?: AbortSignal }) {
+export async function perguntar(o: { mensagem: string; conversaId: string | null; contexto: ContextoIa | null; aoEvento: (e: EventoIa) => void; sinal?: AbortSignal; arquivos?: { nome: string; base64: string }[] }) {
   const ctx = o.contexto ? { tela: o.contexto.tela, titulo: o.contexto.titulo, ...(o.contexto.dados !== undefined ? { dados: o.contexto.dados } : {}) } : null;
   const r = await fetch(`${BASE}/v1/ia/perguntar`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token.ler() ?? ""}` },
-    body: JSON.stringify({ mensagem: o.mensagem, ...(o.conversaId ? { conversa_id: o.conversaId } : {}), contexto: ctx }),
+    body: JSON.stringify({ mensagem: o.mensagem, ...(o.conversaId ? { conversa_id: o.conversaId } : {}), contexto: ctx, ...(o.arquivos?.length ? { arquivos: o.arquivos } : {}) }),
     ...(o.sinal ? { signal: o.sinal } : {}),
   });
   if (!r.ok || !r.body) {

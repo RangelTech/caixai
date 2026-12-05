@@ -31,7 +31,7 @@ export interface SessaoAgente {
 }
 
 const SESSOES = new Map<string, SessaoAgente>();
-const VALIDADE = 30 * 60_000;
+const VALIDADE = 60 * 60_000; // tarefa grande (cadastrar centenas de produtos) leva tempo
 
 export function abrirSessaoAgente(s: Omit<SessaoAgente, "expira" | "acoes" | "previas" | "leituras">, agora = Date.now()): string {
   for (const [k, v] of SESSOES) if (v.expira < agora) SESSOES.delete(k);
@@ -213,6 +213,10 @@ export interface PedidoAgente {
   chaveModelo: string;
   modelo: string;
   contexto: { empresa: string; usuario: string; hoje: string; dono: boolean };
+  /** Arquivos que a pessoa mandou no chat (base64). */
+  arquivos?: { nome: string; base64: string }[];
+  /** Habilidades, conhecimento e memórias da empresa (o mesmo que o laço rápido recebe). */
+  contextoEmpresa?: string;
 }
 
 /** Manda a tarefa ao executor e devolve os eventos (NDJSON) conforme chegam. */

@@ -243,6 +243,8 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       z.object({
         conversa_id: z.uuid().optional(),
         mensagem: z.string().trim().min(1, "Escreva a pergunta.").max(4000),
+        // arquivos enviados no chat (Excel, CSV, PDF, imagem): vão para o agente, que lê e trabalha com eles
+        arquivos: z.array(z.object({ nome: z.string().trim().min(1).max(120), base64: z.string().max(21_000_000) })).max(5).optional(),
         contexto: z.object({ tela: z.string().max(40), titulo: z.string().max(120).optional(), dados: z.unknown().optional() }).nullable().optional(),
       }),
     );
@@ -259,7 +261,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       const anteriores = (await tx.selectFrom("ia_mensagem").select(["papel", "texto", "contexto_json"]).where("tenant_id", "=", s.tenantId).where("conversa_id", "=", convId).orderBy("momento", "desc").orderBy("id", "desc").limit(HISTORICO).execute()).reverse();
       await tx
         .insertInto("ia_mensagem")
-        .values({ id: uuidv7(), tenant_id: s.tenantId, conversa_id: convId, papel: "usuario", texto: e.mensagem, contexto_json: e.contexto ? JSON.stringify({ tela: e.contexto.tela, titulo: e.contexto.titulo }) : null, momento: a.agora(), ...a.controle() })
+        .values({ id: uuidv7(), tenant_id: s.tenantId, conversa_id: convId, papel: "usuario", texto: e.mensagem, contexto_json: e.contexto || e.arquivos?.length ? JSON.stringify({ ...(e.contexto ? { tela: e.contexto.tela, titulo: e.contexto.titulo } : {}), ...(e.arquivos?.length ? { anexos: e.arquivos.map((x) => x.nome) } : {}) }) : null, momento: a.agora(), ...a.controle() })
         .execute();
       // porteiro: a última resposta da IA veio do agente? pediu um "sim"?
       const ultimaIa = [...anteriores].reverse().find((m) => m.papel === "ia");
@@ -269,12 +271,14 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       } catch {
         /* contexto antigo */
       }
-      const caminho = classificar(e.mensagem, ultimaIa ? { agente: foiAgente && !!agente, pediuOk: PEDE_OK.test(ultimaIa.texto) } : null);
+      // com arquivo anexado vai direto para o agente (o laço rápido não lê arquivo)
+      const caminho = e.arquivos?.length && agente ? "agente" : classificar(e.mensagem, ultimaIa ? { agente: foiAgente && !!agente, pediuOk: PEDE_OK.test(ultimaIa.texto) } : null);
+      const retomar = foiAgente && !!agente;
       const u = await tx.selectFrom("usuario").select("nome").where("id", "=", s.usuarioId).executeTakeFirst();
       const t = await tx.selectFrom("tenant").select("nome").where("id", "=", s.tenantId).executeTakeFirst();
       // conversa simples não consulta nada: responde rápido
       const base = caminho === "conversa" ? "" : await contextoBase(tx, s.tenantId, "assistente", e.mensagem, s.usuarioId);
-      return { convId, anteriores, usuario: u?.nome ?? "", empresa: t?.nome ?? "", base, caminho };
+      return { convId, anteriores, usuario: u?.nome ?? "", empresa: t?.nome ?? "", base, caminho, retomar };
     });
     const hoje = hojeEm("America/Sao_Paulo", a.agora());
 
@@ -395,7 +399,9 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
                   tenant: s.tenantId,
                   mensagem: e.mensagem,
                   historico: prep.anteriores.slice(-8).map((x) => ({ papel: x.papel === "usuario" ? ("usuario" as const) : ("ia" as const), texto: x.texto.slice(0, 1500) })),
-                  retomar: prep.caminho === "agente",
+                  retomar: prep.retomar,
+                  arquivos: e.arquivos ?? [],
+                  contextoEmpresa: prep.base,
                   mcpToken: token,
                   chaveModelo: chave.chave,
                   modelo: chave.combo,

@@ -2,8 +2,8 @@
 // e devolve o andamento em NDJSON. Sem dependências: só Node.
 //
 // Isolamento: cada empresa ganha um usuário Unix próprio (uid fixo por empresa, guardado em /dados/uids.json) e uma pasta
-// 0700 só dela; o processo do harness roda com esse uid, sem internet (rede interna da VM), e só alcança o MCP do Caixaí
-// (com o token curto da tarefa) e o 9Router (com a chave da própria empresa). Segredos vão por variável de ambiente e
+// 0700 só dela; o processo do harness roda com esse uid. Tem internet (pesquisar, instalar biblioteca), mas os dados da
+// empresa só chegam pelo MCP do Caixaí (token curto da tarefa, permissão de quem pediu) e o modelo pelo 9Router. Segredos vão por variável de ambiente e
 // arquivo 0600, nunca na linha de comando (que outros processos enxergam).
 //
 // Fila: no máximo AGENTE_MAX tarefas ao mesmo tempo e 1 por empresa; o resto espera e recebe a posição.
@@ -16,8 +16,8 @@ import { join } from "node:path";
 const PORTA = Number(process.env.AGENTE_PORTA ?? 8095);
 const TOKEN = process.env.AGENTE_TOKEN ?? "";
 const MAX = Math.max(1, Number(process.env.AGENTE_MAX ?? 3));
-const TEMPO_MAX = Number(process.env.AGENTE_TEMPO_MAX_S ?? 900) * 1000;
-const TURNOS = String(process.env.AGENTE_TURNOS ?? 30);
+const TEMPO_MAX = Number(process.env.AGENTE_TEMPO_MAX_S ?? 1800) * 1000;
+const TURNOS = String(process.env.AGENTE_TURNOS ?? 100);
 const DADOS = process.env.AGENTE_DADOS ?? "/dados";
 const GUIA = process.env.AGENTE_GUIA ?? "/app/guia";
 const CLAUDE = process.env.AGENTE_CLAUDE ?? "claude";
@@ -105,10 +105,18 @@ function passoDe(uso) {
     if (m === "GET") return `Lendo ${recurso || "o sistema"}`;
     return i.confirmado ? `Gravando: ${recurso}` : `Preparando: ${recurso} (ainda não gravado)`;
   }
-  if (n === "Bash") return /python|openpyxl|xlsx/i.test(String(i.command ?? "")) ? "Montando o arquivo" : "Fazendo as contas";
+  if (n === "Bash") {
+    const c = String(i.command ?? "");
+    if (/pip install/i.test(c)) return "Instalando uma ferramenta que faltava";
+    if (/entrada\//.test(c)) return "Lendo o arquivo que você mandou";
+    if (/xlsx|pdf|png|reportlab|openpyxl/i.test(c)) return "Montando o arquivo";
+    return "Fazendo as contas";
+  }
   if (n === "Write" || n === "Edit") return "Escrevendo o arquivo";
   if (n === "Read" || n === "Grep" || n === "Glob") return "Lendo o guia do sistema";
   if (n === "TodoWrite") return "Planejando as etapas";
+  if (n === "WebSearch") return "Pesquisando na internet";
+  if (n === "WebFetch") return "Lendo uma página da internet";
   return null;
 }
 
@@ -127,6 +135,26 @@ async function rodar(p, envia, sinal) {
     copyFileSync(join(GUIA, f), join(trab, f));
     if (souRoot) chownSync(join(trab, f), uid, uid);
   }
+  // arquivos que a pessoa mandou no chat
+  const entrada = join(trab, "entrada");
+  const recebidos = [];
+  if (Array.isArray(p.arquivos) && p.arquivos.length) {
+    pastaDono(entrada, uid);
+    for (const a of p.arquivos.slice(0, 5)) {
+      const nome = String(a.nome ?? "arquivo").replace(/[^\w.\- ]+/g, "_").slice(0, 100) || "arquivo";
+      const f = join(entrada, nome);
+      writeFileSync(f, Buffer.from(String(a.base64 ?? ""), "base64"), { mode: 0o600 });
+      if (souRoot) chownSync(f, uid, uid);
+      recebidos.push(`entrada/${nome}`);
+    }
+  }
+  // habilidades, conhecimento e memórias da empresa (o mesmo que a resposta rápida usa)
+  const empresaMd = join(trab, "EMPRESA.md");
+  writeFileSync(empresaMd, `# Como esta empresa trabalha (ensinado pelo dono e pela equipe)
+
+${String(p.contextoEmpresa ?? "").slice(0, 60_000) || "(nada ensinado ainda)"}
+`);
+  if (souRoot) chownSync(empresaMd, uid, uid);
   const mcp = join(home, "mcp.json");
   writeFileSync(mcp, JSON.stringify({ mcpServers: { caixai: { type: "http", url: p.mcpUrl, headers: { Authorization: `Bearer ${p.mcpToken}` } } } }), { mode: 0o600 });
   if (souRoot) chownSync(mcp, uid, uid);
@@ -136,13 +164,15 @@ async function rodar(p, envia, sinal) {
     `Empresa: ${ctx.empresa ?? ""}. Quem pede: ${ctx.usuario ?? ""}${ctx.dono ? " (dono)" : ""}. Hoje: ${ctx.hoje ?? ""} (America/Sao_Paulo).`,
     "Siga o CLAUDE.md desta pasta. Responda em português do Brasil, para quem não é técnico.",
   ].join("\n");
-  let prompt = String(p.mensagem ?? "");
+  let prompt = String(p.mensagem ?? "") + (recebidos.length ? `
+
+Arquivos que a pessoa mandou agora: ${recebidos.join(", ")}` : "");
   if (!retomar && Array.isArray(p.historico) && p.historico.length) {
     const h = p.historico.map((m) => `${m.papel === "usuario" ? "Pessoa" : "IA"}: ${String(m.texto).slice(0, 1500)}`).join("\n");
     prompt = `Conversa até aqui (para contexto):\n${h}\n\nPedido agora: ${prompt}`;
   }
 
-  const args = ["-p", "--output-format", "stream-json", "--verbose", "--model", p.modelo, "--max-turns", TURNOS, "--mcp-config", mcp, "--strict-mcp-config", "--dangerously-skip-permissions", "--disallowedTools", "WebFetch,WebSearch", "--append-system-prompt", sistema];
+  const args = ["-p", "--output-format", "stream-json", "--verbose", "--model", p.modelo, "--max-turns", TURNOS, "--mcp-config", mcp, "--strict-mcp-config", "--dangerously-skip-permissions", "--append-system-prompt", sistema];
   if (retomar) args.push("--continue");
   const env = {
     PATH: process.env.PATH,
@@ -162,6 +192,11 @@ async function rodar(p, envia, sinal) {
     DISABLE_ERROR_REPORTING: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     MAX_MCP_OUTPUT_TOKENS: "40000",
+    // se faltar biblioteca, ele instala na pasta da conversa (pip install --user)
+    PIP_BREAK_SYSTEM_PACKAGES: "1",
+    PIP_DISABLE_PIP_VERSION_CHECK: "1",
+    PYTHONUSERBASE: join(home, ".local"),
+    MPLCONFIGDIR: join(home, "tmp"),
   };
   const inicio = Date.now();
   // nos testes o "harness" é um script .mjs falso

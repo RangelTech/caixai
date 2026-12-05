@@ -168,6 +168,16 @@ describe("IA: porteiro + agente de ponta a ponta (harness falso)", () => {
     expect(c.mensagens.filter((m: { papel: string }) => m.papel === "ia")).toHaveLength(2);
   });
 
+  it("pergunta com arquivo anexado vai direto ao agente, com o arquivo e as habilidades da empresa", async () => {
+    const r = await req("POST", "/v1/ia/perguntar", { mensagem: "cadastra os produtos desta planilha", arquivos: [{ nome: "produtos.csv", base64: Buffer.from("nome;preco;Arroz;28,90").toString("base64") }] });
+    const ev = eventos(r.txt);
+    expect(ev[0]).toMatchObject({ caminho: "agente" });
+    const p = pedidosAgente.at(-1) as unknown as { arquivos: { nome: string; base64: string }[]; contextoEmpresa: string; retomar: boolean };
+    expect(p.arquivos).toEqual([{ nome: "produtos.csv", base64: Buffer.from("nome;preco;Arroz;28,90").toString("base64") }]);
+    expect(p.retomar).toBe(false);
+    expect(typeof p.contextoEmpresa).toBe("string");
+  });
+
   it("agente que diz que fez sem gravar: o Caixaí avisa", async () => {
     const ev = await pedir("mentiroso: cadastra o João");
     expect(textoDe(ev)).toMatch(/Atenção: nada foi gravado/);
