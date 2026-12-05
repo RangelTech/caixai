@@ -20,6 +20,13 @@ jobs:
           docker save "caixai:${V}" | gzip -9 > image.tar.gz
           echo "IMAGE_ID=sha256:$(gunzip -c image.tar.gz | tar -xO manifest.json | python3 -c "import sys,json,re;print(re.sub(r'^.*/','',json.load(sys.stdin)[0]['Config']).replace('.json',''))")" >> "$GITHUB_ENV"
           echo "ARCHIVE_SHA=$(sha256sum image.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      - name: Build do agente de IA (apps/agente)
+        run: |
+          V="${{ inputs.version }}"
+          docker build -t "caixai-agente:${V}" apps/agente
+          docker save "caixai-agente:${V}" | gzip -9 > agente-image.tar.gz
+          echo "AG_IMAGE_ID=sha256:$(gunzip -c agente-image.tar.gz | tar -xO manifest.json | python3 -c "import sys,json,re;print(re.sub(r'^.*/','',json.load(sys.stdin)[0]['Config']).replace('.json',''))")" >> "$GITHUB_ENV"
+          echo "AG_ARCHIVE_SHA=$(sha256sum agente-image.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - name: Manifesto
         run: |
           python3 - <<'PY'
@@ -31,10 +38,15 @@ jobs:
                "healthcheck": {"path": "/v1/saude", "expect": 200, "timeout_s": 90, "port": 8080},
                "env": {"required": ["PG_URL", "CAIXAI_CHAVE_FISCAL"]}, "resources": {"memory": "2g", "cpus": "2"}}
           json.dump(m, open("release-manifest.json", "w"), indent=2)
+          ag = {"schema": 1, "service": "caixai-agente", "repo": "RangelTech/caixai", "commit": os.environ["GITHUB_SHA"][:7], "version": v,
+                "artifact": {"type": "docker-archive", "asset": "agente-image.tar.gz", "sha256": os.environ["AG_ARCHIVE_SHA"], "image_id": os.environ["AG_IMAGE_ID"], "tag": "caixai-agente:" + v},
+                "built_at": m["built_at"], "healthcheck": {"path": "/saude", "expect": 200, "timeout_s": 60, "port": 8095},
+                "env": {"required": ["AGENTE_TOKEN"]}, "resources": {"memory": "4g", "cpus": "3"}}
+          json.dump(ag, open("release-manifest.agente.json", "w"), indent=2)
           PY
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ inputs.version }}"
-          gh release create "$V" release-manifest.json image.tar.gz --title "$V" --notes "Artefato docker-archive. Deploy: somente caixai_infra." --target "${GITHUB_SHA}" || gh release upload "$V" release-manifest.json image.tar.gz --clobber
+          gh release create "$V" release-manifest.json image.tar.gz release-manifest.agente.json agente-image.tar.gz --title "$V" --notes "Artefatos docker-archive (caixai e caixai-agente). Deploy: somente caixai_infra." --target "${GITHUB_SHA}" || gh release upload "$V" release-manifest.json image.tar.gz release-manifest.agente.json agente-image.tar.gz --clobber
