@@ -54,6 +54,16 @@ function limpar(agora: number) {
   for (const [k, v] of GUARDADOS) if (v.expira < agora) GUARDADOS.delete(k);
 }
 
+/** Guarda um arquivo gerado (planilha do agente, por exemplo) e devolve o caminho de download (vale 1 hora). */
+export function guardarArquivo(nome: string, dados: Uint8Array, tenant: string, agora = Date.now()): string {
+  limpar(agora);
+  const token = randomBytes(24).toString("base64url");
+  const ext = nome.split(".").pop()?.toLowerCase() ?? "";
+  const tipo = ext === "xlsx" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : ext === "csv" ? "text/csv; charset=utf-8" : ext === "pdf" ? "application/pdf" : ext === "png" ? "image/png" : "application/octet-stream";
+  GUARDADOS.set(token, { nome, tipo, dados, tenant, expira: agora + VALIDADE });
+  return `/v1/ia/arquivo/${token}`;
+}
+
 /** Entrega o arquivo guardado (rota pública com token aleatório de 32 caracteres; some em 1 hora). */
 export function arquivoGuardado(token: string, agora = Date.now()): Guardado | null {
   limpar(agora);

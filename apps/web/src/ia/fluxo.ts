@@ -10,9 +10,50 @@ export interface MensagemChat {
   feitos?: string[];
   /** Planilhas que a IA gerou nesta resposta (botão de baixar; o link vale 1 hora). */
   arquivos?: { nome: string; url: string }[];
+  /** O agente assumiu esta resposta (o laço rápido não resolveu, ou a conversa já estava com ele). */
+  agente?: EstadoAgente;
+  /** Resposta rápida que o agente substituiu (fica recolhida). */
+  rascunho?: string;
 }
 
-export type EventoIa = { tipo: "inicio"; conversa_id: string } | { tipo: "texto"; t: string } | { tipo: "consulta"; resumo: string } | { tipo: "fim" } | { tipo: "erro"; mensagem: string };
+export interface EstadoAgente {
+  estado: "trabalhando" | "concluido";
+  motivo?: string;
+  fila?: number | null;
+  passos: string[];
+  inicio: number;
+  segundos?: number;
+}
+
+export type EventoIa =
+  | { tipo: "inicio"; conversa_id: string; caminho?: "conversa" | "laco" | "agente" }
+  | { tipo: "texto"; t: string }
+  | { tipo: "consulta"; resumo: string }
+  | { tipo: "agente"; fase: "assumiu" | "continuando" | "fila" | "trabalhando" | "passo" | "resposta"; motivo?: string; posicao?: number; texto?: string }
+  | { tipo: "ping" }
+  | { tipo: "fim" }
+  | { tipo: "erro"; mensagem: string };
+
+/** Aplica um evento do agente ao estado da mensagem (puro, para testar). */
+export function aplicarAgente(m: MensagemChat, e: Extract<EventoIa, { tipo: "agente" }>, agora = Date.now()): MensagemChat {
+  const atual: EstadoAgente = m.agente ?? { estado: "trabalhando", passos: [], inicio: agora };
+  switch (e.fase) {
+    case "assumiu":
+      // a resposta rápida sai da frente (fica recolhida) e o agente começa
+      return { ...m, ...(m.texto.trim() ? { rascunho: m.texto.trim() } : {}), texto: "", agente: { estado: "trabalhando", passos: [], inicio: agora, ...(e.motivo ? { motivo: e.motivo } : {}) } };
+    case "continuando":
+      return { ...m, agente: { ...atual, estado: "trabalhando" } };
+    case "fila":
+      return { ...m, agente: { ...atual, fila: e.posicao ?? null } };
+    case "trabalhando":
+      return { ...m, agente: { ...atual, fila: null } };
+    case "passo":
+      if (!e.texto || atual.passos.at(-1) === e.texto) return { ...m, agente: { ...atual, fila: null } };
+      return { ...m, agente: { ...atual, fila: null, passos: [...atual.passos, e.texto] } };
+    case "resposta":
+      return { ...m, agente: { ...atual, estado: "concluido", fila: null, segundos: Math.max(1, Math.round((agora - atual.inicio) / 1000)) } };
+  }
+}
 
 /** Lê eventos SSE de um texto acumulado; devolve os eventos completos e o que sobrou. */
 export function lerEventos(acumulado: string): { eventos: EventoIa[]; resto: string } {

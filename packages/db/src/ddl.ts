@@ -4,6 +4,10 @@ export type Dialeto = "postgres" | "sqlite";
 
 /** Papel do Postgres usado pela API. RLS forçado: nem o dono da tabela escapa. */
 export const PAPEL_APP = "caixai_app";
+/** Papel só-leitura do agente de IA (spec 86 §8): mesmas linhas da empresa (RLS), sem colunas sensíveis, sem tabela global. */
+export const PAPEL_IA = "caixai_ia_leitor";
+/** Colunas que o agente nunca lê (senha, PIN, token, chave cifrada, certificado). */
+export const COLUNA_SENSIVEL = /senha|hash|chave|token|segredo|cifrad|certificado|pfx|cvv|secret|^pin/i;
 
 function tipoSql(col: Coluna, d: Dialeto): string {
   switch (col.tipo) {
@@ -89,6 +93,32 @@ END IF; END $$`,
   ];
 }
 
+/**
+ * Leitura do agente de IA: só tabelas por empresa, só a empresa da transação (policy própria, só SELECT) e sem colunas
+ * sensíveis. Tudo protegido por "se o papel existe": sem permissão de criar papel, o banco sobe igual e o agente fica sem ler_banco.
+ */
+export function ddlIa(): string[] {
+  const sql = [
+    `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${PAPEL_IA}') THEN CREATE ROLE ${PAPEL_IA} NOLOGIN; END IF; EXCEPTION WHEN OTHERS THEN NULL; END $$`,
+    // o dono do banco precisa poder "SET ROLE" no papel da IA (PG16 separa ADMIN de SET)
+    `DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${PAPEL_IA}') THEN BEGIN EXECUTE format('GRANT ${PAPEL_IA} TO %I WITH SET TRUE', current_user); EXCEPTION WHEN OTHERS THEN BEGIN EXECUTE format('GRANT ${PAPEL_IA} TO %I', current_user); EXCEPTION WHEN OTHERS THEN NULL; END; END; END IF; END $$`,
+  ];
+  for (const nome of Object.keys(ESQUEMA) as NomeTabela[]) {
+    if (!ESQUEMA[nome].porTenant) continue;
+    const legiveis = Object.keys(colunasDe(nome)).filter((c) => !COLUNA_SENSIVEL.test(c));
+    const pol = q(`ia_${nome}`);
+    sql.push(
+      `DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${PAPEL_IA}') THEN ` +
+        `DROP POLICY IF EXISTS ${pol} ON ${q(nome)}; ` +
+        `CREATE POLICY ${pol} ON ${q(nome)} FOR SELECT TO ${PAPEL_IA} USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid); ` +
+        `REVOKE ALL ON ${q(nome)} FROM ${PAPEL_IA}; ` +
+        `GRANT SELECT (${legiveis.map(q).join(", ")}) ON ${q(nome)} TO ${PAPEL_IA}; ` +
+        `END IF; END $$`,
+    );
+  }
+  return sql;
+}
+
 /** DDL completo e idempotente (pode rodar várias vezes). */
 export function gerarDdl(d: Dialeto): string[] {
   const sql: string[] = [];
@@ -100,6 +130,7 @@ export function gerarDdl(d: Dialeto): string[] {
     // tenant não tem RLS (a API só o lê por id); a policy acima cobre o resto.
     sql.push(`GRANT SELECT ON "tenant" TO ${PAPEL_APP}`);
     sql.push(...ddlPainel());
+    sql.push(...ddlIa());
   }
   return sql;
 }

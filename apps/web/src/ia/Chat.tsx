@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
 import { EnviarArquivo, useCanaisEnvio, type ConteudoEnvio } from "../ui/EnviarArquivo";
-import { perguntar, type MensagemChat } from "./fluxo";
+import { aplicarAgente, perguntar, type MensagemChat } from "./fluxo";
+import { PainelAgente } from "./PainelAgente";
 import { TextoIa } from "./TextoIa";
 import type { ContextoIa } from "./contexto";
 
@@ -55,8 +56,8 @@ export function Chat({
     if (conversaId === atual.current && msgs.length) return;
     atual.current = conversaId;
     if (!conversaId) return setMsgs([]);
-    void api<{ mensagens: { id: string; papel: "usuario" | "ia"; texto: string }[] }>("GET", `/v1/ia/conversas/${conversaId}`)
-      .then((c) => setMsgs(c.mensagens))
+    void api<{ mensagens: { id: string; papel: "usuario" | "ia"; texto: string; agente?: { passos: string[]; segundos: number | null } }[] }>("GET", `/v1/ia/conversas/${conversaId}`)
+      .then((c) => setMsgs(c.mensagens.map(({ agente, ...m }) => (agente ? { ...m, agente: { estado: "concluido" as const, passos: agente.passos, inicio: 0, ...(agente.segundos ? { segundos: agente.segundos } : {}) } } : m))))
       .catch(() => setMsgs([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversaId]);
@@ -97,6 +98,7 @@ export function Chat({
             const [nome = "planilha.xlsx", url = ""] = e.resumo.slice(9).split("|");
             setMsgs((m) => m.map((x) => (x.id === idIa ? { ...x, arquivos: [...(x.arquivos ?? []), { nome, url }] } : x)));
           }
+          else if (e.tipo === "agente") setMsgs((m) => m.map((x) => (x.id === idIa ? aplicarAgente(x, e) : x)));
           else if (e.tipo === "erro") anexar(e.mensagem, true);
         },
       });
@@ -151,6 +153,7 @@ export function Chat({
               </div>
             ) : (
               <div key={m.id} className={cn("mr-6 text-[15px] leading-relaxed", m.erro ? "text-red-700" : "text-zinc-800")}>
+                {(m.agente || m.rascunho) && <PainelAgente agente={m.agente} rascunho={m.rascunho} />}
                 {m.feitos?.map((f) => (
                   <div key={f} className="mb-2 flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
                     <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> {f}
@@ -166,7 +169,7 @@ export function Chat({
                     </button>
                   </div>
                 ))}
-                {m.texto ? m.erro ? m.texto : <TextoIa texto={m.texto} /> : !m.feitos?.length && !m.arquivos?.length && <Loader2 className="size-4 animate-spin text-zinc-400" aria-label="Pensando" />}
+                {m.texto ? m.erro ? m.texto : <TextoIa texto={m.texto} /> : !m.feitos?.length && !m.arquivos?.length && !m.agente && <Loader2 className="size-4 animate-spin text-zinc-400" aria-label="Pensando" />}
               </div>
             ),
           )}

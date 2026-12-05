@@ -201,7 +201,19 @@ const smartposCakto =
           : {}),
       }
     : null;
-const app = criarApp(armazem, { painel, exclusivo, connecttef, shape, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
+// agente de IA (spec 86 §8): executor do harness na mesma VM; sem as variáveis, só o laço rápido responde
+const agente =
+  process.env.CAIXAI_AGENTE_URL && process.env.CAIXAI_AGENTE_TOKEN && process.env.CAIXAI_AGENTE_TOKEN.length >= 32 && roteador
+    ? {
+        url: process.env.CAIXAI_AGENTE_URL,
+        token: process.env.CAIXAI_AGENTE_TOKEN,
+        mcpUrl: process.env.CAIXAI_AGENTE_MCP_URL ?? "http://caixai:8080/v1/ia/mcp",
+        modeloUrl: process.env.CAIXAI_AGENTE_MODELO_URL ?? roteador.url,
+      }
+    : null;
+console.log(agente ? `ia: agente ligado (${agente.url})` : "ia: agente desligado (só o laço rápido)");
+
+const app = criarApp(armazem, { painel, exclusivo, connecttef, shape, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), agente, ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
 // perfis prontos de empresas antigas ganham as telas e perfis novos (só acrescenta)
 void atualizarPerfisPadrao(armazem).then((r) => console.log(`perfis prontos: ${r.perfis} criados, ${r.telas} telas novas em ${r.empresas} empresas`)).catch((e) => console.error("perfis prontos:", e));
 // servidor exclusivo: cria a máquina paga, acompanha a instalação, desliga quem parou de pagar (a cada minuto)

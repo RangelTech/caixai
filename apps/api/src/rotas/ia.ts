@@ -8,13 +8,15 @@ import { cifrar, decifrar } from "../servicos/cofre.js";
 import { executarFerramenta, executarLembrar, executarMontar, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
 import { contextoBase } from "./iaBase.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
-import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR } from "../servicos/exportarIa.js";
+import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR, guardarArquivo } from "../servicos/exportarIa.js";
+import { abrirSessaoAgente, fecharSessaoAgente, responderMcp, rodarAgente, sessaoAgente, type OpcoesAgente } from "../servicos/agente.js";
+import { avaliarLaco, classificar, DISSE_FEZ, PEDE_OK, textoMotivo, type MotivoAgente } from "../servicos/porteiro.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
 import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, ponteMotor, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
 const HISTORICO = 20;
 
-export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null, interno: ((r: Request) => Promise<Response>) | null = null) {
+export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null, interno: ((r: Request) => Promise<Response>) | null = null, agente: OpcoesAgente | null = null) {
   /** O modelo da empresa: no 9Router, a chave de consumo dela (criada no primeiro uso); sem roteador, o modelo fixo. */
   const provisionando = new Map<string, Promise<ModeloIa>>();
   async function modeloDa(tenantId: string): Promise<ModeloIa | null> {
@@ -63,6 +65,35 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     if (!g) throw new ErroApi(404, "arquivo_expirado", "Esse arquivo expirou. Peça de novo para a IA.");
     return new Response(g.dados as BodyInit, { headers: { "content-type": g.tipo, "content-disposition": `attachment; filename="${g.nome}"`, "cache-control": "no-store" } });
   });
+
+  /** Chave de consumo da empresa no 9Router (o agente fala com o mesmo combo da IA da empresa). */
+  async function chaveDoTenant(tenantId: string): Promise<{ chave: string; combo: string } | null> {
+    if (!roteador) return null;
+    await modeloDa(tenantId);
+    const salvo = await a.emTenant(tenantId, (tx) => tx.selectFrom("ia_roteador").select(["chave_cifrada", "combo"]).where("tenant_id", "=", tenantId).executeTakeFirst());
+    return salvo ? { chave: decifrar(roteador.chaveCofre, salvo.chave_cifrada).toString("utf8"), combo: salvo.combo } : null;
+  }
+
+  /**
+   * Servidor MCP do agente (spec 86 §8): JSON-RPC por HTTP, sem estado. Pública na rota, mas só responde com o token curto da
+   * tarefa (empresa + usuário + conversa), que o Caixaí entrega ao executor a cada pedido. Na internet o Traefik nem chega aqui
+   * com token válido: o token só existe dentro da VM, durante a tarefa.
+   */
+  rota("POST", "/v1/ia/mcp", { publica: true }, async (c) => {
+    const tk = (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
+    const s = tk ? sessaoAgente(tk) : null;
+    if (!s) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "token do agente inválido ou vencido" } }, 401);
+    let bruto: unknown;
+    try {
+      bruto = await c.req.json();
+    } catch {
+      return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "JSON inválido" } }, 400);
+    }
+    const r = await responderMcp(bruto, s, a.dialeto === "postgres" ? a.db : null);
+    if (r === null) return c.body(null, 202);
+    return c.json(r as object);
+  });
+  rota("GET", "/v1/ia/mcp", { publica: true }, async (c) => c.body(null, 405));
 
   rota("GET", "/v1/ia/provedores", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
@@ -166,7 +197,17 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const conv = await tx.selectFrom("ia_conversa").select(["id", "titulo", "tela"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("usuario_id", "=", s.usuarioId).where("apagado_em", "is", null).executeTakeFirst();
       if (!conv) return null;
-      const msgs = await tx.selectFrom("ia_mensagem").select(["id", "papel", "texto", "momento"]).where("tenant_id", "=", s.tenantId).where("conversa_id", "=", id).orderBy("momento").orderBy("id").execute();
+      const brutas = await tx.selectFrom("ia_mensagem").select(["id", "papel", "texto", "momento", "contexto_json"]).where("tenant_id", "=", s.tenantId).where("conversa_id", "=", id).orderBy("momento").orderBy("id").execute();
+      // respostas do agente voltam com as etapas e o tempo (o cartão do chat se refaz ao abrir a conversa)
+      const msgs = brutas.map(({ contexto_json, ...m }) => {
+        if (m.papel !== "ia" || !contexto_json) return m;
+        try {
+          const c = JSON.parse(contexto_json) as { agente?: boolean; passos?: string[]; segundos?: number; motivo?: string };
+          return c.agente ? { ...m, agente: { passos: c.passos ?? [], segundos: c.segundos ?? null, assumiu: !!c.motivo } } : m;
+        } catch {
+          return m;
+        }
+      });
       return { ...conv, mensagens: msgs };
     });
     if (!r) throw naoEncontrado("Conversa");
@@ -215,22 +256,40 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
         convId = uuidv7();
         await tx.insertInto("ia_conversa").values({ id: convId, tenant_id: s.tenantId, usuario_id: s.usuarioId, titulo: tituloConversa(e.mensagem), tela: e.contexto?.tela ?? null, momento: a.agora(), atualizada_em: a.agora(), ...a.controle() }).execute();
       }
-      const anteriores = await tx.selectFrom("ia_mensagem").select(["papel", "texto"]).where("tenant_id", "=", s.tenantId).where("conversa_id", "=", convId).orderBy("momento", "desc").orderBy("id", "desc").limit(HISTORICO).execute();
+      const anteriores = (await tx.selectFrom("ia_mensagem").select(["papel", "texto", "contexto_json"]).where("tenant_id", "=", s.tenantId).where("conversa_id", "=", convId).orderBy("momento", "desc").orderBy("id", "desc").limit(HISTORICO).execute()).reverse();
       await tx
         .insertInto("ia_mensagem")
         .values({ id: uuidv7(), tenant_id: s.tenantId, conversa_id: convId, papel: "usuario", texto: e.mensagem, contexto_json: e.contexto ? JSON.stringify({ tela: e.contexto.tela, titulo: e.contexto.titulo }) : null, momento: a.agora(), ...a.controle() })
         .execute();
+      // porteiro: a última resposta da IA veio do agente? pediu um "sim"?
+      const ultimaIa = [...anteriores].reverse().find((m) => m.papel === "ia");
+      let foiAgente = false;
+      try {
+        foiAgente = !!ultimaIa?.contexto_json && (JSON.parse(ultimaIa.contexto_json) as { agente?: boolean }).agente === true;
+      } catch {
+        /* contexto antigo */
+      }
+      const caminho = classificar(e.mensagem, ultimaIa ? { agente: foiAgente && !!agente, pediuOk: PEDE_OK.test(ultimaIa.texto) } : null);
       const u = await tx.selectFrom("usuario").select("nome").where("id", "=", s.usuarioId).executeTakeFirst();
       const t = await tx.selectFrom("tenant").select("nome").where("id", "=", s.tenantId).executeTakeFirst();
-      const base = await contextoBase(tx, s.tenantId, "assistente", e.mensagem, s.usuarioId);
-      return { convId, anteriores: anteriores.reverse(), usuario: u?.nome ?? "", empresa: t?.nome ?? "", base };
+      // conversa simples não consulta nada: responde rápido
+      const base = caminho === "conversa" ? "" : await contextoBase(tx, s.tenantId, "assistente", e.mensagem, s.usuarioId);
+      return { convId, anteriores, usuario: u?.nome ?? "", empresa: t?.nome ?? "", base, caminho };
     });
+    const hoje = hojeEm("America/Sao_Paulo", a.agora());
 
-    const mensagens: MensagemModelo[] = [
-      { role: "system", content: instrucoesSistema({ empresa: prep.empresa, usuario: prep.usuario, hoje: hojeEm("America/Sao_Paulo", a.agora()), telas, contexto: textoContexto(e.contexto ?? null, telas) }) + (prep.base ? `\n\n${prep.base}` : "") },
-      ...prep.anteriores.map((m) => ({ role: m.papel === "usuario" ? ("user" as const) : ("assistant" as const), content: m.texto })),
-      { role: "user", content: e.mensagem },
-    ];
+    const mensagens: MensagemModelo[] =
+      prep.caminho === "conversa"
+        ? [
+            { role: "system", content: `Você é a IA do Caixaí, o sistema de gestão da empresa ${prep.empresa}. Quem fala com você: ${prep.usuario}. Hoje é ${hoje}. Responda em português, curto e cordial (uma ou duas frases), e se fizer sentido ofereça ajuda com vendas, estoque, financeiro ou cadastros. Não invente números.` },
+            ...prep.anteriores.slice(-4).map((m) => ({ role: m.papel === "usuario" ? ("user" as const) : ("assistant" as const), content: m.texto })),
+            { role: "user", content: e.mensagem },
+          ]
+        : [
+            { role: "system", content: instrucoesSistema({ empresa: prep.empresa, usuario: prep.usuario, hoje, telas, contexto: textoContexto(e.contexto ?? null, telas) }) + (prep.base ? `\n\n${prep.base}` : "") },
+            ...prep.anteriores.map((m) => ({ role: m.papel === "usuario" ? ("user" as const) : ("assistant" as const), content: m.texto })),
+            { role: "user", content: e.mensagem },
+          ];
 
     // ferramentas (leitura e ação): chamam a API com o token de quem pergunta (permissão por tela vale igual)
     const autorizacao = c.req.header("authorization") ?? "";
@@ -238,7 +297,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       const r = await interno!(
         new Request(`http://interno${caminho}`, {
           method: metodo,
-          headers: { authorization: autorizacao, ...(corpo !== undefined ? { "content-type": "application/json" } : {}) },
+          headers: { authorization: autorizacao, "x-caixai-origem": "ia", ...(corpo !== undefined ? { "content-type": "application/json" } : {}) },
           ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}),
         }),
       );
@@ -254,58 +313,161 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, FERRAMENTA_EXPORTAR, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR] : undefined;
 
     return streamSSE(c, async (sse) => {
-      await sse.writeSSE({ data: JSON.stringify({ tipo: "inicio", conversa_id: prep.convId }) });
+      const enviar = (o: object) => sse.writeSSE({ data: JSON.stringify(o) });
+      await enviar({ tipo: "inicio", conversa_id: prep.convId, caminho: prep.caminho });
       let texto = "";
       const consultas: string[] = [];
+      let feitos = 0;
+      let arquivos = 0;
+      let falhou = false;
       const parar = new AbortController();
       sse.onAbort(() => parar.abort());
+      // tarefa do agente pode levar minutos: um sinal de vida a cada 15 s segura proxy e navegador
+      const vivo = setInterval(() => void enviar({ tipo: "ping" }).catch(() => {}), 15_000);
+      const extra: Record<string, unknown> = {};
+
       try {
-        // até 8 rodadas: o modelo pede consultas/ações, o Caixaí executa e devolve, o modelo responde. Na última ele
-        // responde com o que já tem (sem ferramenta), para nunca terminar em "agora preciso consultar…".
-        const RODADAS = 8;
-        for (let rodada = 0; rodada < RODADAS; rodada++) {
-          const pedidas: ChamadaFerramenta[] = [];
-          const ultima = rodada === RODADAS - 1;
-          if (ultima) mensagens.push({ role: "system", content: "Responda agora ao usuário com o que já consultou. Não peça mais consultas; se faltou algum dado, diga qual." });
-          for await (const pedaco of m.responder(mensagens, parar.signal, ultima ? undefined : ferramentas)) {
-            if (typeof pedaco === "string") {
-              texto += pedaco;
-              await sse.writeSSE({ data: JSON.stringify({ tipo: "texto", t: pedaco }) });
-            } else pedidas.push(pedaco);
-          }
-          if (!pedidas.length) break;
-          // o texto desta rodada ("vou consultar…") e o da próxima ficam em parágrafos separados
-          if (texto.trim() && !texto.endsWith("\n\n")) {
-            texto += "\n\n";
-            await sse.writeSSE({ data: JSON.stringify({ tipo: "texto", t: "\n\n" }) });
-          }
-          mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
-          for (const [i, p] of pedidas.entries()) {
-            const r = p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
-            consultas.push(r.resumo);
-            await sse.writeSSE({ data: JSON.stringify({ tipo: "consulta", resumo: r.resumo }) });
-            mensagens.push({ role: "tool", tool_call_id: p.id || `chamada_${rodada}_${i}`, content: r.conteudo });
+        if (prep.caminho !== "agente") {
+          try {
+            // até 8 rodadas: o modelo pede consultas/ações, o Caixaí executa e devolve, o modelo responde. Na última ele
+            // responde com o que já tem (sem ferramenta), para nunca terminar em "agora preciso consultar…".
+            const RODADAS = prep.caminho === "conversa" ? 1 : 8;
+            for (let rodada = 0; rodada < RODADAS; rodada++) {
+              const pedidas: ChamadaFerramenta[] = [];
+              const ultima = rodada === RODADAS - 1;
+              if (ultima && prep.caminho !== "conversa") mensagens.push({ role: "system", content: "Responda agora ao usuário com o que já consultou. Não peça mais consultas; se faltou algum dado, diga qual." });
+              for await (const pedaco of m.responder(mensagens, parar.signal, ultima || prep.caminho === "conversa" ? undefined : ferramentas)) {
+                if (typeof pedaco === "string") {
+                  texto += pedaco;
+                  await enviar({ tipo: "texto", t: pedaco });
+                } else pedidas.push(pedaco);
+              }
+              if (!pedidas.length) break;
+              // o texto desta rodada ("vou consultar…") e o da próxima ficam em parágrafos separados
+              if (texto.trim() && !texto.endsWith("\n\n")) {
+                texto += "\n\n";
+                await enviar({ tipo: "texto", t: "\n\n" });
+              }
+              mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
+              for (const [i, p] of pedidas.entries()) {
+                const r = p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
+                consultas.push(r.resumo);
+                if (r.resumo.startsWith("feito: ")) feitos++;
+                if (r.resumo.startsWith("arquivo: ")) arquivos++;
+                await enviar({ tipo: "consulta", resumo: r.resumo });
+                mensagens.push({ role: "tool", tool_call_id: p.id || `chamada_${rodada}_${i}`, content: r.conteudo });
+              }
+            }
+          } catch (err) {
+            if (parar.signal.aborted) return;
+            falhou = true;
+            console.error("ia:", err instanceof Error ? err.message : err);
           }
         }
-      } catch (err) {
-        if (!texto) {
-          await sse.writeSSE({ data: JSON.stringify({ tipo: "erro", mensagem: "A IA não respondeu agora. Tente de novo em instantes." }) });
-          console.error("ia:", err instanceof Error ? err.message : err);
-          return;
+
+        // o laço resolveu? se não (disse que fez e não fez, não tinha como, pedido de ação sem ação), o agente assume
+        let motivo: MotivoAgente | null = null;
+        if (prep.caminho === "laco") motivo = avaliarLaco({ pergunta: e.mensagem, texto, feitos, arquivos, falhou });
+        const usarAgente = !!agente && !!roteador && (prep.caminho === "agente" || (motivo !== null && motivo !== "falhou") || (motivo === "falhou" && !texto.trim()));
+
+        if (usarAgente) {
+          const chave = await chaveDoTenant(s.tenantId).catch(() => null);
+          if (chave) {
+            const rascunho = texto;
+            if (prep.caminho === "laco") {
+              await enviar({ tipo: "agente", fase: "assumiu", motivo: textoMotivo(motivo ?? "falhou") });
+              extra.rascunho = rascunho.slice(0, 2000);
+              extra.motivo = motivo;
+            } else await enviar({ tipo: "agente", fase: "continuando" });
+            texto = "";
+            const token = abrirSessaoAgente({ tenantId: s.tenantId, usuarioId: s.usuarioId, conversaId: prep.convId, dono: !!s.acesso.dono, chamar });
+            const passos: string[] = [];
+            const t0 = Date.now();
+            try {
+              for await (const ev of rodarAgente(
+                agente!,
+                {
+                  conversa: prep.convId,
+                  tenant: s.tenantId,
+                  mensagem: e.mensagem,
+                  historico: prep.anteriores.slice(-8).map((x) => ({ papel: x.papel === "usuario" ? ("usuario" as const) : ("ia" as const), texto: x.texto.slice(0, 1500) })),
+                  retomar: prep.caminho === "agente",
+                  mcpToken: token,
+                  chaveModelo: chave.chave,
+                  modelo: chave.combo,
+                  contexto: { empresa: prep.empresa, usuario: prep.usuario, hoje, dono: !!s.acesso.dono },
+                },
+                parar.signal,
+              )) {
+                if (ev.tipo === "fila") await enviar({ tipo: "agente", fase: "fila", posicao: ev.posicao });
+                else if (ev.tipo === "inicio") await enviar({ tipo: "agente", fase: "trabalhando" });
+                else if (ev.tipo === "passo") {
+                  passos.push(ev.texto);
+                  await enviar({ tipo: "agente", fase: "passo", texto: ev.texto });
+                } else if (ev.tipo === "arquivo") {
+                  const dados = Buffer.from(ev.base64, "base64");
+                  const url = guardarArquivo(ev.nome.replace(/[^\w.\- ]+/g, "_").slice(0, 80), new Uint8Array(dados), s.tenantId);
+                  const resumo = `arquivo: ${ev.nome}|${url}`;
+                  consultas.push(resumo);
+                  arquivos++;
+                  await enviar({ tipo: "consulta", resumo });
+                } else if (ev.tipo === "fim") texto = ev.texto.trim();
+                else if (ev.tipo === "erro") throw new Error(ev.mensagem);
+              }
+            } catch (err) {
+              if (parar.signal.aborted) return;
+              console.error("ia agente:", err instanceof Error ? err.message : err);
+              if (!texto) texto = rascunho.trim() ? rascunho : "";
+              extra.agente_erro = true;
+            } finally {
+              const sessao = sessaoAgente(token);
+              fecharSessaoAgente(token);
+              const ok = (sessao?.acoes ?? []).filter((x) => x.status < 300);
+              extra.acoes = sessao?.acoes ?? [];
+              extra.passos = passos.slice(0, 40);
+              extra.segundos = Math.round((Date.now() - t0) / 1000);
+              for (const x of ok) {
+                const r = `feito: ${descreverAcao(x.metodo, x.caminho)}`;
+                consultas.push(r);
+                await enviar({ tipo: "consulta", resumo: r }).catch(() => {});
+              }
+              // validação que não depende do modelo: disse que fez sem nenhuma gravação → avisa
+              if (texto && DISSE_FEZ.test(texto) && ok.length === 0 && (sessao?.previas ?? 0) === 0) texto += "\n\n_Atenção: nada foi gravado no sistema nesta resposta. Confira na tela ou me peça de novo._";
+              extra.agente = true;
+            }
+            if (texto) await enviar({ tipo: "agente", fase: "resposta" });
+            if (texto) await enviar({ tipo: "texto", t: texto });
+          }
+        } else if (prep.caminho === "laco" && motivo === "disse_fez_sem_fazer") {
+          // sem agente neste servidor: ao menos não deixa a mentira passar
+          const aviso = "\n\n_Atenção: nada foi gravado no sistema. Faça pela tela ou me peça de novo com os detalhes._";
+          texto += aviso;
+          await enviar({ tipo: "texto", t: aviso });
         }
+      } finally {
+        clearInterval(vivo);
       }
+
       // o provedor fechou sem dizer nada (travou e caiu): avisa em vez de deixar a conversa muda
       if (!texto.trim()) {
-        await sse.writeSSE({ data: JSON.stringify({ tipo: "erro", mensagem: "A IA não respondeu agora. Tente de novo em instantes." }) });
-        console.error("ia: resposta vazia do provedor");
+        await enviar({ tipo: "erro", mensagem: "A IA não respondeu agora. Tente de novo em instantes." });
+        console.error("ia: resposta vazia");
         return;
       }
       await a.emTenant(s.tenantId, async (tx) => {
-        await tx.insertInto("ia_mensagem").values({ id: uuidv7(), tenant_id: s.tenantId, conversa_id: prep.convId, papel: "ia", texto, contexto_json: consultas.length ? JSON.stringify({ consultas }) : null, momento: a.agora(), ...a.controle() }).execute();
+        const ctx = { ...(consultas.length ? { consultas } : {}), ...extra, caminho: extra.agente ? "agente" : prep.caminho };
+        await tx.insertInto("ia_mensagem").values({ id: uuidv7(), tenant_id: s.tenantId, conversa_id: prep.convId, papel: "ia", texto, contexto_json: JSON.stringify(ctx), momento: a.agora(), ...a.controle() }).execute();
         await tx.updateTable("ia_conversa").set({ atualizada_em: a.agora() }).where("id", "=", prep.convId).execute();
       });
-      await sse.writeSSE({ data: JSON.stringify({ tipo: "fim" }) });
+      await enviar({ tipo: "fim" });
     });
   });
   return { modeloDa };
+}
+
+/** Frase curta da gravação feita pelo agente, para o selo verde do chat. */
+function descreverAcao(metodo: string, caminho: string): string {
+  const recurso = caminho.replace(/^\/v1\//, "").split("?")[0]!.split("/").filter((p) => !/^[0-9a-f-]{20,}$/i.test(p)).join(" › ");
+  const verbo = metodo === "POST" ? "registrado" : metodo === "DELETE" ? "removido" : "alterado";
+  return `${recurso || "registro"} ${verbo}`;
 }

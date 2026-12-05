@@ -1,0 +1,461 @@
+- GET /v1/agenda/config [tela agenda]: ---------- configuração ----------
+- PUT /v1/agenda/config [tela agenda_equipe]
+- POST /v1/agenda/link [tela agenda_equipe]
+- GET /v1/agenda/profissionais [tela agenda]
+- POST /v1/agenda/profissionais [tela agenda_equipe]
+- PATCH /v1/agenda/profissionais/:id [tela agenda_equipe]
+- POST /v1/agenda/eu [tela agenda]: A agenda de quem está logado (vendedor, técnico): cria na primeira vez, com a jornada comercial. */
+- GET /v1/agenda [tela agenda]: ---------- agenda por dentro ----------
+- GET /v1/agenda/livres [tela agenda]
+- POST /v1/agenda [tela agenda]
+- GET /v1/agenda/:id [tela agenda]
+- PATCH /v1/agenda/:id [tela agenda]: Remarcar: outro horário e/ou outro profissional, com as mesmas conferências. */
+- POST /v1/agenda/:id/status [tela agenda]
+- POST /v1/agenda/:id/os [tela agenda]: Iniciar atendimento: abre a OS com cliente, serviço e profissional (clínica, oficina, assistência). */
+- POST /v1/agenda/:id/atender [tela agenda]: Spec 78: com a ficha ligada (clínica, salão), iniciar o atendimento não abre OS. Garante o cliente cadastrado (quem marcou pelo link vira cliente pelo nome e te
+- GET /v1/comanda/catalogo [tela agenda]: Concluir e cobrar (spec 78): grava a venda do serviço (entra no caixa e na NFS-e em Vendas) e fecha o horário. */ Comanda (spec 82 B): busca serviços e produtos
+- POST /v1/agenda/:id/concluir [tela agenda]
+- GET /v1/balancas [tela perifericos]
+- POST /v1/balancas [tela perifericos]
+- PUT /v1/balancas/:id [tela perifericos]
+- DELETE /v1/balancas/:id [tela perifericos]
+- POST /v1/balancas/:id/teste [tela perifericos]
+- GET /v1/balanca/peso [tela pdv]: PDV: peso agora na balança deste caixa. */
+- GET /v1/balanca [tela pdv]: O PDV pergunta se há balança antes de mostrar o botão "Ler balança". */
+- GET /v1/perifericos/disponiveis [tela perifericos]: Impressoras e portas COM deste Windows, para escolher sem digitar. */
+- POST /v1/bancos/:id/boleto [tela config_pagamentos]
+- POST /v1/receber/titulos/:id/boleto [tela contas_receber]
+- POST /v1/receber/boletos/emitir [tela contas_receber]
+- GET /v1/receber/titulos/:id/boleto.pdf [tela contas_receber]
+- POST /v1/receber/titulos/:id/boleto/enviar [tela contas_receber]
+- POST /v1/receber/titulos/:id/boleto/cancelar [tela contas_receber]
+- POST /v1/receber/titulos/:id/boleto/alterar [tela contas_receber]: Altera o boleto no banco (spec 81 item 59): novo vencimento e/ou valor (operação 1 do EnviarBoleto); o título acompanha. */
+- POST /v1/receber/titulos/:id/boleto/atualizar [tela contas_receber]
+- GET /v1/categorias [tela produtos]: ================= categorias =================
+- POST /v1/categorias [tela produtos]
+- PUT /v1/categorias/:id [tela produtos]
+- PUT /v1/categorias-ordem [tela produtos]: Ordem das categorias (é a ordem do cardápio, do totem e dos filtros): a lista inteira na ordem nova. */
+- DELETE /v1/categorias/:id [tela produtos]: Apaga a categoria: os produtos dela ficam sem categoria (nada some do caixa). */
+- GET /v1/produtos [tela produtos]
+- GET /v1/produtos/:id [tela produtos]
+- PUT /v1/produtos/:id/foto [tela produtos]: Foto do produto (cardápio, totem, delivery). Vem reduzida do aparelho; uma por produto. */
+- DELETE /v1/produtos/:id/foto [tela produtos]
+- POST /v1/produtos [tela produtos]
+- POST /v1/produtos/grade [tela produtos]: Grade (loja de roupa, calçado): um modelo vira um produto por cor e tamanho, cada um com estoque e código próprios. "Camiseta básica" + [Azul, Preta] x [P, M, G
+- PATCH /v1/produtos/:id [tela produtos]
+- GET /v1/transportadoras: qualquer um que faz pedido escolhe a transportadora; cadastrar é da tela de fornecedores
+- POST /v1/transportadoras [tela fornecedores]
+- PATCH /v1/transportadoras/:id [tela fornecedores]
+- GET /v1/caixa/formas [tela config_pagamentos]: ================= formas de pagamento do caixa =================
+- PUT /v1/caixa/formas [tela config_pagamentos]: Grava as formas da loja ou de um computador de caixa (formas null no computador = volta a seguir a loja). */
+- GET /v1/caixa/operadores [tela pdv]: ================= operadores (trocar pelo PIN) ================= Quem pode operar este caixa e já tem PIN: a lista do "Trocar operador". */
+- GET /v1/operadores: Quem pode usar uma tela de aparelho compartilhado (caixa ou garçom) e tem PIN (spec 73 §9.1): a lista do "Quem está usando?" que abre ao entrar na tela. Só resp
+- GET /v1/caixa/sessoes [tela fechamentos_caixa]
+- GET /v1/caixa/sessoes/:id [tela fechamentos_caixa]: Detalhe do fechamento: movimentos (sangria, suprimento) e vendas por forma. */
+- POST /v1/caixa/sessoes/:id/conferir [tela fechamentos_caixa]
+- GET /v1/campo/tipos [tela campo]: ================= tipos de serviço e evidências =================
+- POST /v1/campo/tipos [tela campo_despacho]
+- PUT /v1/campo/tipos/:id [tela campo_despacho]
+- GET /v1/campo/tecnicos [tela campo_despacho]: ================= despacho (suporte / gestor) =================
+- GET /v1/campo/sugestao [tela campo_despacho]: Técnico livre na janela, do menos carregado para o mais (o mais perto entra quando o endereço tiver o ponto no mapa). */
+- POST /v1/campo/chamados [tela campo_despacho]: Abrir chamado (spec 81 item 91): cliente, endereço, problema; agenda e manda para o técnico já na abertura. */
+- GET /v1/campo/despacho [tela campo_despacho]
+- PATCH /v1/campo/os/:id [tela campo_despacho]: Arrastar no despacho: trocar técnico, dia, janela ou prioridade (e tirar da fila de "não atendida"). */
+- GET /v1/campo/agenda [tela campo]: ================= técnico (celular) ================= Minha agenda do dia (o despacho pode ver a de um técnico com ?tecnico=). */
+- GET /v1/campo/os/:id [tela campo]
+- POST /v1/campo/os/:id/etapa [tela campo]
+- PUT /v1/campo/os/:id/registro [tela campo]: Diagnóstico, o que foi feito (laudo), medições e checklist; pode salvar várias vezes. */
+- POST /v1/campo/os/:id/fotos [tela campo]: Foto de evidência com hora e GPS gravados (antes, depois, equipamento, medição, não atendida). */
+- GET /v1/campo/catalogo [tela campo]: Busca no catálogo (serviços e materiais) para o técnico lançar o que usou. */
+- POST /v1/campo/os/:id/itens [tela campo]: Material usado ou serviço feito (do catálogo). */
+- DELETE /v1/campo/os/:id/itens/:item [tela campo]
+- POST /v1/campo/os/:id/nao-atendida [tela campo]: "Não consegui atender": motivo e volta para a fila do despacho reagendar. */
+- POST /v1/campo/os/:id/concluir [tela campo]: Concluir: confere as evidências, colhe a assinatura e cobra como a OS manda. Pago (na hora ou depois) vira venda: Pix/cartão/link pela cobrança do Caixaí, dinhe
+- GET /v1/campo/relatorio [tela campo_despacho]: ================= relatórios do campo (spec 81 item 94) =================
+- GET /v1/canais [tela canais]
+- POST /v1/canais [tela canais]
+- GET /v1/canais/:id [tela canais]: A tela pergunta a cada poucos segundos durante a conexão (QR novo, aprovação no celular). */
+- POST /v1/canais/:id/passo [tela canais]: Usuário e senha do Instagram, código de 2 fatores: passam direto ao gateway e não ficam gravados aqui. */
+- POST /v1/canais/:id/desconectar [tela canais]
+- PATCH /v1/canais/:id [tela canais]: Liga ou desliga a IA no canal. Ligar exige o perfil revisado. */
+- GET /v1/atendimento/perfil [tela canais]: ---------------- perfil de atendimento ----------------
+- PUT /v1/atendimento/perfil [tela canais]
+- POST /v1/atendimento/testar [tela canais]: Testar o atendimento sem mandar nada a ninguém (o pedido não é gravado). */
+- GET /v1/conversas [tela canais]: ---------------- caixa de conversas ----------------
+- GET /v1/conversas/:id [tela canais]
+- POST /v1/conversas/:id/responder [tela canais]: A pessoa da loja responde: a IA para nesta conversa (pode voltar pelo botão). */
+- POST /v1/conversas/:id/ia [tela canais]
+- POST /v1/orcamentos [tela pedidos]
+- GET /v1/orcamentos [tela pedidos]
+- GET /v1/orcamentos/:id [tela pedidos]
+- POST /v1/orcamentos/:id/recusar [tela pedidos]
+- POST /v1/orcamentos/:id/aprovar [tela pedidos]: Cliente aprovou: vira pedido com os mesmos itens e preços do orçamento. */
+- POST /v1/pedidos [tela pedidos]
+- GET /v1/pedidos [tela pedidos]
+- GET /v1/pedidos/catalogo [tela pedidos]: Catálogo de quem vende (força de vendas): preço e quanto tem disponível, sem dar acesso ao cadastro de produtos. */
+- GET /v1/pedidos/:id [tela pedidos]
+- POST /v1/pedidos/:id/status [tela pedidos]
+- POST /v1/pedidos/:id/faturar [tela pedidos]
+- GET /v1/estoque/reservas [tela estoque]: Quanto de cada produto está reservado por pedidos em andamento (para o estoque disponível). */
+- GET /v1/produtos/:id/composicao [tela produtos]: Receita e rendimento do produto, com nome, unidade e custo de cada insumo/destino e o custo pela receita. */
+- PUT /v1/produtos/:id/composicao [tela produtos]: Grava a receita e o rendimento (substitui os anteriores). Insumo com receita própria não entra (um nível só). */
+- POST /v1/estoque/transformacoes [tela estoque]: Desmontagem (açougue, hortifruti): a origem sai do estoque, cada produto que saiu entra com o custo rateado, e a diferença é perda (osso, sebo, quebra). Quantid
+- GET /v1/estoque/transformacoes [tela estoque]: Desmontagens do período com o rendimento real x esperado e a perda (relatório do açougue). */
+- POST /v1/bancos/:id/extrato [tela config_pagamentos]: Ativar a conciliação da conta: credenciais do extrato (em claro só aqui, a NeXT guarda cifrado). */
+- POST /v1/conciliacao/importar [tela fluxo_caixa]
+- GET /v1/conciliacao [tela fluxo_caixa]: Lista para conferir (spec 81 item 83): contas (banco e OFX) com saldo, lançamentos com filtro de conta, situação e período. */
+- POST /v1/conciliacao/ofx [tela fluxo_caixa]: Importar o extrato OFX (spec 81 item 81): para bancos sem extrato pela integração. A conta vira uma "conta OFX" (agência e conta do arquivo); os lançamentos ent
+- POST /v1/conciliacao/:id [tela fluxo_caixa]: Resolver um lançamento "a identificar" (spec 81 item 79): conferido, ignorar, é tarifa do banco, lançar como despesa (categoria), baixar um título (conta a paga
+- GET /v1/consultorio/cid
+- GET /v1/consultorio/fila: Fila do dia: os horários do profissional logado (ou de todos, para quem vê a agenda da equipe). */
+- POST /v1/consultorio/:id/chegou: Recepção: o paciente chegou (entra em "aguardando"). */
+- POST /v1/consultorio/:id/iniciar [tela consultorio]: O profissional chama o paciente: horário em atendimento, consulta aberta. */
+- GET /v1/consultorio/:id [tela consultorio]: A consulta aberta: horário, paciente, profissional (com conselho) e o rascunho salvo. */
+- PUT /v1/consultorio/:id/rascunho [tela consultorio]
+- POST /v1/consultorio/:id/finalizar [tela consultorio]: Finalizar: evolução e documentos viram registros imutáveis; a recepção cobra (ou convênio/retorno encerra). */
+- GET /v1/consultorio/documento/:id: Dados para imprimir receita, atestado, pedido de exames ou a evolução (cabeçalho da clínica e do profissional). */
+- POST /v1/consultorio/paciente/:id/ia [tela consultorio]: IA de apoio: resume o histórico, analisa um exame (PDF lido como texto) ou responde uma pergunta sobre os documentos do paciente. Não grava nada no prontuário: 
+- GET /v1/empresa/exportar: Baixar os dados da empresa numa planilha (antes de encerrar, ou quando quiser). */
+- POST /v1/assinatura/cancelar: Cancelar a assinatura (spec 81 item 26): cancela na Cakto; o acesso vale até o fim do período pago. A conta continua. */
+- POST /v1/empresa/encerrar: Encerrar a conta (spec 81 item 25): confirmação forte; inativa tudo e não apaga nada. */
+- GET /v1/entregadores [tela delivery]: ---------------- entregadores e bairros ----------------
+- POST /v1/entregadores [tela delivery]
+- PUT /v1/entregadores/:id [tela delivery]
+- GET /v1/delivery/bairros [tela delivery]
+- PUT /v1/delivery/bairros [tela delivery]: Tabela inteira de bairros e taxas (a tela manda a lista; o que saiu da lista é desligado). */
+- GET /v1/delivery/cardapio [tela delivery]: Cardápio para montar o pedido de delivery (o mesmo do garçom e do QR). */
+- GET /v1/delivery/config [tela delivery]
+- PUT /v1/delivery/config [tela delivery]
+- POST /v1/delivery/cotar [tela delivery]
+- GET /v1/delivery/cliente [tela delivery]: Cliente pelo telefone: cadastro ou a última entrega (nome, endereço, bairro, CEP) para o operador não redigitar. */
+- GET /v1/delivery/link [tela delivery]: ---------------- link do cardápio de delivery (o cliente pede de casa) ----------------
+- POST /v1/delivery/link [tela delivery]: Liga (gera um link novo) ou desliga o cardápio de delivery. Trocar o link invalida o antigo. */
+- POST /v1/delivery [tela delivery]: ---------------- pedido de delivery ----------------
+- GET /v1/delivery [tela delivery]: O quadro: o que está em cada etapa (entregues e cancelados só os de hoje). */
+- POST /v1/delivery/:id/avancar [tela delivery]: Andar uma etapa na cozinha: novo -> preparando -> pronto. */
+- POST /v1/delivery/:id/saiu [tela delivery]
+- POST /v1/delivery/saida [tela delivery]: Vários pedidos prontos saem juntos com um entregador (a mesma rota). */
+- POST /v1/delivery/:id/entregue [tela delivery]: Voltou entregue: fatura com a forma combinada (ou já pago por link) e fecha o pedido. */
+- POST /v1/delivery/:id/cancelar [tela delivery]
+- GET /v1/delivery/rota [tela delivery]: Rota dos prontos (ou de um entregador em rota): agrupada por bairro com o link do mapa. */
+- GET /v1/delivery/acerto [tela delivery]: Acerto do dia: entregas por entregador, taxas e comissão a pagar. */
+- POST /v1/entradas/xml [tela estoque]
+- GET /v1/entradas [tela estoque]
+- GET /v1/entradas/:id [tela estoque]
+- POST /v1/entradas/:id/lancar [tela estoque]
+- POST /v1/entradas/manual [tela estoque]
+- GET /v1/compras [tela estoque]
+- GET /v1/compras/sugestao [tela estoque]: O que comprar: produtos abaixo do mínimo, com quantidade para voltar ao dobro do mínimo (arredondada à caixa), o último fornecedor e o custo. */
+- GET /v1/compras/:id [tela estoque]
+- POST /v1/compras [tela estoque]
+- POST /v1/compras/:id/status [tela estoque]
+- POST /v1/compras/:id/receber [tela estoque]: Chegou a mercadoria: lança a entrada da nota com os itens (conferidos) e fecha o pedido de compra. */
+- POST /v1/vendas/:id/enviar [tela vendas]
+- POST /v1/notas/:id/enviar [tela notas]
+- GET /v1/envios/canais: ---------------- qualquer arquivo (relatório, listagem, arquivo da IA, conversa) ---------------- O que a tela pode oferecer: e-mail (servidor com SMTP) e Whats
+- POST /v1/envios/pdf: PDF da tabela para baixar (spec 81 item 39): o mesmo PDF do envio, com o nome da loja no rodapé. */
+- POST /v1/envios/arquivo
+- GET /v1/envios: Histórico de envios de um documento. */
+- GET /v1/equipe/funcionarios
+- POST /v1/equipe/funcionarios [tela equipe]
+- PATCH /v1/equipe/funcionarios/:id [tela equipe]
+- POST /v1/equipe/importar [tela equipe]: Traz para a equipe quem já usa o sistema (usuários e entregadores ainda sem funcionário). */
+- POST /v1/equipe/funcionarios/:id/link [tela equipe]: Link pessoal do ponto (QR): bate pelo celular com GPS e selfie. Gerar de novo invalida o anterior. */
+- PUT /v1/equipe/local [tela equipe]: Onde fica a loja e o raio aceito para o ponto pelo celular. */
+- GET /v1/equipe/local
+- GET /v1/equipe/ponto-foto: Foto ao bater o ponto: o patrão decide (spec 76 §6). Padrão: exige. */
+- PUT /v1/equipe/ponto-foto [tela equipe]
+- POST /v1/ponto/totens [tela ponto]: ---------- totem da loja ----------
+- GET /v1/ponto/totens [tela ponto]
+- DELETE /v1/ponto/totens/:id [tela ponto]
+- GET /v1/ponto/hoje [tela ponto]: ---------- gestão do ponto ----------
+- GET /v1/ponto/espelho [tela ponto]
+- GET /v1/ponto/marcacoes/:id/foto [tela ponto]
+- POST /v1/ponto/importar [tela ponto]: Importa marcações do relógio de ponto antigo (quem migra traz o histórico). Por CPF ou id; repetidas são ignoradas. */
+- POST /v1/ponto/ajuste [tela ponto]: Ajuste: inclui uma marcação esquecida ou corrige uma (a original fica, anulada). Sempre com motivo. */
+- GET /v1/folha [tela folha]
+- POST /v1/folha/lancamentos [tela folha]
+- DELETE /v1/folha/lancamentos/:id [tela folha]
+- POST /v1/folha/fechar [tela folha]: Fecha o mês: congela o cálculo e lança o líquido em Contas a pagar (vence no 5º dia do mês seguinte). */
+- GET /v1/estoque [tela estoque]
+- POST /v1/estoque/movimentos [tela estoque]: Entrada de mercadoria ou ajuste manual (o ajuste exige motivo). */
+- POST /v1/estoque/inventario [tela estoque]: Inventário: informa o que contou; o sistema lança a diferença. */
+- GET /v1/estoque/movimentos [tela estoque]
+- GET /v1/produtos/:id/farmacia [tela produtos]
+- PUT /v1/produtos/:id/farmacia [tela produtos]
+- POST /v1/estoque/lotes/entrada [tela estoque]: Entrada com lote e validade (a nota do distribuidor traz em `rastro`; aqui também à mão). */
+- GET /v1/estoque/lotes [tela estoque]: Lotes do produto com o saldo e quantos dias faltam para vencer. */
+- GET /v1/relatorios/vencendo [tela estoque]: O que vence nos próximos N dias (e o que já venceu) com saldo: para tirar da gôndola, trocar ou promover. */
+- GET /v1/farmacia/livro [tela relatorios]: Livro de controlados do período (escrituração da Portaria 344): entradas e saídas de cada medicamento controlado, com o lote e, nas saídas, a receita. É a base 
+- GET /v1/fichas: Lista para a tela Fichas: clientes com a última e a próxima visita da agenda. */
+- GET /v1/fichas/:id: A ficha inteira. Sem a tela da ficha: só cliente, visitas e pagamentos. */
+- PUT /v1/fichas/:id [tela ficha_clientes]: Alertas, preferências e a ficha fixa do ramo (anamnese, ficha de coloração). */
+- POST /v1/fichas/:id/registros [tela ficha_clientes]: Registro do atendimento: não se edita nem se apaga. Correção = novo registro apontando o anterior. */
+- POST /v1/fichas/:id/anexos [tela ficha_clientes]
+- GET /v1/fichas/anexos/:id [tela ficha_clientes]
+- GET /v1/financeiro/categorias [tela contas_pagar]: ================= categorias =================
+- POST /v1/financeiro/categorias [tela contas_pagar]
+- GET /v1/pagar [tela contas_pagar]: ================= contas a pagar =================
+- POST /v1/pagar [tela contas_pagar]
+- POST /v1/pagar/:id/pagar [tela contas_pagar]
+- POST /v1/pagar/:id/cancelar [tela contas_pagar]
+- GET /v1/financeiro/extrato/config [tela fluxo_caixa]: ================= extrato (fluxo de caixa consultivo, spec 81 itens 35, 36 e 80) ================= Saldo de partida e prazos do cartão da loja. */
+- PUT /v1/financeiro/extrato/config [tela fluxo_caixa]
+- GET /v1/financeiro/extrato [tela fluxo_caixa]: Extrato do período: cada lançamento (vendas do dia por forma, recebimentos, contas pagas, títulos a vencer, cartão a cair), entradas e saídas, saldo depois de c
+- GET /v1/financeiro/fluxo [tela fluxo_caixa]: ================= fluxo de caixa ================= Por dia: o que entrou e saiu de verdade e o que está previsto (a receber e a pagar), com saldo acumulado. */
+- GET /v1/fiscal/config [tela notas]: ================= configuração da loja =================
+- PUT /v1/fiscal/config [tela config_fiscal]
+- POST /v1/fiscal/certificado [tela config_fiscal]
+- GET /v1/fiscal/pronto [tela pdv]: O caixa pergunta se emite NFC-e ao concluir a venda. */
+- GET /v1/fiscal/sefaz [tela notas]
+- GET /v1/fiscal/ncm [tela produtos]: ================= modelos tributários ================= Tabela oficial de NCM (Siscomex): busca por nome do produto ou pelo começo do código. */
+- GET /v1/fiscal/cest [tela produtos]: CEST que o Convênio ICMS 142/18 prevê para o NCM (vazio = sem substituição tributária). */
+- GET /v1/fiscal/reforma [tela produtos]: Em quais anexos da LC 214 o NCM aparece (redução de 60% ou zero) e o cClassTrib oficial de cada um. */
+- GET /v1/fiscal/cclasstrib [tela produtos]: Tabela oficial de cClassTrib (busca por código ou nome). */
+- GET /v1/fiscal/ncm/:codigo [tela produtos]
+- GET /v1/fiscal/modelos [tela produtos]
+- POST /v1/fiscal/modelos [tela notas]
+- POST /v1/fiscal/modelos/reforma [tela produtos]: Modelo tributário para um cClassTrib da reforma (vem da sugestão pelo NCM na ficha do produto): reaproveita um modelo que já tenha esse cClassTrib; senão cria u
+- PUT /v1/fiscal/modelos/:id [tela notas]
+- GET /v1/fiscal/modelos/catalogo [tela produtos]
+- POST /v1/fiscal/modelos/catalogo [tela notas]
+- GET /v1/fiscal/modelos/sugestao [tela produtos]
+- POST /v1/fiscal/modelos/trocar [tela notas]: Trocar o modelo de vários produtos: de um modelo (ou "sem modelo") para outro, só os escolhidos, ou aplicar a sugestão pelo NCM nos produtos sem modelo. */
+- POST /v1/fiscal/contingencia/kit [tela pdv]: A nuvem entrega o kit ao terminal ativado (só sessão de terminal, tela pdv). */
+- POST /v1/fiscal/contingencia/transmitir [tela pdv]
+- POST /v1/vendas/:id/nfce-contingencia [tela pdv]
+- POST /v1/notas/devolucao [tela notas]
+- POST /v1/nfse/recebidas/sincronizar [tela notas]: Busca no ADN as NFS-e e eventos em que a loja aparece (serviços tomados), do último NSU lido em diante. */
+- GET /v1/nfse/recebidas [tela notas]: NFS-e lidas do ADN; papel "tomada" = a loja é a tomadora (serviço que a loja contratou). */
+- GET /v1/nfse/parametros [tela notas]: Alíquota do ISS do serviço no município e situação do convênio (API oficial de parâmetros municipais). */
+- POST /v1/nfse [tela notas]
+- POST /v1/vendas/:id/nfce [tela pdv]
+- POST /v1/vendas/:id/nfe [tela notas]
+- GET /v1/fiscal/sped [tela notas]
+- GET /v1/fiscal/sintegra [tela notas]: ================= Sintegra (Convênio 57/95) do mês =================
+- GET /v1/notas [tela notas]: ================= consulta e cancelamento =================
+- GET /v1/notas/:id [tela notas]
+- POST /v1/notas/:id/correcao [tela notas]: Carta de correção (CC-e) da NF-e autorizada: até 20, cada uma substitui a anterior. Não corrige valor, imposto, quantidade nem destinatário. */
+- POST /v1/fiscal/inutilizacoes [tela notas]: Inutiliza uma faixa de números que nunca vai virar nota (pulo de numeração, nota rejeitada que não será reenviada). */
+- GET /v1/fiscal/avisos [tela notas]: O que pede ação do lojista: contingência rejeitada, número pulado sem inutilizar, nota presa em pendente. */
+- GET /v1/fiscal/inutilizacoes [tela notas]
+- POST /v1/notas/:id/cancelar [tela notas]
+- POST /v1/cte [tela notas]
+- POST /v1/cte/:id/cancelar [tela notas]
+- POST /v1/entradas/sefaz/buscar [tela estoque]
+- GET /v1/entradas/sefaz [tela estoque]
+- POST /v1/entradas/:id/manifestar [tela estoque]: Confirmar, desconhecer ou dizer que a operação não aconteceu (manifestação do destinatário). */
+- GET /v1/produtos/:id/adicionais [tela produtos]: ================= adicionais do produto (bacon, queijo...) =================
+- PUT /v1/produtos/:id/adicionais [tela produtos]: A tela manda a lista inteira; o que saiu da lista é desligado (pedidos antigos continuam com o nome gravado). */
+- GET /v1/mesas [tela mesas_comandas]: ================= mesas (cadastro e QR) =================
+- POST /v1/mesas [tela mesas_comandas]: Cria mesas em lote (ex.: 1 a 20), cada uma com o seu QR. */
+- PATCH /v1/mesas/:id [tela mesas_comandas]
+- GET /v1/cardapio [tela mesas_comandas]
+- GET /v1/comandas/:id [tela mesas_comandas]: ================= comandas (garçom) =================
+- POST /v1/mesas/:id/itens [tela mesas_comandas]: O garçom lança itens na mesa (abre a comanda se a mesa estiver livre). */
+- GET /v1/comandas [tela mesas_comandas]: Comandas abertas sem mesa (balcão e totem): o caixa e o garçom acompanham e fecham por aqui. */
+- POST /v1/comandas/cartao/:cartao/itens [tela mesas_comandas]: Comanda de cartão (padaria, self-service; spec 73 §9.5): bipa ou digita o número do cartão e lança. Se o cartão não tem comanda aberta, abre uma. O caixa fecha 
+- GET /v1/comandas/cartao/:cartao [tela mesas_comandas]: A comanda aberta de um cartão (o caixa puxa pelo número para fechar). */
+- POST /v1/comandas/:id/itens [tela mesas_comandas]: Lança na comanda pelo id (balcão/totem sem mesa). */
+- POST /v1/totem/pedido [tela mesas_comandas]: Totem de autoatendimento (spec 67 §21.4): o cliente monta o pedido na tela de toque; vira uma comanda sem mesa e o número dela é a senha que aparece na tela e é
+- POST /v1/comandas/:id/itens/:item/cancelar [tela mesas_comandas]
+- POST /v1/comandas/:id/itens/:item/entregue [tela mesas_comandas]: Garçom marca que levou o item pronto à mesa. */
+- POST /v1/comandas/:id/transferir [tela mesas_comandas]
+- POST /v1/comandas/:id/itens/transferir [tela mesas_comandas]: Passa só alguns itens para outra mesa (a mesa de destino ganha comanda se estiver livre). */
+- POST /v1/comandas/:id/fechar [tela mesas_comandas]
+- POST /v1/chamados/:id/atender [tela mesas_comandas]
+- GET /v1/areas-producao: Áreas cadastradas + as que já estão em uso em produto ou impressora (de antes do cadastro existir). */
+- POST /v1/areas-producao [tela produtos]
+- PATCH /v1/areas-producao/:id [tela produtos]: Renomear leva junto os produtos e as impressoras da área. */
+- DELETE /v1/areas-producao/:id [tela produtos]: Apagar a área: os produtos dela passam a "sai pronto" e a impressora volta a ser do caixa. */
+- GET /v1/producao [tela cozinha]
+- POST /v1/producao/:id/status [tela cozinha]
+- GET /v1/ia/provedores
+- POST /v1/ia/provedores
+- DELETE /v1/ia/provedores/:id
+- GET /v1/ia/uso: Uso da IA no mês (para a cota do plano). */
+- GET /v1/ia/conversas
+- GET /v1/ia/conversas/:id
+- DELETE /v1/ia/conversas/:id
+- POST /v1/ia/perguntar: Pergunta (nova conversa ou continuação). Resposta em fluxo (SSE): inicio → texto… → fim (ou erro). */
+- GET /v1/ia/base
+- POST /v1/ia/skills: ---------- habilidades (.md) ----------
+- POST /v1/ia/skills/importar: Sobe um ou mais .md: cada arquivo vira uma habilidade (frontmatter name/description, como no Hermes). */
+- PUT /v1/ia/skills/:id
+- DELETE /v1/ia/skills/:id
+- POST /v1/ia/conhecimento
+- POST /v1/ia/conhecimento/:id/atualizar
+- PATCH /v1/ia/conhecimento/:id
+- DELETE /v1/ia/conhecimento/:id
+- POST /v1/ia/conhecimento/buscar: Pergunta de teste: mostra quais trechos da base a IA usaria (para o dono conferir). */
+- POST /v1/ia/memorias: ---------- memórias ----------
+- PATCH /v1/ia/memorias/:id
+- DELETE /v1/ia/memorias/:id
+- GET /v1/impressoras [tela perifericos]
+- POST /v1/impressoras [tela perifericos]
+- PUT /v1/impressoras/:id [tela perifericos]
+- DELETE /v1/impressoras/:id [tela perifericos]
+- POST /v1/impressoras/:id/teste [tela perifericos]
+- POST /v1/impressao/venda/:id [tela pdv]: Cupom da venda na impressora deste caixa (logo depois da venda, ou reimpressão). */
+- POST /v1/impressao/caixa/:id: Comprovante do fechamento de caixa (spec 73): quem fechou imprime na hora; o gerente reimprime da tela de fechamentos. */
+- POST /v1/producao/imprimir [tela cozinha]: Comandas da produção: cada item novo (ainda não impresso) sai na impressora do setor dele, agrupado por comanda. A tela da cozinha do caixa instalado chama isto
+- GET /v1/inicio
+- GET /v1/loja-online [tela loja_online]
+- PUT /v1/loja-online [tela loja_online]
+- PUT /v1/loja-online/apelido [tela loja_online]: Trocar o endereço: o antigo continua respondendo e manda para o novo. */
+- POST /v1/loja-online/ativar [tela loja_online]: Colocar no ar ou tirar do ar. No ar exige CNPJ, endereço, produto e forma de entrega. */
+- PUT /v1/loja-online/tema [tela loja_online]
+- GET /v1/loja-online/previa [tela loja_online]: Prévia: o mesmo que o site mostra, com o rascunho do tema (só para o lojista). */
+- POST /v1/pedidos/:id/online [tela pedidos]
+- GET /v1/montador/fontes [tela relatorios]
+- POST /v1/montador/consulta [tela relatorios]
+- GET /v1/montador/salvos [tela relatorios]: ---------- salvos ----------
+- POST /v1/montador/salvos [tela relatorios]
+- PUT /v1/montador/salvos/:id [tela relatorios]
+- DELETE /v1/montador/salvos/:id [tela relatorios]
+- GET /v1/os [tela ordens_servico]
+- POST /v1/os [tela ordens_servico]
+- GET /v1/os/catalogo [tela ordens_servico]: Peças e serviços para a OS: o técnico busca sem precisar da tela Produtos (o perfil Técnico não tem). */
+- GET /v1/os/:id [tela ordens_servico]
+- PATCH /v1/os/:id [tela ordens_servico]
+- POST /v1/os/:id/itens [tela ordens_servico]: Serviços e peças (produtos do cadastro; preço pode ser ajustado no orçamento). */
+- DELETE /v1/os/:id/itens/:item [tela ordens_servico]
+- POST /v1/os/:id/fotos [tela ordens_servico]
+- POST /v1/os/:id/status [tela ordens_servico]: Avança a OS (orçamento, execução, pronta, cancelada...). */
+- POST /v1/os/:id/entregar [tela ordens_servico]: Entrega: o cliente assina, paga e a OS vira venda (serviço em NFS-e, peças em NFC-e/NF-e pelo fluxo da venda). */
+- GET /v1/pagamentos/contas [tela config_pagamentos]
+- PUT /v1/pagamentos/escolha [tela config_pagamentos]: O dono escolhe a conta que a loja usa no sistema todo (ou nenhuma). */
+- DELETE /v1/pagamentos/contas/:id [tela config_pagamentos]: Remove a conta do catálogo (a loja que usava passa a só registrar). */
+- GET /v1/pagamentos/config [tela config_pagamentos]
+- PUT /v1/pagamentos/config [tela config_pagamentos]: Liga (ou desliga com token null) a conta Mercado Pago da loja. Só o dono: é a conta que recebe o dinheiro. */
+- GET /v1/pagamentos/terminais [tela config_pagamentos]: Maquininhas Point da conta ligada (para escolher sem digitar). */
+- PUT /v1/pagamentos/maquininhas/:point [tela config_pagamentos]: Dá nome à maquininha e, se quiser, prende a um caixa instalado (cada caixa cobra na sua). */
+- GET /v1/pagamentos/maquininhas: Para o aparelho escolher "esta tela usa a maquininha X" (totem, tablet, caixa no navegador). */
+- PUT /v1/pagamentos/point [tela config_pagamentos]
+- GET /v1/pagamentos/status: Quem cobra (caixa, contas a receber, pedidos, OS) pergunta se o Pix está ligado. */
+- POST /v1/cobrancas/cartao
+- POST /v1/cobrancas
+- GET /v1/cobrancas/:id: Situação da cobrança (a tela pergunta a cada poucos segundos; sem aviso do Mercado Pago, consulta direto). */
+- GET /v1/cobrancas
+- POST /v1/cobrancas/:id/cancelar
+- POST /v1/cobrancas/:id/confirmar-chave: Pix pela chave: o operador conferiu no app do banco e confirma. Só em canal com operador (o totem e os canais do cliente nunca chegam aqui com chave, e mesmo as
+- GET /v1/pix/config [tela config_pagamentos]: Como a loja recebe Pix: a chave e o modo de cada canal (spec 72 §9.1). */
+- PUT /v1/pix/config [tela config_pagamentos]
+- GET /v1/bancos [tela config_pagamentos]
+- POST /v1/bancos/conectar [tela config_pagamentos]
+- POST /v1/bancos/:id/testar [tela config_pagamentos]: Pix de R$ 1,00 pelo banco para o dono pagar e ver funcionando (spec 72 §9.2 passo 4). */
+- DELETE /v1/bancos/:id [tela config_pagamentos]
+- POST /v1/cobrancas/:id/simular-pago: Só no modo simulado: confirma o pagamento à mão (treino e testes). */
+- POST /v1/pagamentos/mp/conectar [tela config_pagamentos]
+- GET /v1/pagamentos/smartpos [tela config_pagamentos]: Situação: se a loja está conectada e as maquininhas dela (as da ConnectTEF e as já cadastradas aqui). */
+- POST /v1/pagamentos/smartpos/conectar [tela config_pagamentos]: Conectar: cadastra a empresa (CNPJ) como cliente na ConnectTEF. Só o dono; idempotente. */
+- POST /v1/pagamentos/smartpos/qrcode [tela config_pagamentos]: QR de pareamento: a maquininha lê e passa a aparecer na loja (aviso smartpos.identificado). */
+- POST /v1/pagamentos/smartpos/liberacao [tela config_pagamentos]: Pedido de liberação do aplicativo na maquininha: cada adquirente exige uma solicitação feita pela Rangel Tech no portal da ConnectTEF. O pedido chega ao suporte
+- DELETE /v1/pagamentos/maquininhas/:point [tela config_pagamentos]: Tira a maquininha da loja (ela continua na ConnectTEF; volta se for listada de novo). */
+- POST /v1/cobrancas/:id/estornar: Estorno no Smart POS de uma cobrança paga lá (a maquininha conclui e o aviso fecha). */
+- GET /v1/bancos/pagfor [tela contas_pagar]: ---------------- configurar a conta pagadora ----------------
+- POST /v1/bancos/pagfor [tela config_pagamentos]
+- PUT /v1/pagar/:id/banco [tela contas_pagar]: ---------------- como pagar cada conta ----------------
+- GET /v1/pagar/remessas [tela contas_pagar]: ---------------- remessa ----------------
+- POST /v1/pagar/remessas [tela contas_pagar]
+- GET /v1/pagar/remessas/:id/arquivo [tela contas_pagar]
+- POST /v1/pagar/retornos [tela contas_pagar]: ---------------- retorno ----------------
+- GET /v1/pdv/produto: ================= produto no caixa ================= Código lido no caixa: código interno, código de barras ou etiqueta da balança. */
+- GET /v1/pdv/produtos
+- GET /v1/pdv/clientes
+- GET /v1/pdv/autorizadores [tela pdv]: Quem pode autorizar no caixa (para a pessoa escolher o nome e digitar o PIN). */
+- GET /v1/caixa/atual [tela pdv]: ================= caixa do dia =================
+- POST /v1/caixa/abrir [tela caixa_sessao]
+- POST /v1/caixa/movimentos [tela caixa_sessao]
+- POST /v1/caixa/fechar [tela caixa_sessao]: Fechamento cego: a pessoa declara o que contou antes de ver o esperado. */
+- POST /v1/vendas [tela pdv]
+- GET /v1/vendas [tela vendas]
+- GET /v1/vendas/:id [tela vendas]
+- POST /v1/vendas/:id/cancelar [tela vendas]
+- POST /v1/prevendas
+- GET /v1/prevendas [tela pdv]
+- GET /v1/prevendas/numero/:numero [tela pdv]: O caixa puxa pelo número: itens no formato do caixa (produto completo) e as receitas. */
+- POST /v1/prevendas/:id/cancelar [tela pdv]
+- GET /v1/receber/parcelas [tela contas_receber]: Visão por cliente: quem deve, quanto, quanto está vencido. A tela começa por aqui. */ Parcelas por data (spec 81 item 34): todas as parcelas, de todos os client
+- GET /v1/receber/clientes [tela contas_receber]
+- GET /v1/receber/titulos [tela contas_receber]
+- POST /v1/receber/recebimentos [tela contas_receber]: Recebe um valor do cliente e quita os títulos do mais antigo para o mais novo. Com encargos, multa e juros de cada parcela vencida são cobrados junto (e somados
+- GET /v1/vendas/resumo [tela vendas]: Resumo das vendas no período: o que o dono quer ver primeiro. */
+- GET /v1/academia/shape [tela contas_receber]: Lista com a situação de pagamento (em dia / atrasado / bloqueado) e o total recorrente do mês. */ App Shape para os alunos (spec 75 §2.1): link, liga/desliga e 
+- PUT /v1/academia/shape [tela contas_receber]
+- GET /v1/recorrencias [tela contas_receber]
+- POST /v1/recorrencias [tela contas_receber]
+- POST /v1/recorrencias/:id/shape [tela contas_receber]: App Shape de um aluno: ligar, desligar ou mandar o link de novo. */
+- PATCH /v1/recorrencias/:id [tela contas_receber]: Pausar, retomar ou cancelar. Cancelar não apaga os títulos já gerados (o que venceu continua devido). */ Editar a mensalidade (spec 77, achado na jornada da aca
+- POST /v1/recorrencias/:id/:acao [tela contas_receber]
+- GET /v1/catracas [tela perifericos]
+- POST /v1/catracas [tela perifericos]
+- PATCH /v1/catracas/:id [tela perifericos]
+- GET /v1/acesso/liberados: Lista de quem pode passar (o servidor local manda para a catraca). */
+- GET /v1/acesso/passagens [tela contas_receber]
+- GET /v1/acesso/liberar [tela contas_receber]
+- GET /v1/regua [tela contas_receber]
+- PUT /v1/regua [tela contas_receber]
+- GET /v1/relatorios/vendas [tela relatorios]: Vendas agrupadas (dia, produto, forma, operador ou hora) e o resumo do período. */
+- GET /v1/relatorios/abc [tela relatorios]
+- GET /v1/relatorios/estoque-parado [tela relatorios]: Produtos com saldo em estoque e sem venda nos últimos N dias (dinheiro parado na prateleira). */
+- GET /v1/relatorios/estoque-posicao [tela relatorios]: Posição do estoque: quanto tem de cada produto e quanto vale (custo e venda); abaixo do mínimo e sem custo à mostra. */
+- GET /v1/relatorios/inadimplencia [tela relatorios]: Inadimplência: títulos vencidos e não pagos, por cliente, com o atraso. */
+- GET /v1/relatorios/comissao [tela relatorios]
+- GET /v1/relatorios/clientes [tela relatorios]: Clientes (spec 73 §8.3): os que mais compraram no período e os que sumiram (compravam e não voltam há N dias). Venda sem cliente identificado não entra.
+- GET /v1/relatorios/financeiro [tela relatorios]: Financeiro do período (spec 73 §8.3): o que entrou (vendas por forma e baixas de crediário/boleto), o que saiu (contas pagas por categoria) e o que está para ve
+- GET /v1/relatorios/fiscal [tela relatorios]: Fiscal do período (spec 73 §8.3): notas por modelo e situação, com o valor de cada grupo. */
+- POST /v1/bancos/cnab [tela config_pagamentos]: ---------------- configurar o boleto por arquivo ----------------
+- GET /v1/receber/remessas [tela contas_receber]: ---------------- remessa ----------------
+- POST /v1/receber/remessas [tela contas_receber]
+- GET /v1/receber/remessas/:id/arquivo [tela contas_receber]
+- GET /v1/receber/remessas/:id/pdf [tela contas_receber]
+- POST /v1/receber/retornos [tela contas_receber]: ---------------- retorno ----------------
+- GET /v1/farmacia/sngpc/config [tela estoque]
+- PUT /v1/farmacia/sngpc/config [tela estoque]
+- POST /v1/farmacia/perda [tela estoque]: Perda de controlado (vencido, avaria, furto...): sai do estoque pelo lote e vai ao SNGPC com o motivo da ANVISA. */
+- GET /v1/farmacia/sngpc/previa [tela estoque]: Prévia do arquivo: quantas linhas vão e o que falta preencher (não envia nada). */
+- GET /v1/farmacia/sngpc/arquivo [tela estoque]
+- POST /v1/farmacia/sngpc/enviar [tela estoque]
+- GET /v1/farmacia/sngpc/envios [tela estoque]
+- POST /v1/farmacia/sngpc/envios/:id/consultar [tela estoque]: Consulta a validação na ANVISA pelo hash (o processamento é assíncrono). */
+- POST /v1/veiculos [tela veiculos]
+- GET /v1/veiculos [tela veiculos]
+- GET /v1/veiculos/:id [tela veiculos]
+- PUT /v1/veiculos/:id [tela veiculos]
+- POST /v1/veiculos/:id/desativar [tela veiculos]: Tirar do estoque sem vender (devolvido ao dono do consignado, cadastro errado). Fica no histórico. */
+- POST /v1/veiculos/:id/fotos [tela veiculos]
+- DELETE /v1/veiculos/:id/fotos/:foto [tela veiculos]
+- PUT /v1/veiculos/:id/fotos [tela veiculos]: Nova ordem (a primeira é a capa). */
+- GET /v1/veiculos/fipe/marcas [tela veiculos]
+- GET /v1/veiculos/fipe/modelos [tela veiculos]
+- GET /v1/veiculos/fipe/anos [tela veiculos]
+- GET /v1/veiculos/fipe/valor [tela veiculos]
+- GET /v1/vendedor/carteira [tela pedidos]: Carteira: clientes com o que compraram e há quantos dias; os que mais precisam de visita primeiro. */
+- GET /v1/vendedor/clientes/:id [tela pedidos]
+- GET /v1/vendedor/meu-mes [tela pedidos]: Meu mês: vendido nos pedidos (faturados e entregues), em andamento, meta e comissão estimada. */
+- PUT /v1/vendedor/metas [tela usuarios_perfis]: O gerente define a meta e a comissão do vendedor no mês. */
+- POST /v1/vendedor/clientes/:id/sugestao [tela pedidos]: IA antes da visita: o que conversar e o que oferecer, a partir do histórico real do cliente. */
+- GET /v1/downloads: Central de aparelhos e downloads: links dos instaladores publicados (CAIXAI_DOWNLOAD_WINDOWS/MAC/LINUX e a versão). */
+- PUT /v1/eu/pin
+- DELETE /v1/sessoes/atual
+- GET /v1/eu
+- GET /v1/telas
+- GET /v1/perfis [tela usuarios_perfis]
+- POST /v1/perfis [tela usuarios_perfis]
+- PUT /v1/perfis/:id [tela usuarios_perfis]
+- GET /v1/usuarios [tela usuarios_perfis]
+- POST /v1/usuarios [tela usuarios_perfis]
+- PATCH /v1/usuarios/:id [tela usuarios_perfis]
+- PATCH /v1/empresa [tela empresa_lojas]
+- PUT /v1/empresa/logo [tela empresa_lojas]: Logo da empresa (spec 83): JPEG/PNG reduzido no aparelho; fica com as imagens públicas (mesmo endereço das fotos). */
+- DELETE /v1/empresa/logo [tela empresa_lojas]
+- GET /v1/lojas [tela empresa_lojas]
+- PATCH /v1/lojas/:id [tela empresa_lojas]
+- GET /v1/plano/uso: Meu plano e uso: medidores do mês (spec 72 §9.7). */
+- POST /v1/lojas [tela empresa_lojas]
+- POST /v1/terminais [tela terminais]
+- GET /v1/terminais [tela terminais]
+- PATCH /v1/terminais/:id [tela terminais]
+- POST /v1/sync/linhas [tela terminais]
+- GET /v1/sync/mudancas [tela terminais]

@@ -1,0 +1,94 @@
+/**
+ * Porteiro da IA (spec 86 §8): decide o caminho de cada pergunta, sem gastar modelo.
+ *  - "conversa": saudação, agradecimento, despedida → a IA responde direto, sem ferramentas nem consulta (rápido).
+ *  - "laco": o resto → o laço do Caixaí (ferramentas prontas, segundos).
+ *  - "agente": continuação de uma conversa que já está com o agente (ele espera o "sim" ou segue a tarefa).
+ * Depois do laço, `avaliarLaco` diz se a resposta precisa subir para o agente: o laço disse que fez e não fez, admitiu que
+ * não consegue, ou era um pedido de ação que terminou sem ação e sem pedir confirmação.
+ */
+
+export type Caminho = "conversa" | "laco" | "agente";
+
+const SAUDACOES = [
+  "bom dia", "boa tarde", "boa noite", "tudo bem", "tudo bom", "tudo certo", "como vai", "como voce esta", "como vc esta",
+  "muito obrigado", "muito obrigada", "obrigado", "obrigada", "brigado", "brigada", "valeu", "vlw", "tchau", "ate mais",
+  "ate logo", "ate amanha", "falou", "blz", "beleza", "okay", "ok", "show", "top", "perfeito", "legal", "massa", "entendi",
+  "certo", "ta bom", "tranquilo", "oi", "oii", "oiii", "ola", "opa", "e ai", "eai", "eae", "fala", "salve", "hello", "hi",
+  "pessoal", "chefe", "amigo", "amiga", "ia", "caixai", "por favor", "pra voce tambem", "voce tambem", "igualmente", "e voce",
+].sort((x, y) => y.length - x.length);
+
+/** Saudação/agradecimento puro (até 8 palavras, sem pedido junto): "oi, bom dia!", "valeu, obrigado". */
+export function ehConversaSimples(msg: string): boolean {
+  let t = msg
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^a-z ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t || t.split(" ").length > 8) return false;
+  for (let guarda = 0; t && guarda < 12; guarda++) {
+    const s = SAUDACOES.find((x) => t === x || t.startsWith(x + " "));
+    if (!s) return false;
+    t = t.slice(s.length).trim();
+  }
+  return !t;
+}
+
+/**
+ * `anterior`: a última resposta da IA nesta conversa (se veio do agente e se pediu um "sim"). Um "ok"/"certo" depois de uma
+ * prévia é confirmação, não papo: segue no caminho de quem perguntou.
+ */
+export function classificar(msg: string, anterior: { agente: boolean; pediuOk: boolean } | null): Caminho {
+  if (anterior?.agente) return "agente";
+  if (anterior?.pediuOk) return "laco";
+  if (ehConversaSimples(msg)) return "conversa";
+  return "laco";
+}
+
+/** A resposta afirma que gravou/alterou algo. */
+export const DISSE_FEZ =
+  /\b(feito|pronto[!.]|cancelei|cancelad[oa] com sucesso|alterei|ajustei|lancei|lançad[oa] com sucesso|dei (a )?baixa|baixa (feita|realizada|registrada)|troquei|corrigi|registrei|atualizei|cadastrei|estornei|reabri|exclu[ií]|apaguei|mudei|gravei|já (est[aá] )?(cancelad|alterad|ajustad|lançad|corrigid|atualizad|registrad))/i;
+
+/** A resposta admite que não dá para fazer por ali. */
+export const NAO_CONSEGUIU =
+  /(n[aã]o (consigo|tenho (como|acesso|uma ferramenta|ferramenta|permiss)|é poss[ií]vel|posso (fazer|alterar|cancelar|executar|lançar|mudar|corrigir|ajustar|dar baixa))|n[aã]o h[aá] (uma )?(ferramenta|fun[cç][aã]o|op[cç][aã]o)|sem (uma )?ferramenta|fa[cç]a (isso )?(pela|na|direto na) tela|voc[eê] (pode|precisa|vai precisar) (ir|acessar|abrir|fazer (isso )?(pela|na))|pelo (menu|sistema) (em|na))/i;
+
+/** A resposta pede o "sim" do usuário (prévia de uma ação). */
+export const PEDE_OK = /(posso (fazer|seguir|prosseguir|confirmar|lançar|cancelar|dar|alterar|ajustar|mudar|gravar|cadastrar|corrigir)|confirma\b|confirmar\?|quer que eu|deseja que eu|pode(mos)? seguir|autoriza|est[aá] certo\?|tudo certo\?)/i;
+
+/** Pedido de ação (imperativo do dia a dia de quem usa o sistema). */
+export const PEDE_ACAO =
+  /\b(cancel[ae]|estorn[ae]|reabr[ae]|corrij[ae]|corrig[ei]|muda|mude|troc[ae]|ajust[ae]|lanç[ae]|lanc[ae]|d[aáê] (a )?baixa|baix[ae] (o|a|esse|essa)|exclu[ai]|apag[ae]|remov[ae]|cadastr[ae]|registr[ae]|alter[ae]|atualiz[ae]|fecha|feche|abr[ae] (o|a|uma|um)|transfir[ae]|devolv[ae]|gera (uma |um )?(planilha|excel|relat[oó]rio|arquivo)|gere (uma |um )?(planilha|excel|relat[oó]rio|arquivo)|resolv[ae]|consert[ae]|arrum[ae])\b/i;
+
+export type MotivoAgente = "disse_fez_sem_fazer" | "nao_conseguiu" | "acao_sem_ferramenta" | "falhou";
+
+/**
+ * O laço resolveu? `feitos` = ações que o laço gravou de verdade (resumos "feito: …"); `arquivos` = planilhas geradas.
+ * Devolve o motivo para chamar o agente, ou null se a resposta do laço vale.
+ */
+export function avaliarLaco(o: { pergunta: string; texto: string; feitos: number; arquivos: number; falhou?: boolean }): MotivoAgente | null {
+  if (o.falhou || !o.texto.trim()) return "falhou";
+  const pedeOk = PEDE_OK.test(o.texto);
+  if (DISSE_FEZ.test(o.texto) && o.feitos === 0 && o.arquivos === 0 && !pedeOk) return "disse_fez_sem_fazer";
+  if (NAO_CONSEGUIU.test(o.texto) && o.feitos === 0 && !pedeOk) return "nao_conseguiu";
+  if (PEDE_ACAO.test(o.pergunta) && o.feitos === 0 && o.arquivos === 0 && !pedeOk) {
+    // pedido de planilha/arquivo atendido com texto e sem arquivo também sobe
+    return "acao_sem_ferramenta";
+  }
+  return null;
+}
+
+/** Frase curta (para a tela) de por que o agente assumiu. */
+export function textoMotivo(m: MotivoAgente): string {
+  switch (m) {
+    case "disse_fez_sem_fazer":
+      return "A resposta rápida disse que fez, mas nada foi gravado. O agente vai fazer de verdade.";
+    case "nao_conseguiu":
+      return "A resposta rápida não tinha como fazer isso. O agente assumiu.";
+    case "acao_sem_ferramenta":
+      return "Isso precisa de várias etapas. O agente assumiu.";
+    case "falhou":
+      return "A resposta rápida não saiu. O agente assumiu.";
+  }
+}

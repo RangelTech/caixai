@@ -1,0 +1,142 @@
+- **acesso_passagem**: id uuid, tenant_id uuid, loja_id uuid, catraca_id uuid, cliente_id uuid, identificador text, momento bigint, liberado bigint, criado_em bigint
+- **adicional**: id uuid, tenant_id uuid, produto_id uuid, nome text, preco bigint, ordem bigint, ativo smallint, grupo text, criado_em bigint, grupo_min bigint, grupo_max bigint
+- **agenda_config**: id uuid, tenant_id uuid, loja_id uuid, rotulo text, intervalo_min bigint, antecedencia_min bigint, janela_dias bigint, avisar_whatsapp smallint, criado_em bigint, ficha_modelo text
+- **agenda_link**: id uuid, tenant_id uuid, loja_id uuid, ativo smallint, criado_em bigint
+- **agenda_profissional**: id uuid, tenant_id uuid, loja_id uuid, nome text, usuario_id uuid, cor text, ativo smallint, online smallint, jornada_json text, servicos_json text, criado_em bigint, conselho text, especialidade text
+- **agendamento**: id uuid, tenant_id uuid, loja_id uuid, profissional_id uuid, tipo text, status text, inicio bigint, fim bigint, cliente_id uuid, cliente_nome text, telefone text, servico_id uuid, titulo text, local_tipo text, endereco text, via text, observacao text, os_id uuid, venda_id uuid, pedido_id uuid, usuario_id uuid, momento bigint, criado_em bigint
+- **agendamento_indice**: id uuid, tenant_id uuid, agendamento_id uuid, criado_em bigint
+- **area_producao**: id uuid, tenant_id uuid, nome text, ordem bigint, ativo smallint, criado_em bigint
+- **assinatura**: id uuid, email text, nome text, telefone text, plano text, periodo text, status text, pedido text, evento text, tenant_id uuid, criado_em bigint, valido_ate bigint, documento text, cakto_assinatura text
+- **auditoria**: id uuid, tenant_id uuid, loja_id uuid, usuario_id uuid, pela_ia smallint, autorizado_por uuid, tela text, acao text, entidade text, entidade_id uuid, antes text, depois text, criado_em bigint
+- **bairro_taxa**: id uuid, tenant_id uuid, loja_id uuid, bairro text, taxa bigint, ativo smallint, criado_em bigint
+- **baixa**: id uuid, tenant_id uuid, loja_id uuid, titulo_id uuid, cliente_id uuid, valor bigint, multa bigint, juros bigint, total_recebido bigint, forma text, sessao_id uuid, usuario_id uuid, momento bigint, criado_em bigint
+- **balanca**: id uuid, tenant_id uuid, loja_id uuid, terminal_id uuid, nome text, protocolo text, tipo text, endereco text, baud bigint, ativa smallint, criado_em bigint
+- **boleto_pdf**: id uuid, tenant_id uuid, titulo_id uuid, pdf text, momento bigint
+- **boleto_remessa**: id uuid, tenant_id uuid, conta_id uuid, numero bigint, layout bigint, nome_arquivo text, arquivo text, pdf text, quantidade bigint, total bigint, titulos_json text, momento bigint
+- **caixa_mov**: id uuid, tenant_id uuid, sessao_id uuid, tipo text, valor bigint, motivo text, usuario_id uuid, autorizado_por uuid, momento bigint, criado_em bigint
+- **caixa_sessao**: id uuid, tenant_id uuid, loja_id uuid, terminal_id uuid, usuario_id uuid, status text, abertura_em bigint, valor_abertura bigint, fechamento_em bigint, fechado_por uuid, declarado_json text, esperado_json text, diferenca bigint, criado_em bigint, conferido_em bigint, conferido_por uuid, conferencia_obs text
+- **campo_evento**: id uuid, tenant_id uuid, os_id uuid, usuario_id uuid, etapa text, momento bigint, lat bigint, lng bigint, obs text, criado_em bigint
+- **campo_indice**: id uuid, tenant_id uuid, os_id uuid, criado_em bigint
+- **campo_tipo**: id uuid, tenant_id uuid, nome text, exigencias_json text, ativo smallint, criado_em bigint
+- **canal**: id uuid, tenant_id uuid, loja_id uuid, provedor text, conexao_id text, estado text, rotulo text, ia_ligada smallint, entregue smallint, ultimo_erro text, criado_em bigint
+- **canal_conta**: id uuid, tenant_id uuid, numero bigint, criado_em bigint
+- **canal_conversa**: id uuid, tenant_id uuid, canal_id uuid, externo text, contato_nome text, contato_ref text, cliente_id uuid, ultima_em bigint, nao_lidas bigint, ia_pausada smallint, ultimo_texto text, criado_em bigint
+- **canal_indice**: id uuid, tenant_id uuid, canal_id uuid, criado_em bigint
+- **canal_mensagem**: id uuid, tenant_id uuid, conversa_id uuid, direcao text, texto text, externo_id text, status text, usuario_id uuid, momento bigint, criado_em bigint
+- **cancelamento**: id uuid, tenant_id uuid, tipo text, motivo text, detalhe text, usuario_id uuid, momento bigint
+- **categoria**: id uuid, tenant_id uuid, nome text, ordem bigint, criado_em bigint
+- **categoria_financeira**: id uuid, tenant_id uuid, nome text, tipo text, criado_em bigint
+- **catraca**: id uuid, tenant_id uuid, loja_id uuid, nome text, fabricante text, endereco text, porta bigint, usuario text, ativo smallint, situacao text, sincronizado_em bigint, enviados_json text, criado_em bigint
+- **cliente**: id uuid, tenant_id uuid, nome text, documento text, telefone text, email text, endereco_json text, limite_credito bigint, bloqueado smallint, observacao text, ativo smallint, busca text, criado_em bigint
+- **cliente_acesso**: id uuid, tenant_id uuid, contato text, canal text, expira_em bigint, tentativas bigint, usado_em bigint, criado_em bigint
+- **cobranca**: id uuid, tenant_id uuid, loja_id uuid, tipo text, modo text, valor bigint, descricao text, origem_tipo text, origem_id uuid, cliente_id uuid, status text, provedor_id text, qr_code text, qr_base64 text, link text, pago_em bigint, usuario_id uuid, momento bigint, criado_em bigint, conta_pagamento_id uuid, canal text, confirmado_por uuid, autorizacao_json text, motivo text
+- **cobranca_indice**: id uuid, tenant_id uuid, cobranca_id uuid, criado_em bigint
+- **comanda**: id uuid, tenant_id uuid, loja_id uuid, mesa_id uuid, numero bigint, status text, canal text, pessoas bigint, garcom_id uuid, cliente_nome text, aberta_em bigint, fechada_em bigint, venda_id uuid, criado_em bigint, cartao text
+- **comanda_item**: id uuid, tenant_id uuid, comanda_id uuid, produto_id uuid, descricao text, unidade text, quantidade bigint, preco_unitario bigint, total bigint, obs text, setor text, status text, canal text, usuario_id uuid, momento bigint, pronto_em bigint, motivo_cancelamento text, impresso_em bigint, criado_em bigint
+- **conciliacao_regra**: id uuid, tenant_id uuid, texto text, acao text, categoria_id uuid, criado_em bigint
+- **config_fiscal**: id uuid, tenant_id uuid, loja_id uuid, ambiente bigint, razao_social text, serie_nfce bigint, proximo_nfce bigint, serie_nfe bigint, proximo_nfe bigint, csc_id text, resp_tec_json text, contador_json text, reforma_json text, im text, serie_dps bigint, proximo_dps bigint, ctribnac_padrao text, cnbs_padrao text, aliq_iss_bp bigint, ptottribsn_bp bigint, tp_regime_ibscbs bigint, ult_nsu_nfse bigint, criado_em bigint, ambiente_nfse bigint, serie_cte bigint, proximo_cte bigint, rntrc text
+- **config_pagamento**: id uuid, tenant_id uuid, loja_id uuid, provedor text, conta text, ativo smallint, point_terminal text, criado_em bigint, conexao text, expira_em bigint, conta_id text, conta_pagamento_id uuid, public_key text
+- **consulta**: id uuid, tenant_id uuid, agendamento_id uuid, cliente_id uuid, usuario_id uuid, chegada_em bigint, inicio_em bigint, fim_em bigint, rascunho_json text, cobranca text, convenio text, criado_em bigint
+- **conta_pagamento**: id uuid, tenant_id uuid, provedor text, conexao text, conta text, conta_id text, expira_em bigint, criado_em bigint, public_key text, banco_json text
+- **cursor_sync**: id uuid, tenant_id uuid, terminal_id uuid, cursor text
+- **delivery_config**: id uuid, tenant_id uuid, loja_id uuid, modo text, faixas_json text, lat_e6 bigint, lng_e6 bigint, endereco_origem text, criado_em bigint
+- **delivery_link**: id uuid, tenant_id uuid, loja_id uuid, ativo smallint, criado_em bigint
+- **dfe_controle**: id uuid, tenant_id uuid, cnpj text, ult_nsu text, ultima_busca bigint, proxima_busca bigint, ultimo_cstat text, erro text
+- **entrada_nota**: id uuid, tenant_id uuid, loja_id uuid, fornecedor_id uuid, numero bigint, serie bigint, emissao text, total bigint, status text, xml text, usuario_id uuid, momento bigint, lancada_em bigint, criado_em bigint, fonte text, manifestacao text, emitente_cnpj text, emitente_nome text
+- **entrega**: id uuid, tenant_id uuid, loja_id uuid, pedido_id uuid, nome text, telefone text, bairro text, forma_prevista text, troco_para bigint, entregador_id uuid, status text, saiu_em bigint, entregue_em bigint, momento bigint, criado_em bigint, cep text, metros bigint
+- **entrega_indice**: id uuid, tenant_id uuid, entrega_id uuid, criado_em bigint
+- **entregador**: id uuid, tenant_id uuid, loja_id uuid, nome text, telefone text, comissao_tipo text, comissao_valor bigint, ativo smallint, criado_em bigint
+- **envio_doc**: id uuid, tenant_id uuid, alvo_tipo text, alvo_id uuid, canal text, destino text, assunto text, ok smallint, erro text, momento bigint
+- **estoque_lote**: id uuid, tenant_id uuid, loja_id uuid, produto_id uuid, lote text, fabricacao text, validade text, momento bigint, criado_em bigint
+- **estoque_mov**: id uuid, tenant_id uuid, loja_id uuid, produto_id uuid, tipo text, quantidade bigint, custo_unitario bigint, origem_tipo text, origem_id uuid, motivo text, usuario_id uuid, momento bigint, criado_em bigint, lote_id uuid
+- **evento_sync**: id uuid, tenant_id uuid, terminal_id uuid, seq bigint, tipo text, payload text, hlc text, criado_em bigint, recebido_em bigint, resultado text, motivo text
+- **extrato_lancamento**: id uuid, tenant_id uuid, conta_id uuid, identificador text, data text, valor bigint, credito smallint, descricao text, contraparte text, casado_tipo text, casado_id uuid, situacao text, momento bigint
+- **ficha_anexo**: id uuid, tenant_id uuid, cliente_id uuid, registro_id uuid, nome text, mime text, conteudo text, legenda text, usuario_id uuid, momento bigint, criado_em bigint
+- **ficha_cliente**: id uuid, tenant_id uuid, cliente_id uuid, alertas text, preferencias text, campos_json text, atualizado_por uuid, criado_em bigint
+- **ficha_registro**: id uuid, tenant_id uuid, loja_id uuid, cliente_id uuid, agendamento_id uuid, profissional text, usuario_id uuid, autor text, tipo text, titulo text, texto text, momento bigint, substitui_id uuid, criado_em bigint, dados_json text
+- **folha**: id uuid, tenant_id uuid, loja_id uuid, funcionario_id uuid, mes text, status text, calculo_json text, liquido bigint, custo bigint, titulo_pagar_id uuid, fechada_em bigint, fechada_por uuid, criado_em bigint
+- **fornecedor**: id uuid, tenant_id uuid, nome text, documento text, telefone text, email text, observacao text, ativo smallint, busca text, criado_em bigint, banco_json text
+- **funcionario**: id uuid, tenant_id uuid, loja_id uuid, nome text, cpf text, cargo text, telefone text, usuario_id uuid, entregador_id uuid, admissao text, desligamento text, vinculo text, base_pagamento text, valor bigint, dependentes bigint, jornada_json text, pix text, ponto_celular smallint, foto text, ativo smallint, observacao text, criado_em bigint
+- **funcionario_lancamento**: id uuid, tenant_id uuid, funcionario_id uuid, mes text, tipo text, valor bigint, descricao text, data text, usuario_id uuid, criado_em bigint
+- **ia_conhecimento**: id uuid, tenant_id uuid, tipo text, titulo text, texto text, caracteres bigint, ativo smallint, erro text, usuario_id uuid, criado_em bigint
+- **ia_conversa**: id uuid, tenant_id uuid, usuario_id uuid, titulo text, tela text, momento bigint, atualizada_em bigint, criado_em bigint
+- **ia_memoria**: id uuid, tenant_id uuid, escopo text, usuario_id uuid, texto text, status text, conversa_id uuid, criado_em bigint
+- **ia_mensagem**: id uuid, tenant_id uuid, conversa_id uuid, papel text, texto text, contexto_json text, momento bigint, criado_em bigint
+- **ia_roteador**: id uuid, tenant_id uuid, combo text, momento bigint, criado_em bigint
+- **ia_skill**: id uuid, tenant_id uuid, nome text, descricao text, conteudo text, alvo text, ativa smallint, usuario_id uuid, criado_em bigint
+- **impressora**: id uuid, tenant_id uuid, loja_id uuid, terminal_id uuid, nome text, tipo text, endereco text, largura bigint, abre_gaveta smallint, padrao smallint, ativa smallint, rodape text, setor text, criado_em bigint
+- **inutilizacao**: id uuid, tenant_id uuid, loja_id uuid, modelo bigint, serie bigint, inicio bigint, fim bigint, ano bigint, justificativa text, status text, cstat text, motivo text, protocolo text, xml text, usuario_id uuid, momento bigint, criado_em bigint
+- **login_indice**: id uuid, email text, tenant_id uuid, usuario_id uuid, criado_em bigint
+- **loja**: id uuid, tenant_id uuid, nome text, cnpj text, ie text, im text, regime text, endereco_json text, telefone text, ativa smallint, criado_em bigint, nfce_auto smallint, comprovante_auto smallint, aviso_email smallint, aviso_whatsapp smallint, formas_caixa_json text, geo_lat bigint, geo_lng bigint, ponto_raio_m bigint, shape_ativo bigint, shape_plano text, ponto_foto bigint, os_comissao text, folha_dia bigint, saldo_partida bigint, saldo_partida_em text, cartao_credito_dias bigint, cartao_debito_dias bigint
+- **loja_adicional**: id uuid, pedido text, email text, plano text, status text, tenant_id uuid, valido_ate bigint, criado_em bigint, cakto_assinatura text
+- **loja_online**: id uuid, tenant_id uuid, loja_id uuid, apelido text, ativa smallint, modo text, tema_json text, tema_rascunho_json text, sobre text, politica_troca text, whatsapp text, retirada smallint, retirada_info text, entrega_propria smallint, frete_tabela_json text, frete_gratis_acima bigint, pedido_minimo bigint, publicada_em bigint, criado_em bigint
+- **loja_online_imagem**: id uuid, tenant_id uuid, imagem text, momento bigint, criado_em bigint
+- **loja_online_indice**: id uuid, apelido text, tenant_id uuid, loja_id uuid, ativo smallint, novo_apelido text, criado_em bigint
+- **loja_online_tema_hist**: id uuid, tenant_id uuid, loja_online_id uuid, tema_json text, usuario_id uuid, momento bigint, criado_em bigint
+- **maquininha**: id uuid, tenant_id uuid, loja_id uuid, point_id text, nome text, terminal_id uuid, criado_em bigint
+- **mesa**: id uuid, tenant_id uuid, loja_id uuid, numero bigint, nome text, area text, ativa smallint, criado_em bigint
+- **mesa_chamado**: id uuid, tenant_id uuid, loja_id uuid, mesa_id uuid, tipo text, momento bigint, atendido_em bigint, criado_em bigint
+- **mesa_qr_indice**: id uuid, tenant_id uuid, loja_id uuid, mesa_id uuid, criado_em bigint
+- **meta_vendedor**: id uuid, tenant_id uuid, usuario_id uuid, mes text, valor bigint, comissao_bp bigint, criado_em bigint
+- **modelo_tributario**: id uuid, tenant_id uuid, nome text, perfil_json text, padrao smallint, criado_em bigint
+- **nfse_recebida**: id uuid, tenant_id uuid, loja_id uuid, nsu bigint, tipo text, tipo_evento text, numero text, prestador_doc text, prestador_nome text, tomador_doc text, emissao text, valor bigint, descricao text, cancelada smallint, xml text, momento bigint, criado_em bigint
+- **nota_evento**: id uuid, tenant_id uuid, nota_id uuid, tipo text, seq bigint, cstat text, motivo text, protocolo text, texto text, xml text, usuario_id uuid, momento bigint, criado_em bigint
+- **nota_fiscal**: id uuid, tenant_id uuid, loja_id uuid, venda_id uuid, pedido_id uuid, modelo bigint, serie bigint, numero bigint, ambiente bigint, tp_emis bigint, status text, cstat text, motivo text, protocolo text, total bigint, xml text, usuario_id uuid, momento bigint, autorizada_em bigint, cancelada_em bigint, finalidade bigint, criado_em bigint
+- **orcamento**: id uuid, tenant_id uuid, loja_id uuid, numero bigint, cliente_id uuid, vendedor_id uuid, status text, validade text, subtotal bigint, desconto bigint, total bigint, observacao text, pedido_id uuid, momento bigint, criado_em bigint
+- **orcamento_item**: id uuid, tenant_id uuid, orcamento_id uuid, ordem bigint, produto_id uuid, codigo text, descricao text, unidade text, quantidade bigint, preco_unitario bigint, desconto bigint, total bigint, criado_em bigint
+- **ordem_servico**: id uuid, tenant_id uuid, loja_id uuid, numero bigint, status text, cliente_id uuid, cliente_nome text, telefone text, equipamento text, marca_modelo text, serie text, defeito text, observacoes text, laudo text, responsavel_id uuid, previsao text, aprovada_em bigint, aprovado_por text, recusa_motivo text, entregue_em bigint, recebido_por text, assinatura text, venda_id uuid, usuario_id uuid, momento bigint, criado_em bigint, tecnico_id uuid
+- **os_campo**: id uuid, tenant_id uuid, os_id uuid, tipo_id uuid, endereco_json text, lat bigint, lng bigint, data text, janela_ini text, janela_fim text, prioridade text, contato_nome text, contato_tel text, contrato text, tecnico_id uuid, etapa text, aceita_em bigint, a_caminho_em bigint, chegada_em bigint, concluida_em bigint, diagnostico text, medicoes_json text, checklist_json text, cobranca text, cobranca_motivo text, dinheiro_com_tecnico bigint, nao_atendida_motivo text, visitas bigint, assinatura_nome text, assinatura_doc text, avaliacao bigint, avaliacao_comentario text, criado_em bigint
+- **os_foto**: id uuid, tenant_id uuid, os_id uuid, imagem text, legenda text, momento bigint, criado_em bigint, tipo text, lat bigint, lng bigint
+- **os_indice**: id uuid, tenant_id uuid, os_id uuid, criado_em bigint
+- **os_item**: id uuid, tenant_id uuid, os_id uuid, produto_id uuid, tipo text, descricao text, unidade text, quantidade bigint, preco_unitario bigint, total bigint, momento bigint, criado_em bigint
+- **pacote_compra**: id uuid, pedido text, email text, pacote text, status text, tenant_id uuid, pacote_extra_id uuid, momento bigint
+- **pacote_extra**: id uuid, tenant_id uuid, recurso text, quantidade bigint, saldo bigint, comprado_em bigint, validade bigint, fonte text, ref text
+- **pagamento**: id uuid, tenant_id uuid, venda_id uuid, forma text, valor bigint, detalhe text, criado_em bigint
+- **pagamento_conta**: id uuid, tenant_id uuid, loja_id uuid, titulo_id uuid, valor bigint, juros bigint, desconto bigint, forma text, sessao_id uuid, usuario_id uuid, momento bigint, criado_em bigint
+- **pagfor_remessa**: id uuid, tenant_id uuid, conta_id uuid, numero bigint, nome_arquivo text, arquivo text, quantidade bigint, total bigint, titulos_json text, momento bigint
+- **pedido**: id uuid, tenant_id uuid, loja_id uuid, numero bigint, orcamento_id uuid, cliente_id uuid, vendedor_id uuid, status text, entrega smallint, endereco text, taxa_entrega bigint, subtotal bigint, desconto bigint, total bigint, observacao text, previsto_para text, venda_id uuid, momento bigint, criado_em bigint, transporte text, transportadora_id uuid, mod_frete bigint, volumes bigint, peso_bruto_g bigint, pagamento_json text, via text, frete_tipo text, frete_nome text, frete_prazo bigint, rastreio_transportadora text, rastreio_codigo text, enviado_em bigint, entregue_em bigint, desistencia_em bigint, desistencia_motivo text
+- **pedido_compra**: id uuid, tenant_id uuid, loja_id uuid, numero bigint, fornecedor_id uuid, status text, previsto_para text, observacao text, total bigint, entrada_id uuid, usuario_id uuid, momento bigint, criado_em bigint
+- **pedido_compra_item**: id uuid, tenant_id uuid, pedido_compra_id uuid, ordem bigint, produto_id uuid, descricao text, unidade text, quantidade bigint, custo_unitario bigint, total bigint, criado_em bigint
+- **pedido_indice**: id uuid, tenant_id uuid, pedido_id uuid, criado_em bigint
+- **pedido_item**: id uuid, tenant_id uuid, pedido_id uuid, ordem bigint, produto_id uuid, codigo text, descricao text, unidade text, quantidade bigint, preco_unitario bigint, desconto bigint, total bigint, criado_em bigint, producao text, impresso_em bigint, pronto_em bigint
+- **pedido_status_hist**: id uuid, tenant_id uuid, pedido_id uuid, de text, para text, usuario_id uuid, momento bigint, criado_em bigint
+- **perfil**: id uuid, tenant_id uuid, nome text, padrao smallint, criado_em bigint
+- **perfil_atendimento**: id uuid, tenant_id uuid, texto text, revisado smallint, usuario_id uuid, momento bigint, criado_em bigint
+- **perfil_tela**: id uuid, tenant_id uuid, perfil_id uuid, tela text, criado_em bigint
+- **pessoa_foto**: id uuid, tenant_id uuid, tipo text, pessoa_id uuid, imagem text, momento bigint, criado_em bigint
+- **pix_config**: id uuid, tenant_id uuid, loja_id uuid, nome_recebedor text, cidade text, canais_json text, criado_em bigint, conta_banco_id uuid, conta_boleto_id uuid
+- **ponto_marcacao**: id uuid, tenant_id uuid, loja_id uuid, funcionario_id uuid, momento bigint, tipo text, meio text, lat bigint, lng bigint, precisao_m bigint, distancia_m bigint, foto text, situacao text, motivo text, ajustado_por uuid, substitui_id uuid, aparelho text, anulada smallint, criado_em bigint
+- **ponto_totem**: id uuid, tenant_id uuid, loja_id uuid, nome text, ativo smallint, visto_em bigint, criado_em bigint
+- **prevenda**: id uuid, tenant_id uuid, loja_id uuid, numero bigint, status text, itens text, receitas text, cliente_id uuid, observacao text, total bigint, usuario_id uuid, venda_id uuid, momento bigint, fechada_em bigint, criado_em bigint
+- **produto**: id uuid, tenant_id uuid, codigo text, descricao text, tipo text, unidade text, por_peso smallint, preco bigint, custo bigint, controla_estoque smallint, estoque_minimo bigint, categoria_id uuid, ncm text, cest text, modelo_tributario_id uuid, ativo smallint, setor text, busca text, criado_em bigint, no_cardapio smallint, marca text, referencia text, localizacao text, embalagem_qtd bigint, preco_atacado bigint, atacado_min bigint, ctribnac text, cnbs text, duracao_min bigint, agenda_online smallint, online smallint, descricao_online text, destaque_online smallint, grupo_grade uuid, cor text, tamanho text, peso_g bigint
+- **produto_codigo**: id uuid, tenant_id uuid, produto_id uuid, codigo text, criado_em bigint
+- **produto_composicao**: id uuid, tenant_id uuid, produto_id uuid, insumo_id uuid, tipo text, ordem bigint, quantidade bigint, perda_bp bigint, rendimento_bp bigint, fator_bp bigint, criado_em bigint
+- **produto_farmacia**: id uuid, tenant_id uuid, produto_id uuid, registro_ms text, pmc bigint, tarja text, retem_receita smallint, lista_344 text, controla_lote smallint, principio_ativo text, criado_em bigint, unidade_sngpc text
+- **produto_fornecedor**: id uuid, tenant_id uuid, fornecedor_id uuid, codigo text, produto_id uuid, fator bigint, criado_em bigint
+- **produto_foto**: id uuid, tenant_id uuid, produto_id uuid, imagem text, momento bigint, criado_em bigint
+- **produto_galeria**: id uuid, tenant_id uuid, produto_id uuid, imagem text, ordem bigint, momento bigint, criado_em bigint
+- **recorrencia**: id uuid, tenant_id uuid, loja_id uuid, cliente_id uuid, descricao text, valor bigint, periodicidade text, dia_vencimento bigint, forma text, status text, inicio text, fim text, proximo_vencimento text, produto_id uuid, observacao text, cancelada_em bigint, criado_em bigint, shape bigint, shape_ate text, shape_link text
+- **regua_aviso**: id uuid, tenant_id uuid, titulo_id uuid, etapa text, canais bigint, momento bigint
+- **regua_config**: id uuid, tenant_id uuid, ligada smallint, dias_antes bigint, no_dia smallint, dias_depois text, criado_em bigint
+- **relatorio_salvo**: id uuid, tenant_id uuid, usuario_id uuid, nome text, definicao_json text, visual text, compartilhado smallint, criado_em bigint
+- **serie_contingencia**: id uuid, tenant_id uuid, loja_id uuid, terminal_id uuid, serie bigint, criado_em bigint
+- **sessao**: id uuid, tenant_id uuid, usuario_id uuid, terminal_id uuid, criado_em bigint, expira_em bigint, revogada_em bigint
+- **smartpos_assinatura**: id uuid, pedido text, assinatura text, email text, tenant_id uuid, status text, valido_ate bigint, criado_em bigint
+- **sngpc_config**: id uuid, tenant_id uuid, loja_id uuid, cpf_rt text, nome_rt text, email text, usuario text, inicio text, criado_em bigint
+- **sngpc_envio**: id uuid, tenant_id uuid, loja_id uuid, tipo text, inicio text, fim text, status text, mensagem text, xml text, usuario_id uuid, momento bigint, validado_em bigint, criado_em bigint
+- **terminal**: id uuid, tenant_id uuid, loja_id uuid, nome text, sistema text, versao_app text, servidor_loja smallint, visto_em bigint, ativo smallint, criado_em bigint, formas_caixa_json text
+- **termos_aceite**: id uuid, tenant_id uuid, usuario_id uuid, email text, documento text, ip text, momento bigint
+- **titulo_pagar**: id uuid, tenant_id uuid, loja_id uuid, fornecedor_id uuid, categoria_id uuid, descricao text, documento text, vencimento text, valor bigint, status text, grupo_id uuid, parcela bigint, parcelas bigint, origem_tipo text, origem_id uuid, momento bigint, criado_em bigint, pagar_json text, pagfor_status text, pagfor_ref text, pagfor_erro text
+- **titulo_receber**: id uuid, tenant_id uuid, loja_id uuid, cliente_id uuid, origem_tipo text, origem_id uuid, parcela bigint, parcelas bigint, vencimento text, valor bigint, status text, momento bigint, criado_em bigint, forma text, boleto_status text, boleto_ref text, boleto_linha text, boleto_codbarras text, boleto_url text, boleto_emitido_em bigint, conta_pagamento_id uuid
+- **transformacao**: id uuid, tenant_id uuid, loja_id uuid, origem_produto_id uuid, quantidade bigint, custo_total bigint, quantidade_destinos bigint, perda bigint, perda_motivo text, observacao text, usuario_id uuid, momento bigint, criado_em bigint
+- **transformacao_item**: id uuid, tenant_id uuid, transformacao_id uuid, produto_id uuid, quantidade bigint, custo_unitario bigint, rendimento_esperado_bp bigint, criado_em bigint
+- **transportadora**: id uuid, tenant_id uuid, nome text, documento text, ie text, telefone text, email text, endereco text, municipio text, uf text, placa text, placa_uf text, rntc text, ativo smallint, busca text, criado_em bigint
+- **uso_mensal**: id uuid, tenant_id uuid, mes text, recurso text, quantidade bigint, momento bigint
+- **usuario**: id uuid, tenant_id uuid, nome text, email text, dono smallint, ativo smallint, criado_em bigint
+- **usuario_loja**: id uuid, tenant_id uuid, usuario_id uuid, loja_id uuid, criado_em bigint
+- **usuario_perfil**: id uuid, tenant_id uuid, usuario_id uuid, perfil_id uuid, criado_em bigint
+- **veiculo**: id uuid, tenant_id uuid, produto_id uuid, tipo_veiculo text, marca text, modelo text, versao_modelo text, ano_fabricacao bigint, ano_modelo bigint, cor text, combustivel text, cambio text, km bigint, placa text, chassi text, renavam text, portas bigint, opcionais_json text, situacao text, preco_minimo bigint, fipe_codigo text, fipe_valor bigint, fipe_referencia text, observacao text, entrada_em bigint, criado_em bigint
+- **venda**: id uuid, tenant_id uuid, loja_id uuid, sessao_id uuid, terminal_id uuid, numero bigint, operador_id uuid, cliente_id uuid, status text, subtotal bigint, desconto bigint, total bigint, troco bigint, cpf_nota text, autorizado_por uuid, momento bigint, cancelada_em bigint, cancelada_por uuid, motivo_cancelamento text, criado_em bigint
+- **venda_item**: id uuid, tenant_id uuid, venda_id uuid, ordem bigint, produto_id uuid, codigo text, descricao text, unidade text, quantidade bigint, preco_unitario bigint, desconto bigint, total bigint, criado_em bigint
+- **venda_receita**: id uuid, tenant_id uuid, venda_id uuid, produto_id uuid, lote_id uuid, quantidade bigint, prescritor text, conselho text, numero_conselho text, uf_conselho text, data_receita text, tipo_receita text, paciente text, paciente_documento text, comprador text, comprador_documento text, momento bigint, criado_em bigint, numero_notificacao text, comprador_tipo_doc text, comprador_orgao text, comprador_uf text, veterinario bigint, uso_prolongado bigint, paciente_idade bigint, paciente_unidade_idade bigint, paciente_sexo bigint, cid text
+- **verificador_local**: id uuid, tenant_id uuid, email text, verificador text

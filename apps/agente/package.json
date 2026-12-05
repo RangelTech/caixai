@@ -1,0 +1,10 @@
+{
+  "name": "@caixai/agente",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Executor do agente de IA do Caixaí (harness Claude Code). Sem dependências: só Node.",
+  "scripts": {
+    "test": "node --test test/servidor.test.mjs"
+  }
+}

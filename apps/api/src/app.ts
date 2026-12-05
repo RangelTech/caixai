@@ -131,6 +131,8 @@ export interface OpcoesApp {
   downloads?: { versao?: string | undefined; windows?: string | undefined; mac?: string | undefined; linux?: string | undefined; sha256?: { windows?: string | null | undefined; mac?: string | null | undefined; linux?: string | null | undefined } | undefined };
   /** IA por empresa no 9Router multi-tenant (spec 67 §22.5); tem preferência sobre `ia`. A chave cifra a chave de consumo. */
   roteador?: OpcoesRoteador & { chaveCofre: Uint8Array };
+  /** Agente de IA (harness no contêiner caixai-agente, spec 86 §8): assume o que o laço rápido não resolve. */
+  agente?: import("./servicos/agente.js").OpcoesAgente | null;
   /** Cadastro de empresa nova (só na nuvem; o instalado entra com uma conta existente). */
   permiteCadastro: boolean;
   /** Taxa de entrega por distância: acha o endereço (padrão: OpenStreetMap + BrasilAPI). */
@@ -921,7 +923,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarFinanceiro(ctx);
   const fiscalApi = registrarFiscal(ctx, o.fiscal ?? null, o.contingencia ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
-  const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)));
+  const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)), o.agente ?? null);
   registrarVendedor(ctx, ia.modeloDa);
   registrarConsultorio(ctx, { modeloDa: ia.modeloDa });
   const iaBase = registrarIaBase(ctx, { modeloDa: ia.modeloDa, ...(o.buscarLink ? { buscarLink: o.buscarLink } : {}) });
