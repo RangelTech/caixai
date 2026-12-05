@@ -315,6 +315,49 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "funcionario_id", "momento"], ["tenant_id", "loja_id", "momento"]],
   },
+  // ---------- senha e chamada (spec 85): um motor para clínica, hospital, balcão de vendas, food e atendimento ao público ----------
+  fila: {
+    // onde a pessoa espera: letra da senha, ordem na tela e se pede nome (clínica) ou não (balcão)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, letra: c.texto, ordem: c.inteiro, pede_nome: c.nao, ativo: c.sim, cor: c.textoNulo, descricao: c.textoNulo },
+    indices: [["tenant_id", "loja_id"]],
+  },
+  fila_ponto: {
+    // para onde a pessoa vai quando é chamada: guichê, consultório, vendedor, balcão de retirada
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, nome: c.texto, ordem: c.inteiro, ativo: c.sim },
+    indices: [["tenant_id", "loja_id"]],
+  },
+  fila_config: {
+    // uma por loja: o modelo escolhido (clínica, food...) e o jeito do painel
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, modelo: c.texto, voz: c.sim, proporcao_pref: c.inteiro, mensagem_painel: c.textoNulo, mostrar_nome: c.nao },
+    indices: [["tenant_id", "loja_id"]],
+  },
+  fila_aparelho: {
+    // totem de senha e TV de chamada, pareados por link com chave (sem login de pessoa), como o totem do ponto
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, tipo: c.texto, nome: c.texto, token_hash: c.texto, ativo: c.sim, visto_em: c.momentoNulo },
+    indices: [["token_hash"]],
+  },
+  fila_senha: {
+    // a senha: numerada por fila e por dia; passa de fila em fila (etapas) mantendo o número; nunca apaga
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, fila_id: c.uuid, fila_emissao_id: c.uuid, dia: c.texto, numero: c.inteiro, codigo: c.texto,
+      prioridade: c.texto, status: c.texto, nome: c.textoNulo, telefone: c.textoNulo, cliente_id: c.uuidNulo, meio: c.texto,
+      emitida_em: c.momento, entrou_fila_em: c.momento, chamada_em: c.momentoNulo, chamadas: c.inteiro, ponto_id: c.uuidNulo, ponto_nome: c.textoNulo,
+      atendente_id: c.uuidNulo, atendimento_em: c.momentoNulo, encerrada_em: c.momentoNulo, token_publico: c.texto, historico_json: c.textoNulo,
+      ref_tipo: c.textoNulo, ref_id: c.uuidNulo,
+    },
+    unicos: [["tenant_id", "fila_emissao_id", "dia", "numero"]],
+    indices: [["tenant_id", "loja_id", "dia", "status"], ["token_publico"]],
+  },
   ponto_totem: {
     // tablet da loja pareado pelo gestor para bater o ponto com PIN e foto
     porTenant: true,

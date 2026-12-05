@@ -20,6 +20,9 @@ export const ROTAS_PRONTAS: Partial<Record<Tela, string>> = {
   campo: "/campo",
   campo_despacho: "/campo/despacho",
   ficha_clientes: "/fichas",
+  // a mais específica primeiro: /senhas/configurar exige senhas_config, não senhas
+  senhas_config: "/senhas/configurar",
+  senhas: "/senhas",
   agenda: "/agenda",
   relatorios: "/relatorios",
   canais: "/canais",

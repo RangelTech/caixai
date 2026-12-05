@@ -26,6 +26,7 @@ import type { OpcoesShape } from "./servicos/shape.js";
 import { registrarEntradas } from "./rotas/entradas.js";
 import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFood } from "./rotas/food.js";
+import { registrarSenhas } from "./rotas/senhas.js";
 import { registrarOs } from "./rotas/os.js";
 import { registrarCampo } from "./rotas/campo.js";
 import { registrarConsultorio } from "./rotas/consultorio.js";
@@ -896,6 +897,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const delivery = registrarDelivery(ctx, comercial, o.geo ?? geocodificadorPadrao());
   registrarInicio(ctx);
   registrarFood(ctx);
+  registrarSenhas(ctx);
   const ordens = registrarOs(ctx);
   const campo = registrarCampo(ctx, { urlPublica, abrirOs: ordens.abrirOs });
   const agenda = registrarAgenda(ctx, ordens);

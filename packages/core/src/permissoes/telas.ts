@@ -46,6 +46,8 @@ export const TELAS = {
   consultorio: { nome: "Consultório", grupo: "servicos", descricao: "Atender o paciente: fila do dia, evolução com CID, receita, atestado, exames e IA de apoio no prontuário" },
   campo: { nome: "Técnico em campo", grupo: "servicos", descricao: "Minha agenda de OS na rua: a caminho, cheguei, evidências, cobrança e assinatura do cliente" },
   campo_despacho: { nome: "Despacho de campo", grupo: "servicos", descricao: "Abrir chamado, agendar e distribuir as OS de campo entre os técnicos, ver todas e os relatórios do campo" },
+  senhas: { nome: "Senhas e chamada", grupo: "servicos", descricao: "Chamar a próxima senha no guichê, balcão ou consultório, emitir senha na recepção e ver quem espera" },
+  senhas_config: { nome: "Configurar senhas", grupo: "configuracao", descricao: "Filas, guichês, modelo (clínica, food, balcão...), totem de senha e TV de chamada" },
   ficha_clientes: { nome: "Fichas de clientes", grupo: "servicos", descricao: "Prontuário do paciente ou ficha do cliente: registro de cada atendimento, anexos, alertas e preferências" },
 
   produtos: { nome: "Produtos", grupo: "cadastros", descricao: "Produtos, serviços, preços e tributação" },

@@ -17,6 +17,7 @@ import { Inicio } from "./telas/Inicio";
 import { Layout } from "./telas/Layout";
 import { Pdv } from "./pdv/Pdv";
 import { EquipeTela, FolhaTela, PontoCelular, PontoTela, PontoTotem } from "./telas/Equipe";
+import { SenhaAcompanhar, Senhas, SenhaTotem, SenhaTv } from "./telas/Senhas";
 import { Mensalidades } from "./telas/Mensalidades";
 import { ReceberParcelas } from "./telas/ReceberParcelas";
 import { QuemUsa } from "./pdv/operadores";
@@ -169,6 +170,10 @@ function Raiz() {
   // ponto sem login: link pessoal do funcionário (celular) e totem pareado da loja
   if (caminho.startsWith("/ponto/")) return <PontoCelular token={caminho.slice(7).split(/[/?]/)[0] ?? ""} />;
   if (caminho.startsWith("/ponto-totem")) return <PontoTotem token={caminho.slice(13).split(/[/?]/)[0] ?? ""} />;
+  // senha e chamada (spec 85): totem de senha e TV pareados por link; acompanhamento da senha pelo celular
+  if (caminho.startsWith("/senha/")) return <SenhaTotem token={caminho.slice(7).split(/[/?]/)[0] ?? ""} />;
+  if (caminho.startsWith("/tv/")) return <SenhaTv token={caminho.slice(4).split(/[/?]/)[0] ?? ""} />;
+  if (caminho.startsWith("/s/")) return <SenhaAcompanhar token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   if (local.isLoading) return null;
   // caixa travado pela nuvem (assinatura) ou desativado (fraude): nem entra
   // (trava por assinatura no caixa chega como 403 nas chamadas e no login, como na nuvem)
@@ -284,6 +289,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/campo")) return <TelasCampo caminho={caminho} />;
   if (caminho.startsWith("/consultorio")) return <ConsultorioTela />;
   if (caminho.startsWith("/fichas")) return <FichasTela />;
+  if (caminho.startsWith("/senhas")) return <Senhas caminho={caminho} />;
   if (caminho.startsWith("/agenda")) return <Agenda />;
   if (caminho.startsWith("/relatorios")) return <Relatorios />;
   if (caminho.startsWith("/equipe")) return <EquipeTela />;

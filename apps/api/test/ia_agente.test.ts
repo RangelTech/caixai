@@ -24,7 +24,9 @@ describe("porteiro", () => {
     expect(avaliarLaco({ pergunta: "muda o preço do arroz", texto: "Alterei o preço.", feitos: 1, arquivos: 0 })).toBeNull();
     expect(avaliarLaco({ pergunta: "cancela a última venda", texto: "Não consigo cancelar vendas por aqui. Faça pela tela de Vendas.", feitos: 0, arquivos: 0 })).toBe("nao_conseguiu");
     expect(avaliarLaco({ pergunta: "dá baixa no título da Mercearia", texto: "O título da Mercearia vence dia 3 e está em aberto.", feitos: 0, arquivos: 0 })).toBe("acao_sem_ferramenta");
-    expect(avaliarLaco({ pergunta: "lança a luz de 300", texto: "Vou lançar a conta de luz de R$ 300,00. Posso lançar?", feitos: 0, arquivos: 0 })).toBeNull();
+    expect(avaliarLaco({ pergunta: "lança a luz de 300", texto: "Vou lançar a conta de luz de R$ 300,00. Posso lançar?", feitos: 0, arquivos: 0, previas: 1 })).toBeNull();
+    // "não consigo... quer que eu confira outra coisa?" sem prévia de verdade: sobe
+    expect(avaliarLaco({ pergunta: "Cancela a última venda do caixa", texto: "Eu não consigo cancelar venda por aqui. Quer que eu confira a nota?", feitos: 0, arquivos: 0 })).toBe("nao_conseguiu");
     expect(avaliarLaco({ pergunta: "quanto vendi hoje?", texto: "Hoje você vendeu R$ 1.234,00 em 12 vendas.", feitos: 0, arquivos: 0 })).toBeNull();
     expect(avaliarLaco({ pergunta: "gera uma planilha das vendas", texto: "Gerei a planilha com 30 linhas.", feitos: 0, arquivos: 1 })).toBeNull();
   });

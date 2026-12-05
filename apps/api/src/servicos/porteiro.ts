@@ -67,15 +67,15 @@ export type MotivoAgente = "disse_fez_sem_fazer" | "nao_conseguiu" | "acao_sem_f
  * O laço resolveu? `feitos` = ações que o laço gravou de verdade (resumos "feito: …"); `arquivos` = planilhas geradas.
  * Devolve o motivo para chamar o agente, ou null se a resposta do laço vale.
  */
-export function avaliarLaco(o: { pergunta: string; texto: string; feitos: number; arquivos: number; falhou?: boolean }): MotivoAgente | null {
+export function avaliarLaco(o: { pergunta: string; texto: string; feitos: number; arquivos: number; previas?: number; falhou?: boolean }): MotivoAgente | null {
   if (o.falhou || !o.texto.trim()) return "falhou";
-  const pedeOk = PEDE_OK.test(o.texto);
-  if (DISSE_FEZ.test(o.texto) && o.feitos === 0 && o.arquivos === 0 && !pedeOk) return "disse_fez_sem_fazer";
-  if (NAO_CONSEGUIU.test(o.texto) && o.feitos === 0 && !pedeOk) return "nao_conseguiu";
-  if (PEDE_ACAO.test(o.pergunta) && o.feitos === 0 && o.arquivos === 0 && !pedeOk) {
-    // pedido de planilha/arquivo atendido com texto e sem arquivo também sobe
-    return "acao_sem_ferramenta";
-  }
+  // o laço preparou uma ação e pediu o "sim" (prévia de ferramenta de verdade, não só uma frase com interrogação): vale
+  if ((o.previas ?? 0) > 0) return null;
+  // "disse que fez" só conta em pedido de ação ("Pronto! Aqui está o resumo" numa consulta não é mentira)
+  if (PEDE_ACAO.test(o.pergunta) && DISSE_FEZ.test(o.texto) && o.feitos === 0 && o.arquivos === 0) return "disse_fez_sem_fazer";
+  if (NAO_CONSEGUIU.test(o.texto) && o.feitos === 0) return "nao_conseguiu";
+  // pedido de ação (ou de planilha) que terminou sem ação e sem arquivo
+  if (PEDE_ACAO.test(o.pergunta) && o.feitos === 0 && o.arquivos === 0) return "acao_sem_ferramenta";
   return null;
 }
 

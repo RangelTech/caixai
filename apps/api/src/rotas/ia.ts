@@ -319,6 +319,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       const consultas: string[] = [];
       let feitos = 0;
       let arquivos = 0;
+      let previas = 0;
       let falhou = false;
       const parar = new AbortController();
       sse.onAbort(() => parar.abort());
@@ -353,6 +354,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
                 const r = p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
                 consultas.push(r.resumo);
                 if (r.resumo.startsWith("feito: ")) feitos++;
+                else if (NOMES_ACAO.has(p.nome)) previas++;
                 if (r.resumo.startsWith("arquivo: ")) arquivos++;
                 await enviar({ tipo: "consulta", resumo: r.resumo });
                 mensagens.push({ role: "tool", tool_call_id: p.id || `chamada_${rodada}_${i}`, content: r.conteudo });
@@ -367,7 +369,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
 
         // o laço resolveu? se não (disse que fez e não fez, não tinha como, pedido de ação sem ação), o agente assume
         let motivo: MotivoAgente | null = null;
-        if (prep.caminho === "laco") motivo = avaliarLaco({ pergunta: e.mensagem, texto, feitos, arquivos, falhou });
+        if (prep.caminho === "laco") motivo = avaliarLaco({ pergunta: e.mensagem, texto, feitos, arquivos, previas, falhou });
         const usarAgente = !!agente && !!roteador && (prep.caminho === "agente" || (motivo !== null && motivo !== "falhou") || (motivo === "falhou" && !texto.trim()));
 
         if (usarAgente) {
