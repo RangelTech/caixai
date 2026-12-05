@@ -1,4 +1,4 @@
-import { BadgeCheck, Banknote, BarChart3, Bike, Boxes, Briefcase, Building2, Calculator, CalendarClock, CalendarDays, Car, ChefHat, ClipboardList, Clock, Cloud, CloudOff, Coins, CreditCard, Download, FileCheck2, FileCog, FileHeart, HandCoins, HardHat, Home, IdCard, LayoutGrid, ListChecks, LogOut, Megaphone, Menu, MessageCircle, Monitor, Package, Printer, Receipt, RefreshCw, Route, ScanBarcode, ShieldCheck, ShoppingBasket, Sparkles, Stethoscope, Store, Tag, TrendingUp, Truck, Tv, UserRound, Users, Wallet, Wrench } from "lucide-react";
+import { BadgeCheck, Banknote, BarChart3, Bike, Boxes, Briefcase, Building2, Calculator, CalendarClock, CalendarDays, Car, ChefHat, ClipboardList, Clock, Cloud, CloudOff, Coins, CreditCard, Download, FileCheck2, FileCog, FileHeart, HandCoins, HardHat, Home, IdCard, LayoutGrid, LifeBuoy, ListChecks, LogOut, Megaphone, Menu, MessageCircle, Monitor, Package, Printer, Receipt, RefreshCw, Route, ScanBarcode, ShieldCheck, ShoppingBasket, Sparkles, Stethoscope, Store, Tag, TrendingUp, Truck, Tv, UserRound, Users, Wallet, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, BASE, ErroApi, type StatusLocal } from "../api";
@@ -72,6 +72,9 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
           </a>
           <a href="#/aparelhos" className={cn("-mt-3 flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", ativo("/aparelhos") ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}>
             <Download className="size-4" aria-hidden /> Aparelhos e downloads
+          </a>
+          <a href="#/ajuda" className={cn("-mt-3 flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", ativo("/ajuda") ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}>
+            <LifeBuoy className="size-4" aria-hidden /> Ajuda e suporte
           </a>
           {grupos.map((g) => (
             <div key={g.grupo}>

@@ -18,6 +18,7 @@ import { Layout } from "./telas/Layout";
 import { Pdv } from "./pdv/Pdv";
 import { EquipeTela, FolhaTela, PontoCelular, PontoTela, PontoTotem } from "./telas/Equipe";
 import { SenhaAcompanhar, Senhas, SenhaTotem, SenhaTv } from "./telas/Senhas";
+import { Ajuda } from "./telas/Ajuda";
 import { Mensalidades } from "./telas/Mensalidades";
 import { ReceberParcelas } from "./telas/ReceberParcelas";
 import { QuemUsa } from "./pdv/operadores";
@@ -261,6 +262,7 @@ function GarcomComPin() {
 function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[]; empresa: string }) {
   const exigida = telaDoCaminho(caminho);
   if (exigida && !telas.includes(exigida)) return <Aviso>Seu perfil não tem acesso a esta tela. Peça ao responsável da empresa.</Aviso>;
+  if (caminho.startsWith("/ajuda")) return <Ajuda caminho={caminho} />;
   if (caminho.startsWith("/ia/provedores")) return <ProvedoresIa />;
   if (caminho.startsWith("/ia/ensinar")) return <div className="max-w-4xl"><EnsinarIa alvoPadrao="assistente" /></div>;
   if (caminho.startsWith("/ia")) return <TelaIa />;

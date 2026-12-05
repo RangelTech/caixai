@@ -269,6 +269,28 @@ app.get("/baixar/:arquivo", (c) => {
     headers: { "content-type": "application/octet-stream", "content-length": String(tam), "content-disposition": `attachment; filename="${nome.normalize("NFD").replace(/[^ -~]/g, "")}"; filename*=UTF-8''${encodeURIComponent(nome)}`, "cache-control": "public, max-age=3600" },
   });
 });
+// Central de Ajuda (guias, jornadas e slides): arquivos em <CAIXAI_DOWNLOADS>/ajuda, publicados por
+// apresentacoes/caixai/ferramentas/ajuda. Públicos (prints do produto, sem senhas) e com CORS, para o app instalado e os
+// servidores exclusivos lerem daqui.
+const pastaAjuda = process.env.CAIXAI_AJUDA ?? (pastaDownloads ? join(pastaDownloads, "ajuda") : null);
+const TIPOS_AJUDA: Record<string, string> = { json: "application/json; charset=utf-8", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", pdf: "application/pdf" };
+app.get("/ajuda-arquivos/*", (c) => {
+  const rel = decodeURIComponent(c.req.path.slice("/ajuda-arquivos/".length));
+  const ext = rel.split(".").pop()?.toLowerCase() ?? "";
+  if (!pastaAjuda || !/^[\p{L}\p{N}_.\- /]+$/u.test(rel) || rel.includes("..") || rel.startsWith("/") || !TIPOS_AJUDA[ext]) return c.notFound();
+  const caminho = join(pastaAjuda, rel);
+  if (!existsSync(caminho) || !statSync(caminho).isFile()) return c.notFound();
+  const nome = rel.split("/").pop()!;
+  return new Response(Readable.toWeb(createReadStream(caminho)) as unknown as ReadableStream, {
+    headers: {
+      "content-type": TIPOS_AJUDA[ext]!,
+      "content-length": String(statSync(caminho).size),
+      "access-control-allow-origin": "*",
+      "cache-control": ext === "json" ? "public, max-age=300" : "public, max-age=86400",
+      ...(ext === "pptx" || ext === "pdf" ? { "content-disposition": `attachment; filename="${nome.normalize("NFD").replace(/[^ -~]/g, "")}"; filename*=UTF-8''${encodeURIComponent(nome)}` } : {}),
+    },
+  });
+});
 app.get("*", async (c, next) => {
   // caminho de API nunca vira tela: senão o navegador recebe o index.html no lugar de um 404
   if (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/")) return next();
