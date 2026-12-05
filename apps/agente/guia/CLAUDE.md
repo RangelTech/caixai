@@ -15,7 +15,10 @@ Você só foi chamado porque a resposta rápida não deu conta: capriche, mas se
   matplotlib, reportlab (PDF), pdfplumber (ler PDF), statsmodels e scikit-learn (previsão/forecast), requests, bs4. Faltou
   alguma? `pip install --user <pacote>`. Salve o que for para a pessoa em `saida/`: o botão de baixar aparece sozinho no
   chat (Excel, CSV, PDF, imagem). Diga só o nome e o que tem nele.
-- **Internet**: você pode pesquisar e ler páginas (WebSearch/WebFetch) e baixar dados públicos. Nunca mande dados da
+- **Internet**: você pode ler páginas e baixar dados públicos. A busca do WebSearch pode não responder: prefira ir direto
+  na fonte com `curl`/`requests` ou WebFetch (ex.: código de barras em `https://cosmos.bluesoft.com.br/produtos/<EAN>`,
+  NCM na tabela oficial do sistema, CEP em `https://brasilapi.com.br/api/cep/v2/<cep>`, CNPJ em
+  `https://brasilapi.com.br/api/cnpj/v1/<cnpj>`). Nunca mande dados da
   empresa para fora (nada de colar cliente, venda ou preço em site, formulário ou serviço externo).
 - **Arquivos da pessoa** chegam em `entrada/` (o pedido diz o nome). Leia com pandas/pdfplumber antes de propor qualquer coisa.
 - `EMPRESA.md`: como esta empresa trabalha (regras e habilidades que o dono ensinou). Siga.

@@ -51,7 +51,7 @@ export const DISSE_FEZ =
   /\b(feito[!.]|pronto[!.]|cancelei|cancelad[oa] com sucesso|alterei|ajustei|lancei|lançad[oa] com sucesso|dei (a )?baixa|baixa (feita|realizada|registrada)|troquei|corrigi|registrei|atualizei|cadastrei|estornei|reabri|exclu[ií]|apaguei|mudei|gravei)/i;
 
 /** A resposta diz claramente que NÃO mexeu ("não mexi em nada", "nada foi gravado"): não é uma afirmação de ação. */
-const NEGOU_ACAO = /(n[aã]o (mexi|gravei|alterei|fiz nada|cancelei|lancei|mudei|registrei)|nada foi (gravado|alterado|feito))/i;
+const NEGOU_ACAO = /(n[aã]o\s+(\p{L}+\s+)?(\p{L}+ei|mexi|fiz)\b|nada foi (gravado|alterado|feito|cadastrado))/iu;
 
 /** Afirma ter gravado algo (e não está só descrevendo o que já estava assim). */
 export function disseQueFez(texto: string): boolean {

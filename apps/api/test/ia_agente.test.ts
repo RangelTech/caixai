@@ -31,6 +31,8 @@ describe("porteiro", () => {
     expect(avaliarLaco({ pergunta: "cancela a venda 372", texto: "A venda 372 já está cancelada. Não mexi em nada.", feitos: 0, arquivos: 0 })).not.toBe("disse_fez_sem_fazer");
     expect(disseQueFez("A venda 372 já está cancelada. Não mexi em nada.")).toBe(false);
     expect(disseQueFez("Pronto! Cancelei a venda 372.")).toBe(true);
+    expect(disseQueFez("Não cadastrei nenhum produto. O sistema recusou o primeiro.")).toBe(false);
+    expect(disseQueFez("Ainda não gravei nada: preciso da sua decisão.")).toBe(false);
     expect(avaliarLaco({ pergunta: "quanto vendi hoje?", texto: "Hoje você vendeu R$ 1.234,00 em 12 vendas.", feitos: 0, arquivos: 0 })).toBeNull();
     expect(avaliarLaco({ pergunta: "gera uma planilha das vendas", texto: "Gerei a planilha com 30 linhas.", feitos: 0, arquivos: 1 })).toBeNull();
   });

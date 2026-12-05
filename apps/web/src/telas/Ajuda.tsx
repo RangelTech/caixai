@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Compass, Download, Expand, Lightbulb, ListChecks, MessageCircle, Presentation, Search, Smartphone, Sparkles, X } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api";
-import { useSessao } from "../app";
+import { Sessao } from "../app";
 import { useIa } from "../ia/contexto";
 import { Cartao, cn } from "../ui/base";
 
@@ -68,13 +68,18 @@ function textoDoArtigo(a: Artigo) {
   return semAcento([a.titulo, a.resumo, a.categoria, ...(a.aprender ?? []), ...a.partes.flatMap((p) => [p.titulo, p.subtitulo, ...p.passos.flatMap((s) => [s.titulo, s.onde, s.dica ?? "", ...s.passos])]), ...a.faq.flat(), ...a.dicas.flat()].join(" "));
 }
 
+/** Onde a Central está aberta: dentro do sistema (#/ajuda, com a empresa) ou no site, pública (#/suporte, sem login). */
+const Lugar = createContext<{ rota: string; publico: boolean; empresa: string }>({ rota: "/ajuda", publico: false, empresa: "" });
+
 function linkSuporte(whatsapp: string, empresa: string, assunto?: string) {
-  const texto = `Olá! Sou da ${empresa} e preciso de ajuda com o Caixaí${assunto ? ` (${assunto})` : ""}.`;
+  const texto = empresa ? `Olá! Sou da ${empresa} e preciso de ajuda com o Caixaí${assunto ? ` (${assunto})` : ""}.` : `Olá! Tenho uma dúvida sobre o Caixaí${assunto ? ` (${assunto})` : ""}.`;
   return `https://wa.me/${whatsapp}?text=${encodeURIComponent(texto)}`;
 }
 
-export function Ajuda({ caminho }: { caminho: string }) {
-  const { eu } = useSessao();
+export function Ajuda({ caminho, publico = false }: { caminho: string; publico?: boolean }) {
+  const sessao = useContext(Sessao);
+  const empresa = publico ? "" : (sessao?.eu.empresa.nome ?? "");
+  const rota = publico ? "/suporte" : "/ajuda";
   const cat = useQuery({
     queryKey: ["ajuda"],
     queryFn: async () => {
@@ -84,11 +89,14 @@ export function Ajuda({ caminho }: { caminho: string }) {
     },
     staleTime: 5 * 60_000,
   });
-  const id = caminho.replace(/^\/ajuda\/?/, "").split(/[/?#]/)[0] ?? "";
+  const id = caminho.replace(/^\/(ajuda|suporte)\/?/, "").split(/[/?#]/)[0] ?? "";
   const whatsapp = cat.data?.whatsapp ?? "556299671998";
   const artigo = cat.data?.artigos.find((a) => a.id === id) ?? null;
-  if (id && artigo) return <VerArtigo a={artigo} whatsapp={whatsapp} empresa={eu.empresa.nome} />;
-  return <Inicio cat={cat.data ?? null} carregando={cat.isLoading} erro={cat.isError} whatsapp={whatsapp} />;
+  return (
+    <Lugar.Provider value={{ rota, publico, empresa }}>
+      {id && artigo ? <VerArtigo a={artigo} whatsapp={whatsapp} empresa={empresa} /> : <Inicio cat={cat.data ?? null} carregando={cat.isLoading} erro={cat.isError} whatsapp={whatsapp} />}
+    </Lugar.Provider>
+  );
 }
 
 function BotaoSuporte({ whatsapp, empresa, assunto, grande = false }: { whatsapp: string; empresa: string; assunto?: string; grande?: boolean }) {
@@ -100,7 +108,7 @@ function BotaoSuporte({ whatsapp, empresa, assunto, grande = false }: { whatsapp
 }
 
 function Inicio({ cat, carregando, erro, whatsapp }: { cat: Catalogo | null; carregando: boolean; erro: boolean; whatsapp: string }) {
-  const { eu } = useSessao();
+  const { publico, empresa } = useContext(Lugar);
   const ia = useIa();
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<string>("Todos");
@@ -111,7 +119,7 @@ function Inicio({ cat, carregando, erro, whatsapp }: { cat: Catalogo | null; car
   const categorias = ["Todos", "Comece por aqui", ...[...new Set(artigos.filter((a) => a.tipo === "guia").map((a) => a.categoria))]];
   const lista = filtro === "Todos" ? achados : achados.filter((a) => a.categoria === filtro);
   // tipo de negócio: o que a pessoa escolheu aqui, senão o que a empresa usa de fato
-  const perfil = useQuery({ queryKey: ["ajuda-perfil"], queryFn: () => api<{ ramo: string }>("GET", "/v1/ajuda/perfil"), staleTime: 60 * 60_000 });
+  const perfil = useQuery({ queryKey: ["ajuda-perfil"], queryFn: () => api<{ ramo: string }>("GET", "/v1/ajuda/perfil"), staleTime: 60 * 60_000, enabled: !publico });
   const [escolhido, setEscolhido] = useState<string | null>(() => localStorage.getItem(CHAVE_RAMO));
   const ramoId = escolhido ?? (perfil.data?.ramo === "supermercado" ? "mercado" : perfil.data?.ramo) ?? "mercado";
   const ramo = RAMOS.find((r) => r.id === ramoId) ?? RAMOS[0]!;
@@ -141,10 +149,17 @@ function Inicio({ cat, carregando, erro, whatsapp }: { cat: Catalogo | null; car
             )}
           </label>
           <div className="mt-5 flex flex-wrap gap-3">
-            <BotaoSuporte whatsapp={whatsapp} empresa={eu.empresa.nome} />
-            <button type="button" onClick={() => ia?.abrir()} className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-medium text-white ring-1 ring-white/15 transition-colors hover:bg-white/15">
-              <Sparkles className="size-4 text-violet-300" /> Perguntar à IA
-            </button>
+            <BotaoSuporte whatsapp={whatsapp} empresa={empresa} />
+            {!publico && ia && (
+              <button type="button" onClick={() => ia.abrir()} className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-medium text-white ring-1 ring-white/15 transition-colors hover:bg-white/15">
+                <Sparkles className="size-4 text-violet-300" /> Perguntar à IA
+              </button>
+            )}
+            {publico && (
+              <a href="#/entrar" className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-medium text-white ring-1 ring-white/15 transition-colors hover:bg-white/15">
+                Já sou cliente: entrar
+              </a>
+            )}
           </div>
         </div>
       </section>
@@ -155,7 +170,7 @@ function Inicio({ cat, carregando, erro, whatsapp }: { cat: Catalogo | null; car
       {!termos.length && recomendados.length > 0 && (
         <section>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">Indicados para você</h2>
+            <h2 className="text-lg font-semibold">{publico ? "Comece pelo seu tipo de negócio" : "Indicados para você"}</h2>
             <label className="flex items-center gap-2 text-sm text-zinc-500">
               Seu negócio
               <select
@@ -201,7 +216,7 @@ function Inicio({ cat, carregando, erro, whatsapp }: { cat: Catalogo | null; car
             <Cartao className="flex flex-col items-start gap-3">
               <div className="font-semibold">Não achamos nada com essas palavras</div>
               <p className="text-sm text-zinc-500">Tente outra palavra, pergunte à IA ou fale com o suporte.</p>
-              <BotaoSuporte whatsapp={whatsapp} empresa={eu.empresa.nome} assunto={busca} />
+              <BotaoSuporte whatsapp={whatsapp} empresa={empresa} assunto={busca} />
             </Cartao>
           )}
         </section>
@@ -212,6 +227,7 @@ function Inicio({ cat, carregando, erro, whatsapp }: { cat: Catalogo | null; car
 
 /** Na busca, mostra os passos exatos que falam do assunto (atalho direto para o passo). */
 function TrechosAchados({ artigos, termos }: { artigos: Artigo[]; termos: string[] }) {
+  const { rota } = useContext(Lugar);
   const trechos = artigos
     .flatMap((a) => a.partes.flatMap((p, pi) => p.passos.map((s, si) => ({ a, s, ancora: `p${pi}-${si}`, texto: semAcento([s.titulo, s.onde, ...s.passos].join(" ")) }))))
     .filter((x) => termos.every((t) => x.texto.includes(t)))
@@ -220,7 +236,7 @@ function TrechosAchados({ artigos, termos }: { artigos: Artigo[]; termos: string
   return (
     <div className="mb-6 grid gap-2 md:grid-cols-2">
       {trechos.map((x) => (
-        <a key={`${x.a.id}-${x.ancora}`} href={`#/ajuda/${x.a.id}?passo=${x.ancora}`} className="group flex items-start gap-3 rounded-xl border border-zinc-200 bg-white p-3 transition-colors hover:border-zinc-300 hover:bg-zinc-50">
+        <a key={`${x.a.id}-${x.ancora}`} href={`#${rota}/${x.a.id}?passo=${x.ancora}`} className="group flex items-start gap-3 rounded-xl border border-zinc-200 bg-white p-3 transition-colors hover:border-zinc-300 hover:bg-zinc-50">
           <ListChecks className="mt-0.5 size-4 shrink-0 text-emerald-600" />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium">{x.s.titulo}</span>
@@ -235,9 +251,10 @@ function TrechosAchados({ artigos, termos }: { artigos: Artigo[]; termos: string
 }
 
 function CardArtigo({ a }: { a: Artigo }) {
+  const { rota } = useContext(Lugar);
   const passos = a.partes.reduce((n, p) => n + p.passos.length, 0);
   return (
-    <a href={`#/ajuda/${a.id}`} className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-md">
+    <a href={`#${rota}/${a.id}`} className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-md">
       <div className="relative aspect-[16/9] overflow-hidden bg-zinc-100">
         {a.capa && <img src={url(a.capa)} alt="" loading="lazy" className="size-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.02]" />}
         <span className={cn("absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold backdrop-blur", a.tipo === "jornada" ? "bg-emerald-600/90 text-white" : "bg-white/90 text-zinc-800")}>
@@ -261,6 +278,7 @@ function CardArtigo({ a }: { a: Artigo }) {
 }
 
 function VerArtigo({ a, whatsapp, empresa }: { a: Artigo; whatsapp: string; empresa: string }) {
+  const { rota, publico } = useContext(Lugar);
   const [zoom, setZoom] = useState<string | null>(null);
   // atalho da busca: rola até o passo
   useEffect(() => {
@@ -271,7 +289,7 @@ function VerArtigo({ a, whatsapp, empresa }: { a: Artigo; whatsapp: string; empr
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-10">
       <div>
-        <a href="#/ajuda" className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-500 hover:text-zinc-900">
+        <a href={`#${rota}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-500 hover:text-zinc-900">
           <ArrowLeft className="size-4" /> Central de Ajuda
         </a>
         <div className="mt-4 flex items-center gap-2 text-sm font-medium text-emerald-700">
@@ -297,7 +315,7 @@ function VerArtigo({ a, whatsapp, empresa }: { a: Artigo; whatsapp: string; empr
       {/* sumário */}
       <nav className="flex flex-wrap gap-2">
         {a.partes.map((p, i) => (
-          <a key={p.titulo} href={`#/ajuda/${a.id}?passo=p${i}-0`} onClick={(e) => (e.preventDefault(), document.getElementById(`p${i}-0`)?.scrollIntoView({ behavior: "smooth" }))} className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-sm text-zinc-600 hover:border-zinc-300 hover:text-zinc-900">
+          <a key={p.titulo} href={`#${rota}/${a.id}?passo=p${i}-0`} onClick={(e) => (e.preventDefault(), document.getElementById(`p${i}-0`)?.scrollIntoView({ behavior: "smooth" }))} className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-sm text-zinc-600 hover:border-zinc-300 hover:text-zinc-900">
             <span className="mr-1.5 font-semibold text-emerald-700">{String.fromCharCode(65 + i)}</span>
             {p.titulo}
           </a>
@@ -391,7 +409,7 @@ function VerArtigo({ a, whatsapp, empresa }: { a: Artigo; whatsapp: string; empr
 
       <Cartao className="flex flex-col items-center gap-3 py-10 text-center">
         <div className="text-xl font-semibold">Ainda com dúvida?</div>
-        <p className="max-w-md text-[15px] text-zinc-500">Nosso time responde pelo WhatsApp. Se preferir, a IA do Caixaí responde na hora (tecla F1).</p>
+        <p className="max-w-md text-[15px] text-zinc-500">{publico ? "Nosso time responde pelo WhatsApp e mostra o Caixaí funcionando no seu tipo de negócio." : "Nosso time responde pelo WhatsApp. Se preferir, a IA do Caixaí responde na hora (tecla F1)."}</p>
         <BotaoSuporte whatsapp={whatsapp} empresa={empresa} assunto={a.titulo} grande />
       </Cartao>
 

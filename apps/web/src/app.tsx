@@ -19,6 +19,7 @@ import { Pdv } from "./pdv/Pdv";
 import { EquipeTela, FolhaTela, PontoCelular, PontoTela, PontoTotem } from "./telas/Equipe";
 import { SenhaAcompanhar, Senhas, SenhaTotem, SenhaTv } from "./telas/Senhas";
 import { Ajuda } from "./telas/Ajuda";
+import { Cabecalho, Rodape } from "./site/Moldura";
 import { Mensalidades } from "./telas/Mensalidades";
 import { ReceberParcelas } from "./telas/ReceberParcelas";
 import { QuemUsa } from "./pdv/operadores";
@@ -89,7 +90,7 @@ interface CtxSessao {
   /** Rodando dentro do app instalado (servidor local responde /local/status). */
   instalado: boolean;
 }
-const Sessao = createContext<CtxSessao | null>(null);
+export const Sessao = createContext<CtxSessao | null>(null);
 export const useSessao = () => {
   const s = useContext(Sessao);
   if (!s) throw new Error("fora da sessão");
@@ -152,6 +153,17 @@ function Raiz() {
   }
   // painel interno dos sócios (spec 80): caixai-painel.rangeltech.net ou #/painel, login próprio
   if (caminho.startsWith("/painel") || location.hostname.startsWith("caixai-painel.")) return <PainelInterno />;
+  // Central de Ajuda pública (site): os mesmos guias e jornadas de dentro do sistema, sem login
+  if (caminho.startsWith("/suporte"))
+    return (
+      <div className="min-h-dvh bg-zinc-50">
+        <Cabecalho />
+        <main className="mx-auto max-w-7xl px-4 pb-20 pt-28 sm:px-6">
+          <Ajuda caminho={caminho} publico />
+        </main>
+        <Rodape />
+      </div>
+    );
   // termos de uso e política de privacidade: públicos
   if (caminho.startsWith("/termos")) return <TermosUso />;
   if (caminho.startsWith("/privacidade")) return <PoliticaPrivacidade />;

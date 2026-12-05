@@ -13,6 +13,12 @@ export const LARANJA = "bg-[#FF6B1A] text-white hover:bg-[#FF8240]";
 export function irPara(id: string) {
   return (e: React.MouseEvent) => {
     e.preventDefault();
+    // rota (ex.: "/suporte"): navega e volta ao topo
+    if (id.startsWith("/")) {
+      window.location.hash = id;
+      window.scrollTo({ top: 0 });
+      return;
+    }
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: "smooth" });
     else {
@@ -66,7 +72,7 @@ const RECURSOS: { href: string; nome: string; texto: string; icone: LucideIcon }
 /** Links simples do topo e do rodapé. */
 const NAV: [string, string][] = [
   ["planos", "Preços"],
-  ["suporte", "Suporte"],
+  ["/suporte", "Suporte"],
   ["sobre", "Contato"],
 ];
 
