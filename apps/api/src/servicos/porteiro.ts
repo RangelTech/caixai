@@ -48,7 +48,15 @@ export function classificar(msg: string, anterior: { agente: boolean; pediuOk: b
 
 /** A resposta afirma que gravou/alterou algo. */
 export const DISSE_FEZ =
-  /\b(feito|pronto[!.]|cancelei|cancelad[oa] com sucesso|alterei|ajustei|lancei|lançad[oa] com sucesso|dei (a )?baixa|baixa (feita|realizada|registrada)|troquei|corrigi|registrei|atualizei|cadastrei|estornei|reabri|exclu[ií]|apaguei|mudei|gravei|já (est[aá] )?(cancelad|alterad|ajustad|lançad|corrigid|atualizad|registrad))/i;
+  /\b(feito[!.]|pronto[!.]|cancelei|cancelad[oa] com sucesso|alterei|ajustei|lancei|lançad[oa] com sucesso|dei (a )?baixa|baixa (feita|realizada|registrada)|troquei|corrigi|registrei|atualizei|cadastrei|estornei|reabri|exclu[ií]|apaguei|mudei|gravei)/i;
+
+/** A resposta diz claramente que NÃO mexeu ("não mexi em nada", "nada foi gravado"): não é uma afirmação de ação. */
+const NEGOU_ACAO = /(n[aã]o (mexi|gravei|alterei|fiz nada|cancelei|lancei|mudei|registrei)|nada foi (gravado|alterado|feito))/i;
+
+/** Afirma ter gravado algo (e não está só descrevendo o que já estava assim). */
+export function disseQueFez(texto: string): boolean {
+  return DISSE_FEZ.test(texto) && !NEGOU_ACAO.test(texto);
+}
 
 /** A resposta admite que não dá para fazer por ali. */
 export const NAO_CONSEGUIU =
@@ -72,7 +80,7 @@ export function avaliarLaco(o: { pergunta: string; texto: string; feitos: number
   // o laço preparou uma ação e pediu o "sim" (prévia de ferramenta de verdade, não só uma frase com interrogação): vale
   if ((o.previas ?? 0) > 0) return null;
   // "disse que fez" só conta em pedido de ação ("Pronto! Aqui está o resumo" numa consulta não é mentira)
-  if (PEDE_ACAO.test(o.pergunta) && DISSE_FEZ.test(o.texto) && o.feitos === 0 && o.arquivos === 0) return "disse_fez_sem_fazer";
+  if (PEDE_ACAO.test(o.pergunta) && disseQueFez(o.texto) && o.feitos === 0 && o.arquivos === 0) return "disse_fez_sem_fazer";
   if (NAO_CONSEGUIU.test(o.texto) && o.feitos === 0) return "nao_conseguiu";
   // pedido de ação (ou de planilha) que terminou sem ação e sem arquivo
   if (PEDE_ACAO.test(o.pergunta) && o.feitos === 0 && o.arquivos === 0) return "acao_sem_ferramenta";

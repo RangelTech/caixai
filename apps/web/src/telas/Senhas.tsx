@@ -77,7 +77,7 @@ const NOME_PRIOR: Record<Prioridade, string> = { normal: "Normal", preferencial:
 
 function SeloPrior({ p }: { p: Prioridade }) {
   if (p === "normal") return null;
-  return <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", p === "urgente" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800")}>{NOME_PRIOR[p]}</span>;
+  return <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold", p === "urgente" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800")}>{NOME_PRIOR[p]}</span>;
 }
 
 export function Qr({ texto, tamanho = 160, className }: { texto: string; tamanho?: number; className?: string }) {
@@ -291,8 +291,10 @@ function TelaAtendimento({ podeConfig }: { podeConfig: boolean }) {
                       <li key={s.id} className="group flex items-center gap-3 px-5 py-3">
                         <span className="w-5 text-xs tabular-nums text-zinc-400">{i + 1}</span>
                         <span className="font-semibold tabular-nums">{s.codigo}</span>
-                        <span className="min-w-0 flex-1 truncate text-sm text-zinc-500">{s.nome ?? ""}</span>
-                        <SeloPrior p={s.prioridade} />
+                        <span className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="min-w-[3rem] truncate text-sm text-zinc-500">{s.nome ?? ""}</span>
+                          <SeloPrior p={s.prioridade} />
+                        </span>
                         <span className="text-xs tabular-nums text-zinc-400">{minutos(s.entrou_fila_em)} min</span>
                         <button type="button" title="Chamar esta" disabled={!!atual} onClick={() => acao.mutate(() => api("POST", `/v1/senhas/${s.id}/chamar`, { ponto_id: ponto }))} className="rounded-lg p-1.5 text-zinc-400 opacity-0 transition-opacity hover:bg-zinc-100 hover:text-zinc-900 group-hover:opacity-100 disabled:hidden">
                           <Megaphone className="size-4" />

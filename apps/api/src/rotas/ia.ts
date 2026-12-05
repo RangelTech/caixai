@@ -10,7 +10,7 @@ import { contextoBase } from "./iaBase.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
 import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR, guardarArquivo } from "../servicos/exportarIa.js";
 import { abrirSessaoAgente, fecharSessaoAgente, responderMcp, rodarAgente, sessaoAgente, type OpcoesAgente } from "../servicos/agente.js";
-import { avaliarLaco, classificar, DISSE_FEZ, PEDE_OK, textoMotivo, type MotivoAgente } from "../servicos/porteiro.js";
+import { avaliarLaco, classificar, disseQueFez, PEDE_OK, textoMotivo, type MotivoAgente } from "../servicos/porteiro.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
 import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, ponteMotor, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
@@ -434,7 +434,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
                 await enviar({ tipo: "consulta", resumo: r }).catch(() => {});
               }
               // validação que não depende do modelo: disse que fez sem nenhuma gravação → avisa
-              if (texto && DISSE_FEZ.test(texto) && ok.length === 0 && (sessao?.previas ?? 0) === 0) texto += "\n\n_Atenção: nada foi gravado no sistema nesta resposta. Confira na tela ou me peça de novo._";
+              if (texto && disseQueFez(texto) && ok.length === 0 && (sessao?.previas ?? 0) === 0) texto += "\n\n_Atenção: nada foi gravado no sistema nesta resposta. Confira na tela ou me peça de novo._";
               extra.agente = true;
             }
             if (texto) await enviar({ tipo: "agente", fase: "resposta" });

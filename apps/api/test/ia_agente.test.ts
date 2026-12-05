@@ -2,7 +2,7 @@ import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
 import { recusaConsulta, responderMcp, abrirSessaoAgente, sessaoAgente } from "../src/servicos/agente.js";
-import { avaliarLaco, classificar, ehConversaSimples } from "../src/servicos/porteiro.js";
+import { avaliarLaco, classificar, disseQueFez, ehConversaSimples } from "../src/servicos/porteiro.js";
 
 const AGORA = Date.UTC(2026, 11, 5, 15, 0);
 const TOKEN = "t".repeat(40);
@@ -27,6 +27,10 @@ describe("porteiro", () => {
     expect(avaliarLaco({ pergunta: "lança a luz de 300", texto: "Vou lançar a conta de luz de R$ 300,00. Posso lançar?", feitos: 0, arquivos: 0, previas: 1 })).toBeNull();
     // "não consigo... quer que eu confira outra coisa?" sem prévia de verdade: sobe
     expect(avaliarLaco({ pergunta: "Cancela a última venda do caixa", texto: "Eu não consigo cancelar venda por aqui. Quer que eu confira a nota?", feitos: 0, arquivos: 0 })).toBe("nao_conseguiu");
+    // descrever o estado não é mentir: "já está cancelada, não mexi em nada"
+    expect(avaliarLaco({ pergunta: "cancela a venda 372", texto: "A venda 372 já está cancelada. Não mexi em nada.", feitos: 0, arquivos: 0 })).not.toBe("disse_fez_sem_fazer");
+    expect(disseQueFez("A venda 372 já está cancelada. Não mexi em nada.")).toBe(false);
+    expect(disseQueFez("Pronto! Cancelei a venda 372.")).toBe(true);
     expect(avaliarLaco({ pergunta: "quanto vendi hoje?", texto: "Hoje você vendeu R$ 1.234,00 em 12 vendas.", feitos: 0, arquivos: 0 })).toBeNull();
     expect(avaliarLaco({ pergunta: "gera uma planilha das vendas", texto: "Gerei a planilha com 30 linhas.", feitos: 0, arquivos: 1 })).toBeNull();
   });
