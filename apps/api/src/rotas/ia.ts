@@ -379,6 +379,8 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
             if (prep.caminho === "laco") {
               await enviar({ tipo: "agente", fase: "assumiu", motivo: textoMotivo(motivo ?? "falhou") });
               extra.rascunho = rascunho.slice(0, 2000);
+              // a planilha da resposta rápida descartada não fica na conversa
+              for (let i = consultas.length - 1; i >= 0; i--) if (consultas[i]!.startsWith("arquivo: ")) consultas.splice(i, 1);
               extra.motivo = motivo;
             } else await enviar({ tipo: "agente", fase: "continuando" });
             texto = "";

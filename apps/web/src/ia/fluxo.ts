@@ -40,7 +40,8 @@ export function aplicarAgente(m: MensagemChat, e: Extract<EventoIa, { tipo: "age
   switch (e.fase) {
     case "assumiu":
       // a resposta rápida sai da frente (fica recolhida) e o agente começa
-      return { ...m, ...(m.texto.trim() ? { rascunho: m.texto.trim() } : {}), texto: "", agente: { estado: "trabalhando", passos: [], inicio: agora, ...(e.motivo ? { motivo: e.motivo } : {}) } };
+      // planilha da resposta rápida sai junto com ela (o que foi gravado de verdade, "feitos", fica)
+      return { ...m, arquivos: [], ...(m.texto.trim() ? { rascunho: m.texto.trim() } : {}), texto: "", agente: { estado: "trabalhando", passos: [], inicio: agora, ...(e.motivo ? { motivo: e.motivo } : {}) } };
     case "continuando":
       return { ...m, agente: { ...atual, estado: "trabalhando" } };
     case "fila":
