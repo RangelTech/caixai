@@ -158,7 +158,7 @@ function Raiz() {
     return (
       <div className="min-h-dvh bg-zinc-50">
         <Cabecalho />
-        <main className="mx-auto max-w-7xl px-4 pb-20 pt-28 sm:px-6">
+        <main className="mx-auto max-w-7xl px-4 pb-20 pt-10 sm:px-6">
           <Ajuda caminho={caminho} publico />
         </main>
         <Rodape />

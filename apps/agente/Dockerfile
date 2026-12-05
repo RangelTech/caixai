@@ -13,6 +13,7 @@ RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSAO} --no-audit --
 WORKDIR /app
 COPY servidor.mjs /app/servidor.mjs
 COPY guia /app/guia
+COPY skills /app/skills
 RUN chmod -R a+rX /app
 ENV NODE_ENV=production AGENTE_DADOS=/dados AGENTE_GUIA=/app/guia DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1
 EXPOSE 8095

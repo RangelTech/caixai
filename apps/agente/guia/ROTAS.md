@@ -1,461 +1,872 @@
-- GET /v1/agenda/config [tela agenda]: ---------- configuração ----------
-- PUT /v1/agenda/config [tela agenda_equipe]
-- POST /v1/agenda/link [tela agenda_equipe]
-- GET /v1/agenda/profissionais [tela agenda]
-- POST /v1/agenda/profissionais [tela agenda_equipe]
-- PATCH /v1/agenda/profissionais/:id [tela agenda_equipe]
-- POST /v1/agenda/eu [tela agenda]: A agenda de quem está logado (vendedor, técnico): cria na primeira vez, com a jornada comercial. */
-- GET /v1/agenda [tela agenda]: ---------- agenda por dentro ----------
-- GET /v1/agenda/livres [tela agenda]
-- POST /v1/agenda [tela agenda]
-- GET /v1/agenda/:id [tela agenda]
-- PATCH /v1/agenda/:id [tela agenda]: Remarcar: outro horário e/ou outro profissional, com as mesmas conferências. */
-- POST /v1/agenda/:id/status [tela agenda]
-- POST /v1/agenda/:id/os [tela agenda]: Iniciar atendimento: abre a OS com cliente, serviço e profissional (clínica, oficina, assistência). */
-- POST /v1/agenda/:id/atender [tela agenda]: Spec 78: com a ficha ligada (clínica, salão), iniciar o atendimento não abre OS. Garante o cliente cadastrado (quem marcou pelo link vira cliente pelo nome e te
-- GET /v1/comanda/catalogo [tela agenda]: Concluir e cobrar (spec 78): grava a venda do serviço (entra no caixa e na NFS-e em Vendas) e fecha o horário. */ Comanda (spec 82 B): busca serviços e produtos
-- POST /v1/agenda/:id/concluir [tela agenda]
-- GET /v1/balancas [tela perifericos]
-- POST /v1/balancas [tela perifericos]
-- PUT /v1/balancas/:id [tela perifericos]
-- DELETE /v1/balancas/:id [tela perifericos]
-- POST /v1/balancas/:id/teste [tela perifericos]
-- GET /v1/balanca/peso [tela pdv]: PDV: peso agora na balança deste caixa. */
-- GET /v1/balanca [tela pdv]: O PDV pergunta se há balança antes de mostrar o botão "Ler balança". */
-- GET /v1/perifericos/disponiveis [tela perifericos]: Impressoras e portas COM deste Windows, para escolher sem digitar. */
-- POST /v1/bancos/:id/boleto [tela config_pagamentos]
-- POST /v1/receber/titulos/:id/boleto [tela contas_receber]
-- POST /v1/receber/boletos/emitir [tela contas_receber]
-- GET /v1/receber/titulos/:id/boleto.pdf [tela contas_receber]
-- POST /v1/receber/titulos/:id/boleto/enviar [tela contas_receber]
-- POST /v1/receber/titulos/:id/boleto/cancelar [tela contas_receber]
-- POST /v1/receber/titulos/:id/boleto/alterar [tela contas_receber]: Altera o boleto no banco (spec 81 item 59): novo vencimento e/ou valor (operação 1 do EnviarBoleto); o título acompanha. */
-- POST /v1/receber/titulos/:id/boleto/atualizar [tela contas_receber]
-- GET /v1/categorias [tela produtos]: ================= categorias =================
-- POST /v1/categorias [tela produtos]
-- PUT /v1/categorias/:id [tela produtos]
-- PUT /v1/categorias-ordem [tela produtos]: Ordem das categorias (é a ordem do cardápio, do totem e dos filtros): a lista inteira na ordem nova. */
-- DELETE /v1/categorias/:id [tela produtos]: Apaga a categoria: os produtos dela ficam sem categoria (nada some do caixa). */
-- GET /v1/produtos [tela produtos]
-- GET /v1/produtos/:id [tela produtos]
-- PUT /v1/produtos/:id/foto [tela produtos]: Foto do produto (cardápio, totem, delivery). Vem reduzida do aparelho; uma por produto. */
-- DELETE /v1/produtos/:id/foto [tela produtos]
-- POST /v1/produtos [tela produtos]
-- POST /v1/produtos/grade [tela produtos]: Grade (loja de roupa, calçado): um modelo vira um produto por cor e tamanho, cada um com estoque e código próprios. "Camiseta básica" + [Azul, Preta] x [P, M, G
-- PATCH /v1/produtos/:id [tela produtos]
-- GET /v1/transportadoras: qualquer um que faz pedido escolhe a transportadora; cadastrar é da tela de fornecedores
-- POST /v1/transportadoras [tela fornecedores]
-- PATCH /v1/transportadoras/:id [tela fornecedores]
-- GET /v1/caixa/formas [tela config_pagamentos]: ================= formas de pagamento do caixa =================
-- PUT /v1/caixa/formas [tela config_pagamentos]: Grava as formas da loja ou de um computador de caixa (formas null no computador = volta a seguir a loja). */
-- GET /v1/caixa/operadores [tela pdv]: ================= operadores (trocar pelo PIN) ================= Quem pode operar este caixa e já tem PIN: a lista do "Trocar operador". */
-- GET /v1/operadores: Quem pode usar uma tela de aparelho compartilhado (caixa ou garçom) e tem PIN (spec 73 §9.1): a lista do "Quem está usando?" que abre ao entrar na tela. Só resp
-- GET /v1/caixa/sessoes [tela fechamentos_caixa]
-- GET /v1/caixa/sessoes/:id [tela fechamentos_caixa]: Detalhe do fechamento: movimentos (sangria, suprimento) e vendas por forma. */
-- POST /v1/caixa/sessoes/:id/conferir [tela fechamentos_caixa]
-- GET /v1/campo/tipos [tela campo]: ================= tipos de serviço e evidências =================
-- POST /v1/campo/tipos [tela campo_despacho]
-- PUT /v1/campo/tipos/:id [tela campo_despacho]
-- GET /v1/campo/tecnicos [tela campo_despacho]: ================= despacho (suporte / gestor) =================
-- GET /v1/campo/sugestao [tela campo_despacho]: Técnico livre na janela, do menos carregado para o mais (o mais perto entra quando o endereço tiver o ponto no mapa). */
-- POST /v1/campo/chamados [tela campo_despacho]: Abrir chamado (spec 81 item 91): cliente, endereço, problema; agenda e manda para o técnico já na abertura. */
-- GET /v1/campo/despacho [tela campo_despacho]
-- PATCH /v1/campo/os/:id [tela campo_despacho]: Arrastar no despacho: trocar técnico, dia, janela ou prioridade (e tirar da fila de "não atendida"). */
-- GET /v1/campo/agenda [tela campo]: ================= técnico (celular) ================= Minha agenda do dia (o despacho pode ver a de um técnico com ?tecnico=). */
-- GET /v1/campo/os/:id [tela campo]
-- POST /v1/campo/os/:id/etapa [tela campo]
-- PUT /v1/campo/os/:id/registro [tela campo]: Diagnóstico, o que foi feito (laudo), medições e checklist; pode salvar várias vezes. */
-- POST /v1/campo/os/:id/fotos [tela campo]: Foto de evidência com hora e GPS gravados (antes, depois, equipamento, medição, não atendida). */
-- GET /v1/campo/catalogo [tela campo]: Busca no catálogo (serviços e materiais) para o técnico lançar o que usou. */
-- POST /v1/campo/os/:id/itens [tela campo]: Material usado ou serviço feito (do catálogo). */
-- DELETE /v1/campo/os/:id/itens/:item [tela campo]
-- POST /v1/campo/os/:id/nao-atendida [tela campo]: "Não consegui atender": motivo e volta para a fila do despacho reagendar. */
-- POST /v1/campo/os/:id/concluir [tela campo]: Concluir: confere as evidências, colhe a assinatura e cobra como a OS manda. Pago (na hora ou depois) vira venda: Pix/cartão/link pela cobrança do Caixaí, dinhe
-- GET /v1/campo/relatorio [tela campo_despacho]: ================= relatórios do campo (spec 81 item 94) =================
-- GET /v1/canais [tela canais]
-- POST /v1/canais [tela canais]
-- GET /v1/canais/:id [tela canais]: A tela pergunta a cada poucos segundos durante a conexão (QR novo, aprovação no celular). */
-- POST /v1/canais/:id/passo [tela canais]: Usuário e senha do Instagram, código de 2 fatores: passam direto ao gateway e não ficam gravados aqui. */
-- POST /v1/canais/:id/desconectar [tela canais]
-- PATCH /v1/canais/:id [tela canais]: Liga ou desliga a IA no canal. Ligar exige o perfil revisado. */
-- GET /v1/atendimento/perfil [tela canais]: ---------------- perfil de atendimento ----------------
-- PUT /v1/atendimento/perfil [tela canais]
-- POST /v1/atendimento/testar [tela canais]: Testar o atendimento sem mandar nada a ninguém (o pedido não é gravado). */
-- GET /v1/conversas [tela canais]: ---------------- caixa de conversas ----------------
-- GET /v1/conversas/:id [tela canais]
-- POST /v1/conversas/:id/responder [tela canais]: A pessoa da loja responde: a IA para nesta conversa (pode voltar pelo botão). */
-- POST /v1/conversas/:id/ia [tela canais]
-- POST /v1/orcamentos [tela pedidos]
-- GET /v1/orcamentos [tela pedidos]
-- GET /v1/orcamentos/:id [tela pedidos]
-- POST /v1/orcamentos/:id/recusar [tela pedidos]
-- POST /v1/orcamentos/:id/aprovar [tela pedidos]: Cliente aprovou: vira pedido com os mesmos itens e preços do orçamento. */
-- POST /v1/pedidos [tela pedidos]
-- GET /v1/pedidos [tela pedidos]
-- GET /v1/pedidos/catalogo [tela pedidos]: Catálogo de quem vende (força de vendas): preço e quanto tem disponível, sem dar acesso ao cadastro de produtos. */
-- GET /v1/pedidos/:id [tela pedidos]
-- POST /v1/pedidos/:id/status [tela pedidos]
-- POST /v1/pedidos/:id/faturar [tela pedidos]
-- GET /v1/estoque/reservas [tela estoque]: Quanto de cada produto está reservado por pedidos em andamento (para o estoque disponível). */
-- GET /v1/produtos/:id/composicao [tela produtos]: Receita e rendimento do produto, com nome, unidade e custo de cada insumo/destino e o custo pela receita. */
-- PUT /v1/produtos/:id/composicao [tela produtos]: Grava a receita e o rendimento (substitui os anteriores). Insumo com receita própria não entra (um nível só). */
-- POST /v1/estoque/transformacoes [tela estoque]: Desmontagem (açougue, hortifruti): a origem sai do estoque, cada produto que saiu entra com o custo rateado, e a diferença é perda (osso, sebo, quebra). Quantid
-- GET /v1/estoque/transformacoes [tela estoque]: Desmontagens do período com o rendimento real x esperado e a perda (relatório do açougue). */
-- POST /v1/bancos/:id/extrato [tela config_pagamentos]: Ativar a conciliação da conta: credenciais do extrato (em claro só aqui, a NeXT guarda cifrado). */
-- POST /v1/conciliacao/importar [tela fluxo_caixa]
-- GET /v1/conciliacao [tela fluxo_caixa]: Lista para conferir (spec 81 item 83): contas (banco e OFX) com saldo, lançamentos com filtro de conta, situação e período. */
-- POST /v1/conciliacao/ofx [tela fluxo_caixa]: Importar o extrato OFX (spec 81 item 81): para bancos sem extrato pela integração. A conta vira uma "conta OFX" (agência e conta do arquivo); os lançamentos ent
-- POST /v1/conciliacao/:id [tela fluxo_caixa]: Resolver um lançamento "a identificar" (spec 81 item 79): conferido, ignorar, é tarifa do banco, lançar como despesa (categoria), baixar um título (conta a paga
-- GET /v1/consultorio/cid
-- GET /v1/consultorio/fila: Fila do dia: os horários do profissional logado (ou de todos, para quem vê a agenda da equipe). */
-- POST /v1/consultorio/:id/chegou: Recepção: o paciente chegou (entra em "aguardando"). */
-- POST /v1/consultorio/:id/iniciar [tela consultorio]: O profissional chama o paciente: horário em atendimento, consulta aberta. */
-- GET /v1/consultorio/:id [tela consultorio]: A consulta aberta: horário, paciente, profissional (com conselho) e o rascunho salvo. */
-- PUT /v1/consultorio/:id/rascunho [tela consultorio]
-- POST /v1/consultorio/:id/finalizar [tela consultorio]: Finalizar: evolução e documentos viram registros imutáveis; a recepção cobra (ou convênio/retorno encerra). */
-- GET /v1/consultorio/documento/:id: Dados para imprimir receita, atestado, pedido de exames ou a evolução (cabeçalho da clínica e do profissional). */
-- POST /v1/consultorio/paciente/:id/ia [tela consultorio]: IA de apoio: resume o histórico, analisa um exame (PDF lido como texto) ou responde uma pergunta sobre os documentos do paciente. Não grava nada no prontuário: 
-- GET /v1/empresa/exportar: Baixar os dados da empresa numa planilha (antes de encerrar, ou quando quiser). */
-- POST /v1/assinatura/cancelar: Cancelar a assinatura (spec 81 item 26): cancela na Cakto; o acesso vale até o fim do período pago. A conta continua. */
-- POST /v1/empresa/encerrar: Encerrar a conta (spec 81 item 25): confirmação forte; inativa tudo e não apaga nada. */
-- GET /v1/entregadores [tela delivery]: ---------------- entregadores e bairros ----------------
-- POST /v1/entregadores [tela delivery]
-- PUT /v1/entregadores/:id [tela delivery]
-- GET /v1/delivery/bairros [tela delivery]
-- PUT /v1/delivery/bairros [tela delivery]: Tabela inteira de bairros e taxas (a tela manda a lista; o que saiu da lista é desligado). */
-- GET /v1/delivery/cardapio [tela delivery]: Cardápio para montar o pedido de delivery (o mesmo do garçom e do QR). */
-- GET /v1/delivery/config [tela delivery]
-- PUT /v1/delivery/config [tela delivery]
-- POST /v1/delivery/cotar [tela delivery]
-- GET /v1/delivery/cliente [tela delivery]: Cliente pelo telefone: cadastro ou a última entrega (nome, endereço, bairro, CEP) para o operador não redigitar. */
-- GET /v1/delivery/link [tela delivery]: ---------------- link do cardápio de delivery (o cliente pede de casa) ----------------
-- POST /v1/delivery/link [tela delivery]: Liga (gera um link novo) ou desliga o cardápio de delivery. Trocar o link invalida o antigo. */
-- POST /v1/delivery [tela delivery]: ---------------- pedido de delivery ----------------
-- GET /v1/delivery [tela delivery]: O quadro: o que está em cada etapa (entregues e cancelados só os de hoje). */
-- POST /v1/delivery/:id/avancar [tela delivery]: Andar uma etapa na cozinha: novo -> preparando -> pronto. */
-- POST /v1/delivery/:id/saiu [tela delivery]
-- POST /v1/delivery/saida [tela delivery]: Vários pedidos prontos saem juntos com um entregador (a mesma rota). */
-- POST /v1/delivery/:id/entregue [tela delivery]: Voltou entregue: fatura com a forma combinada (ou já pago por link) e fecha o pedido. */
-- POST /v1/delivery/:id/cancelar [tela delivery]
-- GET /v1/delivery/rota [tela delivery]: Rota dos prontos (ou de um entregador em rota): agrupada por bairro com o link do mapa. */
-- GET /v1/delivery/acerto [tela delivery]: Acerto do dia: entregas por entregador, taxas e comissão a pagar. */
-- POST /v1/entradas/xml [tela estoque]
-- GET /v1/entradas [tela estoque]
-- GET /v1/entradas/:id [tela estoque]
-- POST /v1/entradas/:id/lancar [tela estoque]
-- POST /v1/entradas/manual [tela estoque]
-- GET /v1/compras [tela estoque]
-- GET /v1/compras/sugestao [tela estoque]: O que comprar: produtos abaixo do mínimo, com quantidade para voltar ao dobro do mínimo (arredondada à caixa), o último fornecedor e o custo. */
-- GET /v1/compras/:id [tela estoque]
-- POST /v1/compras [tela estoque]
-- POST /v1/compras/:id/status [tela estoque]
-- POST /v1/compras/:id/receber [tela estoque]: Chegou a mercadoria: lança a entrada da nota com os itens (conferidos) e fecha o pedido de compra. */
-- POST /v1/vendas/:id/enviar [tela vendas]
-- POST /v1/notas/:id/enviar [tela notas]
-- GET /v1/envios/canais: ---------------- qualquer arquivo (relatório, listagem, arquivo da IA, conversa) ---------------- O que a tela pode oferecer: e-mail (servidor com SMTP) e Whats
-- POST /v1/envios/pdf: PDF da tabela para baixar (spec 81 item 39): o mesmo PDF do envio, com o nome da loja no rodapé. */
-- POST /v1/envios/arquivo
-- GET /v1/envios: Histórico de envios de um documento. */
-- GET /v1/equipe/funcionarios
-- POST /v1/equipe/funcionarios [tela equipe]
-- PATCH /v1/equipe/funcionarios/:id [tela equipe]
-- POST /v1/equipe/importar [tela equipe]: Traz para a equipe quem já usa o sistema (usuários e entregadores ainda sem funcionário). */
-- POST /v1/equipe/funcionarios/:id/link [tela equipe]: Link pessoal do ponto (QR): bate pelo celular com GPS e selfie. Gerar de novo invalida o anterior. */
-- PUT /v1/equipe/local [tela equipe]: Onde fica a loja e o raio aceito para o ponto pelo celular. */
-- GET /v1/equipe/local
-- GET /v1/equipe/ponto-foto: Foto ao bater o ponto: o patrão decide (spec 76 §6). Padrão: exige. */
-- PUT /v1/equipe/ponto-foto [tela equipe]
-- POST /v1/ponto/totens [tela ponto]: ---------- totem da loja ----------
-- GET /v1/ponto/totens [tela ponto]
-- DELETE /v1/ponto/totens/:id [tela ponto]
-- GET /v1/ponto/hoje [tela ponto]: ---------- gestão do ponto ----------
-- GET /v1/ponto/espelho [tela ponto]
-- GET /v1/ponto/marcacoes/:id/foto [tela ponto]
-- POST /v1/ponto/importar [tela ponto]: Importa marcações do relógio de ponto antigo (quem migra traz o histórico). Por CPF ou id; repetidas são ignoradas. */
-- POST /v1/ponto/ajuste [tela ponto]: Ajuste: inclui uma marcação esquecida ou corrige uma (a original fica, anulada). Sempre com motivo. */
-- GET /v1/folha [tela folha]
-- POST /v1/folha/lancamentos [tela folha]
-- DELETE /v1/folha/lancamentos/:id [tela folha]
-- POST /v1/folha/fechar [tela folha]: Fecha o mês: congela o cálculo e lança o líquido em Contas a pagar (vence no 5º dia do mês seguinte). */
-- GET /v1/estoque [tela estoque]
-- POST /v1/estoque/movimentos [tela estoque]: Entrada de mercadoria ou ajuste manual (o ajuste exige motivo). */
-- POST /v1/estoque/inventario [tela estoque]: Inventário: informa o que contou; o sistema lança a diferença. */
-- GET /v1/estoque/movimentos [tela estoque]
-- GET /v1/produtos/:id/farmacia [tela produtos]
-- PUT /v1/produtos/:id/farmacia [tela produtos]
-- POST /v1/estoque/lotes/entrada [tela estoque]: Entrada com lote e validade (a nota do distribuidor traz em `rastro`; aqui também à mão). */
-- GET /v1/estoque/lotes [tela estoque]: Lotes do produto com o saldo e quantos dias faltam para vencer. */
-- GET /v1/relatorios/vencendo [tela estoque]: O que vence nos próximos N dias (e o que já venceu) com saldo: para tirar da gôndola, trocar ou promover. */
-- GET /v1/farmacia/livro [tela relatorios]: Livro de controlados do período (escrituração da Portaria 344): entradas e saídas de cada medicamento controlado, com o lote e, nas saídas, a receita. É a base 
-- GET /v1/fichas: Lista para a tela Fichas: clientes com a última e a próxima visita da agenda. */
-- GET /v1/fichas/:id: A ficha inteira. Sem a tela da ficha: só cliente, visitas e pagamentos. */
-- PUT /v1/fichas/:id [tela ficha_clientes]: Alertas, preferências e a ficha fixa do ramo (anamnese, ficha de coloração). */
-- POST /v1/fichas/:id/registros [tela ficha_clientes]: Registro do atendimento: não se edita nem se apaga. Correção = novo registro apontando o anterior. */
-- POST /v1/fichas/:id/anexos [tela ficha_clientes]
-- GET /v1/fichas/anexos/:id [tela ficha_clientes]
-- GET /v1/financeiro/categorias [tela contas_pagar]: ================= categorias =================
-- POST /v1/financeiro/categorias [tela contas_pagar]
-- GET /v1/pagar [tela contas_pagar]: ================= contas a pagar =================
-- POST /v1/pagar [tela contas_pagar]
-- POST /v1/pagar/:id/pagar [tela contas_pagar]
-- POST /v1/pagar/:id/cancelar [tela contas_pagar]
-- GET /v1/financeiro/extrato/config [tela fluxo_caixa]: ================= extrato (fluxo de caixa consultivo, spec 81 itens 35, 36 e 80) ================= Saldo de partida e prazos do cartão da loja. */
-- PUT /v1/financeiro/extrato/config [tela fluxo_caixa]
-- GET /v1/financeiro/extrato [tela fluxo_caixa]: Extrato do período: cada lançamento (vendas do dia por forma, recebimentos, contas pagas, títulos a vencer, cartão a cair), entradas e saídas, saldo depois de c
-- GET /v1/financeiro/fluxo [tela fluxo_caixa]: ================= fluxo de caixa ================= Por dia: o que entrou e saiu de verdade e o que está previsto (a receber e a pagar), com saldo acumulado. */
-- GET /v1/fiscal/config [tela notas]: ================= configuração da loja =================
-- PUT /v1/fiscal/config [tela config_fiscal]
-- POST /v1/fiscal/certificado [tela config_fiscal]
-- GET /v1/fiscal/pronto [tela pdv]: O caixa pergunta se emite NFC-e ao concluir a venda. */
-- GET /v1/fiscal/sefaz [tela notas]
-- GET /v1/fiscal/ncm [tela produtos]: ================= modelos tributários ================= Tabela oficial de NCM (Siscomex): busca por nome do produto ou pelo começo do código. */
-- GET /v1/fiscal/cest [tela produtos]: CEST que o Convênio ICMS 142/18 prevê para o NCM (vazio = sem substituição tributária). */
-- GET /v1/fiscal/reforma [tela produtos]: Em quais anexos da LC 214 o NCM aparece (redução de 60% ou zero) e o cClassTrib oficial de cada um. */
-- GET /v1/fiscal/cclasstrib [tela produtos]: Tabela oficial de cClassTrib (busca por código ou nome). */
-- GET /v1/fiscal/ncm/:codigo [tela produtos]
-- GET /v1/fiscal/modelos [tela produtos]
-- POST /v1/fiscal/modelos [tela notas]
-- POST /v1/fiscal/modelos/reforma [tela produtos]: Modelo tributário para um cClassTrib da reforma (vem da sugestão pelo NCM na ficha do produto): reaproveita um modelo que já tenha esse cClassTrib; senão cria u
-- PUT /v1/fiscal/modelos/:id [tela notas]
-- GET /v1/fiscal/modelos/catalogo [tela produtos]
-- POST /v1/fiscal/modelos/catalogo [tela notas]
-- GET /v1/fiscal/modelos/sugestao [tela produtos]
-- POST /v1/fiscal/modelos/trocar [tela notas]: Trocar o modelo de vários produtos: de um modelo (ou "sem modelo") para outro, só os escolhidos, ou aplicar a sugestão pelo NCM nos produtos sem modelo. */
-- POST /v1/fiscal/contingencia/kit [tela pdv]: A nuvem entrega o kit ao terminal ativado (só sessão de terminal, tela pdv). */
-- POST /v1/fiscal/contingencia/transmitir [tela pdv]
-- POST /v1/vendas/:id/nfce-contingencia [tela pdv]
-- POST /v1/notas/devolucao [tela notas]
-- POST /v1/nfse/recebidas/sincronizar [tela notas]: Busca no ADN as NFS-e e eventos em que a loja aparece (serviços tomados), do último NSU lido em diante. */
-- GET /v1/nfse/recebidas [tela notas]: NFS-e lidas do ADN; papel "tomada" = a loja é a tomadora (serviço que a loja contratou). */
-- GET /v1/nfse/parametros [tela notas]: Alíquota do ISS do serviço no município e situação do convênio (API oficial de parâmetros municipais). */
-- POST /v1/nfse [tela notas]
-- POST /v1/vendas/:id/nfce [tela pdv]
-- POST /v1/vendas/:id/nfe [tela notas]
-- GET /v1/fiscal/sped [tela notas]
-- GET /v1/fiscal/sintegra [tela notas]: ================= Sintegra (Convênio 57/95) do mês =================
-- GET /v1/notas [tela notas]: ================= consulta e cancelamento =================
-- GET /v1/notas/:id [tela notas]
-- POST /v1/notas/:id/correcao [tela notas]: Carta de correção (CC-e) da NF-e autorizada: até 20, cada uma substitui a anterior. Não corrige valor, imposto, quantidade nem destinatário. */
-- POST /v1/fiscal/inutilizacoes [tela notas]: Inutiliza uma faixa de números que nunca vai virar nota (pulo de numeração, nota rejeitada que não será reenviada). */
-- GET /v1/fiscal/avisos [tela notas]: O que pede ação do lojista: contingência rejeitada, número pulado sem inutilizar, nota presa em pendente. */
-- GET /v1/fiscal/inutilizacoes [tela notas]
-- POST /v1/notas/:id/cancelar [tela notas]
-- POST /v1/cte [tela notas]
-- POST /v1/cte/:id/cancelar [tela notas]
-- POST /v1/entradas/sefaz/buscar [tela estoque]
-- GET /v1/entradas/sefaz [tela estoque]
-- POST /v1/entradas/:id/manifestar [tela estoque]: Confirmar, desconhecer ou dizer que a operação não aconteceu (manifestação do destinatário). */
-- GET /v1/produtos/:id/adicionais [tela produtos]: ================= adicionais do produto (bacon, queijo...) =================
-- PUT /v1/produtos/:id/adicionais [tela produtos]: A tela manda a lista inteira; o que saiu da lista é desligado (pedidos antigos continuam com o nome gravado). */
-- GET /v1/mesas [tela mesas_comandas]: ================= mesas (cadastro e QR) =================
-- POST /v1/mesas [tela mesas_comandas]: Cria mesas em lote (ex.: 1 a 20), cada uma com o seu QR. */
-- PATCH /v1/mesas/:id [tela mesas_comandas]
-- GET /v1/cardapio [tela mesas_comandas]
-- GET /v1/comandas/:id [tela mesas_comandas]: ================= comandas (garçom) =================
-- POST /v1/mesas/:id/itens [tela mesas_comandas]: O garçom lança itens na mesa (abre a comanda se a mesa estiver livre). */
-- GET /v1/comandas [tela mesas_comandas]: Comandas abertas sem mesa (balcão e totem): o caixa e o garçom acompanham e fecham por aqui. */
-- POST /v1/comandas/cartao/:cartao/itens [tela mesas_comandas]: Comanda de cartão (padaria, self-service; spec 73 §9.5): bipa ou digita o número do cartão e lança. Se o cartão não tem comanda aberta, abre uma. O caixa fecha 
-- GET /v1/comandas/cartao/:cartao [tela mesas_comandas]: A comanda aberta de um cartão (o caixa puxa pelo número para fechar). */
-- POST /v1/comandas/:id/itens [tela mesas_comandas]: Lança na comanda pelo id (balcão/totem sem mesa). */
-- POST /v1/totem/pedido [tela mesas_comandas]: Totem de autoatendimento (spec 67 §21.4): o cliente monta o pedido na tela de toque; vira uma comanda sem mesa e o número dela é a senha que aparece na tela e é
-- POST /v1/comandas/:id/itens/:item/cancelar [tela mesas_comandas]
-- POST /v1/comandas/:id/itens/:item/entregue [tela mesas_comandas]: Garçom marca que levou o item pronto à mesa. */
-- POST /v1/comandas/:id/transferir [tela mesas_comandas]
-- POST /v1/comandas/:id/itens/transferir [tela mesas_comandas]: Passa só alguns itens para outra mesa (a mesa de destino ganha comanda se estiver livre). */
-- POST /v1/comandas/:id/fechar [tela mesas_comandas]
-- POST /v1/chamados/:id/atender [tela mesas_comandas]
-- GET /v1/areas-producao: Áreas cadastradas + as que já estão em uso em produto ou impressora (de antes do cadastro existir). */
-- POST /v1/areas-producao [tela produtos]
-- PATCH /v1/areas-producao/:id [tela produtos]: Renomear leva junto os produtos e as impressoras da área. */
-- DELETE /v1/areas-producao/:id [tela produtos]: Apagar a área: os produtos dela passam a "sai pronto" e a impressora volta a ser do caixa. */
-- GET /v1/producao [tela cozinha]
-- POST /v1/producao/:id/status [tela cozinha]
-- GET /v1/ia/provedores
-- POST /v1/ia/provedores
-- DELETE /v1/ia/provedores/:id
-- GET /v1/ia/uso: Uso da IA no mês (para a cota do plano). */
-- GET /v1/ia/conversas
-- GET /v1/ia/conversas/:id
-- DELETE /v1/ia/conversas/:id
-- POST /v1/ia/perguntar: Pergunta (nova conversa ou continuação). Resposta em fluxo (SSE): inicio → texto… → fim (ou erro). */
-- GET /v1/ia/base
-- POST /v1/ia/skills: ---------- habilidades (.md) ----------
-- POST /v1/ia/skills/importar: Sobe um ou mais .md: cada arquivo vira uma habilidade (frontmatter name/description, como no Hermes). */
-- PUT /v1/ia/skills/:id
-- DELETE /v1/ia/skills/:id
-- POST /v1/ia/conhecimento
-- POST /v1/ia/conhecimento/:id/atualizar
-- PATCH /v1/ia/conhecimento/:id
-- DELETE /v1/ia/conhecimento/:id
-- POST /v1/ia/conhecimento/buscar: Pergunta de teste: mostra quais trechos da base a IA usaria (para o dono conferir). */
-- POST /v1/ia/memorias: ---------- memórias ----------
-- PATCH /v1/ia/memorias/:id
-- DELETE /v1/ia/memorias/:id
-- GET /v1/impressoras [tela perifericos]
-- POST /v1/impressoras [tela perifericos]
-- PUT /v1/impressoras/:id [tela perifericos]
-- DELETE /v1/impressoras/:id [tela perifericos]
-- POST /v1/impressoras/:id/teste [tela perifericos]
-- POST /v1/impressao/venda/:id [tela pdv]: Cupom da venda na impressora deste caixa (logo depois da venda, ou reimpressão). */
-- POST /v1/impressao/caixa/:id: Comprovante do fechamento de caixa (spec 73): quem fechou imprime na hora; o gerente reimprime da tela de fechamentos. */
-- POST /v1/producao/imprimir [tela cozinha]: Comandas da produção: cada item novo (ainda não impresso) sai na impressora do setor dele, agrupado por comanda. A tela da cozinha do caixa instalado chama isto
-- GET /v1/inicio
-- GET /v1/loja-online [tela loja_online]
-- PUT /v1/loja-online [tela loja_online]
-- PUT /v1/loja-online/apelido [tela loja_online]: Trocar o endereço: o antigo continua respondendo e manda para o novo. */
-- POST /v1/loja-online/ativar [tela loja_online]: Colocar no ar ou tirar do ar. No ar exige CNPJ, endereço, produto e forma de entrega. */
-- PUT /v1/loja-online/tema [tela loja_online]
-- GET /v1/loja-online/previa [tela loja_online]: Prévia: o mesmo que o site mostra, com o rascunho do tema (só para o lojista). */
-- POST /v1/pedidos/:id/online [tela pedidos]
-- GET /v1/montador/fontes [tela relatorios]
-- POST /v1/montador/consulta [tela relatorios]
-- GET /v1/montador/salvos [tela relatorios]: ---------- salvos ----------
-- POST /v1/montador/salvos [tela relatorios]
-- PUT /v1/montador/salvos/:id [tela relatorios]
-- DELETE /v1/montador/salvos/:id [tela relatorios]
-- GET /v1/os [tela ordens_servico]
-- POST /v1/os [tela ordens_servico]
-- GET /v1/os/catalogo [tela ordens_servico]: Peças e serviços para a OS: o técnico busca sem precisar da tela Produtos (o perfil Técnico não tem). */
-- GET /v1/os/:id [tela ordens_servico]
-- PATCH /v1/os/:id [tela ordens_servico]
-- POST /v1/os/:id/itens [tela ordens_servico]: Serviços e peças (produtos do cadastro; preço pode ser ajustado no orçamento). */
-- DELETE /v1/os/:id/itens/:item [tela ordens_servico]
-- POST /v1/os/:id/fotos [tela ordens_servico]
-- POST /v1/os/:id/status [tela ordens_servico]: Avança a OS (orçamento, execução, pronta, cancelada...). */
-- POST /v1/os/:id/entregar [tela ordens_servico]: Entrega: o cliente assina, paga e a OS vira venda (serviço em NFS-e, peças em NFC-e/NF-e pelo fluxo da venda). */
-- GET /v1/pagamentos/contas [tela config_pagamentos]
-- PUT /v1/pagamentos/escolha [tela config_pagamentos]: O dono escolhe a conta que a loja usa no sistema todo (ou nenhuma). */
-- DELETE /v1/pagamentos/contas/:id [tela config_pagamentos]: Remove a conta do catálogo (a loja que usava passa a só registrar). */
-- GET /v1/pagamentos/config [tela config_pagamentos]
-- PUT /v1/pagamentos/config [tela config_pagamentos]: Liga (ou desliga com token null) a conta Mercado Pago da loja. Só o dono: é a conta que recebe o dinheiro. */
-- GET /v1/pagamentos/terminais [tela config_pagamentos]: Maquininhas Point da conta ligada (para escolher sem digitar). */
-- PUT /v1/pagamentos/maquininhas/:point [tela config_pagamentos]: Dá nome à maquininha e, se quiser, prende a um caixa instalado (cada caixa cobra na sua). */
-- GET /v1/pagamentos/maquininhas: Para o aparelho escolher "esta tela usa a maquininha X" (totem, tablet, caixa no navegador). */
-- PUT /v1/pagamentos/point [tela config_pagamentos]
-- GET /v1/pagamentos/status: Quem cobra (caixa, contas a receber, pedidos, OS) pergunta se o Pix está ligado. */
-- POST /v1/cobrancas/cartao
-- POST /v1/cobrancas
-- GET /v1/cobrancas/:id: Situação da cobrança (a tela pergunta a cada poucos segundos; sem aviso do Mercado Pago, consulta direto). */
-- GET /v1/cobrancas
-- POST /v1/cobrancas/:id/cancelar
-- POST /v1/cobrancas/:id/confirmar-chave: Pix pela chave: o operador conferiu no app do banco e confirma. Só em canal com operador (o totem e os canais do cliente nunca chegam aqui com chave, e mesmo as
-- GET /v1/pix/config [tela config_pagamentos]: Como a loja recebe Pix: a chave e o modo de cada canal (spec 72 §9.1). */
-- PUT /v1/pix/config [tela config_pagamentos]
-- GET /v1/bancos [tela config_pagamentos]
-- POST /v1/bancos/conectar [tela config_pagamentos]
-- POST /v1/bancos/:id/testar [tela config_pagamentos]: Pix de R$ 1,00 pelo banco para o dono pagar e ver funcionando (spec 72 §9.2 passo 4). */
-- DELETE /v1/bancos/:id [tela config_pagamentos]
-- POST /v1/cobrancas/:id/simular-pago: Só no modo simulado: confirma o pagamento à mão (treino e testes). */
-- POST /v1/pagamentos/mp/conectar [tela config_pagamentos]
-- GET /v1/pagamentos/smartpos [tela config_pagamentos]: Situação: se a loja está conectada e as maquininhas dela (as da ConnectTEF e as já cadastradas aqui). */
-- POST /v1/pagamentos/smartpos/conectar [tela config_pagamentos]: Conectar: cadastra a empresa (CNPJ) como cliente na ConnectTEF. Só o dono; idempotente. */
-- POST /v1/pagamentos/smartpos/qrcode [tela config_pagamentos]: QR de pareamento: a maquininha lê e passa a aparecer na loja (aviso smartpos.identificado). */
-- POST /v1/pagamentos/smartpos/liberacao [tela config_pagamentos]: Pedido de liberação do aplicativo na maquininha: cada adquirente exige uma solicitação feita pela Rangel Tech no portal da ConnectTEF. O pedido chega ao suporte
-- DELETE /v1/pagamentos/maquininhas/:point [tela config_pagamentos]: Tira a maquininha da loja (ela continua na ConnectTEF; volta se for listada de novo). */
-- POST /v1/cobrancas/:id/estornar: Estorno no Smart POS de uma cobrança paga lá (a maquininha conclui e o aviso fecha). */
-- GET /v1/bancos/pagfor [tela contas_pagar]: ---------------- configurar a conta pagadora ----------------
-- POST /v1/bancos/pagfor [tela config_pagamentos]
-- PUT /v1/pagar/:id/banco [tela contas_pagar]: ---------------- como pagar cada conta ----------------
-- GET /v1/pagar/remessas [tela contas_pagar]: ---------------- remessa ----------------
-- POST /v1/pagar/remessas [tela contas_pagar]
-- GET /v1/pagar/remessas/:id/arquivo [tela contas_pagar]
-- POST /v1/pagar/retornos [tela contas_pagar]: ---------------- retorno ----------------
-- GET /v1/pdv/produto: ================= produto no caixa ================= Código lido no caixa: código interno, código de barras ou etiqueta da balança. */
-- GET /v1/pdv/produtos
-- GET /v1/pdv/clientes
-- GET /v1/pdv/autorizadores [tela pdv]: Quem pode autorizar no caixa (para a pessoa escolher o nome e digitar o PIN). */
-- GET /v1/caixa/atual [tela pdv]: ================= caixa do dia =================
-- POST /v1/caixa/abrir [tela caixa_sessao]
-- POST /v1/caixa/movimentos [tela caixa_sessao]
-- POST /v1/caixa/fechar [tela caixa_sessao]: Fechamento cego: a pessoa declara o que contou antes de ver o esperado. */
-- POST /v1/vendas [tela pdv]
-- GET /v1/vendas [tela vendas]
-- GET /v1/vendas/:id [tela vendas]
-- POST /v1/vendas/:id/cancelar [tela vendas]
-- POST /v1/prevendas
-- GET /v1/prevendas [tela pdv]
-- GET /v1/prevendas/numero/:numero [tela pdv]: O caixa puxa pelo número: itens no formato do caixa (produto completo) e as receitas. */
-- POST /v1/prevendas/:id/cancelar [tela pdv]
-- GET /v1/receber/parcelas [tela contas_receber]: Visão por cliente: quem deve, quanto, quanto está vencido. A tela começa por aqui. */ Parcelas por data (spec 81 item 34): todas as parcelas, de todos os client
-- GET /v1/receber/clientes [tela contas_receber]
-- GET /v1/receber/titulos [tela contas_receber]
-- POST /v1/receber/recebimentos [tela contas_receber]: Recebe um valor do cliente e quita os títulos do mais antigo para o mais novo. Com encargos, multa e juros de cada parcela vencida são cobrados junto (e somados
-- GET /v1/vendas/resumo [tela vendas]: Resumo das vendas no período: o que o dono quer ver primeiro. */
-- GET /v1/academia/shape [tela contas_receber]: Lista com a situação de pagamento (em dia / atrasado / bloqueado) e o total recorrente do mês. */ App Shape para os alunos (spec 75 §2.1): link, liga/desliga e 
-- PUT /v1/academia/shape [tela contas_receber]
-- GET /v1/recorrencias [tela contas_receber]
-- POST /v1/recorrencias [tela contas_receber]
-- POST /v1/recorrencias/:id/shape [tela contas_receber]: App Shape de um aluno: ligar, desligar ou mandar o link de novo. */
-- PATCH /v1/recorrencias/:id [tela contas_receber]: Pausar, retomar ou cancelar. Cancelar não apaga os títulos já gerados (o que venceu continua devido). */ Editar a mensalidade (spec 77, achado na jornada da aca
-- POST /v1/recorrencias/:id/:acao [tela contas_receber]
-- GET /v1/catracas [tela perifericos]
-- POST /v1/catracas [tela perifericos]
-- PATCH /v1/catracas/:id [tela perifericos]
-- GET /v1/acesso/liberados: Lista de quem pode passar (o servidor local manda para a catraca). */
-- GET /v1/acesso/passagens [tela contas_receber]
-- GET /v1/acesso/liberar [tela contas_receber]
-- GET /v1/regua [tela contas_receber]
-- PUT /v1/regua [tela contas_receber]
-- GET /v1/relatorios/vendas [tela relatorios]: Vendas agrupadas (dia, produto, forma, operador ou hora) e o resumo do período. */
-- GET /v1/relatorios/abc [tela relatorios]
-- GET /v1/relatorios/estoque-parado [tela relatorios]: Produtos com saldo em estoque e sem venda nos últimos N dias (dinheiro parado na prateleira). */
-- GET /v1/relatorios/estoque-posicao [tela relatorios]: Posição do estoque: quanto tem de cada produto e quanto vale (custo e venda); abaixo do mínimo e sem custo à mostra. */
-- GET /v1/relatorios/inadimplencia [tela relatorios]: Inadimplência: títulos vencidos e não pagos, por cliente, com o atraso. */
-- GET /v1/relatorios/comissao [tela relatorios]
-- GET /v1/relatorios/clientes [tela relatorios]: Clientes (spec 73 §8.3): os que mais compraram no período e os que sumiram (compravam e não voltam há N dias). Venda sem cliente identificado não entra.
-- GET /v1/relatorios/financeiro [tela relatorios]: Financeiro do período (spec 73 §8.3): o que entrou (vendas por forma e baixas de crediário/boleto), o que saiu (contas pagas por categoria) e o que está para ve
-- GET /v1/relatorios/fiscal [tela relatorios]: Fiscal do período (spec 73 §8.3): notas por modelo e situação, com o valor de cada grupo. */
-- POST /v1/bancos/cnab [tela config_pagamentos]: ---------------- configurar o boleto por arquivo ----------------
-- GET /v1/receber/remessas [tela contas_receber]: ---------------- remessa ----------------
-- POST /v1/receber/remessas [tela contas_receber]
-- GET /v1/receber/remessas/:id/arquivo [tela contas_receber]
-- GET /v1/receber/remessas/:id/pdf [tela contas_receber]
-- POST /v1/receber/retornos [tela contas_receber]: ---------------- retorno ----------------
-- GET /v1/farmacia/sngpc/config [tela estoque]
-- PUT /v1/farmacia/sngpc/config [tela estoque]
-- POST /v1/farmacia/perda [tela estoque]: Perda de controlado (vencido, avaria, furto...): sai do estoque pelo lote e vai ao SNGPC com o motivo da ANVISA. */
-- GET /v1/farmacia/sngpc/previa [tela estoque]: Prévia do arquivo: quantas linhas vão e o que falta preencher (não envia nada). */
-- GET /v1/farmacia/sngpc/arquivo [tela estoque]
-- POST /v1/farmacia/sngpc/enviar [tela estoque]
-- GET /v1/farmacia/sngpc/envios [tela estoque]
-- POST /v1/farmacia/sngpc/envios/:id/consultar [tela estoque]: Consulta a validação na ANVISA pelo hash (o processamento é assíncrono). */
-- POST /v1/veiculos [tela veiculos]
-- GET /v1/veiculos [tela veiculos]
-- GET /v1/veiculos/:id [tela veiculos]
-- PUT /v1/veiculos/:id [tela veiculos]
-- POST /v1/veiculos/:id/desativar [tela veiculos]: Tirar do estoque sem vender (devolvido ao dono do consignado, cadastro errado). Fica no histórico. */
-- POST /v1/veiculos/:id/fotos [tela veiculos]
-- DELETE /v1/veiculos/:id/fotos/:foto [tela veiculos]
-- PUT /v1/veiculos/:id/fotos [tela veiculos]: Nova ordem (a primeira é a capa). */
-- GET /v1/veiculos/fipe/marcas [tela veiculos]
-- GET /v1/veiculos/fipe/modelos [tela veiculos]
-- GET /v1/veiculos/fipe/anos [tela veiculos]
-- GET /v1/veiculos/fipe/valor [tela veiculos]
-- GET /v1/vendedor/carteira [tela pedidos]: Carteira: clientes com o que compraram e há quantos dias; os que mais precisam de visita primeiro. */
-- GET /v1/vendedor/clientes/:id [tela pedidos]
-- GET /v1/vendedor/meu-mes [tela pedidos]: Meu mês: vendido nos pedidos (faturados e entregues), em andamento, meta e comissão estimada. */
-- PUT /v1/vendedor/metas [tela usuarios_perfis]: O gerente define a meta e a comissão do vendedor no mês. */
-- POST /v1/vendedor/clientes/:id/sugestao [tela pedidos]: IA antes da visita: o que conversar e o que oferecer, a partir do histórico real do cliente. */
-- GET /v1/downloads: Central de aparelhos e downloads: links dos instaladores publicados (CAIXAI_DOWNLOAD_WINDOWS/MAC/LINUX e a versão). */
-- PUT /v1/eu/pin
-- DELETE /v1/sessoes/atual
-- GET /v1/eu
-- GET /v1/telas
-- GET /v1/perfis [tela usuarios_perfis]
-- POST /v1/perfis [tela usuarios_perfis]
-- PUT /v1/perfis/:id [tela usuarios_perfis]
-- GET /v1/usuarios [tela usuarios_perfis]
-- POST /v1/usuarios [tela usuarios_perfis]
-- PATCH /v1/usuarios/:id [tela usuarios_perfis]
-- PATCH /v1/empresa [tela empresa_lojas]
-- PUT /v1/empresa/logo [tela empresa_lojas]: Logo da empresa (spec 83): JPEG/PNG reduzido no aparelho; fica com as imagens públicas (mesmo endereço das fotos). */
-- DELETE /v1/empresa/logo [tela empresa_lojas]
-- GET /v1/lojas [tela empresa_lojas]
-- PATCH /v1/lojas/:id [tela empresa_lojas]
-- GET /v1/plano/uso: Meu plano e uso: medidores do mês (spec 72 §9.7). */
-- POST /v1/lojas [tela empresa_lojas]
-- POST /v1/terminais [tela terminais]
-- GET /v1/terminais [tela terminais]
-- PATCH /v1/terminais/:id [tela terminais]
-- POST /v1/sync/linhas [tela terminais]
-- GET /v1/sync/mudancas [tela terminais]
+# Rotas da API do Caixaí (gerado de apps/api/src: não edite à mão)
+Dinheiro em centavos (inteiro). Quantidade em milésimos. Datas AAAA-MM-DD. Campo com ? é opcional. [tela] = permissão exigida.
+
+- GET /v1/agenda/config [agenda]: ---------- configuração ----------
+  - query: loja
+- PUT /v1/agenda/config [agenda_equipe]
+  - corpo: loja?: uuid; rotulo?: string; intervalo_min?: union([literal(5), literal(10), literal(15), literal(20), literal(30), literal(60)]); antecedencia_min?: number; janela_dias?: number; avisar_whatsapp?: boolean; ficha_modelo?: saude|beleza
+- POST /v1/agenda/link [agenda_equipe]
+  - corpo: loja?: uuid; ligado: boolean
+- GET /v1/agenda/profissionais [agenda]
+  - query: loja
+- POST /v1/agenda/profissionais [agenda_equipe]
+  - corpo: nome: string; usuario_id?: uuid; cor?: string; online?: boolean; ativo?: boolean; jornada?: record(string, lista(tuple([string, string]))); servicos?: lista(uuid); conselho?: string; especialidade?: string
+- PATCH /v1/agenda/profissionais/:id [agenda_equipe]
+  - corpo: nome: string; usuario_id?: uuid; cor?: string; online?: boolean; ativo?: boolean; jornada?: record(string, lista(tuple([string, string]))); servicos?: lista(uuid); conselho?: string; especialidade?: string
+- POST /v1/agenda/eu [agenda]: A agenda de quem está logado (vendedor, técnico): cria na primeira vez, com a jornada comercial.
+- GET /v1/agenda [agenda]: ---------- agenda por dentro ----------
+  - query: loja, de, ate, profissional
+- GET /v1/agenda/livres [agenda]
+  - query: dia, profissional, servico, duracao
+- POST /v1/agenda [agenda]
+  - corpo: profissional_id?: uuid; tipo?: enum(TIPOS) (padrão "atendimento"); inicio?: number; dia?: string; hora?: string; duracao_min?: number; servico_id?: uuid; cliente_id?: uuid; cliente_nome?: string; telefone?: string; local_tipo?: enum(LOCAIS); endereco?: string; observacao?: string; titulo?: string; encaixe?: boolean (padrão false)
+- GET /v1/agenda/:id [agenda]
+- PATCH /v1/agenda/:id [agenda]: Remarcar: outro horário e/ou outro profissional, com as mesmas conferências.
+  - corpo: profissional_id?: uuid; inicio?: number; dia?: string; hora?: string; duracao_min?: number; observacao?: string; encaixe?: boolean (padrão false)
+- POST /v1/agenda/:id/status [agenda]
+  - corpo: para: marcado|confirmado|em_atendimento|concluido|faltou|cancelado; motivo?: string
+- POST /v1/agenda/:id/os [agenda]: Iniciar atendimento: abre a OS com cliente, serviço e profissional (clínica, oficina, assistência).
+- POST /v1/agenda/:id/atender [agenda]: Spec 78: com a ficha ligada (clínica, salão), iniciar o atendimento não abre OS. Garante o cliente cadastrado (quem marcou pelo link vira cliente pelo nome e telefone) e marca em atendimento; a tela abre a ficha.
+- GET /v1/comanda/catalogo [agenda]: Concluir e cobrar (spec 78): grava a venda do serviço (entra no caixa e na NFS-e em Vendas) e fecha o horário. */ /** Comanda (spec 82 B): busca serviços e produtos para somar ao atendimento (escova extra, pomada vendida
+  - query: q
+- POST /v1/agenda/:id/concluir [agenda]
+  - corpo: pagamentos?: lista(objeto({ forma: enum(FORMAS), valor: number, detalhe: string })) (padrão []); cortesia?: boolean (padrão false); extras?: lista(objeto({ produto_id: uuid, quantidade: number (padrão 1000) })) (padrão [])
+- GET /v1/publico/agenda/:token [pública]
+- GET /v1/publico/agenda/:token/livres [pública]
+  - query: dia, servico, profissional
+- POST /v1/publico/agenda/:token/marcar [pública]
+  - corpo: servico_id: uuid; profissional_id?: uuid; inicio: number; nome: string; telefone: string.refine((t) => soDigitos(t).length >= 10 && soDigitos(t).length <= 13, "Telefone com DDD."); observacao?: string
+- GET /v1/publico/agendamentos/:token [pública]
+- POST /v1/publico/agendamentos/:token/:acao [pública]
+- POST /v1/webhooks/cakto [pública]
+- GET /v1/balancas [perifericos]
+  - query: loja
+- POST /v1/balancas [perifericos]
+  - corpo: loja_id?: uuid; nome: string; protocolo?: toledo|filizola|urano (padrão "toledo"); tipo?: serial|rede (padrão "serial"); endereco: string; baud?: union([literal(2400), literal(4800), literal(9600), literal(19200)]) (padrão 9600); so_este_computador?: boolean (padrão true)
+- PUT /v1/balancas/:id [perifericos]
+  - corpo: loja_id?: uuid; nome: string; protocolo?: toledo|filizola|urano (padrão "toledo"); tipo?: serial|rede (padrão "serial"); endereco: string; baud?: union([literal(2400), literal(4800), literal(9600), literal(19200)]) (padrão 9600); so_este_computador?: boolean (padrão true)
+- DELETE /v1/balancas/:id [perifericos]
+- POST /v1/balancas/:id/teste [perifericos]
+- GET /v1/balanca/peso [pdv]: PDV: peso agora na balança deste caixa.
+  - query: loja
+- GET /v1/balanca [pdv]: PDV: peso agora na balança deste caixa. */ rota("GET", "/v1/balanca/peso", { tela: "pdv" }, async (c) => { const s = c.get("sessao"); const l = lojaDe(s, c.req.query("loja"), "pdv"); const b = await a.emTenant(s.tenantId
+  - query: loja
+- GET /v1/perifericos/disponiveis [perifericos]: O PDV pergunta se há balança antes de mostrar o botão "Ler balança". */ rota("GET", "/v1/balanca", { tela: "pdv" }, async (c) => { const s = c.get("sessao"); const l = lojaDe(s, c.req.query("loja"), "pdv"); const b = awa
+- POST /v1/bancos/:id/boleto [config_pagamentos]
+  - corpo: loja?: uuid; agencia: string; digito_agencia?: string; conta: string; digito_conta?: string; convenio?: string; codigo_cedente?: string; carteira?: string; modalidade?: string; multa_pct?: number (padrão 2); juros_mes_pct?: number (padrão 1); instrucoes?: string; envio_auto?: boolean (padrão true); client_id?: string; client_secret?: string; dev_app_key?: string; api_key?: string; cert_key: b64; cert_cer: b64
+- POST /v1/receber/titulos/:id/boleto [contas_receber]
+- POST /v1/receber/boletos/emitir [contas_receber]
+  - corpo: ids: lista(uuid)
+- GET /v1/receber/titulos/:id/boleto.pdf [contas_receber]
+- POST /v1/receber/titulos/:id/boleto/enviar [contas_receber]
+- POST /v1/receber/titulos/:id/boleto/cancelar [contas_receber]
+- POST /v1/receber/titulos/:id/boleto/alterar [contas_receber]: Altera o boleto no banco (spec 81 item 59): novo vencimento e/ou valor (operação 1 do EnviarBoleto); o título acompanha.
+  - corpo: vencimento?: string; valor?: number
+- POST /v1/receber/titulos/:id/boleto/atualizar [contas_receber]
+- GET /v1/categorias [produtos]: ================= categorias =================
+- POST /v1/categorias [produtos]
+  - corpo: nome: string; ordem?: number
+- PUT /v1/categorias/:id [produtos]
+  - corpo: nome: string; ordem?: number
+- PUT /v1/categorias-ordem [produtos]: Loja para mostrar o saldo: a pedida ou a única que a pessoa acessa (sem loja definida, a lista vem sem saldo). */ function lojaDoEstoque(s: { acesso: { lojas: readonly string[] } }, pedida: string | undefined): string | 
+  - corpo: ids: lista(uuid)
+- DELETE /v1/categorias/:id [produtos]: Apaga a categoria: os produtos dela ficam sem categoria (nada some do caixa).
+- GET /v1/produtos [produtos]
+  - query: q, categoria, inativos, limite, pagina, loja
+- GET /v1/produtos/:id [produtos]
+  - query: loja
+- PUT /v1/produtos/:id/foto [produtos]: Foto do produto (cardápio, totem, delivery). Vem reduzida do aparelho; uma por produto.
+  - corpo: imagem: string;base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.")
+- DELETE /v1/produtos/:id/foto [produtos]
+- GET /v1/publico/fotos/:tenant/:foto [pública]: A foto em si (pública: o cardápio do QR e o totem abrem sem login). O id muda a cada troca, então guarda em cache.
+- POST /v1/produtos [produtos]
+  - corpo: codigo?: string; descricao: string; tipo?: produto|servico (padrão "produto"); unidade?: enum(UNIDADES) (padrão "UN"); por_peso?: boolean (padrão false); preco: centavos; custo?: centavos (padrão null); controla_estoque?: boolean (padrão true); estoque_minimo?: number (padrão null); categoria_id?: uuid (padrão null); ncm?: string (padrão null); cest?: string (padrão null); modelo_tributario_id?: uuid (padrão null); codigos?: lista(string) (padrão []); ativo?: boolean (padrão true); setor?: string (padrão null); no_cardapio?: boolean (padrão true); marca?: string (padrão null); referencia?: string (padrão null); localizacao?: string (padrão null); embalagem_qtd?: number (padrão null); preco_atacado?: centavos (padrão null); atacado_min?: number (padrão null); ctribnac?: string (padrão null); cnbs?: string (padrão null); duracao_min?: number (padrão null); agenda_online?: boolean (padrão false); online?: boolean (padrão false); descricao_online?: string (padrão null); destaque_online?: boolean (padrão false); peso_g?: number (padrão null)
+- POST /v1/produtos/grade [produtos]: Grade (loja de roupa, calçado): um modelo vira um produto por cor e tamanho, cada um com estoque e código próprios. "Camiseta básica" + [Azul, Preta] x [P, M, G] = 6 produtos "Camiseta básica Azul P"...; a referência gan
+  - corpo: base: EntradaProduto.omit({ codigo: true, codigos: true }); tamanhos?: lista(rotulo) (padrão []); cores?: lista(rotulo) (padrão [])
+- PATCH /v1/produtos/:id [produtos]
+- GET /v1/transportadoras [logado]: qualquer um que faz pedido escolhe a transportadora; cadastrar é da tela de fornecedores
+  - query: q
+- POST /v1/transportadoras [fornecedores]
+  - corpo: nome: string; documento; ie?: string (padrão null); telefone; email; endereco?: string (padrão null); municipio?: string (padrão null); uf?: string (padrão null); placa?: string (padrão null); placa_uf?: string (padrão null); rntc?: string (padrão null); ativo?: boolean (padrão true)
+- PATCH /v1/transportadoras/:id [fornecedores]
+  - query: q, limite, pagina
+  - corpo: Entrada
+- GET /v1/caixa/formas [config_pagamentos]: ================= formas de pagamento do caixa =================
+  - query: loja
+- PUT /v1/caixa/formas [config_pagamentos]: Grava as formas da loja ou de um computador de caixa (formas null no computador = volta a seguir a loja).
+  - corpo: loja?: uuid; terminal_id?: uuid; formas: EsquemaFormas
+- GET /v1/caixa/operadores [pdv]: Quem pode operar este caixa e já tem PIN: a lista do "Trocar operador".
+  - query: loja
+- GET /v1/operadores [logado]: Quem pode usar uma tela de aparelho compartilhado (caixa ou garçom) e tem PIN (spec 73 §9.1): a lista do "Quem está usando?" que abre ao entrar na tela. Só responde para quem já tem a tela.
+  - query: tela, loja
+- GET /v1/caixa/sessoes [fechamentos_caixa]
+  - query: loja, de, ate
+- GET /v1/caixa/sessoes/:id [fechamentos_caixa]: Detalhe do fechamento: movimentos (sangria, suprimento) e vendas por forma.
+- POST /v1/caixa/sessoes/:id/conferir [fechamentos_caixa]
+  - corpo: observacao?: string
+- GET /v1/campo/tipos [campo]: ================= tipos de serviço e evidências =================
+- POST /v1/campo/tipos [campo_despacho]
+  - corpo: nome: string; exigencias: EsquemaExigencias; ativo?: boolean (padrão true)
+- PUT /v1/campo/tipos/:id [campo_despacho]
+  - corpo: nome: string; exigencias: EsquemaExigencias; ativo?: boolean (padrão true)
+- GET /v1/campo/tecnicos [campo_despacho]: ================= despacho (suporte / gestor) =================
+  - query: loja, data
+- GET /v1/campo/sugestao [campo_despacho]: Técnico livre na janela, do menos carregado para o mais (o mais perto entra quando o endereço tiver o ponto no mapa).
+  - query: loja
+- POST /v1/campo/chamados [campo_despacho]: Abrir chamado (spec 81 item 91): cliente, endereço, problema; agenda e manda para o técnico já na abertura.
+  - corpo: loja?: uuid; cliente_id?: uuid; cliente_nome?: string; telefone?: string; contrato?: string; endereco: Endereco; ...coord; problema: string; tipo_id?: uuid; equipamento?: string; data?: dia; janela_ini?: hhmm; janela_fim?: hhmm; prioridade?: normal|urgente (padrão "normal"); contato_nome?: string; contato_tel?: string; tecnico_id?: uuid; cobranca?: nao_cobrar|na_hora|depois (padrão "na_hora"); cobranca_motivo?: string; itens?: lista(objeto({ produto_id: uuid, quantidade: number (padrão 1000) })) (padrão []); forcar?: boolean (padrão false)
+- GET /v1/campo/despacho [campo_despacho]
+  - query: loja, data
+- PATCH /v1/campo/os/:id [campo_despacho]: Arrastar no despacho: trocar técnico, dia, janela ou prioridade (e tirar da fila de "não atendida").
+  - corpo: tecnico_id?: uuid; data?: dia; janela_ini?: hhmm; janela_fim?: hhmm; prioridade?: normal|urgente; cobranca?: nao_cobrar|na_hora|depois; cobranca_motivo?: string; forcar?: boolean (padrão false)
+- GET /v1/campo/agenda [campo]: Minha agenda do dia (o despacho pode ver a de um técnico com ?tecnico=).
+  - query: loja, data, tecnico
+- GET /v1/campo/os/:id [campo]
+- POST /v1/campo/os/:id/etapa [campo]
+  - corpo: etapa: aceitar|a_caminho|cheguei; ...coord
+- PUT /v1/campo/os/:id/registro [campo]: Diagnóstico, o que foi feito (laudo), medições e checklist; pode salvar várias vezes.
+  - corpo: diagnostico?: string; laudo?: string; medicoes?: record(string, string); checklist?: record(string, boolean)
+- POST /v1/campo/os/:id/fotos [campo]: Foto de evidência com hora e GPS gravados (antes, depois, equipamento, medição, não atendida).
+  - corpo: tipo: enum(TIPOS_FOTO_CAMPO); imagem: string;base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP."); legenda?: string; ...coord
+- GET /v1/campo/catalogo [campo]: Busca no catálogo (serviços e materiais) para o técnico lançar o que usou.
+  - query: q
+- POST /v1/campo/os/:id/itens [campo]: Material usado ou serviço feito (do catálogo).
+  - corpo: produto_id: uuid; quantidade?: number (padrão 1000)
+- DELETE /v1/campo/os/:id/itens/:item [campo]
+- POST /v1/campo/os/:id/nao-atendida [campo]: "Não consegui atender": motivo e volta para a fila do despacho reagendar.
+  - corpo: motivo: enum(MOTIVOS_NAO_ATENDIDA); obs?: string; ...coord
+- POST /v1/campo/os/:id/concluir [campo]: Concluir: confere as evidências, colhe a assinatura e cobra como a OS manda. Pago (na hora ou depois) vira venda: Pix/cartão/link pela cobrança do Caixaí, dinheiro fica com o técnico (acerto), "depois" gera o boleto no r
+  - corpo: laudo?: string; assinatura?: string; assinatura_nome?: string; assinatura_doc?: string; pagamentos?: lista(objeto({ forma: enum(FORMAS), valor: number, detalhe: string })) (padrão []); vencimento_dias?: number (padrão 7); ...coord
+- GET /v1/campo/relatorio [campo_despacho]: ================= relatórios do campo (spec 81 item 94) =================
+  - query: loja, de, ate
+- GET /v1/publico/campo/:token [pública]
+- POST /v1/publico/campo/:token/avaliacao [pública]
+  - corpo: nota: number; comentario?: string
+- GET /v1/canais [canais]
+- POST /v1/canais [canais]
+  - corpo: provedor: whatsapp|instagram; consentimento: literal(true, { error: "Aceite os termos para conectar." })
+- GET /v1/canais/:id [canais]: A tela pergunta a cada poucos segundos durante a conexão (QR novo, aprovação no celular).
+- POST /v1/canais/:id/passo [canais]: A tela pergunta a cada poucos segundos durante a conexão (QR novo, aprovação no celular). */ rota("GET", "/v1/canais/:id", { tela: "canais" }, async (c) => { const s = c.get("sessao"); const cn = await canalDo(s, idDaRot
+  - corpo: step_id: string; kind: string; data: record(string, string)
+- POST /v1/canais/:id/desconectar [canais]
+- PATCH /v1/canais/:id [canais]: Liga ou desliga a IA no canal. Ligar exige o perfil revisado.
+  - corpo: ia_ligada: boolean
+- GET /v1/atendimento/perfil [canais]: ---------------- perfil de atendimento ----------------
+- PUT /v1/atendimento/perfil [canais]
+  - corpo: texto: string.")
+- POST /v1/atendimento/testar [canais]: Testar o atendimento sem mandar nada a ninguém (o pedido não é gravado).
+  - corpo: mensagens: lista(objeto({ de: cliente|loja, texto: string })); telefone?: string
+- GET /v1/conversas [canais]: ---------------- caixa de conversas ----------------
+- GET /v1/conversas/:id [canais]
+- POST /v1/conversas/:id/responder [canais]: A pessoa da loja responde: a IA para nesta conversa (pode voltar pelo botão).
+  - corpo: texto: string; chave?: string
+- POST /v1/conversas/:id/ia [canais]
+  - corpo: ligada: boolean
+- POST /v1/webhooks/canais/:token [pública]
+- GET /v1/checkout/:plano [pública]
+- POST /v1/checkout/:plano/pagar [pública]
+  - corpo: periodo?: Periodo (padrão "anual"); servidor?: boolean (padrão false); loja?: string; metodo: pix|credit_card; cliente: objeto({ nome: string.refine((n) => n.split(/\s+/).length >= 2, "Escreva o nome completo."), email: email.transform((x) => x), whatsapp: str; fingerprint: string; card_token?: string; antifraude?: string; parcelas?: number (padrão 1)
+- GET /v1/checkout/status/:id [pública]
+- POST /v1/orcamentos [pedidos]
+  - corpo: id?: uuid; loja_id?: uuid; cliente_id?: uuid; itens: Itens; desconto?: centavos (padrão 0); validade_dias?: number (padrão 7); observacao?: string; autorizacao: Autorizacao
+- GET /v1/orcamentos [pedidos]
+  - query: loja, q
+- GET /v1/orcamentos/:id [pedidos]
+  - query: pdf
+- POST /v1/orcamentos/:id/recusar [pedidos]
+- POST /v1/orcamentos/:id/aprovar [pedidos]: Cliente aprovou: vira pedido com os mesmos itens e preços do orçamento.
+  - corpo: entrega?: boolean (padrão false); endereco?: string; previsto_para?: string
+- POST /v1/pedidos [pedidos]
+  - corpo: EntradaPedido
+- GET /v1/pedidos [pedidos]
+  - query: loja, status, via, q
+- GET /v1/pedidos/catalogo [pedidos]: Catálogo de quem vende (força de vendas): preço e quanto tem disponível, sem dar acesso ao cadastro de produtos.
+  - query: loja, q, categoria, ids
+- GET /v1/pedidos/:id [pedidos]
+  - query: pdf
+- POST /v1/pedidos/:id/status [pedidos]
+  - corpo: para: aberto|em_separacao|pronto|em_rota|entregue|cancelado; motivo?: string
+- POST /v1/pedidos/:id/faturar [pedidos]
+  - corpo: pagamentos?: lista(objeto({ forma: enum(FORMAS), valor: centavos, detalhe: string })); crediario?: objeto({ parcelas: number, primeiro_vencimento: string, intervalo: union([literal("mensal"), number]) (padrão "mensal") }); boleto?: objeto({ prazos: lista(number) }); cpf_nota?: string
+- GET /v1/estoque/reservas [estoque]: Quanto de cada produto está reservado por pedidos em andamento (para o estoque disponível).
+  - query: loja
+- GET /v1/produtos/:id/composicao [produtos]: Receita e rendimento do produto, com nome, unidade e custo de cada insumo/destino e o custo pela receita.
+- PUT /v1/produtos/:id/composicao [produtos]: Grava a receita e o rendimento (substitui os anteriores). Insumo com receita própria não entra (um nível só).
+  - corpo: receita?: lista(objeto({ insumo_id: uuid, quantidade: number, perda_bp: number (padrão 0) })) (padrão []); rendimento?: lista(objeto({ produto_id: uuid, rendimento_bp: number, fator_bp: number (padrão 10_000) })) (padrão [])
+- POST /v1/estoque/transformacoes [estoque]: Desmontagem (açougue, hortifruti): a origem sai do estoque, cada produto que saiu entra com o custo rateado, e a diferença é perda (osso, sebo, quebra). Quantidades em milésimos.
+  - corpo: loja_id?: uuid; origem_id: uuid; quantidade: number; destinos: lista(objeto({ produto_id: uuid, quantidade: number })); perda_motivo?: string; observacao?: string
+- GET /v1/estoque/transformacoes [estoque]: Desmontagens do período com o rendimento real x esperado e a perda (relatório do açougue).
+  - query: loja, de
+- POST /v1/bancos/:id/extrato [config_pagamentos]: Ativar a conciliação da conta: credenciais do extrato (em claro só aqui, a NeXT guarda cifrado).
+  - corpo: agencia?: string (padrão ""); conta: string; client_id: string; client_secret?: string; dev_app_key?: string
+- POST /v1/conciliacao/importar [fluxo_caixa]
+- GET /v1/conciliacao [fluxo_caixa]: Lista para conferir (spec 81 item 83): contas (banco e OFX) com saldo, lançamentos com filtro de conta, situação e período.
+  - query: conta, situacao, de, ate
+- POST /v1/conciliacao/ofx [fluxo_caixa]: Importar o extrato OFX (spec 81 item 81): para bancos sem extrato pela integração. A conta vira uma "conta OFX" (agência e conta do arquivo); os lançamentos entram sem duplicar e casam como os do banco. Guarda o saldo do
+  - corpo: arquivo: string; base64?: boolean (padrão false)
+- POST /v1/conciliacao/:id [fluxo_caixa]: Resolver um lançamento "a identificar" (spec 81 item 79): conferido, ignorar, é tarifa do banco, lançar como despesa (categoria), baixar um título (conta a pagar em aberto, para saídas; parcela a receber, para entradas).
+  - corpo: acao: conferido|ignorar|tarifa|despesa|baixar_titulo; nota?: string; categoria_id?: uuid; titulo_id?: uuid; lembrar?: boolean (padrão false)
+- GET /v1/consultorio/cid [logado]
+  - query: q
+- GET /v1/consultorio/fila [logado]: Fila do dia: os horários do profissional logado (ou de todos, para quem vê a agenda da equipe).
+  - query: data, profissional
+- POST /v1/consultorio/:id/chegou [logado]: Recepção: o paciente chegou (entra em "aguardando").
+- POST /v1/consultorio/:id/iniciar [consultorio]: O profissional chama o paciente: horário em atendimento, consulta aberta.
+- GET /v1/consultorio/:id [consultorio]: A consulta aberta: horário, paciente, profissional (com conselho) e o rascunho salvo.
+- PUT /v1/consultorio/:id/rascunho [consultorio]
+  - corpo: dados: record(string, unknown)
+- POST /v1/consultorio/:id/finalizar [consultorio]: Finalizar: evolução e documentos viram registros imutáveis; a recepção cobra (ou convênio/retorno encerra).
+  - corpo: evolucao: Evolucao; receita?: Receita; atestado?: Atestado; exames?: Exames; cobranca?: recepcao|convenio|retorno (padrão "recepcao"); convenio?: string
+- GET /v1/consultorio/documento/:id [logado]: Dados para imprimir receita, atestado, pedido de exames ou a evolução (cabeçalho da clínica e do profissional).
+- POST /v1/consultorio/paciente/:id/ia [consultorio]: IA de apoio: resume o histórico, analisa um exame (PDF lido como texto) ou responde uma pergunta sobre os documentos do paciente. Não grava nada no prontuário: o profissional decide e copia.
+  - corpo: acao: resumir|analisar|perguntar; pergunta?: string; anexo_id?: uuid
+- GET /v1/empresa/exportar [logado]: Baixar os dados da empresa numa planilha (antes de encerrar, ou quando quiser).
+- POST /v1/empresa/encerrar [logado]: Encerrar a conta (spec 81 item 25): confirmação forte; inativa tudo e não apaga nada.
+  - corpo: confirmacao: string; senha: string; motivo: enum(MOTIVOS_CANCELAMENTO); detalhe?: string
+- GET /v1/entregadores [delivery]: meia-noite de Brasília ---------------- entregadores e bairros ----------------
+  - query: loja
+- POST /v1/entregadores [delivery]
+  - corpo: loja_id?: uuid; nome: string; telefone?: string (padrão null); comissao_tipo?: fixa|percentual (padrão "fixa"); comissao_valor: number; ativo?: boolean (padrão true)
+- PUT /v1/entregadores/:id [delivery]
+  - corpo: loja_id?: uuid; nome: string; telefone?: string (padrão null); comissao_tipo?: fixa|percentual (padrão "fixa"); comissao_valor: number; ativo?: boolean (padrão true)
+- GET /v1/delivery/bairros [delivery]
+  - query: loja
+- PUT /v1/delivery/bairros [delivery]: Tabela inteira de bairros e taxas (a tela manda a lista; o que saiu da lista é desligado).
+  - corpo: loja_id?: uuid; bairros: lista(objeto({ bairro: string, taxa: number }))
+- GET /v1/delivery/cardapio [delivery]: Cardápio para montar o pedido de delivery (o mesmo do garçom e do QR).
+  - query: loja
+- GET /v1/delivery/config [delivery]
+  - query: loja
+- PUT /v1/delivery/config [delivery]
+  - corpo: loja_id?: uuid; modo: bairro|distancia; faixas?: Faixas (padrão []); origem?: objeto({ cep: string, endereco: string, cidade: string, uf: string })
+- POST /v1/delivery/cotar [delivery]
+  - corpo: cep?: string; endereco?: string; cidade?: string; uf?: string
+- GET /v1/delivery/cliente [delivery]: Cliente pelo telefone: cadastro ou a última entrega (nome, endereço, bairro, CEP) para o operador não redigitar.
+  - query: telefone
+- GET /v1/delivery/link [delivery]: ---------------- link do cardápio de delivery (o cliente pede de casa) ----------------
+  - query: loja
+- POST /v1/delivery/link [delivery]: Liga (gera um link novo) ou desliga o cardápio de delivery. Trocar o link invalida o antigo.
+  - corpo: loja_id?: uuid; ligado: boolean
+- GET /v1/publico/delivery/:token [pública]
+- POST /v1/publico/delivery/:token/cotar [pública]: Pedido do cliente pelo link: só bairros atendidos (com taxa), pagamento na entrega; cai no quadro como "Novo".
+  - corpo: cep?: string; endereco?: string; cidade?: string; uf?: string
+- POST /v1/publico/delivery/:token/pedido [pública]
+  - corpo: nome: string; telefone: string+-]{10,20}$/, "Informe um telefone com DDD."); endereco: string; bairro: string; cep?: string; cidade?: string; uf?: string; itens?: lista(objeto({ produto_id: uuid, quantidade: number, obs: string, adicionais: lista(uuid) })); forma_prevista?: dinheiro|pix|cartao_debito|cartao_credito|online (padrão "dinheiro"); troco_para?: number; observacao?: string
+- POST /v1/delivery [delivery]: ---------------- pedido de delivery ----------------
+  - corpo: loja_id?: uuid; cliente_id?: uuid; nome: string; telefone?: string; endereco: string; bairro: string; cep?: string; cidade?: string; uf?: string; itens?: lista(objeto({ produto_id: uuid, quantidade: number, adicionais: lista(uuid) })); forma_prevista?: enum(FORMAS_ENTREGA) (padrão "dinheiro"); troco_para?: number; observacao?: string
+- GET /v1/delivery [delivery]: O quadro: o que está em cada etapa (entregues e cancelados só os de hoje).
+  - query: loja
+- POST /v1/delivery/:id/avancar [delivery]: Andar uma etapa na cozinha: novo -> preparando -> pronto.
+- POST /v1/delivery/:id/saiu [delivery]
+  - corpo: entregador_id: uuid
+- POST /v1/delivery/saida [delivery]: Vários pedidos prontos saem juntos com um entregador (a mesma rota).
+  - corpo: entregador_id: uuid; pedidos: lista(uuid)
+- POST /v1/delivery/:id/entregue [delivery]: Voltou entregue: fatura com a forma combinada (ou já pago por link) e fecha o pedido.
+  - corpo: forma?: dinheiro|pix|cartao_debito|cartao_credito|outro|pago (padrão "pago")
+- POST /v1/delivery/:id/cancelar [delivery]
+  - corpo: motivo: string
+- GET /v1/delivery/rota [delivery]: Rota dos prontos (ou de um entregador em rota): agrupada por bairro com o link do mapa.
+  - query: loja, entregador_id
+- GET /v1/delivery/acerto [delivery]: Acerto do dia: entregas por entregador, taxas e comissão a pagar.
+  - query: loja, dia
+- GET /v1/publico/entregas/:token [pública]: ---------------- acompanhamento público ----------------
+- POST /v1/entradas/xml [estoque]
+  - corpo: loja?: uuid; xml: string
+- GET /v1/entradas [estoque]
+  - query: loja
+- GET /v1/entradas/:id [estoque]
+  - query: pdf
+- POST /v1/entradas/:id/lancar [estoque]
+  - corpo: itens?: z .array( objeto({ n: number, produto_id: uuid, novo: objeto({ descricao: string, preco: number, unidade: string (padrão "UN") }), fator: nu; contas?: duplicatas|nenhuma (padrão "duplicatas")
+- POST /v1/entradas/manual [estoque]
+  - corpo: loja?: uuid; fornecedor_id: uuid; numero: number; serie?: number (padrão 1); emissao: string; chave?: string; itens?: lista(objeto({ produto_id: uuid, quantidade: number, custo_unitario: number, lote: string, validade: string })); acrescimos?: number (padrão 0); parcelas?: lista(objeto({ vencimento: string, valor: number })) (padrão [])
+- GET /v1/compras [estoque]
+  - query: loja
+- GET /v1/compras/sugestao [estoque]: O que comprar: produtos abaixo do mínimo, com quantidade para voltar ao dobro do mínimo (arredondada à caixa), o último fornecedor e o custo.
+  - query: loja
+- GET /v1/compras/:id [estoque]
+- POST /v1/compras [estoque]
+  - corpo: loja?: uuid; fornecedor_id: uuid; itens: ItensCompra; previsto_para?: string; observacao?: string
+- POST /v1/compras/:id/status [estoque]
+  - corpo: para: enviado|cancelado
+- POST /v1/compras/:id/receber [estoque]: Chegou a mercadoria: lança a entrada da nota com os itens (conferidos) e fecha o pedido de compra.
+  - corpo: loja?: uuid; fornecedor_id: uuid; numero: number; serie?: number (padrão 1); emissao: string; chave?: string; itens?: lista(objeto({ produto_id: uuid, quantidade: number, custo_unitario: number, lote: string, validade: string })); acrescimos?: number (padrão 0); parcelas?: lista(objeto({ vencimento: string, valor: number })) (padrão [])
+- POST /v1/vendas/:id/enviar [vendas]
+  - corpo: canal: email|whatsapp; para?: string
+- POST /v1/notas/:id/enviar [notas]
+  - corpo: canal: email|whatsapp; para?: string
+- GET /v1/envios/canais [logado]: O que a tela pode oferecer: e-mail (servidor com SMTP) e WhatsApp (loja com WhatsApp conectado).
+- POST /v1/envios/pdf [logado]: PDF da tabela para baixar (spec 81 item 39): o mesmo PDF do envio, com o nome da loja no rodapé.
+  - corpo: tabela: Tabela
+- POST /v1/envios/arquivo [logado]
+  - corpo: canal: email|whatsapp; para: string; cliente_id?: uuid; mensagem?: string; formato: pdf|xlsx|csv|arquivo; tabela?: Tabela; arquivo?: objeto({ nome: string, mime: string, base64: string })
+- GET /v1/arquivos/:token/:nome [pública]: O gateway de canais baixa por aqui o arquivo que vai no WhatsApp (token de 32 caracteres, vale 2 horas).
+- GET /v1/envios [logado]: O gateway de canais baixa por aqui o arquivo que vai no WhatsApp (token de 32 caracteres, vale 2 horas). */ rota("GET", "/v1/arquivos/:token/:nome", { publica: true }, async (c) => { const g = temp.pegar(c.req.param("tok
+  - query: tipo, id
+- GET /v1/equipe/funcionarios [logado]
+  - query: loja
+- POST /v1/equipe/funcionarios [equipe]
+  - corpo: loja_id?: uuid; nome: string; cpf?: string.transform((x) => x.replace(/\D/g, "")).refine((x) => x === "" || x.length === 11, "CPF com 11 números."); cargo?: string; telefone?: string; usuario_id?: uuid; entregador_id?: uuid; admissao?: string; desligamento?: string; vinculo?: enum(VINCULOS) (padrão "clt"); base_pagamento?: enum(BASES_PAGAMENTO) (padrão "mensal"); valor?: number (padrão 0); dependentes?: number; jornada?: objeto({ entrada: string, saida: string, intervalo_min: number, dias: lista(number) }); pix?: string; pin?: string; ponto_celular?: boolean; ativo?: boolean; observacao?: string
+- PATCH /v1/equipe/funcionarios/:id [equipe]
+  - corpo: FuncionarioParcial
+- POST /v1/equipe/importar [equipe]: Traz para a equipe quem já usa o sistema (usuários e entregadores ainda sem funcionário).
+  - corpo: loja_id?: uuid
+- POST /v1/equipe/funcionarios/:id/link [equipe]: Link pessoal do ponto (QR): bate pelo celular com GPS e selfie. Gerar de novo invalida o anterior.
+- PUT /v1/equipe/local [equipe]: Onde fica a loja e o raio aceito para o ponto pelo celular.
+  - corpo: loja_id?: uuid; lat: number; lng: number; raio_m?: number (padrão 150)
+- GET /v1/equipe/local [logado]
+  - query: loja
+- GET /v1/equipe/ponto-foto [logado]: Foto ao bater o ponto: o patrão decide (spec 76 §6). Padrão: exige.
+  - query: loja
+- PUT /v1/equipe/ponto-foto [equipe]
+  - corpo: loja_id?: uuid; exigir: boolean
+- GET /v1/ponto/link/:token [pública]
+- POST /v1/ponto/link/:token/bater [pública]
+  - corpo: lat: number; lng: number; precisao?: number; foto?: Foto; aparelho?: string
+- POST /v1/ponto/totens [ponto]: ---------- totem da loja ----------
+  - corpo: loja_id?: uuid; nome: string
+- GET /v1/ponto/totens [ponto]
+- DELETE /v1/ponto/totens/:id [ponto]
+- GET /v1/ponto/totem [pública]
+- POST /v1/ponto/totem/bater [pública]
+  - corpo: pin: string; foto?: Foto
+- GET /v1/ponto/hoje [ponto]: ---------- gestão do ponto ----------
+  - query: loja
+- GET /v1/ponto/espelho [ponto]
+  - query: funcionario_id, mes
+- GET /v1/ponto/marcacoes/:id/foto [ponto]
+- POST /v1/ponto/importar [ponto]: Importa marcações do relógio de ponto antigo (quem migra traz o histórico). Por CPF ou id; repetidas são ignoradas.
+  - corpo: loja_id?: uuid; marcacoes?: lista(objeto({ funcionario_id: uuid, cpf: string, momento: number }))
+- POST /v1/ponto/ajuste [ponto]: Ajuste: inclui uma marcação esquecida ou corrige uma (a original fica, anulada). Sempre com motivo.
+  - corpo: funcionario_id: uuid; momento: number; motivo: string; substitui_id?: uuid; remover?: boolean
+- GET /v1/folha [folha]
+  - query: loja, mes
+- POST /v1/folha/lancamentos [folha]
+  - corpo: funcionario_id: uuid; mes: string; tipo: vale|adiantamento|bonus|desconto|comissao|extra; valor: number; descricao?: string; data?: string
+- DELETE /v1/folha/lancamentos/:id [folha]
+- POST /v1/folha/fechar [folha]: Fecha o mês: congela o cálculo e lança o líquido em Contas a pagar (vence no 5º dia do mês seguinte).
+  - corpo: loja_id?: uuid; mes: string; funcionarios?: lista(uuid)
+- GET /v1/estoque [estoque]
+  - query: loja, q, abaixo_minimo
+- POST /v1/estoque/movimentos [estoque]: Entrada de mercadoria ou ajuste manual (o ajuste exige motivo).
+  - corpo: loja_id?: uuid; tipo: entrada|ajuste; motivo?: string; itens?: z .array(objeto({ produto_id: uuid, quantidade: number, custo_unitario: number })) 
+- POST /v1/estoque/inventario [estoque]: Inventário: informa o que contou; o sistema lança a diferença.
+  - corpo: loja_id?: uuid; itens: lista(objeto({ produto_id: uuid, contado: number }))
+- GET /v1/estoque/movimentos [estoque]
+  - query: loja, produto_id
+- GET /v1/produtos/:id/farmacia [produtos]
+- PUT /v1/produtos/:id/farmacia [produtos]
+  - corpo: registro_ms?: string.transform((x) => x.replace(/\D/g, "")).refine((x) => x === "" || x.length === 13, "Registro na ANVISA tem 13 números.") (padrão null); pmc?: number (padrão null); tarja?: enum(TARJAS) (padrão "sem"); retem_receita?: boolean (padrão false); lista_344?: string.refine((x) => x in LISTAS_344, "Lista da Portaria 344 inválida.") (padrão null); controla_lote?: boolean (padrão true); principio_ativo?: string (padrão null); unidade_sngpc?: 1|2 (padrão null)
+- POST /v1/estoque/lotes/entrada [estoque]: Entrada com lote e validade (a nota do distribuidor traz em `rastro`; aqui também à mão).
+  - corpo: loja_id?: uuid; produto_id: uuid; lote: string; validade: string; fabricacao?: string; quantidade: number; custo_unitario?: number; motivo?: string
+- GET /v1/estoque/lotes [estoque]: Lotes do produto com o saldo e quantos dias faltam para vencer.
+  - query: loja, produto_id
+- GET /v1/relatorios/vencendo [estoque]: O que vence nos próximos N dias (e o que já venceu) com saldo: para tirar da gôndola, trocar ou promover.
+  - query: loja, dias
+- GET /v1/farmacia/livro [relatorios]: Livro de controlados do período (escrituração da Portaria 344): entradas e saídas de cada medicamento controlado, com o lote e, nas saídas, a receita. É a base do arquivo do SNGPC.
+  - query: loja, de, ate
+- GET /v1/fichas [logado]: Lista para a tela Fichas: clientes com a última e a próxima visita da agenda.
+  - query: q
+- GET /v1/fichas/:id [logado]: A ficha inteira. Sem a tela da ficha: só cliente, visitas e pagamentos.
+- PUT /v1/fichas/:id [ficha_clientes]: Alertas, preferências e a ficha fixa do ramo (anamnese, ficha de coloração).
+  - corpo: alertas?: string; preferencias?: string; campos?: record(string, string)
+- POST /v1/fichas/:id/registros [ficha_clientes]: Registro do atendimento: não se edita nem se apaga. Correção = novo registro apontando o anterior.
+  - corpo: texto: string; titulo?: string; agendamento_id?: uuid; substitui_id?: uuid
+- POST /v1/fichas/:id/anexos [ficha_clientes]
+  - corpo: nome: string; conteudo: ANEXO; legenda?: string; registro_id?: uuid
+- GET /v1/fichas/anexos/:id [ficha_clientes]
+- GET /v1/financeiro/categorias [contas_pagar]: ================= categorias =================
+- POST /v1/financeiro/categorias [contas_pagar]
+  - corpo: nome: string; tipo?: despesa|receita (padrão "despesa")
+- GET /v1/pagar [contas_pagar]: ================= contas a pagar =================
+  - query: loja, situacao, q, atalho, de, ate, campo, categoria_id, forma
+- POST /v1/pagar [contas_pagar]
+  - corpo: loja_id?: uuid; descricao: string; fornecedor_id?: uuid; categoria_id?: uuid; documento?: string; valor: centavos; vencimento: data; repetir_meses?: number (padrão 1); parcelas?: number (padrão 1)
+- POST /v1/pagar/:id/pagar [contas_pagar]
+  - corpo: valor?: centavos; juros?: centavos (padrão 0); desconto?: centavos (padrão 0); forma: enum(FORMAS).refine((f) => f !== "crediario", "Forma inválida.")
+- POST /v1/pagar/:id/cancelar [contas_pagar]
+- GET /v1/financeiro/extrato/config [fluxo_caixa]: Saldo de partida e prazos do cartão da loja.
+  - query: loja
+- PUT /v1/financeiro/extrato/config [fluxo_caixa]
+  - corpo: loja?: uuid; saldo_partida: number; saldo_partida_em: string; cartao_credito_dias?: number (padrão 30); cartao_debito_dias?: number (padrão 1)
+- GET /v1/financeiro/extrato [fluxo_caixa]: Extrato do período: cada lançamento (vendas do dia por forma, recebimentos, contas pagas, títulos a vencer, cartão a cair), entradas e saídas, saldo depois de cada dia a partir do saldo inicial (saldo de partida + o que 
+  - query: loja, atalho, de, ate, tipo
+- GET /v1/financeiro/fluxo [fluxo_caixa]: Por dia: o que entrou e saiu de verdade e o que está previsto (a receber e a pagar), com saldo acumulado.
+  - query: loja, de, ate
+- GET /v1/fiscal/config [notas]: ================= configuração da loja =================
+  - query: loja
+- PUT /v1/fiscal/config [config_fiscal]
+  - corpo: loja?: uuid; cnpj: string; ie: string; regime: enum(REGIMES); razao_social: string; endereco: EsquemaEndereco; ambiente?: union([literal(1), literal(2)]); ambiente_nfse?: union([literal(1), literal(2)]); serie_nfce?: number; proximo_nfce?: number; serie_nfe?: number; proximo_nfe?: number; csc_id?: string; csc?: string; tp_regime_ibscbs?: union([literal(1), literal(2), literal(3), literal(4)]); reforma?: record(string, objeto({ cbs_bp: number, ibs_uf_bp: number, ibs_mun_bp: number })); im?: string; serie_dps?: number; proximo_dps?: number; ctribnac_padrao?: string; cnbs_padrao?: string; aliq_iss_bp?: number; ptottribsn_bp?: number; contador?: objeto({ nome: string, cpf: string, crc: string, email: string.email(), fone: string })
+- POST /v1/fiscal/certificado [config_fiscal]
+  - corpo: loja?: uuid; pfx_base64: string; senha: string
+- GET /v1/fiscal/pronto [pdv]: O caixa pergunta se emite NFC-e ao concluir a venda.
+  - query: loja
+- GET /v1/fiscal/sefaz [notas]
+  - query: loja
+- GET /v1/fiscal/ncm [produtos]: Tabela oficial de NCM (Siscomex): busca por nome do produto ou pelo começo do código.
+  - query: q
+- GET /v1/fiscal/cest [produtos]: Tabela oficial de NCM (Siscomex): busca por nome do produto ou pelo começo do código. */ rota("GET", "/v1/fiscal/ncm", { tela: "produtos" }, async (c) => { const q = c.req.query("q") ?? ""; return c.json({ vigencia: vige
+  - query: ncm
+- GET /v1/fiscal/reforma [produtos]: CEST que o Convênio ICMS 142/18 prevê para o NCM (vazio = sem substituição tributária). */ rota("GET", "/v1/fiscal/cest", { tela: "produtos" }, async (c) => c.json(cestsDoNcm(c.req.query("ncm") ?? ""))); /** Em quais ane
+  - query: ncm
+- GET /v1/fiscal/cclasstrib [produtos]: CEST que o Convênio ICMS 142/18 prevê para o NCM (vazio = sem substituição tributária). */ rota("GET", "/v1/fiscal/cest", { tela: "produtos" }, async (c) => c.json(cestsDoNcm(c.req.query("ncm") ?? ""))); /** Em quais ane
+  - query: q
+- GET /v1/fiscal/ncm/:codigo [produtos]
+- GET /v1/fiscal/modelos [produtos]
+- POST /v1/fiscal/modelos [notas]
+  - corpo: nome: string; perfil: EsquemaPerfil; padrao?: boolean (padrão false)
+- POST /v1/fiscal/modelos/reforma [produtos]: Modelo tributário para um cClassTrib da reforma (vem da sugestão pelo NCM na ficha do produto): reaproveita um modelo que já tenha esse cClassTrib; senão cria um a partir do modelo padrão (mesmo ICMS/PIS/COFINS), só troc
+  - corpo: cclass_trib: string; titulo?: string
+- PUT /v1/fiscal/modelos/:id [notas]
+  - corpo: nome: string; perfil: EsquemaPerfil; padrao?: boolean (padrão false)
+- GET /v1/fiscal/modelos/catalogo [produtos]
+- POST /v1/fiscal/modelos/catalogo [notas]
+  - corpo: ramo: enum(RAMOS_CATALOGO.map((r) => r.ramo) as [RamoCatalogo, ...RamoCatalogo[]]); chaves?: lista(string)
+- GET /v1/fiscal/modelos/sugestao [produtos]
+  - query: ncm, cfop
+- POST /v1/fiscal/modelos/trocar [notas]: Trocar o modelo de vários produtos: de um modelo (ou "sem modelo") para outro, só os escolhidos, ou aplicar a sugestão pelo NCM nos produtos sem modelo.
+  - corpo: de?: uuid; para?: uuid; produto_ids?: lista(uuid); pela_sugestao?: boolean (padrão false)
+- POST /v1/fiscal/contingencia/kit [pdv]: A nuvem entrega o kit ao terminal ativado (só sessão de terminal, tela pdv).
+  - query: loja
+- POST /v1/fiscal/contingencia/transmitir [pdv]
+  - corpo: id: uuid; venda_id: uuid; serie: number; numero: number; chave: string; xml: string; momento: number
+- POST /v1/vendas/:id/nfce-contingencia [pdv]
+- POST /v1/notas/devolucao [notas]
+  - corpo: tipo: venda|compra; origem_id: uuid; itens?: lista(objeto({ n: number, quantidade: number })); motivo: string
+- POST /v1/nfse/recebidas/sincronizar [notas]: opSimpNac / regApTribSN da DPS a partir do regime da empresa. */ const regimeDps = (r: Regime): { opSimpNac: 1 | 2 | 3; regApTribSN: 1 | 2 | 3 | null } => r === "mei" ? { opSimpNac: 2, regApTribSN: null } : r === "simple
+  - corpo: loja?: uuid
+- GET /v1/nfse/recebidas [notas]: NFS-e lidas do ADN; papel "tomada" = a loja é a tomadora (serviço que a loja contratou).
+  - query: loja, papel
+- GET /v1/nfse/parametros [notas]: Alíquota do ISS do serviço no município e situação do convênio (API oficial de parâmetros municipais).
+  - query: loja, ctribnac, cmun
+- POST /v1/nfse [notas]
+  - corpo: loja?: uuid; cliente_id?: uuid; venda_id?: uuid; tomador?: objeto({ documento: string, nome: string }); descricao?: string; valor?: number; ctribnac?: string; cnbs?: string; cmun_prestacao?: string; iss_retido?: boolean (padrão false); retencoes?: objeto({ irrf: number, csll: number, cp: number }); ibscbs?: objeto({ cst: string, cclass_trib: string, cindop: string })
+- POST /v1/vendas/:id/nfce [pdv]
+- POST /v1/vendas/:id/nfe [notas]
+  - query: loja, mes
+- GET /v1/fiscal/sped [notas]
+- GET /v1/fiscal/sintegra [notas]: ================= Sintegra (Convênio 57/95) do mês =================
+- GET /v1/notas [notas]: ================= consulta e cancelamento =================
+  - query: loja, status, q
+- GET /v1/notas/:id [notas]
+  - query: pdf, xml
+- POST /v1/notas/:id/correcao [notas]: Carta de correção (CC-e) da NF-e autorizada: até 20, cada uma substitui a anterior. Não corrige valor, imposto, quantidade nem destinatário.
+  - corpo: texto: string
+- POST /v1/fiscal/inutilizacoes [notas]: Inutiliza uma faixa de números que nunca vai virar nota (pulo de numeração, nota rejeitada que não será reenviada).
+  - corpo: z .object({ loja: z.uuid().optional(), modelo: z.union([z.literal(55), z.literal(65)]), serie: z.number().int().min(0).max(999), inicio: z.number().int().min(1).max(999_999_999), fim: z.number().int()
+- GET /v1/fiscal/avisos [notas]: O que pede ação do lojista: contingência rejeitada, número pulado sem inutilizar, nota presa em pendente.
+  - query: loja
+- GET /v1/fiscal/inutilizacoes [notas]
+  - query: loja
+- POST /v1/notas/:id/cancelar [notas]
+  - corpo: motivo: string
+- POST /v1/cte [notas]
+  - corpo: loja_id?: uuid; remetente_id: uuid; destinatario_id: uuid; tomador?: remetente|destinatario (padrão "remetente"); chaves_nfe: lista(string.transform((x) => x.replace(/\D/g, ""))); valor_frete: number; componentes?: lista(objeto({ nome: string, valor: number })); icms?: objeto({ cst: 00|20|40|41|51|90|SN, aliquota_bp: number, reducao_bp: number }); carga?: objeto({ valor: number, produto: string, peso_kg: number, volumes: number }); rntrc?: string; observacao?: string
+- POST /v1/cte/:id/cancelar [notas]
+  - corpo: motivo: string
+- POST /v1/entradas/sefaz/buscar [estoque]
+  - corpo: loja?: uuid
+- GET /v1/entradas/sefaz [estoque]
+- POST /v1/entradas/:id/manifestar [estoque]: Confirmar, desconhecer ou dizer que a operação não aconteceu (manifestação do destinatário).
+  - corpo: tipo: confirmacao|desconhecimento|nao_realizada; justificativa?: string
+- GET /v1/produtos/:id/adicionais [produtos]: ================= adicionais do produto (bacon, queijo...) =================
+- PUT /v1/produtos/:id/adicionais [produtos]: A tela manda a lista inteira; o que saiu da lista é desligado (pedidos antigos continuam com o nome gravado).
+  - corpo: adicionais?: lista(objeto({ id: uuid, nome: string, preco: number, grupo: string })); grupos?: lista(objeto({ nome: string, minimo: number, maximo: number })) (padrão [])
+- GET /v1/mesas [mesas_comandas]: ================= mesas (cadastro e QR) =================
+  - query: loja
+- POST /v1/mesas [mesas_comandas]: Cria mesas em lote (ex.: 1 a 20), cada uma com o seu QR.
+  - corpo: loja?: uuid; de: number; ate: number; area?: string
+- PATCH /v1/mesas/:id [mesas_comandas]
+  - corpo: nome?: string; area?: string; ativa?: boolean; novo_qr?: boolean
+- GET /v1/cardapio [mesas_comandas]
+  - query: loja
+- GET /v1/comandas/:id [mesas_comandas]: ================= comandas (garçom) =================
+- POST /v1/mesas/:id/itens [mesas_comandas]: O garçom lança itens na mesa (abre a comanda se a mesa estiver livre).
+  - corpo: itens: ItensPedido; pessoas?: number
+- GET /v1/comandas [mesas_comandas]: Comandas abertas sem mesa (balcão e totem): o caixa e o garçom acompanham e fecham por aqui.
+  - query: loja
+- POST /v1/comandas/cartao/:cartao/itens [mesas_comandas]: Comanda de cartão (padaria, self-service; spec 73 §9.5): bipa ou digita o número do cartão e lança. Se o cartão não tem comanda aberta, abre uma. O caixa fecha pelo mesmo número.
+  - query: loja
+  - corpo: itens: ItensPedido
+- GET /v1/comandas/cartao/:cartao [mesas_comandas]: A comanda aberta de um cartão (o caixa puxa pelo número para fechar).
+  - query: loja
+- POST /v1/comandas/:id/itens [mesas_comandas]: Lança na comanda pelo id (balcão/totem sem mesa).
+  - corpo: itens: ItensPedido
+- POST /v1/totem/pedido [mesas_comandas]: Totem de autoatendimento (spec 67 §21.4): o cliente monta o pedido na tela de toque; vira uma comanda sem mesa e o número dela é a senha que aparece na tela e é chamada no balcão. Paga no caixa (Pix e maquininha integrad
+  - corpo: loja?: uuid; itens: ItensPedido; nome: string; viagem?: boolean (padrão false); pagamento?: objeto({ cobranca_id: uuid, forma: pix|cartao_debito|cartao_credito })
+- POST /v1/comandas/:id/itens/:item/cancelar [mesas_comandas]
+  - corpo: motivo: string
+- POST /v1/comandas/:id/itens/:item/entregue [mesas_comandas]: Garçom marca que levou o item pronto à mesa.
+- POST /v1/comandas/:id/transferir [mesas_comandas]
+  - corpo: mesa_id: uuid
+- POST /v1/comandas/:id/itens/transferir [mesas_comandas]: Passa só alguns itens para outra mesa (a mesa de destino ganha comanda se estiver livre).
+  - corpo: itens: lista(uuid); mesa_id: uuid
+- POST /v1/comandas/:id/fechar [mesas_comandas]
+  - corpo: pagamentos?: lista(objeto({ forma: enum(FORMAS), valor: centavos, detalhe: string })); taxa_servico?: boolean (padrão true); cpf_nota?: string; cliente_id?: uuid
+- POST /v1/chamados/:id/atender [mesas_comandas]
+- GET /v1/areas-producao [logado]: Chave da área: o que fica no produto e na impressora ("Cozinha 1" -> "cozinha 1"). */ const chaveArea = (nome: string) => nome.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 30); /** Áreas cadastradas + as que já est
+- POST /v1/areas-producao [produtos]
+  - corpo: nome: string
+- PATCH /v1/areas-producao/:id [produtos]: Renomear leva junto os produtos e as impressoras da área.
+  - corpo: nome?: string; ordem?: number
+- DELETE /v1/areas-producao/:id [produtos]: Apagar a área: os produtos dela passam a "sai pronto" e a impressora volta a ser do caixa.
+- GET /v1/producao [cozinha]
+  - query: loja, setor
+- POST /v1/producao/:id/status [cozinha]
+  - corpo: status: preparo|pronto|pendente
+- GET /v1/publico/mesas/:token [pública]
+- POST /v1/publico/mesas/:token/pedido [pública]
+  - corpo: itens: ItensPedido; nome?: string
+- POST /v1/publico/mesas/:token/chamar [pública]
+  - corpo: tipo: garcom|conta
+- GET /v1/impressoras [perifericos]
+  - query: loja
+- POST /v1/impressoras [perifericos]
+  - corpo: loja_id?: uuid; nome: string; tipo?: rede|usb|serial (padrão "rede"); endereco: string; largura?: union([literal(32), literal(48)]) (padrão 48); abre_gaveta?: boolean (padrão false); padrao?: boolean (padrão true); so_este_computador?: boolean (padrão true); rodape?: string (padrão null); setor?: string (padrão null)
+- PUT /v1/impressoras/:id [perifericos]
+  - corpo: loja_id?: uuid; nome: string; tipo?: rede|usb|serial (padrão "rede"); endereco: string; largura?: union([literal(32), literal(48)]) (padrão 48); abre_gaveta?: boolean (padrão false); padrao?: boolean (padrão true); so_este_computador?: boolean (padrão true); rodape?: string (padrão null); setor?: string (padrão null)
+- DELETE /v1/impressoras/:id [perifericos]
+- POST /v1/impressoras/:id/teste [perifericos]
+- POST /v1/impressao/venda/:id [pdv]: Cupom da venda na impressora deste caixa (logo depois da venda, ou reimpressão).
+  - corpo: segunda_via?: boolean (padrão false); abrir_gaveta?: boolean (padrão true); documento?: auto|comprovante|fiscal|termo (padrão "auto")
+- POST /v1/impressao/caixa/:id [logado]: Comprovante do fechamento de caixa (spec 73): quem fechou imprime na hora; o gerente reimprime da tela de fechamentos.
+- POST /v1/producao/imprimir [cozinha]: Comandas da produção: cada item novo (ainda não impresso) sai na impressora do setor dele, agrupado por comanda. A tela da cozinha do caixa instalado chama isto a cada poucos segundos; sem impressora do setor, nada acont
+- GET /v1/inicio [logado]
+- GET /v1/loja-online [loja_online]
+  - query: loja
+- PUT /v1/loja-online [loja_online]
+  - corpo: loja_id?: uuid; modo?: loja|cardapio; sobre?: string; politica_troca?: string; whatsapp?: string; retirada?: boolean; retirada_info?: string; entrega_propria?: boolean; frete_tabela?: lista(Regiao); frete_gratis_acima?: z .number() ; pedido_minimo?: z .number() 
+- PUT /v1/loja-online/apelido [loja_online]: Trocar o endereço: o antigo continua respondendo e manda para o novo.
+  - corpo: loja_id?: uuid; apelido: string
+- POST /v1/loja-online/ativar [loja_online]: Colocar no ar ou tirar do ar. No ar exige CNPJ, endereço, produto e forma de entrega.
+  - corpo: loja_id?: uuid; ativa: boolean
+- PUT /v1/loja-online/tema [loja_online]
+  - query: loja
+  - corpo: loja_id?: uuid
+- GET /v1/loja-online/previa [loja_online]: Prévia: o mesmo que o site mostra, com o rascunho do tema (só para o lojista).
+  - query: loja
+  - corpo: ids: lista(uuid); online: boolean; destaque?: boolean
+- GET /v1/vitrine [pública]
+- POST /v1/vitrine/acesso [pública]
+  - corpo: contato: string
+- POST /v1/vitrine/acesso/confirmar [pública]
+  - corpo: contato: string; codigo: z .string() 
+- GET /v1/vitrine/eu [pública]
+- PUT /v1/vitrine/eu [pública]: Cadastro básico do cliente da loja (cria ou atualiza o cliente do lojista).
+  - corpo: nome: string; documento?: string; telefone?: string; email?: string; endereco?: Endereco; aceite_privacidade: literal( true, "Para comprar, aceite a política de privacidade da loja.", )
+- POST /v1/vitrine/frete [pública]
+  - corpo: itens: ItensCarrinho; endereco?: Endereco
+- POST /v1/vitrine/pedidos [pública]
+  - corpo: itens: ItensCarrinho; frete: retirada|entrega_propria|tabela; endereco?: Endereco; pagamento: online|na_entrega; observacao?: string
+- GET /v1/vitrine/pedidos/:token [pública]
+  - corpo: motivo: z .string() 
+- POST /v1/pedidos/:id/online [pedidos]
+  - corpo: acao: separar|pronto|enviar|entregue|cancelar|desistencia_resolvida|; transportadora?: z .enum(Object.keys(TRANSPORTADORAS_RASTREIO) as [string, ...string[]]) ; codigo?: string; forma?: z .enum(["dinheiro", "pix", "cartao_debito", "cartao_credito", "outro"]) ; motivo?: string
+- GET /v1/montador/fontes [relatorios]
+- POST /v1/montador/consulta [relatorios]
+  - corpo: Consulta
+- GET /v1/montador/salvos [relatorios]: ---------- salvos ----------
+- POST /v1/montador/salvos [relatorios]
+  - corpo: nome: string; definicao: Consulta; visual: tabela|barras|linhas|pizza|numero; compartilhado?: boolean (padrão false)
+- PUT /v1/montador/salvos/:id [relatorios]
+  - corpo: nome: string; definicao: Consulta; visual: tabela|barras|linhas|pizza|numero; compartilhado?: boolean (padrão false)
+- DELETE /v1/montador/salvos/:id [relatorios]
+- GET /v1/os [ordens_servico]
+  - query: loja, status, q
+- POST /v1/os [ordens_servico]
+  - corpo: loja?: uuid; cliente_id?: uuid; cliente_nome?: string; telefone?: string; equipamento: string; marca_modelo?: string; serie?: string; defeito: string; observacoes?: string; previsao?: string
+- GET /v1/os/catalogo [ordens_servico]: Peças e serviços para a OS: o técnico busca sem precisar da tela Produtos (o perfil Técnico não tem).
+  - query: q
+- GET /v1/os/:id [ordens_servico]
+- PATCH /v1/os/:id [ordens_servico]
+  - corpo: laudo?: string; tecnico_id?: uuid; observacoes?: string; previsao?: string; telefone?: string
+- POST /v1/os/:id/itens [ordens_servico]: Serviços e peças (produtos do cadastro; preço pode ser ajustado no orçamento).
+  - corpo: produto_id: uuid; quantidade?: number (padrão 1000); preco?: centavos
+- DELETE /v1/os/:id/itens/:item [ordens_servico]
+- POST /v1/os/:id/fotos [ordens_servico]
+  - corpo: imagem: string;base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP."); legenda?: string
+- POST /v1/os/:id/status [ordens_servico]: Avança a OS (orçamento, execução, pronta, cancelada...).
+  - corpo: status: enum(STATUS_OS); motivo?: string
+- POST /v1/os/:id/entregar [ordens_servico]: Entrega: o cliente assina, paga e a OS vira venda (serviço em NFS-e, peças em NFC-e/NF-e pelo fluxo da venda).
+  - corpo: recebido_por: string; assinatura: string; pagamentos?: lista(objeto({ forma: enum(FORMAS), valor: centavos, detalhe: string })) (padrão [])
+- GET /v1/publico/os/:token [pública]
+- POST /v1/publico/os/:token/resposta [pública]
+  - corpo: aprovado: boolean; nome: string; motivo?: string
+- GET /v1/pagamentos/contas [config_pagamentos]
+  - query: loja
+- PUT /v1/pagamentos/escolha [config_pagamentos]: O dono escolhe a conta que a loja usa no sistema todo (ou nenhuma).
+  - corpo: loja?: uuid; conta_id: uuid
+- DELETE /v1/pagamentos/contas/:id [config_pagamentos]: Remove a conta do catálogo (a loja que usava passa a só registrar).
+- GET /v1/pagamentos/config [config_pagamentos]
+  - query: loja
+- PUT /v1/pagamentos/config [config_pagamentos]: Liga (ou desliga com token null) a conta Mercado Pago da loja. Só o dono: é a conta que recebe o dinheiro.
+  - corpo: loja?: uuid; token: z .string() -[A-Za-z0-9-]{20,}$/, "Cole o Access Token do Mercado Pago (começa com APP_USR- ou TEST-).") 
+- GET /v1/pagamentos/terminais [config_pagamentos]: Maquininhas Point da conta ligada (para escolher sem digitar).
+  - query: loja
+- PUT /v1/pagamentos/maquininhas/:point [config_pagamentos]: Dá nome à maquininha e, se quiser, prende a um caixa instalado (cada caixa cobra na sua).
+  - corpo: loja?: uuid; nome: string; terminal_id?: uuid (padrão null)
+- GET /v1/pagamentos/maquininhas [logado]: Para o aparelho escolher "esta tela usa a maquininha X" (totem, tablet, caixa no navegador).
+  - query: loja
+- PUT /v1/pagamentos/point [config_pagamentos]
+  - corpo: loja?: uuid; terminal_id: string
+- GET /v1/pagamentos/status [logado]: Quem cobra (caixa, contas a receber, pedidos, OS) pergunta se o Pix está ligado.
+  - query: loja
+- GET /v1/publico/entregas/:token/pagamento [pública]: O que a página do cliente mostra: se dá para pagar agora (loja com Mercado Pago) e se já pagou.
+- POST /v1/publico/entregas/:token/pix [pública]
+- POST /v1/publico/entregas/:token/cartao [pública]
+  - corpo: loja?: uuid; valor: centavos; descricao: string; origem_tipo?: venda|titulo|comanda|os|pedido|avulsa (padrão "avulsa"); origem_id?: uuid; cliente_id?: uuid; cartao?: objeto({ token: string, payment_method_id: string, issuer_id: union([string, number]).transform(String), installments: number, email: email,
+- GET /v1/pix/config [config_pagamentos]: Como a loja recebe Pix: a chave e o modo de cada canal (spec 72 §9.1).
+  - query: loja
+- PUT /v1/pix/config [config_pagamentos]
+  - corpo: loja?: uuid; chave?: string; nome_recebedor?: string; cidade?: string; canais?: record(string, objeto({ principal: ModoPixZ, reserva: ModoPixZ }))
+- GET /v1/bancos [config_pagamentos]
+- POST /v1/bancos/conectar [config_pagamentos]
+  - corpo: loja?: uuid; banco: enum(BANCOS.map((b) => b.id) as [BancoId, ...BancoId[]]); chave_pix?: string; client_id?: string; client_secret?: string; dev_app_key?: string; cert_key: b64; cert_cer: b64; cert_pfx: b64; senha_pfx?: string; cert_root: b64; api_key?: string
+- POST /v1/bancos/:id/testar [config_pagamentos]: Pix de R$ 1,00 pelo banco para o dono pagar e ver funcionando (spec 72 §9.2 passo 4).
+  - query: loja
+- DELETE /v1/bancos/:id [config_pagamentos]
+- POST /v1/pagamentos/mp/conectar [config_pagamentos]
+  - corpo: loja?: uuid
+- GET /v1/pagamentos/mp/retorno [pública]: O Mercado Pago volta aqui depois do login do cliente: troca o código pelo acesso e guarda cifrado.
+  - query: state, code
+- POST /v1/webhooks/mercadopago [pública]
+  - query: c, id
+- GET /v1/pagamentos/smartpos [config_pagamentos]: Situação: se a loja está conectada e as maquininhas dela (as da ConnectTEF e as já cadastradas aqui).
+  - query: loja
+- POST /v1/pagamentos/smartpos/conectar [config_pagamentos]: Conectar: cadastra a empresa (CNPJ) como cliente na ConnectTEF. Só o dono; idempotente.
+- POST /v1/pagamentos/smartpos/qrcode [config_pagamentos]: QR de pareamento: a maquininha lê e passa a aparecer na loja (aviso smartpos.identificado).
+  - corpo: loja?: uuid
+- POST /v1/pagamentos/smartpos/liberacao [config_pagamentos]: Pedido de liberação do aplicativo na maquininha: cada adquirente exige uma solicitação feita pela Rangel Tech no portal da ConnectTEF. O pedido chega ao suporte por e-mail; quando a maquininha lê o QR, ela aparece sozinh
+  - corpo: loja?: uuid; adquirente: string; modelo?: string (padrão ""); quantidade?: number (padrão 1); contato?: string (padrão "")
+- DELETE /v1/pagamentos/maquininhas/:point [config_pagamentos]: Tira a maquininha da loja (ela continua na ConnectTEF; volta se for listada de novo).
+- POST /v1/webhooks/connecttef [pública]
+- GET /v1/bancos/pagfor [contas_pagar]: ---------------- configurar a conta pagadora ----------------
+- POST /v1/bancos/pagfor [config_pagamentos]
+  - corpo: banco_numero: enum(BANCOS_PAGFOR.map((b) => b.numero) as [string, ...string[]]); agencia: string; agencia_dv?: string; conta: string; conta_dv: string; convenio?: string
+- PUT /v1/pagar/:id/banco [contas_pagar]: ---------------- como pagar cada conta ----------------
+  - corpo: forma: boleto|pix|ted; linha?: string; pix_chave?: string
+- GET /v1/pagar/remessas [contas_pagar]: ---------------- remessa ----------------
+- POST /v1/pagar/remessas [contas_pagar]
+  - corpo: ids?: lista(uuid)
+- GET /v1/pagar/remessas/:id/arquivo [contas_pagar]
+- POST /v1/pagar/retornos [contas_pagar]: ---------------- retorno ----------------
+  - corpo: nome?: string; arquivo: string
+- GET /v1/pdv/produto [logado]: Código lido no caixa: código interno, código de barras ou etiqueta da balança.
+  - query: codigo
+- GET /v1/pdv/produtos [logado]
+  - query: q
+- GET /v1/pdv/clientes [logado]
+  - query: q
+- GET /v1/pdv/autorizadores [pdv]: Quem pode autorizar no caixa (para a pessoa escolher o nome e digitar o PIN).
+  - query: loja
+- GET /v1/caixa/atual [pdv]: ================= caixa do dia =================
+  - query: loja
+- POST /v1/caixa/abrir [caixa_sessao]
+  - corpo: loja_id?: uuid; valor_abertura: centavos
+- POST /v1/caixa/movimentos [caixa_sessao]
+  - corpo: loja_id?: uuid; tipo: sangria|suprimento; valor: centavos; motivo?: string; autorizacao: Autorizacao
+- POST /v1/caixa/fechar [caixa_sessao]: Fechamento cego: a pessoa declara o que contou antes de ver o esperado.
+  - corpo: loja_id?: uuid; declarado: partialRecord(enum(FORMAS), centavos)
+- POST /v1/vendas [pdv]
+  - corpo: id: uuid; loja_id?: uuid; cliente_id?: uuid; cpf_nota?: string.transform((d) => d.replace(/\D/g, "")).refine((d) => d === "" || documentoValido(d), "CPF/CNPJ da nota inválido."); desconto?: centavos (padrão 0); itens?: lista(objeto({ produto_id: uuid, quantidade: number, desconto: centavos, etiqueta: string, adicionais: lista(uuid) })); pagamentos?: lista(objeto({ forma: enum(FORMAS), valor: centavos, detalhe: string })); crediario?: objeto({ parcelas: number, primeiro_vencimento: string, intervalo: union([literal("mensal"), number]) (padrão "mensal") }); autorizacao: Autorizacao; prevenda_id?: uuid; receitas?: z .array( objeto({ produto_id: uuid, prescritor: string, conselho: string, numero_conselho: string, uf_conselho: string, data_receita: strin
+- GET /v1/vendas [vendas]
+  - query: loja, de, ate, q
+- GET /v1/vendas/:id [vendas]
+- POST /v1/vendas/:id/cancelar [vendas]
+  - corpo: motivo: string
+- POST /v1/prevendas [logado]
+  - corpo: loja_id?: uuid; itens: lista(objeto({ produto_id: uuid, quantidade: number })); receitas?: lista(ReceitaEntrada); cliente_id?: uuid; observacao?: string
+- GET /v1/prevendas [pdv]
+  - query: loja
+- GET /v1/prevendas/numero/:numero [pdv]: O caixa puxa pelo número: itens no formato do caixa (produto completo) e as receitas.
+  - query: loja
+- POST /v1/prevendas/:id/cancelar [pdv]
+- GET /v1/receber/parcelas [contas_receber]: Visão por cliente: quem deve, quanto, quanto está vencido. A tela começa por aqui. */ /** Parcelas por data (spec 81 item 34): todas as parcelas, de todos os clientes, filtradas por vencimento, recebimento ou emissão (at
+  - query: atalho, de, ate, campo, situacao, forma, q
+- GET /v1/receber/clientes [contas_receber]
+  - query: q, situacao
+- GET /v1/receber/titulos [contas_receber]
+  - query: cliente_id
+- POST /v1/receber/recebimentos [contas_receber]: Recebe um valor do cliente e quita os títulos do mais antigo para o mais novo. Com encargos, multa e juros de cada parcela vencida são cobrados junto (e somados ao que entra no caixa).
+  - corpo: cliente_id: uuid; valor: centavos; forma: formaRecebimento; cobrar_encargos?: boolean (padrão true); titulos?: lista(uuid)
+- GET /v1/vendas/resumo [vendas]: Resumo das vendas no período: o que o dono quer ver primeiro.
+  - query: loja, de, ate
+- GET /v1/academia/shape [contas_receber]: Dar o app Shape ao aluno (academia com Shape ligado). Padrão: sim. */ shape: z.boolean().optional(), }); /** Lista com a situação de pagamento (em dia / atrasado / bloqueado) e o total recorrente do mês. */ /** App Shape
+  - query: loja
+- PUT /v1/academia/shape [contas_receber]
+  - corpo: loja_id?: uuid; ativo: boolean; plano?: pro|elite
+- GET /v1/recorrencias [contas_receber]
+  - query: loja
+- POST /v1/recorrencias [contas_receber]
+  - corpo: loja_id?: uuid; cliente_id: uuid; descricao: string; valor: number; periodicidade?: enum(PERIODICIDADES) (padrão "mensal"); dia_vencimento: number; forma?: boleto|link|crediario (padrão "boleto"); inicio: string; fim?: string; observacao?: string; shape?: boolean
+- POST /v1/recorrencias/:id/shape [contas_receber]: App Shape de um aluno: ligar, desligar ou mandar o link de novo.
+  - corpo: acao: ligar|desligar|reenviar
+- PATCH /v1/recorrencias/:id [contas_receber]: Pausar, retomar ou cancelar. Cancelar não apaga os títulos já gerados (o que venceu continua devido). */ /** Editar a mensalidade (spec 77, achado na jornada da academia): reajuste de valor, nome do plano, dia ou forma. 
+  - corpo: descricao?: string; valor?: number; dia_vencimento?: number; forma?: boleto|link|crediario
+- POST /v1/recorrencias/:id/:acao [contas_receber]
+- GET /v1/catracas [perifericos]
+- POST /v1/catracas [perifericos]
+  - corpo: loja_id?: uuid; nome: string; fabricante: controlid|topdata|henry|toletus; endereco: string; porta?: number; usuario?: string; senha?: string; ativo?: boolean
+- PATCH /v1/catracas/:id [perifericos]
+  - corpo: loja_id?: uuid; nome: string; fabricante: controlid|topdata|henry|toletus; endereco: string; porta?: number; usuario?: string; senha?: string; ativo?: boolean
+- GET /v1/acesso/liberados [logado]: Lista de quem pode passar (o servidor local manda para a catraca).
+  - query: loja
+- GET /v1/acesso/passagens [contas_receber]
+  - query: loja
+- GET /v1/acesso/liberar [contas_receber]
+  - query: documento, cliente_id
+- GET /v1/regua [contas_receber]
+- PUT /v1/regua [contas_receber]
+  - corpo: ligada: boolean; dias_antes: number; no_dia: boolean; dias_depois: lista(number)
+- GET /v1/relatorios/vendas [relatorios]: Vendas agrupadas (dia, produto, forma, operador ou hora) e o resumo do período.
+  - query: loja, agrupar
+- GET /v1/relatorios/abc [relatorios]
+  - query: loja
+- GET /v1/relatorios/estoque-parado [relatorios]: Produtos com saldo em estoque e sem venda nos últimos N dias (dinheiro parado na prateleira).
+  - query: loja, dias
+- GET /v1/relatorios/estoque-posicao [relatorios]: Posição do estoque: quanto tem de cada produto e quanto vale (custo e venda); abaixo do mínimo e sem custo à mostra.
+  - query: loja
+- GET /v1/relatorios/inadimplencia [relatorios]: Inadimplência: títulos vencidos e não pagos, por cliente, com o atraso.
+  - query: loja
+- GET /v1/relatorios/comissao [relatorios]
+  - query: loja, percentual_bp
+- GET /v1/relatorios/clientes [relatorios]: Clientes (spec 73 §8.3): os que mais compraram no período e os que sumiram (compravam e não voltam há N dias). Venda sem cliente identificado não entra.
+  - query: loja, dias_sumido
+- GET /v1/relatorios/financeiro [relatorios]: Financeiro do período (spec 73 §8.3): o que entrou (vendas por forma e baixas de crediário/boleto), o que saiu (contas pagas por categoria) e o que está para vencer. Vale por fluxo de caixa realizado e previsto em uma te
+  - query: loja
+- GET /v1/relatorios/fiscal [relatorios]: Fiscal do período (spec 73 §8.3): notas por modelo e situação, com o valor de cada grupo.
+  - query: loja
+- POST /v1/bancos/cnab [config_pagamentos]: ---------------- configurar o boleto por arquivo ----------------
+  - corpo: banco_numero: enum(BANCOS_CNAB.map((b) => b.numero) as [string, ...string[]]); layout?: union([literal(240), literal(400)]); agencia: string; digito_agencia?: string; conta: string; digito_conta?: string; convenio?: string; codigo_cedente?: string; carteira?: string; modalidade?: string; multa_pct?: number (padrão 2); juros_mes_pct?: number (padrão 1); instrucoes?: string; nosso_numero_inicial?: number (padrão 1)
+- GET /v1/receber/remessas [contas_receber]: ---------------- remessa ----------------
+- POST /v1/receber/remessas [contas_receber]
+  - corpo: ids?: lista(uuid)
+- GET /v1/receber/remessas/:id/arquivo [contas_receber]
+- GET /v1/receber/remessas/:id/pdf [contas_receber]
+- POST /v1/receber/retornos [contas_receber]: ---------------- retorno ----------------
+  - corpo: nome?: string; arquivo: string
+- GET /v1/senhas/modelos [logado]: ================= configuração =================
+- GET /v1/senhas/config [logado]
+  - query: loja_id
+- POST /v1/senhas/modelo [senhas_config]: Liga o módulo com um modelo pronto (ou troca de modelo: as filas e pontos antigos são desligados, nada é apagado).
+  - corpo: loja_id?: uuid; modelo: string
+- PATCH /v1/senhas/config [senhas_config]
+  - corpo: loja_id?: uuid; voz?: boolean; proporcao_pref?: number; mensagem_painel?: string; mostrar_nome?: boolean
+- POST /v1/senhas/filas [senhas_config]
+  - corpo: nome: string; letra: string; pede_nome?: boolean; ativo?: boolean; descricao?: string
+- PATCH /v1/senhas/filas/:id [senhas_config]
+  - corpo: nome: string; letra: string; pede_nome?: boolean; ativo?: boolean; descricao?: string
+- POST /v1/senhas/pontos [senhas_config]
+  - corpo: loja_id?: uuid; nome: string
+- PATCH /v1/senhas/pontos/:id [senhas_config]
+  - corpo: nome?: string; ativo?: boolean
+- POST /v1/senhas/aparelhos [senhas_config]: ---- aparelhos: totem de senha e TV de chamada (link com chave, sem login) ----
+  - corpo: loja_id?: uuid; tipo: totem|painel; nome: string
+- DELETE /v1/senhas/aparelhos/:id [senhas_config]
+- GET /v1/senhas/atendimento [senhas]: Visão da loja para quem atende: filas com quem espera, chamadas de agora e números do dia.
+  - query: loja_id
+- POST /v1/senhas [senhas]
+  - corpo: loja_id?: uuid; fila_id: uuid; prioridade?: Prior (padrão "normal"); nome?: string; telefone?: string; cliente_id?: uuid
+- POST /v1/senhas/chamar-proxima [senhas]: Chama a próxima das filas escolhidas para este ponto (urgente fura; preferencial intercala com a normal).
+  - corpo: loja_id?: uuid; ponto_id: uuid; filas: lista(uuid)
+- POST /v1/senhas/:id/chamar [senhas]
+  - corpo: ponto_id: uuid; de_novo?: boolean
+- POST /v1/senhas/:id/atender [senhas]
+- POST /v1/senhas/:id/encerrar [senhas]
+- POST /v1/senhas/:id/nao-veio [senhas]
+- POST /v1/senhas/:id/voltar [senhas]: A pessoa apareceu depois do "não veio": volta para a fila no fim, com o mesmo número.
+- POST /v1/senhas/:id/cancelar [senhas]
+- POST /v1/senhas/:id/transferir [senhas]: Etapas: manda para outra fila (Recepção → Triagem → Médico) com o mesmo número; o tempo de cada etapa fica no histórico.
+  - corpo: fila_id: uuid; prioridade?: Prior
+- GET /v1/senhas/aparelho [pública]
+- POST /v1/senhas/aparelho/emitir [pública]
+  - corpo: fila_id: uuid; prioridade?: normal|preferencial (padrão "normal"); nome?: string; telefone?: string
+- GET /v1/senhas/aparelho/painel [pública]: TV de chamada: a última chamada (para falar), as anteriores e, no food, quem está preparando e quem já pode retirar.
+- GET /v1/senhas/acompanhar/:token [pública]: Acompanhar pelo celular (link da senha, sem login): quantos na frente, estimativa e se já foi chamada.
+- GET /v1/farmacia/sngpc/config [estoque]
+  - query: loja
+- PUT /v1/farmacia/sngpc/config [estoque]
+  - corpo: loja_id?: uuid; cpf_rt: string.transform((x) => x.replace(/\D/g, "")).refine((x) => x.length === 11, "CPF do farmacêutico com 11 números."); nome_rt?: string (padrão null); email?: email (padrão null); usuario?: string (padrão null); senha?: string; inicio?: string (padrão null)
+- POST /v1/farmacia/perda [estoque]: Perda de controlado (vencido, avaria, furto...): sai do estoque pelo lote e vai ao SNGPC com o motivo da ANVISA.
+  - corpo: loja_id?: uuid; produto_id: uuid; lote_id: uuid; quantidade: number; motivo: enum(Object.keys(MOTIVOS_PERDA) as [string, ...string[]]); observacao?: string
+- GET /v1/farmacia/sngpc/previa [estoque]: Prévia do arquivo: quantas linhas vão e o que falta preencher (não envia nada).
+  - query: loja, inicio, fim
+- GET /v1/farmacia/sngpc/arquivo [estoque]
+  - query: loja, tipo, inicio, fim
+- POST /v1/farmacia/sngpc/enviar [estoque]
+  - corpo: loja_id?: uuid; tipo?: movimentacao|inventario (padrão "movimentacao"); inicio: string; fim?: string; ignorar_pendencias?: boolean (padrão false)
+- GET /v1/farmacia/sngpc/envios [estoque]
+  - query: loja
+- POST /v1/farmacia/sngpc/envios/:id/consultar [estoque]: Consulta a validação na ANVISA pelo hash (o processamento é assíncrono).
+- POST /v1/veiculos [veiculos]
+  - corpo: loja_id?: uuid; tipo_veiculo?: enum(TIPOS_VEICULO) (padrão "carros"); marca: string; modelo: string; versao?: string (padrão null); ano_fabricacao: number; ano_modelo: number; cor?: string (padrão null); combustivel?: string (padrão null); cambio?: string (padrão null); km?: number (padrão null); placa?: string (padrão null); chassi?: string (padrão null); renavam?: string (padrão null); portas?: number (padrão null); opcionais?: lista(string) (padrão []); situacao?: enum(SITUACOES_VEICULO) (padrão "seminovo"); preco: centavos; preco_minimo?: centavos (padrão null); custo?: centavos (padrão null); fipe_codigo?: string (padrão null); fipe_valor?: centavos (padrão null); fipe_referencia?: string (padrão null); observacao?: string (padrão null); online?: boolean (padrão false); descricao_online?: string (padrão null)
+- GET /v1/veiculos [veiculos]
+  - query: loja, q, situacao, estado
+- GET /v1/veiculos/:id [veiculos]
+- PUT /v1/veiculos/:id [veiculos]
+  - corpo: loja_id?: uuid; tipo_veiculo?: enum(TIPOS_VEICULO) (padrão "carros"); marca: string; modelo: string; versao?: string (padrão null); ano_fabricacao: number; ano_modelo: number; cor?: string (padrão null); combustivel?: string (padrão null); cambio?: string (padrão null); km?: number (padrão null); placa?: string (padrão null); chassi?: string (padrão null); renavam?: string (padrão null); portas?: number (padrão null); opcionais?: lista(string) (padrão []); situacao?: enum(SITUACOES_VEICULO) (padrão "seminovo"); preco: centavos; preco_minimo?: centavos (padrão null); custo?: centavos (padrão null); fipe_codigo?: string (padrão null); fipe_valor?: centavos (padrão null); fipe_referencia?: string (padrão null); observacao?: string (padrão null); online?: boolean (padrão false); descricao_online?: string (padrão null)
+- POST /v1/veiculos/:id/desativar [veiculos]: Tirar do estoque sem vender (devolvido ao dono do consignado, cadastro errado). Fica no histórico.
+  - corpo: motivo: string
+- POST /v1/veiculos/:id/fotos [veiculos]
+  - corpo: imagem: string;base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.")
+- DELETE /v1/veiculos/:id/fotos/:foto [veiculos]
+- PUT /v1/veiculos/:id/fotos [veiculos]: Nova ordem (a primeira é a capa).
+  - corpo: ordem: lista(uuid)
+- GET /v1/veiculos/fipe/marcas [veiculos]
+  - query: tipo
+- GET /v1/veiculos/fipe/modelos [veiculos]
+  - query: tipo, marca
+- GET /v1/veiculos/fipe/anos [veiculos]
+  - query: tipo, marca, modelo
+- GET /v1/veiculos/fipe/valor [veiculos]
+  - query: tipo, marca, modelo, ano
+- GET /v1/vendedor/carteira [pedidos]: Carteira: clientes com o que compraram e há quantos dias; os que mais precisam de visita primeiro.
+  - query: todos, q
+- GET /v1/vendedor/clientes/:id [pedidos]
+- GET /v1/vendedor/meu-mes [pedidos]: Meu mês: vendido nos pedidos (faturados e entregues), em andamento, meta e comissão estimada.
+- PUT /v1/vendedor/metas [usuarios_perfis]: O gerente define a meta e a comissão do vendedor no mês.
+  - corpo: usuario_id: uuid; mes?: string; valor: number; comissao_bp: number
+- POST /v1/vendedor/clientes/:id/sugestao [pedidos]: IA antes da visita: o que conversar e o que oferecer, a partir do histórico real do cliente.
+- GET /v1/saude [pública]: ---------------- saúde ----------------
+- GET /v1/downloads [logado]: Central de aparelhos e downloads: links dos instaladores publicados (CAIXAI_DOWNLOAD_WINDOWS/MAC/LINUX e a versão).
+- GET /v1/ajuda/perfil [logado]: Central de Ajuda: o tipo de negócio pelo que a empresa USA (o dono tem todas as telas, então a tela não diz nada). A primeira tabela característica com dado decide; sem nenhuma, comércio (supermercado).
+- GET /v1/convite [pública]
+  - query: c
+- POST /v1/empresas [pública]: ---------------- empresa e sessão ----------------
+  - corpo: EntradaCadastro
+- PUT /v1/eu/pin [logado]
+  - corpo: pin: string
+- GET /v1/eu [logado]
+- GET /v1/telas [logado]
+- GET /v1/perfis [usuarios_perfis]
+- POST /v1/perfis [usuarios_perfis]
+  - corpo: nome: string; telas: lista(string)
+- PUT /v1/perfis/:id [usuarios_perfis]
+  - corpo: nome: string; telas: lista(string)
+- GET /v1/usuarios [usuarios_perfis]
+- POST /v1/usuarios [usuarios_perfis]
+  - corpo: nome: string; email: email.transform((x) => x); senha?: string; perfis: lista(uuid); lojas: lista(uuid); ativo?: boolean
+- PATCH /v1/usuarios/:id [usuarios_perfis]
+  - corpo: nome: string; email: email.transform((x) => x); senha?: string; perfis: lista(uuid); lojas: lista(uuid); ativo?: boolean
+- PATCH /v1/empresa [empresa_lojas]
+  - corpo: nome?: string; telas_ocultas?: lista(enum(TODAS_TELAS as [Tela, ...Tela[]]))
+- PUT /v1/empresa/logo [empresa_lojas]: Logo da empresa (spec 83): JPEG/PNG reduzido no aparelho; fica com as imagens públicas (mesmo endereço das fotos).
+  - corpo: imagem: string;base64,[A-Za-z0-9+/=]+$/, "Envie uma imagem JPEG, PNG ou WebP.").")
+- DELETE /v1/empresa/logo [empresa_lojas]
+- GET /v1/lojas [empresa_lojas]
+- PATCH /v1/lojas/:id [empresa_lojas]
+  - corpo: nome: string; cnpj?: string; telefone?: string; nfce_auto?: boolean; os_comissao?: tecnico|quem_cobrou; folha_dia?: number; comprovante_auto?: boolean; aviso_email?: boolean; aviso_whatsapp?: boolean; endereco?: z .object({ cep: string, logradouro: string, numero: string, complemento: string, bairro: string, municipio: string, uf: string, cMun: strin
+- GET /v1/plano/uso [logado]: Limite de porte do plano (spec 72 §2): lojas, caixas, usuários. Sem plano gravado (teste): sem limite. */ const conferirLimite = (tx: Tx, tenantId: string, tipo: "lojas" | "caixas" | "usuarios") => exigirPorte(tx, tenant
+- POST /v1/lojas [empresa_lojas]
+  - corpo: nome: string; cnpj?: string; telefone?: string; nfce_auto?: boolean; os_comissao?: tecnico|quem_cobrou; folha_dia?: number; comprovante_auto?: boolean; aviso_email?: boolean; aviso_whatsapp?: boolean; endereco?: z .object({ cep: string, logradouro: string, numero: string, complemento: string, bairro: string, municipio: string, uf: string, cMun: strin
+- POST /v1/terminais [terminais]
+  - corpo: nome: string; loja_id: uuid; chave_publica: string; sistema?: windows|macos|linux; versao_app?: string
+- POST /v1/licenca/terminal [pública]: Licença do caixa instalado: o computador assina "caixai-licenca:<terminal>:<momento>" com a chave dele (não depende do token, que vence). Responde se a empresa pode usar e se o computador é conhecido. Desconhecido, desat
+  - corpo: tenant_id: uuid; terminal_id: uuid; momento: number; assinatura: string
+- GET /v1/terminais [terminais]
+- PATCH /v1/terminais/:id [terminais]
+  - corpo: nome?: string; ativo?: boolean; servidor_loja?: boolean
+- POST /v1/sync/linhas [terminais]
+  - corpo: linhas: lista(objeto({ tabela: string, dados: record(string, unknown) }))
+- GET /v1/sync/mudancas [terminais]
+  - query: desde, limite

@@ -10,7 +10,7 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync, chownSync, chmodSync, copyFileSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync, chownSync, chmodSync, copyFileSync, rmSync, cpSync } from "node:fs";
 import { join } from "node:path";
 
 const PORTA = Number(process.env.AGENTE_PORTA ?? 8095);
@@ -20,6 +20,7 @@ const TEMPO_MAX = Number(process.env.AGENTE_TEMPO_MAX_S ?? 1800) * 1000;
 const TURNOS = String(process.env.AGENTE_TURNOS ?? 100);
 const DADOS = process.env.AGENTE_DADOS ?? "/dados";
 const GUIA = process.env.AGENTE_GUIA ?? "/app/guia";
+const SKILLS = process.env.AGENTE_SKILLS ?? "/app/skills";
 const CLAUDE = process.env.AGENTE_CLAUDE ?? "claude";
 const DIAS_GUARDA = Number(process.env.AGENTE_DIAS ?? 7);
 
@@ -115,6 +116,7 @@ function passoDe(uso) {
   if (n === "Write" || n === "Edit") return "Escrevendo o arquivo";
   if (n === "Read" || n === "Grep" || n === "Glob") return "Lendo o guia do sistema";
   if (n === "TodoWrite") return "Planejando as etapas";
+  if (n === "Skill") return `Seguindo o passo a passo: ${String(i.skill ?? i.name ?? "").replace(/-/g, " ")}`.trim();
   if (n === "WebSearch") return "Pesquisando na internet";
   if (n === "WebFetch") return "Lendo uma página da internet";
   return null;
@@ -134,6 +136,14 @@ async function rodar(p, envia, sinal) {
   for (const f of ["CLAUDE.md", "ROTAS.md", "TABELAS.md"]) {
     copyFileSync(join(GUIA, f), join(trab, f));
     if (souRoot) chownSync(join(trab, f), uid, uid);
+  }
+  // skills do agente (uma por tarefa): o harness só carrega a que a tarefa pede
+  if (existsSync(SKILLS)) {
+    const destino = join(trab, ".claude", "skills");
+    rmSync(destino, { recursive: true, force: true });
+    mkdirSync(destino, { recursive: true });
+    cpSync(SKILLS, destino, { recursive: true });
+    if (souRoot) for (const d of [join(trab, ".claude"), destino, ...readdirSync(destino).flatMap((x) => [join(destino, x), join(destino, x, "SKILL.md")])]) chownSync(d, uid, uid);
   }
   // arquivos que a pessoa mandou no chat
   const entrada = join(trab, "entrada");
