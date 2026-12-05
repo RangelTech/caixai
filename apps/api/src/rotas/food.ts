@@ -13,6 +13,7 @@ import { sessaoAberta } from "../servicos/caixa.js";
 import { auditar } from "../servicos/empresa.js";
 import { gravarVenda } from "../servicos/vendas.js";
 import { aplicarAdicionais } from "../servicos/adicionais.js";
+import { pedidoProntoFood, senhaDoPedidoFood } from "../servicos/senhasFood.js";
 
 const centavos = z.number().int().min(0).max(100_000_000);
 const ItensPedido = z
@@ -370,6 +371,8 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
       if (cob?.origem_id) throw new ErroApi(409, "pagamento_usado", "Este pagamento já foi usado em outro pedido.");
       const l = await lancar(tx, a, { tenantId: s.tenantId, loja, mesaId: null, origem: "totem", usuarioId: s.usuarioId, itens: e.itens, clienteNome: e.viagem ? `${e.nome} (viagem)` : e.nome });
       const d = await detalheComanda(tx, s.tenantId, l.comandaId);
+      // senha e chamada (spec 85) ligada no modelo food: o pedido vira senha com o mesmo número
+      if (d) await senhaDoPedidoFood(tx, a, { tenantId: s.tenantId, loja, comandaId: l.comandaId, numero: d.numero, nome: e.nome });
       if (e.pagamento && cob && d) {
         if (cob.valor < d.subtotal) throw new ErroApi(409, "valor_diferente", "O valor pago é menor que o pedido.");
         await fecharComanda(tx, s, l.comandaId, { pagamentos: [{ forma: e.pagamento.forma, valor: d.subtotal }], taxa_servico: false });
@@ -674,7 +677,7 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ status: z.enum(["preparo", "pronto", "pendente"]) }));
     await a.emTenant(s.tenantId, async (tx) => {
-      const it = await tx.selectFrom("comanda_item as i").innerJoin("comanda as c", "c.id", "i.comanda_id").select(["c.loja_id", "i.status"]).where("i.tenant_id", "=", s.tenantId).where("i.id", "=", id).executeTakeFirst();
+      const it = await tx.selectFrom("comanda_item as i").innerJoin("comanda as c", "c.id", "i.comanda_id").select(["c.loja_id", "i.status", "i.comanda_id"]).where("i.tenant_id", "=", s.tenantId).where("i.id", "=", id).executeTakeFirst();
       if (!it) {
         // item do delivery: anda na cozinha e leva o pedido junto (começou -> preparando; tudo pronto -> pronto)
         const pi = await tx.selectFrom("pedido_item as i").innerJoin("pedido as p", "p.id", "i.pedido_id").innerJoin("entrega as e", "e.pedido_id", "p.id").select(["i.pedido_id", "p.loja_id", "p.status", "e.status as etapa"]).where("i.tenant_id", "=", s.tenantId).where("i.id", "=", id).executeTakeFirst();
@@ -697,6 +700,8 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
       exigirTela(s.acesso, "cozinha", it.loja_id);
       if (it.status === "cancelado" || it.status === "entregue") throw new ErroApi(409, "item_encerrado", "Este item já saiu da produção.");
       await tx.updateTable("comanda_item").set({ status: e.status, pronto_em: e.status === "pronto" ? a.agora() : null, atualizado_em: a.agora() }).where("id", "=", id).execute();
+      // tudo pronto: a senha do pedido vai sozinha para "Pronto, pode retirar" na TV
+      if (e.status === "pronto" && it.comanda_id) await pedidoProntoFood(tx, a, s.tenantId, it.comanda_id);
     });
     return c.body(null, 204);
   });

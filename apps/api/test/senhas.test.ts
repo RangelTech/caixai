@@ -114,4 +114,31 @@ describe("senha e chamada (spec 85)", () => {
     expect(p.prontos).toEqual([{ codigo: "P001", nome: "Carlos", ponto: "Balcão de retirada" }]);
     expect(p.preparando).toEqual([{ codigo: "P002", nome: "Bia" }]);
   });
+  it("food: pedido do totem vira senha com o número da comanda e a cozinha 'pronto' chama sozinha", async () => {
+    await req("POST", "/v1/senhas/modelo", { modelo: "food" });
+    const burger = (await req("POST", "/v1/produtos", { descricao: "X-Burguer", preco: 3200, setor: "cozinha", controla_estoque: false })).json.id;
+    const agua = (await req("POST", "/v1/produtos", { descricao: "Água", preco: 500, controla_estoque: false })).json.id;
+    const t = (await req("POST", "/v1/totem/pedido", { itens: [{ produto_id: burger }, { produto_id: agua }], nome: "Rui", viagem: true })).json;
+    const codigo = `P${String(t.senha).padStart(3, "0")}`;
+    let at = (await req("GET", "/v1/senhas/atendimento")).json;
+    const s = at.filas[0].aguardando.find((x: { codigo: string }) => x.codigo === codigo);
+    expect(s).toMatchObject({ nome: "Rui" });
+    const item = (await req("GET", "/v1/producao?setor=cozinha")).json.find((i: { cliente_nome: string }) => i.cliente_nome === "Rui (viagem)");
+    await req("POST", `/v1/producao/${item.id}/status`, { status: "preparo" });
+    at = (await req("GET", "/v1/senhas/atendimento")).json;
+    expect(at.filas[0].aguardando.some((x: { codigo: string }) => x.codigo === codigo)).toBe(true);
+    await req("POST", `/v1/producao/${item.id}/status`, { status: "pronto" });
+    at = (await req("GET", "/v1/senhas/atendimento")).json;
+    expect(at.em_atendimento.find((x: { codigo: string }) => x.codigo === codigo)).toMatchObject({ status: "chamada", ponto_nome: "Balcão de retirada" });
+  });
+
+  it("food desligado: o totem segue igual, sem senha", async () => {
+    await req("POST", "/v1/senhas/modelo", { modelo: "balcao" });
+    const agua = (await req("GET", "/v1/produtos?busca=Água")).json;
+    const id = (Array.isArray(agua) ? agua : agua.produtos)[0].id;
+    const antes = (await req("GET", "/v1/senhas/atendimento")).json.numeros.emitidas;
+    expect((await req("POST", "/v1/totem/pedido", { itens: [{ produto_id: id }], nome: "Ana" })).status).toBe(201);
+    expect((await req("GET", "/v1/senhas/atendimento")).json.numeros.emitidas).toBe(antes);
+  });
 });
+
