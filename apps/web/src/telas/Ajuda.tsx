@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Compass, Download, Expand, Lightbulb, ListChecks, MessageCircle, Presentation, Search, Smartphone, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api } from "../api";
 import { useSessao } from "../app";
 import { useIa } from "../ia/contexto";
 import { Cartao, cn } from "../ui/base";
@@ -44,19 +45,22 @@ interface Catalogo {
   artigos: Artigo[];
 }
 
-/** Guia → tela do sistema (para recomendar o que a pessoa usa). */
-const TELA_DO_GUIA: Record<string, string> = {
-  "guia-frente-de-caixa": "pdv", "guia-estoque-e-compras": "estoque", "guia-notas-fiscais": "notas", "guia-financeiro-e-bancos": "contas_receber",
-  "guia-bancos-pix-boleto-extrato-e-pagar-contas": "config_pagamentos", "guia-delivery-e-cardapio": "delivery", "guia-loja-online": "loja_online",
-  "guia-agendamento": "agenda", "guia-consultorio-atender-e-prontuario": "consultorio", "guia-salao-barbearia-e-estetica": "agenda",
-  "guia-tecnico-em-campo": "campo_despacho", "guia-equipe-ponto-e-folha": "equipe", "guia-relatorios": "relatorios", "guia-ia-no-seu-negocio": "ia",
-  "guia-ia-que-faz-de-verdade": "ia", "guia-senhas-e-chamada": "senhas",
-};
-/** Jornada recomendada pelo que a empresa tem ligado (a tela mais característica do ramo). */
-const JORNADA_POR_TELA: [string, string][] = [
-  ["consultorio", "jornada-clinica-e-consultorio"], ["campo_despacho", "jornada-provedor-de-internet-e-tecnico-em-campo"], ["veiculos", "jornada-revenda-de-veiculos"],
-  ["mesas_comandas", "jornada-restaurante-bar-e-delivery"], ["ordens_servico", "jornada-oficina-mecanica-e-autopecas"], ["forca_vendas", "jornada-distribuidora-e-atacado"],
+/** Tipo de negócio → os guias que mais ajudam nele (a jornada do ramo vem primeiro). */
+const RAMOS: { id: string; nome: string; guias: string[] }[] = [
+  { id: "mercado", nome: "Supermercado e mercearia", guias: ["guia-frente-de-caixa", "guia-estoque-e-compras", "guia-ia-que-faz-de-verdade"] },
+  { id: "food", nome: "Restaurante, bar e delivery", guias: ["guia-delivery-e-cardapio", "guia-senhas-e-chamada", "guia-frente-de-caixa"] },
+  { id: "distribuidora", nome: "Distribuidora e atacado", guias: ["guia-financeiro-e-bancos", "guia-notas-fiscais", "guia-ia-que-faz-de-verdade"] },
+  { id: "oficina", nome: "Oficina e autopeças", guias: ["guia-senhas-e-chamada", "guia-estoque-e-compras", "guia-notas-fiscais"] },
+  { id: "veiculos", nome: "Revenda de veículos", guias: ["guia-loja-online", "guia-financeiro-e-bancos", "guia-ia-que-faz-de-verdade"] },
+  { id: "roupas", nome: "Loja de roupas e calçados", guias: ["guia-frente-de-caixa", "guia-estoque-e-compras", "guia-loja-online"] },
+  { id: "eletronicos", nome: "Eletrônicos e assistência", guias: ["guia-frente-de-caixa", "guia-estoque-e-compras", "guia-notas-fiscais"] },
+  { id: "farmacia", nome: "Farmácia e drogaria", guias: ["guia-frente-de-caixa", "guia-estoque-e-compras", "guia-notas-fiscais"] },
+  { id: "academia", nome: "Academia e estúdio", guias: ["guia-financeiro-e-bancos", "guia-equipe-ponto-e-folha", "guia-bancos-pix-boleto-extrato-e-pagar-contas"] },
+  { id: "clinica", nome: "Clínica e consultório", guias: ["guia-consultorio-atender-e-prontuario", "guia-agendamento", "guia-senhas-e-chamada"] },
+  { id: "salao", nome: "Salão e barbearia", guias: ["guia-salao-barbearia-e-estetica", "guia-agendamento", "guia-financeiro-e-bancos"] },
+  { id: "fibra", nome: "Provedor e técnico em campo", guias: ["guia-tecnico-em-campo", "guia-financeiro-e-bancos", "guia-bancos-pix-boleto-extrato-e-pagar-contas"] },
 ];
+const CHAVE_RAMO = "caixai.ajuda.ramo";
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -106,11 +110,15 @@ function Inicio({ cat, carregando, erro, whatsapp }: { cat: Catalogo | null; car
   const achados = termos.length ? artigos.filter((a) => termos.every((t) => indice.get(a.id)!.includes(t))) : artigos;
   const categorias = ["Todos", "Comece por aqui", ...[...new Set(artigos.filter((a) => a.tipo === "guia").map((a) => a.categoria))]];
   const lista = filtro === "Todos" ? achados : achados.filter((a) => a.categoria === filtro);
+  // tipo de negócio: o que a pessoa escolheu aqui, senão o que a empresa usa de fato
+  const perfil = useQuery({ queryKey: ["ajuda-perfil"], queryFn: () => api<{ ramo: string }>("GET", "/v1/ajuda/perfil"), staleTime: 60 * 60_000 });
+  const [escolhido, setEscolhido] = useState<string | null>(() => localStorage.getItem(CHAVE_RAMO));
+  const ramoId = escolhido ?? (perfil.data?.ramo === "supermercado" ? "mercado" : perfil.data?.ramo) ?? "mercado";
+  const ramo = RAMOS.find((r) => r.id === ramoId) ?? RAMOS[0]!;
   const recomendados = useMemo(() => {
-    const jornada = JORNADA_POR_TELA.find(([t]) => eu.telas.includes(t))?.[1] ?? (eu.telas.includes("balcao") ? "jornada-farmacia-e-drogaria" : "jornada-supermercado-e-mercearia");
-    const guias = artigos.filter((a) => a.tipo === "guia" && eu.telas.includes(TELA_DO_GUIA[a.id] ?? "-"));
-    return [artigos.find((a) => a.id === jornada), ...guias].filter(Boolean).slice(0, 4) as Artigo[];
-  }, [artigos, eu.telas]);
+    const jornada = artigos.find((a) => a.tipo === "jornada" && a.ramo === ramo.id);
+    return [jornada, ...ramo.guias.map((g) => artigos.find((a) => a.id === g))].filter(Boolean) as Artigo[];
+  }, [artigos, ramo]);
 
   return (
     <div className="flex flex-col gap-10">
@@ -146,7 +154,23 @@ function Inicio({ cat, carregando, erro, whatsapp }: { cat: Catalogo | null; car
 
       {!termos.length && recomendados.length > 0 && (
         <section>
-          <h2 className="mb-4 text-lg font-semibold">Indicados para você</h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">Indicados para você</h2>
+            <label className="flex items-center gap-2 text-sm text-zinc-500">
+              Seu negócio
+              <select
+                value={ramo.id}
+                onChange={(e) => (localStorage.setItem(CHAVE_RAMO, e.target.value), setEscolhido(e.target.value))}
+                className="h-9 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-800"
+              >
+                {RAMOS.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {recomendados.map((a) => (
               <CardArtigo key={a.id} a={a} />

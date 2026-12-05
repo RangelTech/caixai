@@ -297,6 +297,26 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json({ versao: d.versao ?? null, windows: d.windows ?? null, mac: d.mac ?? null, linux: d.linux ?? null, sha256: { windows: h.windows ?? null, mac: h.mac ?? null, linux: h.linux ?? null } });
   });
 
+  /**
+   * Central de Ajuda: o tipo de negócio pelo que a empresa USA (o dono tem todas as telas, então a tela não diz nada).
+   * A primeira tabela característica com dado decide; sem nenhuma, comércio (supermercado).
+   */
+  rota("GET", "/v1/ajuda/perfil", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const ordem = [
+      ["os_campo", "fibra"], ["veiculo", "veiculos"], ["consulta", "clinica"], ["catraca", "academia"], ["mesa", "food"],
+      ["produto_farmacia", "farmacia"], ["agenda_profissional", "salao"], ["ordem_servico", "oficina"], ["meta_vendedor", "distribuidora"],
+    ] as const;
+    const ramo = await a.emTenant(s.tenantId, async (tx) => {
+      for (const [tabela, r] of ordem) {
+        const tem = await tx.selectFrom(tabela).select("id").where("tenant_id", "=", s.tenantId).limit(1).executeTakeFirst();
+        if (tem) return r;
+      }
+      return "supermercado";
+    });
+    return c.json({ ramo });
+  });
+
   // ---------------- convite do e-mail pós-pagamento (spec 67 §27.6: primeiro paga, depois cadastra) ----------------
   const chaveConvite = o.pagamentos?.chave ?? o.canais?.chave ?? randomBytes(32);
   const urlPublica = (o.pagamentos?.urlPublica ?? o.canais?.urlPublica ?? "").replace(/\/$/, "");
