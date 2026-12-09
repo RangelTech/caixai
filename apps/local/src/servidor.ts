@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
+import type { FabricaMotorTef } from "@caixai/api";
+import { criarFabricaTefDial } from "./tef/tefDial.js";
+import { criarFabricaPgweb } from "./tef/pgweb.js";
+import { criarFabricaClisitef } from "./tef/clisitef.js";
+import { carregarClisitef, carregarPgweb, noBun } from "./tef/ffi.js";
 import { spawn } from "node:child_process";
 import { sql } from "kysely";
 import { ErroApi, conferirSenha, criarApp, hashSenha, type AppCaixai, type PerifericosLocais, type ProvedorLogin } from "@caixai/api";
 import { FUNCOES_COMPUTADOR, INFO_FUNCAO, funcaoDe, uuidv7 } from "@caixai/core";
 import type { Armazem } from "@caixai/db";
 import { enviarRede, enviarSerial, enviarWindows, lerBalancaRede, lerBalancaSerial, listarImpressorasWindows, listarPortasSerie, type ProtocoloBalanca } from "@caixai/impressao";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { createPrivateKey, generateKeyPairSync, sign as assinar } from "node:crypto";
 import { hostname, platform, tmpdir } from "node:os";
 import { existsSync, writeFileSync } from "node:fs";
@@ -15,6 +20,8 @@ import { bloqueioEmMemoria, kitEmMemoria, type Bloqueio, type GuardaBloqueio, ty
 import { Sincronizador } from "./sincronizador.js";
 
 export interface OpcoesServidorLocal {
+  /** Motores de TEF extras ou trocados (testes: DLL falsa, gerenciador simulado). */
+  tefFabricas?: Partial<Record<"paygo_dll" | "sitef_dll" | "tef_dial" | "simulador", FabricaMotorTef>>;
   armazem: Armazem;
   config: GuardaConfig;
   /** fetch usado para falar com a nuvem (troca nos testes). */
@@ -233,6 +240,19 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     imprimir: o.imprimir ?? imprimirPadrao,
     perifericos: o.perifericos ?? perifericosPadrao,
     contingencia: { kit: () => guardaKit.ler()?.kit ?? null },
+    // TEF no computador do caixa (spec 88 §2.3): troca de arquivos sempre; DLL da PayGo e do SiTef só dentro do Bun
+    tef: {
+      fabricas: {
+        tef_dial: criarFabricaTefDial(),
+        ...(noBun()
+          ? {
+              paygo_dll: criarFabricaPgweb((p) => carregarPgweb(p.parametros.dll || "C:/ProgramData/PayGo/PGWebLib/PGWebLib.dll"), { nome: "Caixai", versao: o.versaoApp ?? "dev", empresa: "Rangel Tech" }),
+              sitef_dll: criarFabricaClisitef((p) => carregarClisitef(p.parametros.dll || "C:/CliSiTef/CliSiTef64I.dll")),
+            }
+          : {}),
+        ...o.tefFabricas,
+      },
+    },
   });
   const local = new Hono();
 
@@ -517,6 +537,37 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
     return c.json({ transmitidas: await transmitirContingencias(cfg) });
   });
+  // ---------- TEF pela internet (ControlPay) e configuração do TEF: a nuvem guarda a chave (cifrada com a chave dela) ----------
+  const repassarTef = async (c: Context) => {
+    const cfg = o.config.ler();
+    if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
+    const u = new URL(c.req.url);
+    const corpo = c.req.method === "GET" ? undefined : await c.req.text();
+    try {
+      const r = await nuvem(u.pathname + u.search, { method: c.req.method, token: cfg.token_terminal, tempoMs: 30_000, ...(corpo ? { body: corpo } : {}) });
+      return c.json(r.json, r.status as 200);
+    } catch (e) {
+      if (e instanceof SemRede) return c.json({ erro: "sem_rede", mensagem: "Sem internet: o TEF pela internet precisa de conexão." }, 503);
+      throw e;
+    }
+  };
+  /** O TEF configurado para este caixa é o ControlPay? (a config vem da nuvem pela sincronização) */
+  const tefPelaNuvem = async (auth: string) => {
+    const r = await api.request("/v1/tef/config", { headers: { authorization: auth } });
+    if (r.status !== 200) return false;
+    return ((await r.json()) as { config: { provedor: string } | null }).config?.provedor === "paygo_api";
+  };
+  raiz.put("/v1/tef/config", async (c) => {
+    const eu0 = await api.request("/v1/eu", { headers: { authorization: c.req.header("authorization") ?? "" } });
+    if (eu0.status !== 200) throw new ErroApi(401, "nao_autenticado", "Entre novamente.");
+    return repassarTef(c);
+  });
+  raiz.on(["GET", "POST"], ["/v1/tef/transacoes", "/v1/tef/transacoes/*", "/v1/tef/pendentes"], async (c, next) => {
+    const auth = c.req.header("authorization") ?? "";
+    if (!(await tefPelaNuvem(auth))) return next();
+    return repassarTef(c);
+  });
+
   // ---------- iFood (spec 88 §4): só a nuvem fala com o iFood; o caixa repassa com o token do terminal ----------
   // quem pede precisa usar o Delivery aqui (perfil local); a nuvem confere de novo pela sessão do terminal
   raiz.all("/v1/ifood/*", async (c) => {

@@ -6,3 +6,5 @@ export { servirEstaticos } from "./estaticos.js";
 export { modeloOpenAi, limparContexto, type ModeloIa, type MensagemModelo } from "./servicos/ia.js";
 export type { KitContingencia, OpcoesContingencia } from "./rotas/fiscal.js";
 export { liberadosDaLoja } from "./rotas/recorrencia.js";
+export { motorSimulado, type FabricaMotorTef, type IoTef, type MotorTef, type ParametrosTef } from "./servicos/tef.js";
+export { criarFabricaControlPay } from "./servicos/tefControlPay.js";
