@@ -1289,6 +1289,25 @@ export const ESQUEMA = {
     },
     unicos: [["tenant_id", "loja_id"]],
   },
+  ifood_catalogo: {
+    // produto do Caixaí enviado ao cardápio do iFood (Catalog v2): ids UUID v4 que o iFood exige, preço e situação enviados
+    porTenant: true,
+    controle: false,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, produto_id: c.uuid, item_id: c.texto, produto_ifood_id: c.texto, categoria_ifood_id: c.texto,
+      /** ids dos complementos: {"grupos":{"Bebida":"<v4>"},"adicionais":{"<adicional_id>":{"produto":"<v4>","opcao":"<v4>"}}} */
+      ids_json: c.textoNulo,
+      preco_enviado: c.inteiro, status_enviado: c.texto, enviado_em: c.momento, erro: c.textoNulo,
+    },
+    unicos: [["tenant_id", "loja_id", "produto_id"]],
+  },
+  ifood_categoria: {
+    // categoria do Caixaí (pelo nome) → categoria criada no catálogo do iFood
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, chave: c.texto, ifood_id: c.texto, criado_em: c.momento },
+    unicos: [["tenant_id", "loja_id", "chave"]],
+  },
   ifood_merchant_indice: {
     // sem RLS: o polling e o webhook acham a empresa pela loja do iFood
     porTenant: false,

@@ -6,12 +6,12 @@
  */
 import { uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
-import { centavos, type ClienteIfood, type EventoIfood, type PedidoIfood } from "../servicos/ifood.js";
+import { centavos, type ClienteIfood, type EventoIfood, type ItemCatalogoIfood, type PedidoIfood } from "../servicos/ifood.js";
 
 /** O iFood cancela o pedido não confirmado em 8 min; o "aceitar no limite" age 30 s antes. */
 export const PRAZO_ACEITE = 8 * 60_000;
@@ -169,6 +169,124 @@ export function registrarIfood({ a, rota, corpo, idDaRota }: Contexto, d: Depend
     if (!f) throw naoEncontrado("Pedido do iFood");
     return c.json({ ...f, pagamento: f.pagamento_json ? JSON.parse(f.pagamento_json) : null });
   });
+
+  // ---------------- cardápio no iFood (Catalog v2) ----------------
+  /** Produtos marcados "Disponível no iFood" e o que já foi enviado. */
+  rota("GET", "/v1/ifood/cardapio", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const l = lojaDe(s, c.req.query("loja"));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const ps = await tx.selectFrom("produto").select(["id", "codigo", "descricao", "preco", "no_ifood", "ativo"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).where("no_ifood", "=", 1).orderBy("descricao").execute();
+      const env = await tx.selectFrom("ifood_catalogo").select(["produto_id", "preco_enviado", "status_enviado", "enviado_em", "erro"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).execute();
+      const porProd = new Map(env.map((x) => [x.produto_id, x]));
+      return ps.map((p) => {
+        const e = porProd.get(p.id);
+        const situacao = !e ? "nao_enviado" : e.erro ? "erro" : e.status_enviado === "AVAILABLE" && e.preco_enviado === p.preco ? "no_ar" : "desatualizado";
+        return { id: p.id, codigo: p.codigo, descricao: p.descricao, preco: p.preco, situacao, enviado_em: e?.enviado_em ?? null, erro: e?.erro ?? null };
+      });
+    });
+    return c.json(r);
+  });
+
+  /** Envia ao iFood: produto marcado vai (com os adicionais), desmarcado ou inativo é pausado lá. */
+  rota("POST", "/v1/ifood/cardapio/enviar", { tela: "delivery" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja_id: z.uuid().optional() }));
+    const l = lojaDe(s, e.loja_id);
+    const cl = exigirCliente();
+    const v = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("ifood_loja").select("merchant_id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).executeTakeFirst());
+    if (!v) throw new ErroApi(409, "ifood_sem_vinculo", "Ligue a loja ao iFood antes.");
+    const m = v.merchant_id;
+    const catalogo = (await cl.catalogos(m)).find((x) => x.context.includes("DEFAULT")) ?? (await cl.catalogos(m))[0];
+    if (!catalogo) throw new ErroApi(409, "ifood_sem_catalogo", "A loja ainda não tem cardápio no iFood. Fale com o suporte do iFood.");
+    const dados = await a.emTenant(s.tenantId, async (tx) => ({
+      produtos: await tx.selectFrom("produto as p").leftJoin("categoria as k", "k.id", "p.categoria_id").select(["p.id", "p.codigo", "p.descricao", "p.descricao_online", "p.preco", "p.ativo", "p.no_ifood", "k.nome as categoria"]).where("p.tenant_id", "=", s.tenantId).where("p.apagado_em", "is", null).execute(),
+      adicionais: await tx.selectFrom("adicional").select(["id", "produto_id", "nome", "preco", "grupo", "grupo_min", "grupo_max", "ordem"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").execute(),
+      enviados: await tx.selectFrom("ifood_catalogo").selectAll().where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).execute(),
+      cats: await tx.selectFrom("ifood_categoria").selectAll().where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).execute(),
+    }));
+    const lado = await cl.categorias(m, catalogo.catalogId);
+    const catDe = new Map(dados.cats.filter((x) => lado.some((y) => y.id === x.ifood_id)).map((x) => [x.chave, x.ifood_id]));
+    const resultado = { enviados: 0, pausados: 0, erros: [] as { produto: string; erro: string }[] };
+    const marcados = dados.produtos.filter((p) => p.no_ifood === 1 && p.ativo === 1);
+    for (const p of marcados) {
+      const enviado = dados.enviados.find((x) => x.produto_id === p.id);
+      try {
+        const nomeCat = p.categoria?.trim() || "Cardápio";
+        const chave = nomeCat.toLowerCase();
+        let catId = catDe.get(chave) ?? lado.find((y) => y.name.trim().toLowerCase() === chave)?.id;
+        if (!catId) catId = await cl.criarCategoria(m, catalogo.catalogId, nomeCat);
+        if (!catDe.has(chave)) {
+          catDe.set(chave, catId);
+          await a.emTenant(s.tenantId, async (tx) => {
+            await tx.deleteFrom("ifood_categoria").where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).where("chave", "=", chave).execute();
+            await tx.insertInto("ifood_categoria").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: l, chave, ifood_id: catId!, criado_em: a.agora() }).execute();
+          });
+        }
+        // ids UUID v4 estáveis: o iFood exige v4 e o PUT substitui o item inteiro
+        const ids = (enviado?.ids_json ? JSON.parse(enviado.ids_json) : { grupos: {}, adicionais: {} }) as { grupos: Record<string, string>; adicionais: Record<string, { produto: string; opcao: string }> };
+        const itemId = enviado?.item_id ?? randomUUID();
+        const prodId = enviado?.produto_ifood_id ?? randomUUID();
+        const ads = dados.adicionais.filter((x) => x.produto_id === p.id);
+        const grupos = new Map<string, typeof ads>();
+        for (const ad of ads) grupos.set(ad.grupo?.trim() || "Adicionais", [...(grupos.get(ad.grupo?.trim() || "Adicionais") ?? []), ad]);
+        const optionGroups: ItemCatalogoIfood["optionGroups"] = [];
+        const options: ItemCatalogoIfood["options"] = [];
+        const produtosOpc: ItemCatalogoIfood["products"] = [];
+        const limites: { id: string; min: number; max: number }[] = [];
+        for (const [nome, lista] of grupos) {
+          const gid = (ids.grupos[nome] ??= randomUUID());
+          const ehGrupo = nome !== "Adicionais";
+          const min = ehGrupo ? (lista[0]!.grupo_min ?? 1) : 0;
+          const max = ehGrupo ? (lista[0]!.grupo_max === 0 ? lista.length : (lista[0]!.grupo_max ?? 1)) : lista.length;
+          const optionIds: string[] = [];
+          for (const ad of lista) {
+            const par = (ids.adicionais[ad.id] ??= { produto: randomUUID(), opcao: randomUUID() });
+            produtosOpc.push({ id: par.produto, name: ad.nome.slice(0, 100), externalCode: `ADC-${ad.id.slice(-12)}` });
+            options.push({ id: par.opcao, productId: par.produto, status: "AVAILABLE", price: { value: ad.preco / 100 } });
+            optionIds.push(par.opcao);
+          }
+          optionGroups.push({ id: gid, name: nome.slice(0, 100), status: "AVAILABLE", optionGroupType: ehGrupo ? "SPECIFICATION" : "OFFER_UNIT", optionIds });
+          limites.push({ id: gid, min, max });
+        }
+        await cl.gravarItem(m, {
+          item: { id: itemId, type: "DEFAULT", categoryId: catId, productId: prodId, status: "AVAILABLE", price: { value: p.preco / 100 }, externalCode: p.codigo },
+          products: [{ id: prodId, name: p.descricao.slice(0, 100), ...(p.descricao_online ? { description: p.descricao_online.slice(0, 1000) } : {}), externalCode: p.codigo, ...(limites.length ? { optionGroups: limites } : {}) }, ...produtosOpc],
+          optionGroups,
+          options,
+        });
+        await gravarEnvio(s.tenantId, l, p.id, { item_id: itemId, produto_ifood_id: prodId, categoria_ifood_id: catId, ids_json: JSON.stringify(ids), preco_enviado: p.preco, status_enviado: "AVAILABLE", erro: null });
+        resultado.enviados++;
+      } catch (err) {
+        const msg = String(err instanceof Error ? err.message : err).slice(0, 300);
+        resultado.erros.push({ produto: p.descricao, erro: msg });
+        if (enviado) await a.emTenant(s.tenantId, (tx) => tx.updateTable("ifood_catalogo").set({ erro: msg }).where("id", "=", enviado.id).execute());
+        else await gravarEnvio(s.tenantId, l, p.id, { item_id: randomUUID(), produto_ifood_id: randomUUID(), categoria_ifood_id: "", ids_json: null, preco_enviado: p.preco, status_enviado: "ERRO", erro: msg });
+      }
+    }
+    // desmarcado, inativo ou apagado: pausa no iFood (não apaga, para voltar com um clique)
+    for (const en of dados.enviados) {
+      const p = dados.produtos.find((x) => x.id === en.produto_id);
+      if (en.status_enviado !== "AVAILABLE" || (p && p.no_ifood === 1 && p.ativo === 1)) continue;
+      try {
+        await cl.statusItem(m, en.item_id, false);
+        await a.emTenant(s.tenantId, (tx) => tx.updateTable("ifood_catalogo").set({ status_enviado: "UNAVAILABLE", enviado_em: a.agora(), erro: null }).where("id", "=", en.id).execute());
+        resultado.pausados++;
+      } catch (err) {
+        resultado.erros.push({ produto: p?.descricao ?? en.produto_id, erro: String(err instanceof Error ? err.message : err).slice(0, 300) });
+      }
+    }
+    await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "delivery", acao: "ifood_cardapio", entidade: "loja", entidadeId: l, depois: { enviados: resultado.enviados, pausados: resultado.pausados, erros: resultado.erros.length } }));
+    return c.json(resultado);
+  });
+
+  async function gravarEnvio(tenantId: string, loja: string, produtoId: string, v: { item_id: string; produto_ifood_id: string; categoria_ifood_id: string; ids_json: string | null; preco_enviado: number; status_enviado: string; erro: string | null }) {
+    await a.emTenant(tenantId, async (tx) => {
+      const ja = await tx.selectFrom("ifood_catalogo").select("id").where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("produto_id", "=", produtoId).executeTakeFirst();
+      if (ja) await tx.updateTable("ifood_catalogo").set({ ...v, enviado_em: a.agora() }).where("id", "=", ja.id).execute();
+      else await tx.insertInto("ifood_catalogo").values({ id: uuidv7(), tenant_id: tenantId, loja_id: loja, produto_id: produtoId, ...v, enviado_em: a.agora() }).execute();
+    });
+  }
 
   // ---------------- pedido de teste (só com o iFood simulado: desenvolvimento e aba Testar) ----------------
   if (cliente && "novoPedido" in cliente) {

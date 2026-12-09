@@ -2,7 +2,11 @@
  * Cliente da API do iFood (merchant-api.ifood.com.br), app centralizado da Rangel Tech (spec 88 §4).
  * Token por client_credentials, reaproveitado até vencer (o iFood limita a 100 pedidos de token por minuto).
  * Só a nuvem do Caixaí tem a chave; a loja nunca vê o client_secret.
+ *
+ * O CDN do iFood (Akamai) bloqueia o IP da VPS Contabo (Access Denied no token e nos pedidos, conferido em 09/12/2026);
+ * do proxy de São Paulo (KingHost) passa. Por isso o cliente aceita `proxy` (CAIXAI_IFOOD_PROXY).
  */
+import { fetch as fetchUndici, ProxyAgent } from "undici";
 
 export interface OpcoesIfood {
   clientId: string;
@@ -10,6 +14,8 @@ export interface OpcoesIfood {
   base?: string;
   fetch?: typeof fetch;
   agora?: () => number;
+  /** http://usuario:senha@host:porta — saída para o iFood por outro IP (o CDN bloqueia IP de hospedagem). */
+  proxy?: string | null;
 }
 
 /** Evento do polling: o que aconteceu com qual pedido de qual loja. */
@@ -98,18 +104,33 @@ export interface ClienteIfood {
   cancelar(orderId: string, codigo: string, motivo: string): Promise<void>;
   lojas(): Promise<{ id: string; name: string }[]>;
   statusLoja(merchantId: string): Promise<{ aberta: boolean; mensagem: string | null }>;
+  /** Catalog v2 (cardápio no iFood). */
+  catalogos(merchantId: string): Promise<{ catalogId: string; context: string[] }[]>;
+  categorias(merchantId: string, catalogId: string): Promise<{ id: string; name: string }[]>;
+  criarCategoria(merchantId: string, catalogId: string, nome: string): Promise<string>;
+  gravarItem(merchantId: string, corpo: ItemCatalogoIfood): Promise<void>;
+  statusItem(merchantId: string, itemId: string, disponivel: boolean): Promise<void>;
+}
+
+/** Corpo do PUT /items (Catalog v2): substitui o item inteiro (idempotente). */
+export interface ItemCatalogoIfood {
+  item: { id: string; type: "DEFAULT"; categoryId: string; productId: string; status: "AVAILABLE" | "UNAVAILABLE"; price: { value: number }; externalCode: string };
+  products: { id: string; name: string; description?: string; externalCode?: string; optionGroups?: { id: string; min: number; max: number }[] }[];
+  optionGroups: { id: string; name: string; status: "AVAILABLE"; optionGroupType: "OFFER_UNIT" | "INGREDIENTS" | "SPECIFICATION"; optionIds: string[] }[];
+  options: { id: string; productId: string; status: "AVAILABLE"; price: { value: number } }[];
 }
 
 export function criarClienteIfood(o: OpcoesIfood): ClienteIfood {
   const base = (o.base ?? "https://merchant-api.ifood.com.br").replace(/\/$/, "");
-  const f = o.fetch ?? fetch;
+  const agente = o.proxy ? agenteProxy(o.proxy) : null;
+  const f: typeof fetch = o.fetch ?? (agente ? ((u: string, init?: RequestInit) => fetchUndici(u, { ...(init as object), dispatcher: agente } as never) as unknown as Promise<Response>) as typeof fetch : fetch);
   const agora = o.agora ?? Date.now;
   let token: { valor: string; ate: number } | null = null;
 
   async function pegarToken(): Promise<string> {
     if (token && token.ate > agora() + 60_000) return token.valor;
     const corpo = new URLSearchParams({ grantType: "client_credentials", clientId: o.clientId, clientSecret: o.clientSecret });
-    const r = await f(`${base}/authentication/v1.0/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: corpo });
+    const r = await f(`${base}/authentication/v1.0/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: corpo.toString() });
     if (!r.ok) throw new ErroIfood(r.status, await r.text());
     const j = (await r.json()) as { accessToken: string; expiresIn: number };
     token = { valor: j.accessToken, ate: agora() + j.expiresIn * 1000 };
@@ -171,6 +192,28 @@ export function criarClienteIfood(o: OpcoesIfood): ClienteIfood {
       await ok(r);
       return (await r.json()) as { id: string; name: string }[];
     },
+    async catalogos(merchantId) {
+      const r = await chamar("GET", `/catalog/v2.0/merchants/${encodeURIComponent(merchantId)}/catalogs`);
+      await ok(r);
+      return (await r.json()) as { catalogId: string; context: string[] }[];
+    },
+    async categorias(merchantId, catalogId) {
+      const r = await chamar("GET", `/catalog/v2.0/merchants/${encodeURIComponent(merchantId)}/catalogs/${encodeURIComponent(catalogId)}/categories`);
+      if (r.status === 204) return [];
+      await ok(r);
+      return (await r.json()) as { id: string; name: string }[];
+    },
+    async criarCategoria(merchantId, catalogId, nome) {
+      const r = await chamar("POST", `/catalog/v2.0/merchants/${encodeURIComponent(merchantId)}/catalogs/${encodeURIComponent(catalogId)}/categories`, { name: nome.slice(0, 100), status: "AVAILABLE", template: "DEFAULT" });
+      await ok(r);
+      return ((await r.json()) as { id: string }).id;
+    },
+    async gravarItem(merchantId, corpo) {
+      await ok(await chamar("PUT", `/catalog/v2.0/merchants/${encodeURIComponent(merchantId)}/items`, corpo));
+    },
+    async statusItem(merchantId, itemId, disponivel) {
+      await ok(await chamar("PATCH", `/catalog/v2.0/merchants/${encodeURIComponent(merchantId)}/items/status`, { itemId, status: disponivel ? "AVAILABLE" : "UNAVAILABLE" }));
+    },
     async statusLoja(merchantId) {
       const r = await chamar("GET", `/merchant/v1.0/merchants/${encodeURIComponent(merchantId)}/status`);
       await ok(r);
@@ -179,6 +222,15 @@ export function criarClienteIfood(o: OpcoesIfood): ClienteIfood {
       return { aberta: x?.state === "OK" || x?.state === "WARNING", mensagem: x?.message?.title ?? null };
     },
   };
+}
+
+/** ProxyAgent com o usuário e a senha do endereço no cabeçalho Proxy-Authorization (o undici não lê do endereço). */
+function agenteProxy(endereco: string): ProxyAgent {
+  const u = new URL(endereco);
+  const token = u.username ? `Basic ${Buffer.from(`${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`).toString("base64")}` : undefined;
+  u.username = "";
+  u.password = "";
+  return new ProxyAgent({ uri: u.toString(), ...(token ? { token } : {}) });
 }
 
 /** Centavos a partir dos reais do iFood (sem erro de ponto flutuante). */

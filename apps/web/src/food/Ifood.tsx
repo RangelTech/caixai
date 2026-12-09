@@ -303,6 +303,7 @@ export function ConfigurarIfood() {
           />
           <Interruptor rotulo="Receber pedidos do iFood" ajuda="Desligado, o Caixaí para de buscar os pedidos (a loja aparece fechada no iFood)." marcado={v.ativo} aoMudar={(x) => salvar.mutate({ ativo: x })} />
           {v.erro && <Aviso>{v.erro}</Aviso>}
+          <CardapioIfood />
           {cfg.data?.simulador && (
             <div className="flex flex-wrap gap-2 rounded-2xl bg-zinc-50 p-4">
               <span className="w-full text-sm font-medium text-zinc-700">Pedido de teste (iFood simulado)</span>
@@ -324,5 +325,50 @@ export function ConfigurarIfood() {
       )}
       {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
     </Cartao>
+  );
+}
+
+/** Cardápio no iFood: os produtos marcados "Disponível no iFood" e o botão para enviar (preço, complementos, pausa). */
+function CardapioIfood() {
+  const qc = useQueryClient();
+  const lista = useQuery({ queryKey: ["ifood-cardapio"], queryFn: () => api<{ id: string; codigo: string; descricao: string; preco: number; situacao: "nao_enviado" | "no_ar" | "desatualizado" | "erro"; erro: string | null }[]>("GET", "/v1/ifood/cardapio") });
+  const enviar = useMutation({
+    mutationFn: () => api<{ enviados: number; pausados: number; erros: { produto: string; erro: string }[] }>("POST", "/v1/ifood/cardapio/enviar", {}),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["ifood-cardapio"] }),
+  });
+  const itens = lista.data ?? [];
+  const pendentes = itens.filter((x) => x.situacao !== "no_ar").length;
+  const SELO: Record<string, [string, string]> = { no_ar: ["No iFood", "bg-emerald-50 text-emerald-700"], nao_enviado: ["Falta enviar", "bg-amber-50 text-amber-800"], desatualizado: ["Mudou aqui", "bg-amber-50 text-amber-800"], erro: ["Erro", "bg-red-50 text-red-700"] };
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-[15px] font-semibold">Cardápio no iFood</p>
+          <p className="text-sm text-zinc-500">{itens.length ? `${itens.length} produto(s) marcados como "Disponível no iFood"${pendentes ? `, ${pendentes} para enviar` : ", tudo enviado"}.` : 'Marque "Disponível no iFood" no cadastro do produto.'}</p>
+        </div>
+        <Botao carregando={enviar.isPending} disabled={!itens.length && !enviar.isSuccess} onClick={() => enviar.mutate()}>
+          Enviar cardápio ao iFood
+        </Botao>
+      </div>
+      {enviar.data && (
+        <Aviso tipo={enviar.data.erros.length ? "erro" : "ok"}>
+          {enviar.data.enviados} enviado(s){enviar.data.pausados ? `, ${enviar.data.pausados} pausado(s)` : ""}.{enviar.data.erros.length ? ` ${enviar.data.erros.length} com erro: ${enviar.data.erros.map((x) => x.produto).join(", ")}.` : ""}
+        </Aviso>
+      )}
+      {enviar.error && <Aviso>{enviar.error instanceof ErroApi ? enviar.error.message : "O iFood não respondeu. Tente de novo."}</Aviso>}
+      {itens.length > 0 && (
+        <ul className="divide-y divide-zinc-100 text-[15px]">
+          {itens.map((x) => (
+            <li key={x.id} className="flex items-center justify-between gap-3 py-2">
+              <span>
+                {x.descricao} <span className="text-sm text-zinc-500">· {reais(x.preco)}</span>
+                {x.erro && <span className="block text-xs text-red-700">{x.erro}</span>}
+              </span>
+              <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", SELO[x.situacao]![1])}>{SELO[x.situacao]![0]}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

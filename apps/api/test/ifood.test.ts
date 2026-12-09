@@ -187,6 +187,37 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(sim.acoes.filter((x) => x.orderId === p.id).map((x) => x.acao)).not.toContain("dispatch");
     });
 
+    it("cardápio: envia o marcado com categoria e adicionais (ids UUID v4), reenvio mantém ids, desmarcado é pausado", async () => {
+      const cat = (await req("POST", "/v1/categorias", { nome: "Lanches" })).json.id;
+      const xb = (await req("GET", "/v1/produtos?q=X-Burger")).json;
+      const id = (Array.isArray(xb) ? xb : xb.itens ?? xb.produtos)[0].id;
+      await req("PATCH", `/v1/produtos/${id}`, { no_ifood: true, categoria_id: cat });
+      await req("PUT", `/v1/produtos/${id}/adicionais`, { adicionais: [{ nome: "Bacon", preco: 300 }, { nome: "Cheddar", preco: 400 }] });
+      expect((await req("GET", "/v1/ifood/cardapio")).json).toMatchObject([{ descricao: "X-Burger", situacao: "nao_enviado" }]);
+      const r = await req("POST", "/v1/ifood/cardapio/enviar", {});
+      expect(r.json, JSON.stringify(r.json)).toMatchObject({ enviados: 1, pausados: 0, erros: [] });
+      expect(sim.cardapio.categorias.map((x) => x.name)).toEqual(["Lanches"]);
+      const [it1] = [...sim.cardapio.itens.values()];
+      expect(it1!.item).toMatchObject({ externalCode: "XBURGER", status: "AVAILABLE", price: { value: 22 } });
+      expect(it1!.optionGroups[0]).toMatchObject({ name: "Adicionais", optionGroupType: "OFFER_UNIT" });
+      expect(it1!.options.map((o) => o.price.value)).toEqual([3, 4]);
+      expect((await req("GET", "/v1/ifood/cardapio")).json[0].situacao).toBe("no_ar");
+      // preço mudou: desatualizado até reenviar, e o reenvio usa os mesmos ids
+      await req("PATCH", `/v1/produtos/${id}`, { preco: 2400 });
+      expect((await req("GET", "/v1/ifood/cardapio")).json[0].situacao).toBe("desatualizado");
+      await req("POST", "/v1/ifood/cardapio/enviar", {});
+      expect(sim.cardapio.itens.size).toBe(1);
+      expect(sim.cardapio.itens.get(it1!.item.id)!.item.price.value).toBe(24);
+      expect(sim.cardapio.categorias).toHaveLength(1);
+      // desmarcou: pausa lá
+      await req("PATCH", `/v1/produtos/${id}`, { no_ifood: false });
+      expect((await req("POST", "/v1/ifood/cardapio/enviar", {})).json).toMatchObject({ enviados: 0, pausados: 1 });
+      expect(sim.cardapio.itens.get(it1!.item.id)!.item.status).toBe("UNAVAILABLE");
+      await req("PATCH", `/v1/produtos/${id}`, { no_ifood: true });
+      await req("POST", "/v1/ifood/cardapio/enviar", {});
+      expect(sim.cardapio.itens.get(it1!.item.id)!.item.status).toBe("AVAILABLE");
+    });
+
     it("loja do iFood ligada a outra empresa é recusada", async () => {
       const outro = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Outra", nome: "Ana", email: "ana@o.com", senha: "senha-forte-1" }) })).json()).token;
       const r = await app.request("/v1/ifood", { method: "PUT", headers: { "content-type": "application/json", authorization: `Bearer ${outro}` }, body: JSON.stringify({ merchant_id: MERCHANT }) });

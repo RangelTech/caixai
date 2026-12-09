@@ -3,7 +3,7 @@
  * desenvolvimento (CAIXAI_IFOOD_SIMULADOR=1) para gerar pedidos de teste sem a loja real.
  * Simula o que costuma dar errado: 404 no primeiro GET do pedido, evento repetido, cancelamento recusado.
  */
-import type { ClienteIfood, EventoIfood, MotivoCancelamentoIfood, PedidoIfood } from "./ifood.js";
+import type { ClienteIfood, EventoIfood, ItemCatalogoIfood, MotivoCancelamentoIfood, PedidoIfood } from "./ifood.js";
 
 export interface SimuladorIfood extends ClienteIfood {
   /** Lojas que "autorizaram" o app. */
@@ -17,6 +17,8 @@ export interface SimuladorIfood extends ClienteIfood {
   /** O próximo pedido de cancelamento falha (evento CANCELLATION_REQUEST_FAILED). */
   recusarCancelamento: boolean;
   novoPedido(merchantId: string, p?: Partial<PedidoIfood>): PedidoIfood;
+  /** Cardápio recebido: categorias e itens por id, com a situação. */
+  cardapio: { categorias: { id: string; name: string }[]; itens: Map<string, ItemCatalogoIfood> };
   evento(orderId: string, fullCode: string): void;
 }
 
@@ -31,6 +33,7 @@ export function criarSimuladorIfood(agora: () => number = Date.now): SimuladorIf
     acoes: [],
     falhar404: 0,
     recusarCancelamento: false,
+    cardapio: { categorias: [], itens: new Map() },
 
     novoPedido(merchantId, p = {}) {
       const orderId = p.id ?? id("ord");
@@ -109,6 +112,29 @@ export function criarSimuladorIfood(agora: () => number = Date.now): SimuladorIf
     },
     async lojas() {
       return sim.lojasAutorizadas;
+    },
+    async catalogos() {
+      return [{ catalogId: "cat-sim", context: ["DEFAULT"] }];
+    },
+    async categorias() {
+      return sim.cardapio.categorias;
+    },
+    async criarCategoria(_m, _c, nome) {
+      const c = { id: crypto.randomUUID(), name: nome };
+      sim.cardapio.categorias.push(c);
+      return c.id;
+    },
+    async gravarItem(_m, corpo) {
+      const v4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+      for (const x of [corpo.item.id, ...corpo.products.map((p) => p.id), ...corpo.optionGroups.map((g) => g.id), ...corpo.options.map((o) => o.id)]) if (!v4.test(x)) throw new Error(`iFood respondeu 404: id fora do UUID v4 (${x})`);
+      if (!corpo.products.some((p) => p.id === corpo.item.productId)) throw new Error("iFood respondeu 400: item.productId não é um dos products");
+      if (!sim.cardapio.categorias.some((c) => c.id === corpo.item.categoryId)) throw new Error("iFood respondeu 404: categoria inexistente");
+      sim.cardapio.itens.set(corpo.item.id, structuredClone(corpo));
+    },
+    async statusItem(_m, itemId, disponivel) {
+      const it = sim.cardapio.itens.get(itemId);
+      if (!it) throw new Error("iFood respondeu 404: item inexistente");
+      it.item.status = disponivel ? "AVAILABLE" : "UNAVAILABLE";
     },
     async statusLoja() {
       return { aberta: true, mensagem: "Loja aberta" };

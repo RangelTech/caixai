@@ -28,6 +28,7 @@
     "hono": "^4.9.0",
     "kysely": "^0.28.0",
     "nodemailer": "6.9.16",
+    "undici": "^7.30.5",
     "zod": "^4.1.0"
   },
   "devDependencies": {
