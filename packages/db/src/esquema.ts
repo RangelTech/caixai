@@ -1460,6 +1460,37 @@ export const ESQUEMA = {
     },
     indices: [["email"], ["tenant_id"], ["documento"]],
   },
+  area_cliente: {
+    // sem RLS: área do cliente (spec 90 §2), uma por cliente por empresa. Login (WhatsApp ou e-mail) e senha (só o hash).
+    porTenant: false,
+    controle: false,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, cliente_id: c.uuid, token: c.texto, login: c.texto, senha_hash: c.texto, provisoria: c.sim,
+      bloqueado: c.nao, erros: c.inteiro, travado_ate: c.momentoNulo, ultimo_acesso: c.momentoNulo, criado_em: c.momento,
+    },
+    unicos: [["token"], ["tenant_id", "cliente_id"]],
+    indices: [["tenant_id", "login"]],
+  },
+  area_cliente_item: {
+    // o que o profissional publicou para o cliente (só a lista; o documento continua na tabela dele)
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, cliente_id: c.uuid, tipo: c.texto, ref_id: c.uuid, titulo: c.texto, publicado_em: c.momento, publicado_por: c.uuid, despublicado_em: c.momentoNulo },
+    indices: [["tenant_id", "cliente_id"], ["ref_id"]],
+  },
+  area_cliente_sessao: {
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, area_id: c.uuid, token_hash: c.texto, expira_em: c.momento, revogada_em: c.momentoNulo, criado_em: c.momento },
+    indices: [["token_hash"], ["area_id"]],
+  },
+  area_cliente_acesso: {
+    // entradas, redefinições de senha e downloads (obrigatório na clínica: dado de saúde)
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, area_id: c.uuid, acao: c.texto, item_id: c.uuidNulo, ip: c.textoNulo, momento: c.momento },
+    indices: [["area_id"]],
+  },
   teste_gratis_trava: {
     // sem RLS: um teste grátis por documento, e-mail, telefone e aparelho, para sempre (spec 89 §2.4). Só o hash (HMAC):
     // o dado pessoal pode ser apagado a pedido e a trava continua (prevenção a fraude).

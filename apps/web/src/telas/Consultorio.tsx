@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Bot, FileText, Plus, Printer, Sparkles, Stethoscope, Trash2, UserCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
+import { PublicarNaArea } from "../ui/AcessoAreaCliente";
 import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Seletor, Vazio } from "../ui/busca";
@@ -186,9 +187,12 @@ function Atendimento({ id, aoFechar }: { id: string; aoFechar: () => void }) {
               <Aviso tipo="ok">Consulta finalizada. {cobranca === "recepcao" ? "A recepção cobra pela agenda." : "Sem cobrança no caixa."}</Aviso>
               <div className="flex flex-wrap gap-2">
                 {Object.entries(feito).map(([tipo, rid]) => (
-                  <Botao key={rid} variante="secundario" onClick={() => void imprimirDocumento(rid)}>
-                    <Printer className="size-4" aria-hidden /> {tipo === "evolucao" ? "Evolução" : tipo === "receita" ? "Receita" : tipo === "atestado" ? "Atestado" : "Pedido de exames"}
-                  </Botao>
+                  <span key={rid} className="inline-flex items-center gap-1">
+                    <Botao variante="secundario" onClick={() => void imprimirDocumento(rid)}>
+                      <Printer className="size-4" aria-hidden /> {tipo === "evolucao" ? "Evolução" : tipo === "receita" ? "Receita" : tipo === "atestado" ? "Atestado" : "Pedido de exames"}
+                    </Botao>
+                    {tipo !== "evolucao" && <PublicarNaArea registroId={rid} />}
+                  </span>
                 ))}
               </div>
               <Botao onClick={aoFechar}>Próximo paciente</Botao>
@@ -388,9 +392,15 @@ function IaApoio({ clienteId, anexos }: { clienteId: string; anexos: { id: strin
   );
 }
 
+/** Dados do documento para imprimir (mesmo formato no consultório e na área do cliente). */
+export type DadosDocumento = { clinica: { nome: string; logo?: string | null; unidade: string; telefone: string | null; endereco: string }; paciente: { nome: string; documento: string | null }; profissional: string; tipo: string; titulo: string | null; texto: string; data: number };
+
 /** Imprime (ou salva em PDF) receita, atestado, pedido de exames ou evolução com o cabeçalho da clínica. */
 export async function imprimirDocumento(registroId: string) {
-  const d = await api<{ clinica: { nome: string; logo?: string | null; unidade: string; telefone: string | null; endereco: string }; paciente: { nome: string; documento: string | null }; profissional: string; tipo: string; titulo: string | null; texto: string; data: number }>("GET", `/v1/consultorio/documento/${registroId}`);
+  imprimirDadosDocumento(await api<DadosDocumento>("GET", `/v1/consultorio/documento/${registroId}`));
+}
+
+export function imprimirDadosDocumento(d: DadosDocumento) {
   const esc = (s: string) => s.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]!);
   const w = window.open("", "_blank");
   if (!w) return;

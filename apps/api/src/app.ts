@@ -28,6 +28,7 @@ import { registrarComercial } from "./rotas/comercial.js";
 import { registrarFood } from "./rotas/food.js";
 import { registrarSenhas } from "./rotas/senhas.js";
 import { registrarOs } from "./rotas/os.js";
+import { registrarAreaCliente } from "./rotas/areaCliente.js";
 import { registrarCampo } from "./rotas/campo.js";
 import { registrarConsultorio } from "./rotas/consultorio.js";
 import { registrarAgenda } from "./rotas/agenda.js";
@@ -1092,6 +1093,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarFood(ctx);
   registrarSenhas(ctx);
   const ordens = registrarOs(ctx);
+  registrarAreaCliente(ctx, { urlPublica });
   const campo = registrarCampo(ctx, { urlPublica, abrirOs: ordens.abrirOs });
   const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);

@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CalendarDays, FileText, ImagePlus, Printer, Search, Stethoscope } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
+import { AcessoAreaCliente } from "../ui/AcessoAreaCliente";
 import { useCaminho } from "../app";
 import { Aviso, Botao, Selo, Titulo, cn } from "../ui/base";
 import { FotoPessoa } from "../ui/CampoFoto";
@@ -167,6 +168,7 @@ function FichaCliente({ id, agendamento, modelo }: { id: string; agendamento: st
           </Botao>
         )}
       </div>
+      <AcessoAreaCliente clienteId={d.cliente.id} telefone={d.cliente.telefone} />
       {d.pode_ler && d.ficha?.alertas && (
         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-amber-900">
           <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
