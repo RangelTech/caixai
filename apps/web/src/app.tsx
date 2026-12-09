@@ -11,6 +11,7 @@ import { TelaAssinatura, type Bloqueio } from "./telas/Assinar";
 import { telaDoCaminho } from "./menu";
 import { AtivarComputador } from "./telas/AtivarComputador";
 import { LiberarFuncao } from "./telas/LiberarFuncao";
+import { Onboarding } from "./telas/Onboarding";
 import { INFO_FUNCAO, caminhoPermitidoNaFuncao, type FuncaoComputador } from "@caixai/core";
 import { CriarEmpresa } from "./telas/CriarEmpresa";
 import { MeuPlano } from "./telas/MeuPlano";
@@ -217,6 +218,16 @@ function Raiz() {
   if (caminho.startsWith("/senha/")) return <SenhaTotem token={caminho.slice(7).split(/[/?]/)[0] ?? ""} />;
   if (caminho.startsWith("/tv/")) return <SenhaTv token={caminho.slice(4).split(/[/?]/)[0] ?? ""} />;
   if (caminho.startsWith("/s/")) return <SenhaAcompanhar token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
+  // teste grátis de 3 dias com onboarding (spec 89): público, só na nuvem
+  if (caminho.startsWith("/comecar") && !instalado && !local.isLoading)
+    return (
+      <Onboarding
+        aoTerminar={() => {
+          window.location.hash = "/";
+          window.location.reload();
+        }}
+      />
+    );
   if (local.isLoading) return null;
   // caixa travado pela nuvem (assinatura) ou desativado (fraude): nem entra
   // (trava por assinatura no caixa chega como 403 nas chamadas e no login, como na nuvem)

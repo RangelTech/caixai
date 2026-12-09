@@ -68,7 +68,10 @@ export function Heroi() {
             Caixa que vende sem internet, nota fiscal em qualquer estado, estoque, financeiro ligado ao seu banco e a maquininha que você já tem. Tudo num sistema só, com uma IA que lança, cobra e atende o seu cliente por você.
           </p>
           <div className="flex flex-wrap gap-3">
-            <a href={WHATS_ORCAMENTO} target="_blank" rel="noreferrer" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA)}>
+            <a href="#/comecar" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA)}>
+              Testar 3 dias grátis
+            </a>
+            <a href={WHATS_ORCAMENTO} target="_blank" rel="noreferrer" className="rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold text-white transition hover:bg-white/5">
               Pedir orçamento
             </a>
             <a href="#planos" onClick={irPara("planos")} className="rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold text-white transition hover:bg-white/5">
