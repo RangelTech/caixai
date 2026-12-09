@@ -8,6 +8,7 @@ import { uuidv7, PERFIS_PADRAO } from "@caixai/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { configEmMemoria, criarServidorLocal, type GuardaConfig } from "../src/index.js";
 import { versaoMaior } from "../src/servidor.js";
+import { criarSimuladorIfood } from "../../api/src/servicos/ifoodSimulador.js";
 
 let agora = 1_764_000_000_000;
 const relogioTeste = () => agora;
@@ -53,7 +54,7 @@ beforeAll(async () => {
   const pgl = new PGlite();
   for (const s of gerarDdl("postgres")) await pgl.exec(s);
   nuvemArm = criarArmazem("postgres", kyselyPglite(pgl), { no: "nuvem", agora: relogioTeste });
-  nuvem = criarApp(nuvemArm, { permiteCadastro: true, fiscal: { chave: Buffer.alloc(32, 3), transporte: sefaz } });
+  nuvem = criarApp(nuvemArm, { permiteCadastro: true, fiscal: { chave: Buffer.alloc(32, 3), transporte: sefaz }, ifood: criarSimuladorIfood(relogioTeste) });
   dono = (await naNuvem("POST", "/v1/empresas", { empresa: "Padaria Pão Quente", nome: "Joana", email: "joana@pao.com", senha: "senha-forte-1" })).json;
 
   localArm = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "caixa1", agora: relogioTeste });
@@ -276,6 +277,18 @@ describe("servidor local do instalado", () => {
     expect(await local.verificarLicenca()).toBe("sem_rede");
     online = true;
     expect((await noLocal("GET", "/local/status")).json.bloqueio).toBeNull();
+  });
+
+  it("iFood no caixa instalado: repassa à nuvem com o token do terminal; sem internet avisa; sem Delivery no perfil, recusa", async () => {
+    const tk = (await noLocal("POST", "/v1/sessoes", { email: "joana@pao.com", senha: "senha-nova-22" })).json.token;
+    const r = await noLocal("GET", "/v1/ifood", undefined, tk);
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(r.json).toMatchObject({ ligado: true, simulador: true, vinculo: null });
+    expect((await noLocal("GET", "/v1/ifood/lojas-autorizadas", undefined, tk)).json[0].nome).toBe("Restaurante de teste");
+    online = false;
+    expect((await noLocal("GET", "/v1/ifood/pendentes", undefined, tk)).json.erro).toBe("sem_rede");
+    online = true;
+    expect((await noLocal("GET", "/v1/ifood", undefined, "token-falso")).status).toBe(401);
   });
 
   it("fraude: computador desativado na nuvem guarda cópia, limpa o banco, trava e volta para a ativação", async () => {

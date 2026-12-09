@@ -517,6 +517,25 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
     return c.json({ transmitidas: await transmitirContingencias(cfg) });
   });
+  // ---------- iFood (spec 88 §4): só a nuvem fala com o iFood; o caixa repassa com o token do terminal ----------
+  // quem pede precisa usar o Delivery aqui (perfil local); a nuvem confere de novo pela sessão do terminal
+  raiz.all("/v1/ifood/*", async (c) => {
+    const eu0 = await api.request("/v1/eu", { headers: { authorization: c.req.header("authorization") ?? "" } });
+    if (eu0.status !== 200) throw new ErroApi(401, "nao_autenticado", "Entre novamente.");
+    const eu = (await eu0.json()) as { telas?: string[] };
+    if (!eu.telas?.includes("delivery")) throw new ErroApi(403, "sem_acesso", "Seu perfil não usa o Delivery.");
+    const cfg = o.config.ler();
+    if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
+    const u = new URL(c.req.url);
+    const corpo = c.req.method === "GET" || c.req.method === "HEAD" ? undefined : await c.req.text();
+    try {
+      const r = await nuvem(u.pathname + u.search, { method: c.req.method, token: cfg.token_terminal, tempoMs: 20_000, ...(corpo ? { body: corpo } : {}) });
+      return c.json(r.json, r.status as 200);
+    } catch (e) {
+      if (e instanceof SemRede) return c.json({ erro: "sem_rede", mensagem: "Sem internet agora: os pedidos do iFood aparecem assim que a conexão voltar." }, 503);
+      throw e;
+    }
+  });
   // ---------- licença: a nuvem decide; aqui só obedece (offline vale a última resposta) ----------
   async function limparPorFraude(mensagem: string) {
     const copia = await (o.copiarBanco?.() ?? Promise.resolve(null)).catch(() => null);
