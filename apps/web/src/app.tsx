@@ -1,3 +1,4 @@
+import { TermosNovos } from "./ui/TermosNovos";
 import { FichasTela } from "./telas/Ficha";
 import { Vendedor } from "./telas/Vendedor";
 import { Landing } from "./telas/Landing";
@@ -250,6 +251,8 @@ function Raiz() {
     return <Entrar podeCriarEmpresa={!instalado} aoEntrar={() => (setTem(true), caminho.startsWith("/entrar") && ir("/"))} />;
   }
   if (!ctx) return null;
+  // termos mudaram: o dono aceita a versão nova antes de seguir (spec 89 §7)
+  if (ctx.eu.termos_pendente) return <TermosNovos versao={ctx.eu.termos_pendente} aoAceitar={() => void qc.invalidateQueries({ queryKey: ["eu"] })} aoSair={() => void sair()} />;
 
   const f = instalado ? funcao.data?.funcao : undefined;
   if (f && f !== "livre" && INFO_FUNCAO[f].sairComPin && !funcaoLiberada) {

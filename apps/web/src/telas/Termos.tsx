@@ -44,7 +44,9 @@ export function TermosUso() {
         <h2>3. Planos e cobrança</h2>
         <ul>
           <li>O plano escolhido limita o porte (lojas e computadores de caixa); todas as funções estão em todos os planos.</li>
-          <li>Não há período de teste grátis. A primeira cobrança acontece na contratação e o acesso é liberado assim que o pagamento é confirmado.</li>
+          <li>Teste grátis de 3 dias, uma vez por pessoa e por negócio (CPF/CNPJ, e-mail, WhatsApp e computador). Sem cartão: no fim dos 3 dias o sistema fica só para consulta até a assinatura. Com cartão: no 4º dia o plano é cobrado automaticamente, sem novo pedido, salvo se o teste for cancelado antes (botão "Cancelar teste" ou pelo suporte); avisamos 24 horas antes. No teste, a nota fiscal sai só em demonstração e o Sócio tem uma cota diária.</li>
+          <li>Para evitar fraude, guardamos um código embaralhado (hash) do documento, do e-mail, do telefone e do computador de quem fez o teste, mesmo depois de apagados os dados pessoais.</li>
+          <li>Quem assina sem teste paga na contratação e o acesso é liberado assim que o pagamento é confirmado.</li>
           <li>A cobrança é recorrente (mensal ou anual), feita pela plataforma de pagamento (Cakto). Cada item é uma assinatura separada: o plano, cada loja adicional, o servidor exclusivo e cada maquininha Smart POS (R$ 45 por mês por maquininha; a Point do Mercado Pago não tem custo).</li>
           <li>Os preços estão no site e podem mudar com aviso de 30 dias; a mudança vale a partir da renovação seguinte.</li>
           <li>Se a cobrança não for identificada, o sistema mostra o aviso e segue funcionando por até 5 dias. Depois disso, o acesso fica suspenso até o pagamento. Os dados não são apagados pela suspensão.</li>
@@ -57,7 +59,8 @@ export function TermosUso() {
           <li>Tirar uma maquininha Smart POS do sistema cancela a assinatura dela; o valor do mês já pago não é devolvido.</li>
           <li>Na primeira contratação, o cliente pode desistir em até 7 dias e receber o valor pago de volta (art. 49 do Código de Defesa do Consumidor, quando aplicável).</li>
           <li>No plano anual, o cancelamento depois dos 7 dias não gera reembolso proporcional, salvo falha grave do serviço não resolvida.</li>
-          <li>O dono pode encerrar a conta pelo botão "Encerrar conta". Encerrar deixa a conta inativa: ninguém entra, a loja online sai do ar e as assinaturas são canceladas. Nada é apagado; para reativar ou pedir a exclusão dos dados, o cliente fala com o suporte.</li>
+          <li>O dono pode encerrar a conta pelo botão "Encerrar conta". Encerrar deixa a conta inativa (exclusão lógica): ninguém entra, a loja online sai do ar e as assinaturas são canceladas. Nada é apagado do banco ao encerrar; a conta pode ser reativada dentro dos prazos da Política de Privacidade.</li>
+          <li>Pedido de exclusão de dados pessoais: os dados sem motivo legal para ficar são apagados ou anonimizados; os que a lei manda guardar ou que servem à defesa em processo ficam bloqueados (ninguém usa) pelos prazos da Política de Privacidade.</li>
         </ul>
       </section>
       <section>
@@ -72,14 +75,23 @@ export function TermosUso() {
         </ul>
       </section>
       <section>
-        <h2>6. Inteligência artificial</h2>
-        <p>As respostas da IA são sugestões para ajudar o trabalho. Podem conter erros e não substituem a conferência humana, o contador ou o advogado. Decisões fiscais, de crédito e de preço são do cliente.</p>
+        <h2>6. O Sócio (inteligência artificial)</h2>
+        <ul>
+          <li>O Sócio é um assistente automático do sistema, não uma pessoa. As respostas são sugestões para ajudar o trabalho: podem conter erros e não substituem a conferência humana, o contador, o advogado ou o profissional de saúde. Decisões fiscais, de crédito, de preço e clínicas são do cliente ou do profissional.</li>
+          <li>Vai para a IA só o necessário para responder ao pedido. Dados de pacientes vão sem nome e sem documento.</li>
+          <li>Provedor próprio: se o cliente ligar uma conta dele (por exemplo ChatGPT ou Claude), os dados enviados a esse provedor seguem o contrato do cliente com ele; a escolha e a responsabilidade por esse provedor são do cliente.</li>
+          <li>Não usamos os dados do cliente para treinar modelos de terceiros. Melhorias do produto usam só dados anonimizados.</li>
+          <li>Atendimento automático aos clientes da loja (WhatsApp/Instagram): a loja avisa os clientes dela que o atendimento é automático; o sistema informa isso na primeira resposta e o cliente pode pedir uma pessoa a qualquer momento.</li>
+          <li>Áudio: gravações e mensagens de voz são transcritas e o áudio não é guardado; fica só o texto.</li>
+          <li>Qualquer pessoa pode pedir a revisão de uma decisão tomada só por meio automático (art. 20 da LGPD).</li>
+        </ul>
       </section>
       <section>
         <h2>7. Disponibilidade</h2>
         <ul>
           <li>A fornecedora busca manter o serviço no ar o tempo todo, com cópias de segurança diárias. Pode haver paradas para manutenção, preferencialmente de madrugada. Isso é uma meta: não há garantia de percentual de disponibilidade nem multa ou desconto por parada.</li>
           <li>Ficam fora do controle da fornecedora: internet e equipamentos do cliente, SEFAZ e prefeituras, bancos, plataforma de pagamento, Mercado Pago, WhatsApp/Meta e casos de força maior (falta de energia, desastres, ataques em massa, decisões de governo).</li>
+          <li>Área do cliente: a loja pode dar aos clientes dela um acesso com login e senha para ver documentos, orçamentos e horários publicados pela loja. A loja decide o que publica e pode bloquear o acesso.</li>
           <li>O caixa instalado continua vendendo sem internet e emite a nota em contingência quando a lei permite. O caixa instalado no Windows baixa a versão nova sozinho e só instala com o caixa daquele computador fechado e sem ninguém usando; nada é atualizado no meio de uma venda. O cliente também pode atualizar na hora pelo botão "Atualizar sistema".</li>
         </ul>
       </section>
@@ -99,7 +111,7 @@ export function TermosUso() {
       </section>
       <section>
         <h2>10. Dados do cliente</h2>
-        <p>Os dados cadastrados (produtos, clientes, vendas, notas) são do cliente. A qualquer momento o dono pode baixar os dados (botão "Baixar meus dados"). Depois de encerrada, a conta fica guardada por até 5 anos (o mesmo prazo dos documentos fiscais, que o cliente pode precisar apresentar) ou até o cliente pedir a exclusão, o que vier primeiro; os documentos que a lei manda guardar ficam pelo prazo legal. O tratamento de dados pessoais segue a Política de Privacidade.</p>
+        <p>Os dados cadastrados (produtos, clientes, vendas, notas) são do cliente. A qualquer momento o dono pode baixar os dados (botão "Baixar meus dados"). Depois de encerrada, a conta fica guardada pelos prazos da Política de Privacidade (item 5), definidos por tipo de dado e pela base legal de cada um; passado o prazo, os dados são anonimizados. O tratamento de dados pessoais segue a Política de Privacidade.</p>
       </section>
       <section>
         <h2>11. Limite de responsabilidade</h2>
@@ -140,24 +152,35 @@ export function PoliticaPrivacidade() {
           <li>Segurança: registrar acessos e alterações (auditoria) e evitar fraude.</li>
           <li>Suporte e avisos sobre o serviço (por exemplo, pagamento não identificado ou versão nova).</li>
           <li>Melhorar o produto com números agregados e anônimos (sem identificar ninguém).</li>
+          <li>Prevenção a fraude no teste grátis (códigos embaralhados de documento, e-mail, telefone e computador).</li>
+          <li>Defesa em processo judicial, administrativo ou arbitral (art. 7º, VI, da LGPD).</li>
         </ul>
-        <p>Base legal: execução do contrato, cumprimento de obrigação legal (fiscal) e legítimo interesse na segurança e na melhoria do serviço.</p>
+        <p>Base legal: execução do contrato, cumprimento de obrigação legal (fiscal), exercício regular de direitos em processo e legítimo interesse na segurança, na prevenção a fraude e na melhoria do serviço. Dados de saúde (clínicas): a clínica é a controladora e trata com a base da tutela da saúde por profissional de saúde (art. 11, II, "f").</p>
       </section>
       <section>
         <h2>3. Com quem compartilhamos</h2>
-        <p>Só com quem é necessário para o serviço funcionar (suboperadores): provedor de servidores (nuvem), Cakto (assinatura), Mercado Pago e bancos conectados pelo cliente (pagamentos e boletos), SEFAZ e prefeituras (notas fiscais), provedor de e-mail, WhatsApp/Meta (mensagens enviadas pela loja), provedores de inteligência artificial (somente o necessário para responder à pergunta feita) e o parceiro autorizado que atende o cliente (só para o suporte, com sigilo). Não vendemos dados.</p>
+        <p>Só com quem é necessário para o serviço funcionar (suboperadores): provedor de servidores (nuvem), Cakto (assinatura), Mercado Pago e bancos conectados pelo cliente (pagamentos e boletos), SEFAZ e prefeituras (notas fiscais), provedor de e-mail, WhatsApp/Meta (mensagens enviadas pela loja), provedores de inteligência artificial (somente o necessário para responder à pergunta feita; o provedor próprio que o cliente ligar segue o contrato do cliente) e o parceiro autorizado que atende o cliente (só para o suporte, com sigilo). Não vendemos dados.</p>
       </section>
       <section>
         <h2>4. Transferência internacional</h2>
-        <p>Parte dos servidores e dos provedores (por exemplo, de nuvem e de inteligência artificial) pode ficar fora do Brasil. Nesses casos, a transferência acontece para prestar o serviço contratado e com provedores que oferecem proteção adequada, conforme o art. 33 da LGPD.</p>
+        <p>Parte dos servidores e dos provedores (por exemplo, de nuvem e de inteligência artificial) pode ficar fora do Brasil. Nesses casos, a transferência acontece para prestar o serviço contratado e com provedores que oferecem proteção adequada, conforme o art. 33 da LGPD e com as cláusulas-padrão da ANPD (Resolução CD/ANPD nº 19/2024) nos contratos com esses provedores.</p>
       </section>
       <section>
         <h2>5. Por quanto tempo</h2>
-        <p>Enquanto a conta existir. Depois de encerrada, até 5 anos ou até o titular pedir a exclusão, o que vier primeiro; documentos fiscais, pelo prazo legal (5 anos); registros de acesso, 6 meses (Marco Civil da Internet). Encerrar a conta não apaga os dados; a exclusão é feita a pedido, pelo suporte.</p>
+        <p>Enquanto a conta existir. Encerrar a conta não apaga os dados (exclusão lógica). Depois de encerrada, cada tipo de dado fica pelo prazo e pela base legal abaixo e, passado o prazo, é anonimizado:</p>
+        <ul>
+          <li>Documentos fiscais e o que está ligado a eles: 5 anos (mais, se houver processo aberto). Obrigação legal.</li>
+          <li>Contrato, aceites, cobranças, pagamentos, conversas com o suporte e registros de auditoria: 10 anos. Defesa em processo (art. 7º, VI).</li>
+          <li>Registros de acesso (login e IP): 5 anos (o mínimo legal é 6 meses, art. 15 do Marco Civil da Internet). Obrigação legal e defesa.</li>
+          <li>Prontuário e ficha de paciente (clínicas): 20 anos (Lei 13.787/2018), guardados por nós como operadora da clínica.</li>
+          <li>Trava do teste grátis (códigos embaralhados): enquanto o produto existir. Prevenção a fraude.</li>
+          <li>Dados dos clientes de uma loja: conforme as instruções da loja, que é a controladora, respeitados os prazos acima.</li>
+        </ul>
+        <p>Pedido de exclusão: apagamos ou anonimizamos o que não tem base para ficar; o que a lei manda guardar ou serve à defesa fica bloqueado (art. 18, IV) até o fim do prazo.</p>
       </section>
       <section>
         <h2>6. Segurança</h2>
-        <p>Conexão criptografada, senhas guardadas com hash, certificados digitais e chaves de pagamento cifrados, separação dos dados de cada empresa no banco e cópias de segurança diárias. Se houver um incidente de segurança que possa trazer risco aos titulares, avisamos o cliente e a Autoridade Nacional de Proteção de Dados (ANPD) quando a lei exigir (art. 48).</p>
+        <p>Conexão criptografada, senhas guardadas com hash, certificados digitais e chaves de pagamento cifrados, separação dos dados de cada empresa no banco e cópias de segurança diárias. Se houver um incidente de segurança que possa trazer risco aos titulares, avisamos o cliente e a Autoridade Nacional de Proteção de Dados (ANPD) em até 3 dias úteis quando houver risco relevante (art. 48 e Resolução CD/ANPD nº 15/2024).</p>
       </section>
       <section>
         <h2>7. Direitos do titular</h2>

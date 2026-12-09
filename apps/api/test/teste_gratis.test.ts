@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { gerarDdl, criarArmazem, kyselyPglite, type Armazem } from "@caixai/db";
+import { TERMOS_VERSAO } from "@caixai/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
 
@@ -57,6 +58,22 @@ describe("teste grátis de 3 dias sem cartão (spec 89 §2)", () => {
     expect(eu.json.assinatura).toMatchObject({ situacao: "teste", liberado: true });
     const t = await nuvem.semTenant((tx) => tx.selectFrom("tenant").select("plano").where("id", "=", r.json.tenantId).executeTakeFirst());
     expect(t?.plano).toBe("essencial");
+  });
+
+  it("termos novos: quem aceitou uma versão anterior vê o aviso até aceitar a atual (spec 89 §7)", async () => {
+    expect((await req("GET", "/v1/eu", undefined, token)).json.termos_pendente).toBeNull();
+    const eu0 = await req("GET", "/v1/eu", undefined, token);
+    await nuvem.emTenant(eu0.json.empresa.id, (tx) => tx.updateTable("termos_aceite").set({ versao: "2026-01-01" }).where("tenant_id", "=", eu0.json.empresa.id).execute());
+    const eu = await req("GET", "/v1/eu", undefined, token);
+    expect(eu.json.termos_pendente).toBe(TERMOS_VERSAO);
+    const ok = await req("POST", "/v1/termos/aceite", {}, token, "10.0.0.7");
+    expect(ok.status).toBe(200);
+    expect((await req("GET", "/v1/eu", undefined, token)).json.termos_pendente).toBeNull();
+    const linhas = await nuvem.emTenant(eu0.json.empresa.id, (tx) => tx.selectFrom("termos_aceite").select(["documento", "versao", "ip"]).where("tenant_id", "=", eu0.json.empresa.id).where("versao", "=", TERMOS_VERSAO).execute());
+    expect(linhas.map((x) => x.documento).sort()).toEqual(["politica_de_privacidade", "termos_de_uso"]);
+    expect(linhas[0]!.ip).toBe("10.0.0.7");
+    await req("POST", "/v1/termos/aceite", {}, token); // de novo: não duplica
+    expect((await nuvem.emTenant(eu0.json.empresa.id, (tx) => tx.selectFrom("termos_aceite").select("id").where("tenant_id", "=", eu0.json.empresa.id).where("versao", "=", TERMOS_VERSAO).execute())).length).toBe(2);
   });
 
   it("o mesmo código não serve duas vezes", async () => {

@@ -236,7 +236,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   const cobranca = criarControleAssinatura(a, o.cobranca === true);
   /** Abertas mesmo com a assinatura travada: quem sou eu, sair, licença do caixa, downloads, sincronização e a nota de contingência já emitida. */
-  const SEM_TRAVA = new Set(["/v1/eu", "/v1/sessoes/atual", "/v1/licenca", "/v1/downloads", "/v1/sync/linhas", "/v1/sync/mudancas", "/v1/fiscal/contingencia/transmitir"]);
+  const SEM_TRAVA = new Set(["/v1/eu", "/v1/termos/aceite", "/v1/sessoes/atual", "/v1/licenca", "/v1/downloads", "/v1/sync/linhas", "/v1/sync/mudancas", "/v1/fiscal/contingencia/transmitir"]);
 
   /** Sem assinatura (ou vencida): nem entra. Devolve o motivo e o checkout para a tela mostrar. */
   async function exigirLiberado(tenantId: string) {
@@ -567,12 +567,32 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       const t0 = await tx.selectFrom("tenant").select(["id", "nome", "plano", "demonstracao", "telas_ocultas", "logo_id"]).where("id", "=", s.tenantId).executeTakeFirst();
       const t = t0 ? { id: t0.id, nome: t0.nome, plano: t0.plano, demonstracao: t0.demonstracao === 1, logo: t0.logo_id ? `/v1/publico/fotos/${t0.id}/${t0.logo_id}` : null } : { id: s.tenantId, nome: "", plano: null, demonstracao: false, logo: null };
       const ocultas: string[] = t0?.telas_ocultas ? (JSON.parse(t0.telas_ocultas) as string[]) : [];
-      return { u, t, ocultas };
+      // termos novos (spec 89 §7): o dono que aceitou uma versão anterior precisa aceitar a atual
+      let termosPendente = false;
+      if (u.dono === 1 && !o.terminalLocal) {
+        const aceites = await tx.selectFrom("termos_aceite").select("versao").where("tenant_id", "=", s.tenantId).where("usuario_id", "=", s.usuarioId).execute();
+        termosPendente = aceites.length > 0 && !aceites.some((x) => x.versao === TERMOS_VERSAO);
+      }
+      return { u, t, ocultas, termosPendente };
     });
     // situação da assinatura: só a nuvem sabe (no caixa instalado a tela pergunta à nuvem pelo mesmo /v1/eu quando online)
     const sit = o.terminalLocal || !cobranca.ligado ? null : await cobranca.situacao(s.tenantId);
     const assinatura = sit ? { ...sit, bloqueio: bloqueio(sit), aviso: avisoPagamento(sit) } : null;
-    return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), ocultas: dados.ocultas, lojas: s.acesso.lojas, assinatura });
+    return c.json({ usuario: { ...dados.u, dono: dados.u.dono === 1 }, empresa: dados.t, telas: [...telasDoUsuario(s.acesso)].sort(), ocultas: dados.ocultas, lojas: s.acesso.lojas, assinatura, termos_pendente: dados.termosPendente ? TERMOS_VERSAO : null });
+  });
+
+  /** Aceite da versão atual dos termos de uso e da política de privacidade (o dono, quando os termos mudam). */
+  rota("POST", "/v1/termos/aceite", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]!.trim() || null;
+    await a.emTenant(s.tenantId, async (tx) => {
+      const u = await tx.selectFrom("usuario").select(["email"]).where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).executeTakeFirstOrThrow();
+      const ja = await tx.selectFrom("termos_aceite").select("documento").where("tenant_id", "=", s.tenantId).where("usuario_id", "=", s.usuarioId).where("versao", "=", TERMOS_VERSAO).execute();
+      for (const documento of ["termos_de_uso", "politica_de_privacidade"])
+        if (!ja.some((x) => x.documento === documento))
+          await tx.insertInto("termos_aceite").values({ id: uuidv7(), tenant_id: s.tenantId, usuario_id: s.usuarioId, email: u.email, documento, versao: TERMOS_VERSAO, ip, momento: a.agora() }).execute();
+    });
+    return c.json({ versao: TERMOS_VERSAO });
   });
 
   rota("GET", "/v1/telas", { autenticado: true }, async (c) =>
