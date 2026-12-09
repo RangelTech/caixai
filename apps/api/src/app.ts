@@ -236,7 +236,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   const cobranca = criarControleAssinatura(a, o.cobranca === true);
   /** Abertas mesmo com a assinatura travada: quem sou eu, sair, licença do caixa, downloads, sincronização e a nota de contingência já emitida. */
-  const SEM_TRAVA = new Set(["/v1/eu", "/v1/termos/aceite", "/v1/sessoes/atual", "/v1/licenca", "/v1/downloads", "/v1/sync/linhas", "/v1/sync/mudancas", "/v1/fiscal/contingencia/transmitir"]);
+  const SEM_TRAVA = new Set(["/v1/eu", "/v1/termos/aceite", "/v1/conta/pedir-exclusao", "/v1/sessoes/atual", "/v1/licenca", "/v1/downloads", "/v1/sync/linhas", "/v1/sync/mudancas", "/v1/fiscal/contingencia/transmitir"]);
 
   /** Sem assinatura (ou vencida): nem entra. Devolve o motivo e o checkout para a tela mostrar. */
   async function exigirLiberado(tenantId: string) {

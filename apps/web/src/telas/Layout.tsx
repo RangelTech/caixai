@@ -6,6 +6,7 @@ import { useCaminho, useSessao } from "../app";
 import { montarMenu, ocultasDoJeito } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
+import { PedirExclusao } from "../ui/PedirExclusao";
 
 /** Um ícone por tela do catálogo (spec 81 item 1): tela nova sem ícone falha no teste do Layout. */
 export const ICONES: Record<string, typeof Home> = { relatorios: BarChart3, ordens_servico: Wrench, reparador: Cog, consultorio: Stethoscope, campo: HardHat, campo_despacho: Route, ficha_clientes: FileHeart, agenda: CalendarDays, mesas_comandas: LayoutGrid, cozinha: ChefHat, notas: FileCheck2, contas_pagar: Wallet, fluxo_caixa: TrendingUp, pedidos: ClipboardList, vendas: Receipt, contas_receber: HandCoins, empresa_lojas: Building2, perifericos: Printer, pdv: ScanBarcode, usuarios_perfis: Users, terminais: Monitor, produtos: Package, estoque: Boxes, clientes: UserRound, fornecedores: Truck, delivery: Bike, forca_vendas: Briefcase, canais: MessageCircle, config_pagamentos: CreditCard, balcao: ShoppingBasket, caixa_sessao: Coins, autorizacoes_caixa: ShieldCheck, fechamentos_caixa: Calculator, pedidos_equipe: ListChecks, loja_online: Store, agenda_equipe: CalendarClock, veiculos: Car, etiquetas: Tag, equipe: IdCard, ponto: Clock, folha: Banknote, ia: Sparkles, config_fiscal: FileCog, assinatura: BadgeCheck, senhas: Megaphone, senhas_config: Tv };
@@ -100,6 +101,16 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
         <div className="flex flex-col gap-3 pt-4">
           {status && <IndicadorSync status={status} />}
           <MeuPin />
+          {!eu.usuario.dono && (
+            <PedirExclusao
+              dono={false}
+              botao={(abrir) => (
+                <button onClick={abrir} className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900">
+                  <ShieldCheck className="size-4" aria-hidden /> Meus dados
+                </button>
+              )}
+            />
+          )}
           <button onClick={() => void sair()} className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900">
             <LogOut className="size-4" aria-hidden /> Sair
           </button>

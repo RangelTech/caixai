@@ -91,6 +91,33 @@ export function registrarConta({ a, rota, corpo, correio }: Contexto, o: OpcoesC
     return c.json({ ok: true, canceladas: r.canceladas, pendentes: r.manuais.length });
   });
 
+  /**
+   * Pedido de exclusão dos dados pessoais (LGPD art. 18, spec 89 §7.4). Não apaga nada na hora: registra o pedido e avisa
+   * o suporte (e o dono, quando quem pede é funcionário). A exclusão em si continua no painel interno, depois de conferir
+   * o que a lei obriga a guardar (notas fiscais 5 anos, prontuário 20 anos). Um pedido por pessoa a cada 24 h.
+   */
+  rota("POST", "/v1/conta/pedir-exclusao", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ detalhe: z.string().trim().max(500).optional() }));
+    const t = s.tenantId;
+    const agora = a.agora();
+    const dados = await a.emTenant(t, async (tx) => ({
+      empresa: await tx.selectFrom("tenant").select(["nome"]).where("id", "=", t).executeTakeFirstOrThrow(),
+      eu: await tx.selectFrom("usuario").select(["nome", "email"]).where("tenant_id", "=", t).where("id", "=", s.usuarioId).executeTakeFirstOrThrow(),
+      dono: await tx.selectFrom("usuario").select(["email"]).where("tenant_id", "=", t).where("dono", "=", 1).where("ativo", "=", 1).orderBy("criado_em").executeTakeFirst(),
+    }));
+    const quem = s.acesso.dono ? "dono" : "funcionario";
+    const ja = await a.semTenant((tx) => tx.selectFrom("cancelamento").select("momento").where("tenant_id", "=", t).where("tipo", "=", "pedido_exclusao").where("usuario_id", "=", s.usuarioId).where("momento", ">", agora - 86_400_000).executeTakeFirst());
+    if (ja) return c.json({ ok: true, repetido: true, quem });
+    await a.semTenant((tx) => tx.insertInto("cancelamento").values({ id: uuidv7(), tenant_id: t, tipo: "pedido_exclusao", motivo: quem, detalhe: e.detalhe ?? null, usuario_id: s.usuarioId, momento: agora }).execute());
+    await a.emTenant(t, (tx) => auditar(a, tx, { tenantId: t, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "pedir_exclusao_dados", entidade: "usuario", entidadeId: s.usuarioId, depois: { quem, ip: c.req.header("x-forwarded-for") ?? null } }));
+    const linhas = [`Empresa ${dados.empresa.nome} (${t})`, `Quem pede: ${dados.eu.nome} <${dados.eu.email}> (${quem === "dono" ? "dono" : "funcionário"})`, ...(e.detalhe ? [`Detalhe: ${e.detalhe}`] : []), "Prazo da LGPD: responder em até 15 dias."];
+    avisarSuporte(`Pedido de exclusão de dados: ${dados.empresa.nome}`, linhas);
+    if (quem === "funcionario" && dados.dono && correio)
+      void correio.enviar({ para: dados.dono.email, loja: "Caixaí", assunto: "Um funcionário pediu a exclusão dos dados dele", titulo: "Pedido de exclusão de dados", linhas: [`${dados.eu.nome} pediu a exclusão dos dados pessoais dele no Caixaí.`, "O suporte vai conferir o que a lei obriga a guardar e falar com vocês. Se a pessoa saiu da empresa, desative o usuário em Equipe."] }).catch(() => undefined);
+    return c.json({ ok: true, repetido: false, quem });
+  });
+
   /** Encerrar a conta (spec 81 item 25): confirmação forte; inativa tudo e não apaga nada. */
   rota("POST", "/v1/empresa/encerrar", { autenticado: true }, async (c) => {
     const s = c.get("sessao");

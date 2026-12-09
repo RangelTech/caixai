@@ -6,6 +6,7 @@ import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo } from "../ui/base";
 import { Interruptor, Linha } from "../ui/busca";
 import { PainelLateral } from "../ui/painel";
+import { PedirExclusao } from "../ui/PedirExclusao";
 import { buscarCep, formatarDocumento, formatarTelefone } from "./Pessoas";
 import { montarMenu } from "../menu";
 
@@ -288,6 +289,14 @@ function ContaDaEmpresa({ nomeEmpresa }: { nomeEmpresa: string }) {
         <Botao variante="perigo" onClick={() => (setMsg(null), setModal("encerrar"))}>
           Encerrar conta
         </Botao>
+        <PedirExclusao
+          dono
+          botao={(abrir) => (
+            <Botao variante="secundario" onClick={abrir}>
+              Pedir exclusão dos dados pessoais
+            </Botao>
+          )}
+        />
       </div>
       {msg && <Aviso tipo={msg.tipo === "ok" ? "ok" : "erro"}>{msg.texto}</Aviso>}
       <PainelLateral

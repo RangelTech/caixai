@@ -462,6 +462,7 @@ export function textoPrivacidade(d: DadosVitrine): string {
     "Pedimos só o necessário para vender e entregar: nome, CPF (opcional, para a nota fiscal), WhatsApp, e-mail e endereço. Usamos esses dados para confirmar o seu pedido, emitir a nota fiscal, entregar e falar com você sobre a compra.",
     "Compartilhamos o mínimo com quem ajuda a concluir a compra: o Mercado Pago (pagamento), a transportadora ou entregador (entrega) e o sistema da loja (Caixaí, que guarda os dados em nome da loja). Os dados de cartão vão direto para o Mercado Pago; a loja não vê nem guarda o número do cartão.",
     "Guardamos os dados enquanto você for cliente e pelo prazo que a lei fiscal exige (5 anos para as notas). Você pode pedir para ver, corrigir ou apagar os seus dados (Lei 13.709/2018, LGPD) pelo WhatsApp ou e-mail da loja.",
+    "Algumas respostas pelo WhatsApp e pelo chat da loja podem ser automáticas, dadas pelo assistente virtual da loja. Ele só usa os dados do seu pedido para responder, e você pode pedir para falar com uma pessoa a qualquer momento.",
     "Não vendemos os seus dados e não mandamos propaganda sem você pedir.",
   ].join("\n");
 }
