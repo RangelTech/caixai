@@ -32,3 +32,4 @@ export * from "./sngpc.js";
 export * from "./equipe.js";
 export * from "./senhas.js";
 export * from "./computador.js";
+export * from "./onboarding.js";
