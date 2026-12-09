@@ -8,8 +8,8 @@ import { enviarRede, enviarSerial, enviarWindows, lerBalancaRede, lerBalancaSeri
 import { Hono } from "hono";
 import { createPrivateKey, generateKeyPairSync, sign as assinar } from "node:crypto";
 import { hostname, platform, tmpdir } from "node:os";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { bloqueioEmMemoria, kitEmMemoria, type Bloqueio, type GuardaBloqueio, type GuardaConfig, type GuardaKit } from "./config.js";
 import { Sincronizador } from "./sincronizador.js";
@@ -86,6 +86,45 @@ export interface ServidorLocal {
   transmitirContingencias: () => Promise<number>;
   /** Pergunta à nuvem se a empresa pode usar e se este computador é conhecido (o app chama de tempos em tempos). */
   verificarLicenca: () => Promise<"ok" | "bloqueado" | "fraude" | "sem_rede" | "nao_ativado">;
+  /** Atualização automática (spec 81 item 15): baixa a versão nova e aplica com o caixa fechado e o sistema parado. */
+  cicloAtualizacao: () => Promise<EstadoAtualizacao["estado"]>;
+}
+
+/** O que a atualização automática está fazendo (aparece em /local/atualizacao). */
+export interface EstadoAtualizacao {
+  estado: "em_dia" | "baixando" | "pronta" | "aplicando" | "desligada" | "erro";
+  versao: string | null;
+  arquivo: string | null;
+  mensagem: string | null;
+}
+
+/** Tempo sem ninguém usar o sistema antes de aplicar a atualização. */
+export const OCIOSO_PARA_ATUALIZAR_MS = 10 * 60_000;
+
+/**
+ * Pode instalar a versão nova agora? Só no Windows (instalador silencioso), com o arquivo já baixado e conferido,
+ * o caixa deste computador fechado e ninguém mexendo no sistema há 10 minutos. Nunca no meio de uma venda.
+ */
+export function podeAplicarAtualizacao(x: { preparada: boolean; caixaAberto: boolean; ociosoMs: number; plataforma: string; ligada: boolean }): boolean {
+  return x.ligada && x.preparada && !x.caixaAberto && x.ociosoMs >= OCIOSO_PARA_ATUALIZAR_MS && x.plataforma === "windows";
+}
+
+/**
+ * Script do Windows que troca a versão: espera o servidor local responder, fecha o app e o servidor local, roda o
+ * instalador em modo silencioso (/S) e abre o app de novo.
+ */
+export function scriptAtualizacaoWindows(instalador: string, app: string | null): string {
+  return [
+    "@echo off",
+    "timeout /t 3 /nobreak >nul",
+    "taskkill /IM caixai.exe /F >nul 2>&1",
+    "taskkill /IM caixai-local.exe /F >nul 2>&1",
+    "taskkill /IM caixai-local-x86_64-pc-windows-msvc.exe /F >nul 2>&1",
+    "timeout /t 2 /nobreak >nul",
+    `"${instalador}" /S`,
+    app ? `start "" "${app}"` : "rem sem caminho do app: abre pelo atalho",
+    "",
+  ].join("\r\n");
 }
 
 export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
@@ -526,12 +565,58 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   }
   local.get("/atualizacao", async (c) => {
     try {
-      return c.json(await novidade());
+      return c.json({ ...(await novidade()), automatica: estadoAuto });
     } catch (e) {
-      if (e instanceof SemRede) return c.json({ atual: o.versaoApp ?? "dev", nova: null, disponivel: false, sem_rede: true });
+      if (e instanceof SemRede) return c.json({ atual: o.versaoApp ?? "dev", nova: null, disponivel: false, sem_rede: true, automatica: estadoAuto });
       throw e;
     }
   });
+
+  // ---------- atualização AUTOMÁTICA (spec 81 item 15) ----------
+  // Baixa e confere em segundo plano; aplica só no Windows, com o caixa deste computador fechado e 10 min sem uso.
+  // CAIXAI_ATUALIZAR_SOZINHO=0 desliga (fica só o botão "Atualizar sistema").
+  let ultimaAtividade = Date.now();
+  const ligada = process.env.CAIXAI_ATUALIZAR_SOZINHO !== "0" && (o.versaoApp ?? "dev") !== "dev";
+  let estadoAuto: EstadoAtualizacao = { estado: ligada ? "em_dia" : "desligada", versao: null, arquivo: null, mensagem: null };
+  async function caixaAbertoAqui(): Promise<boolean> {
+    const cfg = o.config.ler();
+    if (!cfg) return false;
+    const r = await a.emTenant(cfg.tenant_id, (tx) => tx.selectFrom("caixa_sessao").select("id").where("tenant_id", "=", cfg.tenant_id).where("terminal_id", "=", cfg.terminal_id).where("status", "=", "aberta").where("apagado_em", "is", null).executeTakeFirst());
+    return !!r;
+  }
+  async function cicloAtualizacao(): Promise<EstadoAtualizacao["estado"]> {
+    if (!ligada || !o.config.ler()) return estadoAuto.estado;
+    try {
+      const n = await novidade();
+      if (!n.disponivel || !n.url) {
+        estadoAuto = { estado: "em_dia", versao: null, arquivo: null, mensagem: null };
+        return "em_dia";
+      }
+      if (estadoAuto.versao !== n.nova || !estadoAuto.arquivo || !existsSync(estadoAuto.arquivo)) {
+        estadoAuto = { estado: "baixando", versao: n.nova, arquivo: null, mensagem: null };
+        const r = await f(n.url, { signal: AbortSignal.timeout(30 * 60_000) });
+        if (!r.ok) throw new Error(`download ${r.status}`);
+        const bytes = Buffer.from(await r.arrayBuffer());
+        if (n.sha256 && createHash("sha256").update(bytes).digest("hex") !== n.sha256) throw new Error("o arquivo baixado não confere com o publicado");
+        const nome = decodeURIComponent(n.url.split("/").pop() ?? "caixai-setup").replace(/[^\w.\- ]/g, "_");
+        const destino = join(tmpdir(), `caixai-${n.nova}-${nome}`);
+        writeFileSync(destino, bytes);
+        estadoAuto = { estado: "pronta", versao: n.nova, arquivo: destino, mensagem: plataforma === "windows" ? "Instala sozinha quando o caixa estiver fechado." : "Pronta: clique em Atualizar sistema." };
+      }
+      const pode = podeAplicarAtualizacao({ preparada: estadoAuto.estado === "pronta" && !!estadoAuto.arquivo, caixaAberto: await caixaAbertoAqui(), ociosoMs: Date.now() - ultimaAtividade, plataforma, ligada });
+      if (!pode) return estadoAuto.estado;
+      const app = join(dirname(process.execPath), "caixai.exe");
+      const script = join(tmpdir(), `caixai-atualizar-${estadoAuto.versao}.cmd`);
+      writeFileSync(script, scriptAtualizacaoWindows(estadoAuto.arquivo!, existsSync(app) ? app : null));
+      estadoAuto = { ...estadoAuto, estado: "aplicando" };
+      spawn("cmd", ["/c", script], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      return "aplicando";
+    } catch (e) {
+      if (e instanceof SemRede) return estadoAuto.estado;
+      estadoAuto = { ...estadoAuto, estado: "erro", mensagem: e instanceof Error ? e.message : String(e) };
+      return "erro";
+    }
+  }
   local.post("/atualizar", async (c) => {
     const cfg = o.config.ler();
     if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
@@ -558,6 +643,12 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     return c.json({ versao: n.nova, arquivo: destino });
   });
 
+  // atualização automática: conta o tempo sem ninguém usar o sistema
+  raiz.use("/v1/*", async (_c, next) => {
+    ultimaAtividade = Date.now();
+    return next();
+  });
+
   // travado: as telas mostram o motivo e o checkout; nada além de /local/* e do login funciona
   raiz.use("/v1/*", async (c, next) => {
     const b = guardaBloqueio.ler();
@@ -574,7 +665,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   });
   raiz.route("/local", local);
   raiz.route("/", api);
-  return { app: raiz, api, sincronizador, verificarLicenca, transmitirContingencias: async () => { const cfg = o.config.ler(); return cfg ? transmitirContingencias(cfg) : 0; } };
+  return { app: raiz, api, sincronizador, verificarLicenca, cicloAtualizacao, transmitirContingencias: async () => { const cfg = o.config.ler(); return cfg ? transmitirContingencias(cfg) : 0; } };
 }
 
 /** "0.1.60" > "0.1.59" (números por partes; sufixo de pré-lançamento conta como anterior). */

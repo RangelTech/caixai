@@ -80,7 +80,7 @@ export function TermosUso() {
         <ul>
           <li>A fornecedora busca manter o serviço no ar o tempo todo, com cópias de segurança diárias. Pode haver paradas para manutenção, preferencialmente de madrugada. Isso é uma meta: não há garantia de percentual de disponibilidade nem multa ou desconto por parada.</li>
           <li>Ficam fora do controle da fornecedora: internet e equipamentos do cliente, SEFAZ e prefeituras, bancos, plataforma de pagamento, Mercado Pago, WhatsApp/Meta e casos de força maior (falta de energia, desastres, ataques em massa, decisões de governo).</li>
-          <li>O caixa instalado continua vendendo sem internet e emite a nota em contingência quando a lei permite. A atualização do caixa instalado é feita pelo cliente, pelo botão "Atualizar sistema"; nada é atualizado sozinho no meio do expediente.</li>
+          <li>O caixa instalado continua vendendo sem internet e emite a nota em contingência quando a lei permite. O caixa instalado no Windows baixa a versão nova sozinho e só instala com o caixa daquele computador fechado e sem ninguém usando; nada é atualizado no meio de uma venda. O cliente também pode atualizar na hora pelo botão "Atualizar sistema".</li>
         </ul>
       </section>
       <section>

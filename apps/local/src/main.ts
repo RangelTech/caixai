@@ -35,7 +35,7 @@ const copiarBanco = async () => {
   nativo.exec(`VACUUM INTO '${destino.replace(/'/g, "''")}'`);
   return destino;
 };
-const { app, sincronizador, transmitirContingencias, verificarLicenca } = criarServidorLocal({ armazem, config, kit, bloqueio, copiarBanco, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
+const { app, sincronizador, transmitirContingencias, verificarLicenca, cicloAtualizacao } = criarServidorLocal({ armazem, config, kit, bloqueio, copiarBanco, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
 // notas emitidas sem internet sobem sozinhas quando a rede volta
 const timerContingencia = setInterval(() => void transmitirContingencias().catch(() => 0), 120_000);
 // licença: na abertura e a cada 10 minutos (a nuvem diz se a empresa pode usar e se este computador é conhecido)
@@ -45,6 +45,9 @@ const timerLicenca = setInterval(() => void verificarLicenca().catch(() => "sem_
 const catracas = iniciarCatracas(armazem, () => config.ler());
 void catracas.rodada().catch(() => 0);
 const timerCatraca = setInterval(() => void catracas.rodada().catch(() => 0), 5 * 60_000);
+// atualização automática: 3 min depois de abrir e a cada 30 min (baixa em segundo plano; aplica com o caixa fechado)
+const primeiraAtualizacao = setTimeout(() => void cicloAtualizacao().catch(() => "erro"), 3 * 60_000);
+const timerAtualizacao = setInterval(() => void cicloAtualizacao().catch(() => "erro"), 30 * 60_000);
 
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? join(dados, "..", "web")));
 app.get("*", (c, next) => (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/") ? next() : (estaticos(c.req.path) ?? next())));
@@ -61,6 +64,8 @@ const sair = async () => {
   clearInterval(timerContingencia);
   clearInterval(timerLicenca);
   clearInterval(timerCatraca);
+  clearTimeout(primeiraAtualizacao);
+  clearInterval(timerAtualizacao);
   catracas.parar();
   await armazem.fechar();
   process.exit(0);

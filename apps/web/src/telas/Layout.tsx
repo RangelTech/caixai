@@ -130,11 +130,12 @@ function AvisoAssinatura() {
 }
 
 /**
- * Caixa instalado (spec 67 §27.2): a atualização é MANUAL. Há versão nova: aparece o aviso com o botão
- * "Atualizar sistema", que baixa o instalador, confere e abre. Com o caixa aberto, pede para fechar antes.
+ * Caixa instalado (spec 67 §27.2 + spec 81 item 15): há versão nova, aparece o aviso. No Windows ela já vem baixada e
+ * conferida e instala SOZINHA quando o caixa deste computador estiver fechado e ninguém mexer por 10 minutos; o botão
+ * "Atualizar sistema" continua para quem quiser na hora. Com o caixa aberto, nada é instalado.
  */
 function AvisoAtualizacao() {
-  const n = useQuery({ queryKey: ["local-atualizacao"], queryFn: () => api<{ atual: string; nova: string | null; disponivel: boolean }>("GET", "/local/atualizacao"), refetchInterval: 6 * 3_600_000, retry: false });
+  const n = useQuery({ queryKey: ["local-atualizacao"], queryFn: () => api<{ atual: string; nova: string | null; disponivel: boolean; automatica?: { estado: string; mensagem: string | null } }>("GET", "/local/atualizacao"), refetchInterval: 30 * 60_000, retry: false });
   const atualizar = useMutation({ mutationFn: () => api<{ versao: string }>("POST", "/local/atualizar") });
   if (!n.data?.disponivel) return null;
   return (
@@ -149,7 +150,9 @@ function AvisoAtualizacao() {
               ? atualizar.error instanceof ErroApi
                 ? atualizar.error.message
                 : "Não deu certo agora. Tente de novo."
-              : `Você está na ${n.data.atual}. Atualize quando o caixa estiver fechado (nada é atualizado sozinho).`}
+              : n.data.automatica?.estado === "pronta" || n.data.automatica?.estado === "baixando"
+                ? `Você está na ${n.data.atual}. ${n.data.automatica.estado === "baixando" ? "Baixando a versão nova em segundo plano." : "Já está baixada."} Ela instala sozinha quando o caixa estiver fechado e ninguém estiver usando. Se preferir, atualize agora.`
+                : `Você está na ${n.data.atual}. Atualize quando o caixa estiver fechado.`}
         </p>
       </div>
       {!atualizar.isSuccess && (

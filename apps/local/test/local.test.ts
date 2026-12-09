@@ -4,7 +4,7 @@ import { abrirSqliteNode, criarArmazem, gerarDdl, kyselyPglite, type Armazem } f
 import { JANELA_MS } from "@caixai/sync";
 import { certificadoDeTeste, type Transporte } from "@caixai/fiscal";
 import { decodificar } from "@caixai/impressao";
-import { uuidv7 } from "@caixai/core";
+import { uuidv7, PERFIS_PADRAO } from "@caixai/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { configEmMemoria, criarServidorLocal, type GuardaConfig } from "../src/index.js";
 import { versaoMaior } from "../src/servidor.js";
@@ -96,7 +96,8 @@ describe("servidor local do instalado", () => {
     const naWeb = await naNuvem("GET", "/v1/terminais", undefined, dono.token);
     expect(naWeb.json.map((t: { nome: string; sistema: string }) => t.nome)).toEqual(["Caixa 1"]);
     const perfis = await localArm.emTenant(dono.tenantId, (tx) => tx.selectFrom("perfil").select("id").execute());
-    expect(perfis).toHaveLength(11);
+    // a ativação traz os perfis padrão da nuvem (a lista cresce com os módulos: não fixar o número)
+    expect(perfis).toHaveLength(PERFIS_PADRAO.length);
     expect((await noLocal("POST", "/local/ativar", { nuvem_url: "http://nuvem.test", email: "joana@pao.com", senha: "senha-forte-1" })).status).toBe(409);
   });
 
