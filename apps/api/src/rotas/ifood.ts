@@ -61,7 +61,7 @@ export function registrarIfood({ a, rota, corpo, idDaRota }: Contexto, d: Depend
     const v = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("ifood_loja").selectAll().where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).executeTakeFirst());
     let status: { aberta: boolean; mensagem: string | null } | null = null;
     if (v?.ativo && cliente) status = await cliente.statusLoja(v.merchant_id).catch(() => null);
-    return c.json({ ligado: !!cliente, vinculo: v ? { merchant_id: v.merchant_id, nome: v.nome, ativo: v.ativo === 1, aceite: v.aceite, aceitar_no_limite: v.aceitar_no_limite === 1, ultimo_polling: v.ultimo_polling, erro: v.erro } : null, status });
+    return c.json({ ligado: !!cliente, simulador: !!cliente && "novoPedido" in cliente, vinculo: v ? { merchant_id: v.merchant_id, nome: v.nome, ativo: v.ativo === 1, aceite: v.aceite, aceitar_no_limite: v.aceitar_no_limite === 1, ultimo_polling: v.ultimo_polling, erro: v.erro } : null, status });
   });
 
   /** Lojas do iFood que já autorizaram o app do Caixaí (para escolher qual ligar a esta loja). */

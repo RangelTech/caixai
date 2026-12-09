@@ -6,6 +6,7 @@ import { useCaminho, useSessao } from "../app";
 import { montarMenu, ocultasDoJeito } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
+import { AvisoPedidosIfood } from "../food/Ifood";
 import { PedirExclusao } from "../ui/PedirExclusao";
 
 /** Um ícone por tela do catálogo (spec 81 item 1): tela nova sem ícone falha no teste do Layout. */
@@ -119,6 +120,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
       <main className="min-w-0 flex-1 px-4 py-6 md:px-12 md:py-10">
         <div className="entrar mx-auto max-w-[1040px]">
           <AvisoAssinatura />
+          {eu.telas.includes("delivery") && <AvisoPedidosIfood />}
           {status && <AvisoAtualizacao />}
           {children}
         </div>

@@ -123,6 +123,8 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
     setor: z.string().trim().toLowerCase().max(30).nullable().default(null),
     /** Food: aparece no cardápio/totem/delivery. */
     no_cardapio: z.boolean().default(true),
+    /** Disponível no iFood (spec 88 §4): vai no cardápio do iFood com o código do produto como externalCode. */
+    no_ifood: z.boolean().default(false),
     marca: z.string().trim().max(60).nullable().default(null),
     referencia: z.string().trim().max(60).nullable().default(null),
     localizacao: z.string().trim().max(40).nullable().default(null),
@@ -222,7 +224,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       return { ...p, codigos: codigos.map((x) => x.codigo), saldo, foto: foto?.imagem ?? null };
     });
     const { busca: _b, sinc: _s, versao: _v, origem: _o, apagado_em: _a, ...limpo } = r;
-    return c.json({ ...limpo, por_peso: r.por_peso === 1, controla_estoque: r.controla_estoque === 1, ativo: r.ativo === 1, no_cardapio: r.no_cardapio !== 0, agenda_online: r.agenda_online === 1, online: r.online === 1, destaque_online: r.destaque_online === 1 });
+    return c.json({ ...limpo, por_peso: r.por_peso === 1, controla_estoque: r.controla_estoque === 1, ativo: r.ativo === 1, no_cardapio: r.no_cardapio !== 0, agenda_online: r.agenda_online === 1, online: r.online === 1, destaque_online: r.destaque_online === 1, no_ifood: r.no_ifood === 1 });
   });
 
   /** Foto do produto (cardápio, totem, delivery). Vem reduzida do aparelho; uma por produto. */
@@ -277,7 +279,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min, duracao_min: e.duracao_min, agenda_online: e.agenda_online ? 1 : 0,
         ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
         categoria_id: e.categoria_id, ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0,
-        online: e.online ? 1 : 0, descricao_online: e.descricao_online || null, destaque_online: e.destaque_online ? 1 : 0, peso_g: e.peso_g,
+        online: e.online ? 1 : 0, descricao_online: e.descricao_online || null, destaque_online: e.destaque_online ? 1 : 0, peso_g: e.peso_g, no_ifood: e.no_ifood ? 1 : 0,
         grupo_grade: e.grupo_grade ?? null, cor: e.cor ?? null, tamanho: e.tamanho ?? null,
         busca: textoBusca(e.descricao, cod, e.marca, e.referencia), ...a.controle(),
       })
@@ -365,6 +367,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
         duracao_min: parcial.duracao_min !== undefined ? parcial.duracao_min : atual.duracao_min,
         agenda_online: parcial.agenda_online ?? atual.agenda_online === 1,
         online: parcial.online ?? atual.online === 1,
+        no_ifood: parcial.no_ifood ?? atual.no_ifood === 1,
         descricao_online: parcial.descricao_online !== undefined ? parcial.descricao_online : atual.descricao_online,
         destaque_online: parcial.destaque_online ?? atual.destaque_online === 1,
         peso_g: parcial.peso_g !== undefined ? parcial.peso_g : atual.peso_g,
@@ -390,7 +393,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
           marca: e.marca || null, referencia: e.referencia || null, localizacao: e.localizacao || null, embalagem_qtd: e.embalagem_qtd, preco_atacado: e.preco_atacado, atacado_min: e.atacado_min, duracao_min: e.duracao_min, agenda_online: e.agenda_online ? 1 : 0,
           ctribnac: e.tipo === "servico" ? e.ctribnac : null, cnbs: e.tipo === "servico" ? e.cnbs : null,
           ncm: e.ncm, cest: e.cest, modelo_tributario_id: e.modelo_tributario_id, ativo: e.ativo ? 1 : 0, busca: textoBusca(e.descricao, cod, e.marca, e.referencia),
-          online: e.online ? 1 : 0, descricao_online: e.descricao_online || null, destaque_online: e.destaque_online ? 1 : 0, peso_g: e.peso_g,
+          online: e.online ? 1 : 0, descricao_online: e.descricao_online || null, destaque_online: e.destaque_online ? 1 : 0, peso_g: e.peso_g, no_ifood: e.no_ifood ? 1 : 0,
           atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc,
         })
         .where("tenant_id", "=", s.tenantId)
