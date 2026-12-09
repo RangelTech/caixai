@@ -214,7 +214,14 @@ const agente =
 console.log(agente ? `ia: agente ligado (${agente.url})` : "ia: agente desligado (só o laço rápido)");
 
 if (!process.env.CAIXAI_TRAVA_SEGREDO) console.warn("teste grátis: CAIXAI_TRAVA_SEGREDO ausente (usando o segredo de desenvolvimento nas travas)");
-const app = criarApp(armazem, { painel, exclusivo, connecttef, shape, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, ...(process.env.CAIXAI_TRAVA_SEGREDO || process.env.CAIXAI_LOG_CODIGO === "1" ? { testeGratis: { segredo: process.env.CAIXAI_TRAVA_SEGREDO ?? "caixai-trava-desenvolvimento", ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (email: string, codigo: string) => console.log(`[teste grátis] código ${codigo} para ${email}`) } : {}) } } : {}), cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), agente, ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
+// iFood (spec 88 §4): app centralizado da Rangel Tech; CAIXAI_IFOOD_SIMULADOR=1 usa o iFood simulado (desenvolvimento e E2E)
+const ifood =
+  process.env.CAIXAI_IFOOD_SIMULADOR === "1"
+    ? (await import("./servicos/ifoodSimulador.js")).criarSimuladorIfood()
+    : process.env.CAIXAI_IFOOD_CLIENT_ID && process.env.CAIXAI_IFOOD_CLIENT_SECRET
+      ? (await import("./servicos/ifood.js")).criarClienteIfood({ clientId: process.env.CAIXAI_IFOOD_CLIENT_ID, clientSecret: process.env.CAIXAI_IFOOD_CLIENT_SECRET })
+      : null;
+const app = criarApp(armazem, { painel, exclusivo, connecttef, shape, ifood, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, ...(process.env.CAIXAI_TRAVA_SEGREDO || process.env.CAIXAI_LOG_CODIGO === "1" ? { testeGratis: { segredo: process.env.CAIXAI_TRAVA_SEGREDO ?? "caixai-trava-desenvolvimento", ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (email: string, codigo: string) => console.log(`[teste grátis] código ${codigo} para ${email}`) } : {}) } } : {}), cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), agente, ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
 // perfis prontos de empresas antigas ganham as telas e perfis novos (só acrescenta)
 void atualizarPerfisPadrao(armazem).then((r) => console.log(`perfis prontos: ${r.perfis} criados, ${r.telas} telas novas em ${r.empresas} empresas`)).catch((e) => console.error("perfis prontos:", e));
 // servidor exclusivo: cria a máquina paga, acompanha a instalação, desliga quem parou de pagar (a cada minuto)
@@ -254,6 +261,17 @@ setInterval(() => void app.recorrencias.gerar().catch((e) => console.error("reco
 // Shape: renova quem pagou, vence quem atrasou (depois de gerar os títulos da hora)
 setInterval(() => void app.shape.sincronizar().catch((e) => console.error("shape:", e instanceof Error ? e.message : e)), 60 * 60_000 + 5 * 60_000);
 // delivery "pagar agora" sem pagamento em 30 min: cancela (nunca chegou ao quadro nem à cozinha)
+// polling do iFood a cada 30 s (é isso que mantém a loja aberta no iFood); um ciclo por vez
+let ifoodRodando = false;
+if (ifood)
+  setInterval(() => {
+    if (ifoodRodando) return;
+    ifoodRodando = true;
+    void app.ifood
+      .ciclo()
+      .catch((e) => console.error("ifood:", e instanceof Error ? e.message : e))
+      .finally(() => (ifoodRodando = false));
+  }, 30_000);
 setInterval(() => void app.delivery.expirarPagamentos().catch((e) => console.error("delivery:", e instanceof Error ? e.message : e)), 5 * 60_000);
 
 const pastaWeb = resolve(process.env.CAIXAI_WEB ?? "../web/dist");

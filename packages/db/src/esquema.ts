@@ -165,6 +165,8 @@ export const ESQUEMA = {
       setor: c.textoNulo,
       /** Food: aparece no cardápio (QR da mesa, totem, garçom, delivery). Desligado = só no caixa (ex.: sacola, gelo). */
       no_cardapio: c.sim,
+      /** Disponível no iFood (spec 88 §4): entra no cardápio enviado ao iFood; o externalCode é o código do produto. */
+      no_ifood: { tipo: "booleano", nulo: true },
       /** Distribuidora, autopeças, material: marca, referência do fabricante e onde fica na loja. */
       marca: c.textoNulo, referencia: c.textoNulo, localizacao: c.textoNulo,
       /** Quantas unidades vêm na caixa/fardo do fornecedor (ex.: 12). Informativo e para a entrada por caixa. */
@@ -1272,6 +1274,55 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, token: c.texto, tenant_id: c.uuid, loja_id: c.uuid, ativo: c.sim, criado_em: c.momento },
     unicos: [["token"]],
     indices: [["tenant_id", "loja_id"]],
+  },
+  ifood_loja: {
+    // vínculo de uma loja do Caixaí com a loja no iFood (spec 88 §4.4): aceite manual (sininho) ou automático
+    porTenant: true,
+    controle: false,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, merchant_id: c.texto, nome: c.textoNulo, ativo: c.sim,
+      /** manual (sininho até alguém aceitar) | automatico (confirma ao chegar) */
+      aceite: c.texto,
+      /** manual: ninguém aceitou e faltam 30 s para os 8 min do iFood → aceita sozinho para não perder o pedido */
+      aceitar_no_limite: c.sim,
+      ultimo_polling: c.momentoNulo, ultimo_evento: c.momentoNulo, erro: c.textoNulo, criado_em: c.momento,
+    },
+    unicos: [["tenant_id", "loja_id"]],
+  },
+  ifood_merchant_indice: {
+    // sem RLS: o polling e o webhook acham a empresa pela loja do iFood
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, merchant_id: c.texto, tenant_id: c.uuid, loja_id: c.uuid, ativo: c.sim, criado_em: c.momento },
+    unicos: [["merchant_id"]],
+  },
+  ifood_evento: {
+    // eventos já recebidos (deduplicação antes do ACK, spec 88 §4.1); sem RLS, gravado pelo ciclo do polling
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, evento_id: c.texto, tenant_id: c.uuidNulo, merchant_id: c.texto, order_id: c.texto, codigo: c.texto, momento: c.momento, processado_em: c.momentoNulo, erro: c.textoNulo },
+    unicos: [["evento_id"]],
+    indices: [["order_id"]],
+  },
+  ifood_pedido: {
+    // o pedido do iFood ligado ao pedido do Caixaí: situação lá, o que já mandamos, prazo para aceitar
+    porTenant: true,
+    controle: false,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, pedido_id: c.uuid, order_id: c.texto, merchant_id: c.texto, numero_ifood: c.textoNulo,
+      /** situação no iFood: PLACED, CONFIRMED, READY_TO_PICKUP, DISPATCHED, CONCLUDED, CANCELLED */
+      status: c.texto,
+      /** DELIVERY | TAKEOUT | INDOOR; quem entrega: IFOOD | MERCHANT */
+      tipo: c.texto, entregador: c.textoNulo, codigo_coleta: c.textoNulo, agendado_para: c.momentoNulo,
+      /** formas e troco como vieram (pago online ou na entrega) */
+      pagamento_json: c.textoNulo, cliente_documento: c.textoNulo,
+      /** prazo para confirmar (8 min) e quem aceitou: usuario | automatico | limite */
+      prazo_aceite: c.momento, aceito_em: c.momentoNulo, aceito_por: c.textoNulo,
+      /** último status do Caixaí já enviado ao iFood (pronto, saiu, cancelado) e erro da última tentativa */
+      enviado: c.textoNulo, erro: c.textoNulo, cancelar_motivo: c.textoNulo, momento: c.momento,
+    },
+    unicos: [["order_id"], ["pedido_id"]],
+    indices: [["tenant_id", "loja_id", "status"]],
   },
   entrega_indice: {
     // sem RLS: a página pública de acompanhamento acha a empresa pelo token

@@ -397,7 +397,7 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
         .select(["e.id", "e.pedido_id", "e.nome", "e.telefone", "e.bairro", "e.forma_prevista", "e.troco_para", "e.status as etapa", "e.token", "e.saiu_em", "e.entregue_em", "e.momento", "p.numero", "p.status", "p.total", "p.taxa_entrega", "p.endereco", "p.observacao", "g.nome as entregador"])
         .where("e.tenant_id", "=", s.tenantId)
         .where("e.loja_id", "=", l)
-        .where("e.status", "not in", ["pagamento", "expirada"])
+        .where("e.status", "not in", ["pagamento", "expirada", "ifood_aceite"])
         .where((w) => w.or([w("e.status", "in", ["aguardando", "em_rota"]), w("e.momento", ">=", desde), w("e.entregue_em", ">=", desde)]))
         .orderBy("e.momento")
         .limit(300)
@@ -491,9 +491,17 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       const en = await entregaDoPedido(tx, s.tenantId, id);
       lojaDe(s, en.loja_id);
       if (en.status !== "em_rota") throw new ErroApi(409, "nao_saiu", "Marque a saída do entregador antes.");
-      const p = await tx.selectFrom("pedido").select(["total", "taxa_entrega", "status"]).where("id", "=", id).executeTakeFirstOrThrow();
+      const p = await tx.selectFrom("pedido").select(["total", "taxa_entrega", "status", "via"]).where("id", "=", id).executeTakeFirstOrThrow();
       // pago pelo celular (Pix ou cartão online): a forma vem da cobrança, não do entregador
       const online = await tx.selectFrom("cobranca").select("tipo").where("tenant_id", "=", s.tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", id).where("status", "=", "pago").executeTakeFirst();
+      // pago no iFood: o dinheiro vem no repasse do iFood, não passa pelo entregador
+      if (p.via === "ifood" && en.forma_prevista === "pago" && !online) {
+        await d.faturarPedido(tx, s, id, { pagamentos: [{ forma: "outro", valor: p.total + p.taxa_entrega }] }, "delivery");
+        await tx.updateTable("pedido").set({ status: "entregue", atualizado_em: a.agora() }).where("id", "=", id).execute();
+        await d.historico(tx, s.tenantId, id, "faturado", "entregue", s.usuarioId);
+        await tx.updateTable("entrega").set({ status: "entregue", entregue_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", en.id).execute();
+        return { total: p.total + p.taxa_entrega };
+      }
       if (!online && e.forma === "pago") throw new ErroApi(409, "nao_pago", "O pagamento online deste pedido não foi confirmado. Escolha como o cliente pagou.");
       const forma = online ? (online.tipo === "pix" ? "pix" : online.tipo === "cartao" || online.tipo === "point" ? "cartao_credito" : "outro") : (e.forma as Exclude<typeof e.forma, "pago">);
       await d.faturarPedido(tx, s, id, { pagamentos: [{ forma, valor: p.total + p.taxa_entrega }] }, "delivery");
