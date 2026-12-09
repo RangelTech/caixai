@@ -41,6 +41,7 @@ import { registrarCanais, type OpcoesCanais } from "./rotas/canais.js";
 import { registrarRegua } from "./rotas/regua.js";
 import { registrarDelivery } from "./rotas/delivery.js";
 import { registrarIfood } from "./rotas/ifood.js";
+import { registrarTef, type OpcoesTef } from "./rotas/tef.js";
 import { registrarInicio } from "./rotas/inicio.js";
 import { registrarVendedor } from "./rotas/vendedor.js";
 import { registrarAssinaturas } from "./rotas/assinaturas.js";
@@ -127,6 +128,8 @@ export interface OpcoesApp {
   pagamentos?: OpcoesPagamentos;
   /** Banco do lojista pela API NeXT (spec 72). */
   banco?: OpcoesBanco | null;
+  /** TEF com pinpad (spec 88 §2): motores extras (o app instalado injeta DLL e troca de arquivos) e tempo do simulador. */
+  tef?: Pick<OpcoesTef, "fabricas" | "passoSimuladorMs" | "tempoPerguntaMs">;
   /** iFood (spec 88 §4): cliente do app centralizado da Rangel Tech, ou o simulador. Sem isto, as rotas do iFood respondem 503. */
   ifood?: import("./servicos/ifood.js").ClienteIfood | null;
   /** Smart POS de várias adquirentes pela ConnectTEF (chave de parceiro da Rangel Tech). */
@@ -1114,6 +1117,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const comercial = registrarComercial(ctx);
   const delivery = registrarDelivery(ctx, comercial, o.geo ?? geocodificadorPadrao());
   const ifood = registrarIfood(ctx, comercial, o.ifood ?? null);
+  registrarTef(ctx, { ...o.tef, chave: o.fiscal?.chave ?? null });
   registrarInicio(ctx);
   registrarFood(ctx);
   registrarSenhas(ctx);

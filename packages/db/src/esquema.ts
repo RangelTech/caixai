@@ -1275,6 +1275,41 @@ export const ESQUEMA = {
     unicos: [["token"]],
     indices: [["tenant_id", "loja_id"]],
   },
+  tef_config: {
+    // TEF com pinpad por loja e, se quiser, por caixa (spec 88 §2.4): qual TEF, ambiente e parâmetros não secretos
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, terminal_id: c.uuidNulo,
+      /** paygo_dll | paygo_api | sitef_dll | tef_dial | simulador */
+      provedor: c.texto,
+      /** homologacao | producao */
+      ambiente: c.texto,
+      /** CNPJ da loja, ponto de captura PayGo, terminal ControlPay, IP/loja/terminal SiTef, pasta do TEF discado */
+      parametros_json: c.textoNulo,
+      /** chave ControlPay e senha técnica, cifradas */
+      segredos_cifrados: c.textoNulo,
+      formas_json: c.textoNulo, parcelas_max: c.inteiroNulo, ativo: c.sim,
+    },
+    unicos: [["tenant_id", "loja_id", "terminal_id"]],
+  },
+  tef_transacao: {
+    // cada conversa com o TEF, gravada a cada passo (sobrevive à queda de energia): o PDV, o suporte e a homologação leem daqui
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, terminal_id: c.uuidNulo, usuario_id: c.uuid, provedor: c.texto, ambiente: c.texto,
+      operacao: c.texto, valor: c.inteiroNulo, forma: c.textoNulo, parcelas: c.inteiroNulo,
+      /** andamento | pergunta | aprovada | confirmada | desfeita | negada | cancelada | erro */
+      status: c.texto, mensagem: c.textoNulo,
+      venda_id: c.uuidNulo, nota_id: c.uuidNulo,
+      nsu: c.textoNulo, nsu_host: c.textoNulo, autorizacao: c.textoNulo, bandeira: c.textoNulo, rede: c.textoNulo,
+      comprovante_cliente: c.textoNulo, comprovante_loja: c.textoNulo, comprovante_reduzido: c.textoNulo,
+      confirmacao_json: c.textoNulo, log_json: c.textoNulo, roteiro_passo: c.textoNulo,
+      momento: c.momento, finalizada_em: c.momentoNulo,
+    },
+    indices: [["tenant_id", "loja_id", "status"], ["tenant_id", "venda_id"]],
+  },
   ifood_loja: {
     // vínculo de uma loja do Caixaí com a loja no iFood (spec 88 §4.4): aceite manual (sininho) ou automático
     porTenant: true,
