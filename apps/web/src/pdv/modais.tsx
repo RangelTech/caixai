@@ -1,3 +1,4 @@
+import { DialogoTef, useTefConfig } from "../ui/Tef";
 import { alternarEscolha, faltando, gruposDe, textoLimite } from "../food/combo";
 import { FORMAS, NOME_FORMA, formasCaixaPadrao, formasLigadas, type FormasCaixa, type Forma } from "@caixai/core";
 import { useQuery } from "@tanstack/react-query";
@@ -284,6 +285,8 @@ const CURTO: Record<Forma, string> = {
 
 export interface ResultadoPagamento {
   pagamentos: { forma: Forma; valor: number }[];
+  /** Transações do TEF aprovadas nesta cobrança: o PDV confirma depois de gravar a venda (ou desfaz se ela falhar). */
+  tef?: string[];
   crediario?: { parcelas: number; primeiro_vencimento: string };
 }
 
@@ -316,7 +319,11 @@ export function Pagamento({
 }) {
   const cfg = formasCaixa ?? formasCaixaPadrao();
   const botoes = formasLigadas(cfg);
-  const [pags, setPags] = useState<{ forma: Forma; valor: number }[]>([]);
+  const [pags, setPags] = useState<{ forma: Forma; valor: number; tef?: string }[]>([]);
+  const tefCfg = useTefConfig();
+  const temTef = !!tefCfg.data?.config?.ativo;
+  const [noPinpad, setNoPinpad] = useState<{ valor: number; forma: Forma } | null>(null);
+  const [parcelasTef, setParcelasTef] = useState(1);
   const [forma, setForma] = useState<Forma>(botoes.includes(formaInicial) ? formaInicial : (botoes[0] ?? "dinheiro"));
   const pago = pags.reduce((a, p) => a + p.valor, 0);
   const falta = Math.max(total - pago, 0);
@@ -359,10 +366,12 @@ export function Pagamento({
     setPags([...pags, { forma, valor: v }]);
   }
 
+  const tefDe = (ps: typeof pags) => ps.flatMap((p) => (p.tef ? [p.tef] : []));
   function finalizar() {
     if (pago < total) return setAviso(`Falta receber ${reais(falta)}.`);
     aoConfirmar({
-      pagamentos: pags,
+      pagamentos: pags.map(({ forma, valor }) => ({ forma, valor })),
+      ...(tefDe(pags).length ? { tef: tefDe(pags) } : {}),
       ...(temCrediario ? { crediario: { parcelas, primeiro_vencimento: vencimento } } : {}),
     });
   }
@@ -374,6 +383,21 @@ export function Pagamento({
     if (semDinheiro + v > total) return setAviso(`Pix não pode passar do que falta (${reais(falta)}).`);
     setPixNaTela(v);
   }
+
+  if (noPinpad)
+    return (
+      <DialogoTef
+        pedido={{ operacao: "venda", valor: noPinpad.valor, forma: noPinpad.forma === "cartao_debito" ? "debito" : noPinpad.forma === "pix" ? "pix" : noPinpad.forma === "cartao_credito" ? "credito" : "qualquer", parcelas: noPinpad.forma === "cartao_credito" ? parcelasTef : 1 }}
+        aoFechar={() => setNoPinpad(null)}
+        aoAprovada={(t) => {
+          const f: Forma = t.forma === "debito" ? "cartao_debito" : t.forma === "pix" ? "pix" : "cartao_credito";
+          const novos = [...pags, { forma: f, valor: noPinpad.valor, tef: t.id }];
+          setPags(novos);
+          setNoPinpad(null);
+          if (novos.reduce((x, p) => x + p.valor, 0) >= total) aoConfirmar({ pagamentos: novos.map(({ forma, valor }) => ({ forma, valor })), tef: tefDe(novos), ...(novos.some((p) => p.forma === "crediario") ? { crediario: { parcelas, primeiro_vencimento: vencimento } } : {}) });
+        }}
+      />
+    );
 
   if (digitado !== null && pagStatus.data?.cartao)
     return (
@@ -468,6 +492,34 @@ export function Pagamento({
               ajuda={forma === "dinheiro" ? "Digite o valor que o cliente entregou." : undefined}
             />
           </div>
+          {(ehCartao || forma === "pix") && temTef && pago < total && (
+            <div className="flex flex-col gap-2">
+              {forma === "cartao_credito" && (tefCfg.data?.config?.parcelas_max ?? 1) > 1 && (
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <span className="font-medium">Parcelas no cartão</span>
+                  <select aria-label="Parcelas no cartão" className="h-11 rounded-xl border border-zinc-200 px-3" value={parcelasTef} onChange={(e) => setParcelasTef(Number(e.target.value))}>
+                    {Array.from({ length: tefCfg.data?.config?.parcelas_max ?? 1 }, (_, i) => (
+                      <option key={i + 1} value={i + 1}>
+                        {i + 1 === 1 ? "À vista" : `${i + 1}x`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <Botao
+                tamanho="lg"
+                onClick={() => {
+                  const v = valor ?? 0;
+                  if (v <= 0) return;
+                  if (semDinheiro + v > total) return setAviso(`Cartão não pode passar do que falta (${reais(falta)}).`);
+                  setAviso(null);
+                  setNoPinpad({ valor: v, forma });
+                }}
+              >
+                Passar no pinpad
+              </Botao>
+            </div>
+          )}
           {ehCartao && cartaoIntegrado && pago < total && pagStatus.data?.point && (
             <Botao
               variante="secundario"
@@ -514,7 +566,15 @@ export function Pagamento({
                 <span>{NOME_FORMA[p.forma]}</span>
                 <span className="flex items-center gap-3 tabular-nums">
                   {reais(p.valor)}
-                  <button className="text-zinc-400 hover:text-zinc-900" aria-label="Tirar pagamento" onClick={() => setPags(pags.filter((_, n) => n !== i))}>
+                  <button
+                    className="text-zinc-400 hover:text-zinc-900"
+                    aria-label="Tirar pagamento"
+                    onClick={() => {
+                      // pagamento já aprovado no pinpad: tirar = desfazer no TEF
+                      if (p.tef) void api("POST", `/v1/tef/transacoes/${p.tef}/desfazer`, { motivo: "operador" }).catch(() => undefined);
+                      setPags(pags.filter((_, n) => n !== i));
+                    }}
+                  >
                     ×
                   </button>
                 </span>

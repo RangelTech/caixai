@@ -1,3 +1,4 @@
+import { TefPendentes } from "../ui/Tef";
 import { formasLigadas, uuidv7, type Forma, type FormasCaixa } from "@caixai/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Barcode, CheckCircle2, Lock, User } from "lucide-react";
@@ -14,11 +15,13 @@ import { comAdicionais } from "../food/sacola";
 import { ReceitaModal, type ReceitaCaixa } from "./receita";
 import { CaixaPausado, MovimentoCaixa, pausaGravada, pausar, TrocarOperador, useTemPin } from "./operadores";
 
-const CHAVE = "caixai.pdv.carrinho";
+/** Rascunho do carrinho por empresa: no mesmo navegador, outra empresa (ou outra conta) não herda a venda em andamento. */
+const chaveCarrinho = (empresa: string) => `caixai.pdv.carrinho:${empresa}`;
 
-function carregarCarrinho(): Carrinho {
+function carregarCarrinho(empresa: string): Carrinho {
   try {
-    const c = JSON.parse(localStorage.getItem(CHAVE) ?? "null") as Carrinho | null;
+    localStorage.removeItem("caixai.pdv.carrinho"); // chave antiga, sem a empresa
+    const c = JSON.parse(localStorage.getItem(chaveCarrinho(empresa)) ?? "null") as Carrinho | null;
     if (c?.id && Array.isArray(c.itens)) return c;
   } catch {
     /* sem armazenamento */
@@ -113,7 +116,7 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
   });
   const paradas = (fiscal.data && "contingencia_pendentes" in fiscal.data && fiscal.data.contingencia_pendentes) || 0;
   const horasParadas = (fiscal.data && "contingencia_horas" in fiscal.data && fiscal.data.contingencia_horas) || 0;
-  const [carrinho, despachar] = useReducer(reduzir, undefined, carregarCarrinho);
+  const [carrinho, despachar] = useReducer(reduzir, eu.empresa.id, carregarCarrinho);
   const [codigo, setCodigo] = useState("");
   const [qtdProxima, setQtdProxima] = useState<number | null>(null);
   const [consultando, setConsultando] = useState(false);
@@ -215,11 +218,11 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
   // a venda em andamento sobrevive a fechar o app ou faltar energia
   useEffect(() => {
     try {
-      localStorage.setItem(CHAVE, JSON.stringify(carrinho));
+      localStorage.setItem(chaveCarrinho(eu.empresa.id), JSON.stringify(carrinho));
     } catch {
       /* ignora */
     }
-  }, [carrinho]);
+  }, [carrinho, eu.empresa.id]);
 
   const focar = useCallback(() => setTimeout(() => campo.current?.focus(), 0), []);
   const sessaoId = caixa.data?.sessao?.id;
@@ -278,7 +281,11 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
       setPrevenda(null);
       setFeita({ ...v, crediario: !!pag.crediario });
       setUltima(v.id);
-      void depoisDaVenda(v.id, !!pag.crediario);
+      // TEF: confirma depois da venda gravada e do cupom (spec 88 §2.3); se a confirmação falhar, o aviso de pendência resolve
+      void depoisDaVenda(v.id, !!pag.crediario).finally(() => {
+        for (const t of pag.tef ?? []) void api("POST", `/v1/tef/transacoes/${t}/confirmar`, { venda_id: v.id }).catch(() => undefined);
+        if (pag.tef?.length) void qc.invalidateQueries({ queryKey: ["tef-pendentes"] });
+      });
       setJanela(null);
       despachar({ tipo: "nova", id: uuidv7() });
       void qc.invalidateQueries({ queryKey: ["caixa-atual"] });
@@ -290,7 +297,12 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
         const produtoId = String((err.detalhe as { produto_id?: string } | undefined)?.produto_id ?? "");
         const produto = carrinho.itens.find((i) => i.produto.id === produtoId)?.produto.descricao ?? "Medicamento";
         setJanela({ tipo: "receita", pagamento: pag, produtoId, produto, erro: err.codigo === "receita_invalida" ? err.message : null, receitas: receitas.filter((r) => r.produto_id !== produtoId) });
-      } else setErroPagamento(err instanceof Error ? err.message : "Não foi possível concluir.");
+      } else {
+        // a venda não foi gravada: desfaz o que passou no pinpad (o cliente não paga sem levar)
+        for (const t of pag.tef ?? []) await api("POST", `/v1/tef/transacoes/${t}/desfazer`, { motivo: "outro" }).catch(() => undefined);
+        setErroPagamento(`${err instanceof Error ? err.message : "Não foi possível concluir."}${pag.tef?.length ? " O pagamento no cartão foi desfeito: tire-o da lista e passe de novo." : ""}`);
+        if (pag.tef?.length) void qc.invalidateQueries({ queryKey: ["tef-pendentes"] });
+      }
     } finally {
       setEnviando(false);
     }
@@ -453,6 +465,9 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
                 <Aviso>{aviso}</Aviso>
               </div>
             )}
+            <div className="mt-3 empty:mt-0">
+              <TefPendentes />
+            </div>
             {paradas > 0 && (
               <div className="mt-3">
                 <Aviso tipo={horasParadas >= 20 ? "erro" : "info"}>

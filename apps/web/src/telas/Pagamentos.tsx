@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ComoRecebePix } from "./PixConfig";
 import { MeuBanco } from "./MeuBanco";
+import { ConfigPinpad, TesteTef } from "./PinpadTef";
 import { Check, ChevronDown, CreditCard, Plus, QrCode, Search, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { useState } from "react";
 import { api, ErroApi, type LojaApi } from "../api";
@@ -44,7 +45,7 @@ const EXPLICA: Record<AbaPagamentos, { titulo: string; descricao: string; texto:
   maquininhas: {
     titulo: "Maquininhas",
     descricao: "A maquininha de cartão recebe o valor direto do caixa, sem digitar.",
-    texto: "Point do Mercado Pago: grátis. Smart POS (maquininha com tela de 20 bancos: Stone, Cielo, Rede...): R$ 45 por mês cada. O caixa manda o valor, o cliente passa o cartão e a venda fecha sozinha.",
+    texto: "Point do Mercado Pago: grátis. Pinpad (TEF) ligado ao computador do caixa, pelo contrato da loja com a PayGo ou o SiTef. Smart POS (maquininha com tela de 20 bancos: Stone, Cielo, Rede...): R$ 45 por mês cada. O caixa manda o valor, o cliente passa o cartão e a venda fecha sozinha.",
   },
   banco: {
     titulo: "Banco",
@@ -53,7 +54,7 @@ const EXPLICA: Record<AbaPagamentos, { titulo: string; descricao: string; texto:
   },
   testar: {
     titulo: "Testar",
-    descricao: "Faça uma cobrança de teste de R$ 1,00 e veja o cliente pagando.",
+    descricao: "Cobrança de teste de R$ 1,00 e o roteiro de testes do pinpad (TEF).",
     texto: "Use depois de ligar o Mercado Pago ou o banco: gera um Pix de teste igual ao que o cliente vê. Para o boleto, emita um de valor baixo em Contas a receber.",
   },
 };
@@ -240,6 +241,8 @@ export function Pagamentos({ aba = "pix" }: { aba?: AbaPagamentos }) {
       {aba === "maquininhas" && !ligada && <Aviso tipo="info">A Point do Mercado Pago aparece aqui depois de ligar a conta Mercado Pago na aba Pix e link de pagamento.</Aviso>}
       {aba === "maquininhas" && ligada && eu.usuario.dono && lojaAtual && <MaquininhaPoint loja={lojaAtual} />}
       {aba === "maquininhas" && eu.usuario.dono && lojaAtual && <SmartPos loja={lojaAtual} />}
+      {aba === "maquininhas" && eu.usuario.dono && lojaAtual && <ConfigPinpad loja={lojaAtual} />}
+      {aba === "testar" && eu.usuario.dono && <TesteTef />}
       {aba === "testar" && (
       <Cartao className="flex items-center justify-between gap-4 p-6">
         <div>
