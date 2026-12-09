@@ -6,7 +6,7 @@
 import { cnpjValido, cpfValido } from "@caixai/core";
 import { ErroApi } from "../erros.js";
 
-export type ConsultaCnpj = (cnpj: string) => Promise<{ situacao: string; razao: string } | "nao_encontrado" | null>;
+export type ConsultaCnpj = (cnpj: string) => Promise<{ situacao: string; razao: string; fantasia?: string; cnae?: string; cidade?: string; uf?: string } | "nao_encontrado" | null>;
 
 export const soDigitos = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "");
 
@@ -16,8 +16,8 @@ export const consultarCnpjBrasilApi: ConsultaCnpj = async (cnpj) => {
     const r = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, { signal: AbortSignal.timeout(6000), headers: { "user-agent": "caixai/1.0" } });
     if (r.status === 404) return "nao_encontrado";
     if (!r.ok) return null;
-    const j = (await r.json()) as { descricao_situacao_cadastral?: string; razao_social?: string };
-    return { situacao: (j.descricao_situacao_cadastral ?? "").toUpperCase(), razao: j.razao_social ?? "" };
+    const j = (await r.json()) as { descricao_situacao_cadastral?: string; razao_social?: string; nome_fantasia?: string; cnae_fiscal?: number | string; municipio?: string; uf?: string };
+    return { situacao: (j.descricao_situacao_cadastral ?? "").toUpperCase(), razao: j.razao_social ?? "", fantasia: j.nome_fantasia ?? "", cnae: j.cnae_fiscal ? String(j.cnae_fiscal) : "", cidade: j.municipio ?? "", uf: j.uf ?? "" };
   } catch {
     return null;
   }

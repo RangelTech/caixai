@@ -1,0 +1,104 @@
+import { PGlite } from "@electric-sql/pglite";
+import { gerarDdl, criarArmazem, kyselyPglite, type Armazem } from "@caixai/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { criarApp, type AppCaixai } from "../src/index.js";
+
+let agora = 1_796_000_000_000;
+let nuvem: Armazem;
+let app: AppCaixai;
+const codigos = new Map<string, string>();
+
+const req = async (metodo: string, caminho: string, corpo?: unknown, token?: string, ip = "10.0.0.1") => {
+  const r = await app.request(caminho, {
+    method: metodo,
+    headers: { "content-type": "application/json", "x-forwarded-for": ip, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}),
+  });
+  const t = await r.text();
+  return { status: r.status, json: t ? JSON.parse(t) : null };
+};
+
+// CNPJ válido de teste (dígitos conferem) e CPF válido
+const CNPJ = "11.222.333/0001-81";
+const CPF = "529.982.247-25";
+const base = { empresa: "Pizzaria Teste", nome: "Ana", email: "ana.souza@gmail.com", senha: "senha-forte-1", telefone: "(62) 99999-0001", documento: CNPJ, aceite_termos: true };
+
+beforeAll(async () => {
+  const pgl = new PGlite();
+  for (const s of gerarDdl("postgres")) await pgl.exec(s);
+  nuvem = criarArmazem("postgres", kyselyPglite(pgl), { no: "nuvem", agora: () => agora });
+  app = criarApp(nuvem, { permiteCadastro: true, cobranca: true, testeGratis: { segredo: "segredo-de-teste", aoEnviarCodigo: (email, codigo) => codigos.set(email, codigo) } });
+});
+afterAll(async () => {
+  await nuvem.fechar();
+});
+
+describe("teste grátis de 3 dias sem cartão (spec 89 §2)", () => {
+  let token = "";
+
+  it("pede o código e recebe por e-mail (mascarado na resposta)", async () => {
+    const r = await req("POST", "/v1/teste-gratis/codigo", { email: base.email, telefone: base.telefone, documento: base.documento });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(r.json.destino).toBe("an***@gmail.com");
+    expect(codigos.get(base.email)).toMatch(/^\d{6}$/);
+  });
+
+  it("código errado é recusado; sem aceite dos termos também", async () => {
+    expect((await req("POST", "/v1/teste-gratis", { ...base, codigo: "000000" === codigos.get(base.email) ? "111111" : "000000" })).json.erro).toBe("codigo_errado");
+    expect((await req("POST", "/v1/teste-gratis", { ...base, aceite_termos: false, codigo: codigos.get(base.email) })).json.erro).toBe("aceite_termos");
+  });
+
+  it("código certo cria a empresa em teste de 3 dias, plano Essencial", async () => {
+    const r = await req("POST", "/v1/teste-gratis", { ...base, codigo: codigos.get(base.email) });
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    token = r.json.token;
+    expect(r.json.teste_ate).toBe(agora + 3 * 86_400_000);
+    const eu = await req("GET", "/v1/eu", undefined, token);
+    expect(eu.json.assinatura).toMatchObject({ situacao: "teste", liberado: true });
+    const t = await nuvem.semTenant((tx) => tx.selectFrom("tenant").select("plano").where("id", "=", r.json.tenantId).executeTakeFirst());
+    expect(t?.plano).toBe("essencial");
+  });
+
+  it("o mesmo código não serve duas vezes", async () => {
+    const r = await req("POST", "/v1/teste-gratis", { ...base, email: "outra@empresa.com", codigo: codigos.get(base.email) });
+    expect(r.json.erro).toBe("codigo_vencido");
+  });
+
+  it("travas: mesmo CNPJ, mesmo e-mail com +tag e pontos, mesmo WhatsApp: nenhum segundo teste", async () => {
+    const cnpj = await req("POST", "/v1/teste-gratis/codigo", { email: "novo@empresa.com", telefone: "62999990002", documento: CNPJ });
+    expect(cnpj.json.erro).toBe("teste_ja_usado");
+    const email = await req("POST", "/v1/teste-gratis/codigo", { email: "Ana.Souza+2@gmail.com", telefone: "62999990003", documento: CPF });
+    expect(email.json.erro).toBe("teste_ja_usado");
+    const fone = await req("POST", "/v1/teste-gratis/codigo", { email: "outro@empresa.com", telefone: "+55 62 99999-0001", documento: CPF });
+    expect(fone.json.erro).toBe("teste_ja_usado");
+  });
+
+  it("e-mail descartável é recusado", async () => {
+    expect((await req("POST", "/v1/teste-gratis/codigo", { email: "x@mailinator.com", telefone: "62999990009", documento: CPF })).json.erro).toBe("email_descartavel");
+  });
+
+  it("muitos pedidos da mesma conexão no dia são barrados", async () => {
+    let ultimo = 0;
+    for (let i = 0; i < 7; i++) ultimo = (await req("POST", "/v1/teste-gratis/codigo", { email: `p${i}@mailinator.com`, telefone: "62999990010", documento: CPF }, undefined, "10.9.9.9")).status;
+    expect(ultimo).toBe(429);
+  });
+
+  it("o Sócio funciona no teste até 30 pedidos no dia; o 31º descansa até amanhã", async () => {
+    for (let i = 0; i < 30; i++) {
+      const r = await req("POST", "/v1/ia/perguntar", { mensagem: "quanto vendi hoje?" }, token);
+      expect(r.json.erro, `pedido ${i + 1}`).toBe("ia_desligada"); // passou da assinatura; sem modelo no teste
+    }
+    const r = await req("POST", "/v1/ia/perguntar", { mensagem: "quanto vendi hoje?" }, token);
+    expect(r.status).toBe(429);
+    expect(r.json.mensagem).toContain("Sócio descansa até amanhã");
+    agora += 86_400_000; // dia seguinte
+    expect((await req("POST", "/v1/ia/perguntar", { mensagem: "e hoje?" }, token)).json.erro).toBe("ia_desligada");
+  });
+
+  it("depois de 3 dias o teste acaba e o sistema trava para assinar", async () => {
+    agora += 3 * 86_400_000;
+    const eu = await req("GET", "/v1/eu", undefined, token);
+    expect(eu.json.assinatura?.situacao ?? eu.json.assinatura).toBeDefined();
+    expect(eu.json.assinatura).toMatchObject({ liberado: false });
+  });
+});

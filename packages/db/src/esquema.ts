@@ -53,6 +53,11 @@ export const ESQUEMA = {
       demonstracao: c.nao,
       /** Telas que o dono tirou do menu (spec 77): JSON de ids. Só esconde do menu; o acesso continua pelo perfil. */
       telas_ocultas: c.textoNulo,
+      /** Onboarding (spec 89 §3): ramo, pessoa (CPF) ou empresa (CNPJ), respostas das perguntas do ramo, quando terminou. */
+      ramo: c.textoNulo,
+      perfil_negocio: c.textoNulo,
+      respostas_onboarding: c.textoNulo,
+      onboarding_concluido_em: c.momentoNulo,
       /** Logo da empresa (spec 83): id de uma imagem em loja_online_imagem; aparece no menu, nos impressos e nos PDFs. */
       logo_id: c.uuidNulo,
       /** Conta encerrada pelo dono (spec 81 item 25): inativa, nada apagado; reativar ou excluir só pelos sócios. */
@@ -1450,8 +1455,32 @@ export const ESQUEMA = {
       valido_ate: c.momentoNulo,
       /** CPF/CNPJ de quem pagou (Cakto customer.docNumber): o teste vale uma vez por documento. */
       documento: c.textoNulo,
+      /** De onde veio (spec 89): "teste_gratis" (sem cartão, criado aqui) ou nulo (Cakto). */
+      origem: c.textoNulo,
     },
     indices: [["email"], ["tenant_id"], ["documento"]],
+  },
+  teste_gratis_trava: {
+    // sem RLS: um teste grátis por documento, e-mail, telefone e aparelho, para sempre (spec 89 §2.4). Só o hash (HMAC):
+    // o dado pessoal pode ser apagado a pedido e a trava continua (prevenção a fraude).
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, tipo: c.texto, hash: c.texto, tenant_id: c.uuidNulo, criado_em: c.momento },
+    indices: [["tipo", "hash"]],
+  },
+  codigo_verificacao: {
+    // sem RLS: código de 6 dígitos do teste grátis (só o hash; vence em 10 minutos, 5 tentativas)
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, destino: c.texto, codigo_hash: c.texto, expira_em: c.momento, tentativas: c.inteiro, usado_em: c.momentoNulo, criado_em: c.momento },
+    indices: [["destino"]],
+  },
+  uso_diario: {
+    // sem RLS: contador do dia (cota do Sócio no teste grátis, spec 89 §4.2)
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, dia: c.texto, recurso: c.texto, quantidade: c.inteiro },
+    unicos: [["tenant_id", "dia", "recurso"]],
   },
   pagfor_remessa: {
     // remessa CNAB 240 de pagamentos a fornecedores (spec 72 §10): arquivo para o lojista subir no banco e aprovar

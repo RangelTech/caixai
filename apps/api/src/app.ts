@@ -1,5 +1,5 @@
 import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verificarAssinatura } from "node:crypto";
-import { FUNCOES_COMPUTADOR, PERFIS_PADRAO, podeAcessar, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, funcaoDe, situacaoPinSaida, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
+import { DIAS_TESTE_GRATIS, FUNCOES_COMPUTADOR, RAMOS_ONBOARDING, primeirosPassosDoRamo, ramoDoCnae, telasOcultasDoOnboarding, PERFIS_PADRAO, emailCanonico, emailDescartavel, telefoneCanonico, podeAcessar, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, funcaoDe, situacaoPinSaida, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -108,6 +108,8 @@ export interface OpcoesApp {
   correio?: import("./servicos/email.js").Correio | null;
   /** Consulta o CNPJ na Receita no cadastro (produção: BrasilAPI). Sem ela, só os dígitos. */
   consultarCnpj?: ConsultaCnpj | null;
+  /** Teste grátis sem cartão (spec 89): segredo do HMAC das travas e, nos testes, quem recebe o código. */
+  testeGratis?: { segredo: string; aoEnviarCodigo?: (email: string, codigo: string) => void };
   /** Só no caixa instalado: emite NFC-e em contingência (sem internet) com o kit guardado no computador. */
   contingencia?: OpcoesContingencia;
   /** Modelo de IA (Hermes dos produtos na nuvem). Sem ele, /v1/ia/perguntar responde 503. */
@@ -373,6 +375,115 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     await assinaturas.aplicar(e.email.trim().toLowerCase());
     const token = await abrirSessao(r.tenantId, r.usuarioId, null);
     return c.json({ ...r, token }, 201);
+  });
+
+  // ---------------- teste grátis de 3 dias sem cartão (spec 89 §2) ----------------
+  const segredoTrava = o.testeGratis?.segredo ?? "caixai-trava-desenvolvimento";
+  const hashTrava = (tipo: string, valor: string) => createHmac("sha256", segredoTrava).update(`${tipo}:${valor}`).digest("hex");
+  const pedidosPorIp = new Map<string, number[]>();
+  const EntradaCodigoTeste = z.object({
+    email: z.email("E-mail inválido."),
+    telefone: z.string().trim().min(10, "Informe o WhatsApp com DDD.").max(20),
+    documento: z.string().trim().min(11, "Informe o CPF ou o CNPJ.").max(20),
+    aparelho: z.string().trim().max(80).optional(),
+  });
+  /** Confere as travas antes de qualquer coisa: um teste por documento, e-mail, telefone e aparelho, para sempre. */
+  async function conferirTravasTeste(e: { email: string; telefone: string; documento: string; aparelho?: string | undefined }) {
+    if (emailDescartavel(e.email)) throw new ErroApi(422, "email_descartavel", "Use um e-mail de verdade (e-mail temporário não vale para o teste).");
+    const documento = await conferirDocumento(e.documento, o.consultarCnpj === undefined ? null : o.consultarCnpj);
+    const travas: [string, string][] = [["documento", documento], ["email", emailCanonico(e.email)], ["telefone", telefoneCanonico(e.telefone)], ...(e.aparelho ? [["aparelho", e.aparelho] as [string, string]] : [])];
+    const hashes = travas.map(([tipo, v]) => ({ tipo, hash: hashTrava(tipo, v) }));
+    const usado = await a.semTenant(async (tx) => {
+      for (const h of hashes) if (await tx.selectFrom("teste_gratis_trava").select("id").where("tipo", "=", h.tipo).where("hash", "=", h.hash).executeTakeFirst()) return true;
+      return !!(await tx.selectFrom("tenant").select("id").where("documento", "=", documento).executeTakeFirst());
+    });
+    if (usado) throw new ErroApi(409, "teste_ja_usado", "Você já usou o teste grátis. Para continuar, é só escolher um plano.");
+    return { documento, hashes };
+  }
+  /** "É esta empresa?" do onboarding: dados públicos do CNPJ na Receita e o ramo sugerido pela atividade. */
+  const consultasPorIp = new Map<string, number[]>();
+  rota("GET", "/v1/teste-gratis/cnpj/:cnpj", { publica: true }, async (c) => {
+    const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]!.trim() || "local";
+    const agora = a.agora();
+    const doIp = (consultasPorIp.get(ip) ?? []).filter((t) => agora - t < 3_600_000);
+    if (doIp.length >= 30) throw new ErroApi(429, "muitas_consultas", "Muitas consultas seguidas. Tente em alguns minutos.");
+    consultasPorIp.set(ip, [...doIp, agora]);
+    const d = (c.req.param("cnpj") ?? "").replace(/\D/g, "");
+    if (d.length !== 14) throw new ErroApi(422, "documento_invalido", "Informe um CNPJ válido.");
+    await conferirDocumento(d, null);
+    const r = o.consultarCnpj ? await o.consultarCnpj(d) : null;
+    if (r === "nao_encontrado") throw new ErroApi(422, "cnpj_inexistente", "Este CNPJ não existe na Receita Federal.");
+    if (!r) return c.json({ cnpj: d, razao: null, fantasia: null, cnae: null, cidade: null, uf: null, situacao: null, ramo_sugerido: null });
+    return c.json({ cnpj: d, razao: r.razao, fantasia: r.fantasia || null, cnae: r.cnae || null, cidade: r.cidade || null, uf: r.uf || null, situacao: r.situacao, ramo_sugerido: ramoDoCnae(r.cnae) });
+  });
+  rota("POST", "/v1/teste-gratis/codigo", { publica: true }, async (c) => {
+    if (!o.permiteCadastro) throw new ErroApi(403, "cadastro_fechado", "O teste grátis não está aberto.");
+    const e = await corpo(c, EntradaCodigoTeste);
+    const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]!.trim() || "local";
+    const agora = a.agora();
+    const doIp = (pedidosPorIp.get(ip) ?? []).filter((t) => agora - t < 86_400_000);
+    if (doIp.length >= 6) throw new ErroApi(429, "muitos_pedidos", "Muitos pedidos de teste por esta conexão hoje. Tente amanhã ou fale com o suporte.");
+    pedidosPorIp.set(ip, [...doIp, agora]);
+    await conferirTravasTeste(e);
+    const codigo = String(randomBytes(4).readUInt32BE(0) % 1_000_000).padStart(6, "0");
+    const destino = hashTrava("codigo", emailCanonico(e.email));
+    await a.semTenant((tx) => tx.insertInto("codigo_verificacao").values({ id: uuidv7(), destino, codigo_hash: hashTrava("valor", codigo), expira_em: agora + 10 * 60_000, tentativas: 0, usado_em: null, criado_em: agora }).execute());
+    o.testeGratis?.aoEnviarCodigo?.(e.email, codigo);
+    if (o.correio) await o.correio.enviar({ para: e.email, assunto: `Seu código: ${codigo}`, loja: "Caixaí", titulo: "Seu código para começar o teste grátis", linhas: [`Código: ${codigo}`, "Ele vale por 10 minutos.", "Se não foi você, ignore este e-mail."] });
+    const [u, d] = e.email.split("@");
+    return c.json({ enviado: "email", destino: `${(u ?? "").slice(0, 2)}***@${d ?? ""}` });
+  });
+  rota("POST", "/v1/teste-gratis", { publica: true }, async (c) => {
+    if (!o.permiteCadastro) throw new ErroApi(403, "cadastro_fechado", "O teste grátis não está aberto.");
+    const e = await corpo(c, EntradaCadastro.extend({ telefone: z.string().trim().min(10).max(20), documento: z.string().trim().min(11).max(20), codigo: z.string().regex(/^\d{6}$/, "Código de 6 números."), aparelho: z.string().trim().max(80).optional() }));
+    if (e.aceite_termos !== true) throw new ErroApi(422, "aceite_termos", "Para começar o teste, aceite os termos de uso e a política de privacidade.");
+    const agora = a.agora();
+    const destino = hashTrava("codigo", emailCanonico(e.email));
+    const cod = await a.semTenant((tx) => tx.selectFrom("codigo_verificacao").selectAll().where("destino", "=", destino).where("usado_em", "is", null).orderBy("criado_em", "desc").executeTakeFirst());
+    if (!cod || cod.expira_em < agora || cod.tentativas >= 5) throw new ErroApi(422, "codigo_vencido", "O código venceu. Peça um novo.");
+    if (cod.codigo_hash !== hashTrava("valor", e.codigo)) {
+      await a.semTenant((tx) => tx.updateTable("codigo_verificacao").set({ tentativas: cod.tentativas + 1 }).where("id", "=", cod.id).execute());
+      throw new ErroApi(422, "codigo_errado", "Código errado. Confira no seu e-mail.");
+    }
+    const { documento, hashes } = await conferirTravasTeste({ email: e.email, telefone: e.telefone, documento: e.documento, aparelho: e.aparelho });
+    const r = await criarEmpresa(a, { ...e, documentoConferido: documento });
+    const email = e.email.trim().toLowerCase();
+    await a.semTenant(async (tx) => {
+      await tx.updateTable("codigo_verificacao").set({ usado_em: agora }).where("id", "=", cod.id).execute();
+      await tx.updateTable("tenant").set({ plano: "essencial" }).where("id", "=", r.tenantId).execute();
+      await tx.insertInto("assinatura").values({ id: uuidv7(), email, nome: e.nome, telefone: telefoneCanonico(e.telefone), plano: "essencial", periodo: "mensal", status: "teste", pedido: null, evento: "teste_gratis", tenant_id: r.tenantId, criado_em: agora, atualizado_em: agora, cakto_assinatura: null, valido_ate: agora + DIAS_TESTE_GRATIS * 86_400_000, documento, origem: "teste_gratis" }).execute();
+      for (const h of hashes) await tx.insertInto("teste_gratis_trava").values({ id: uuidv7(), tipo: h.tipo, hash: h.hash, tenant_id: r.tenantId, criado_em: agora }).execute();
+    });
+    const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]!.trim() || null;
+    await a.emTenant(r.tenantId, async (tx) => {
+      for (const doc of ["termos_de_uso", "politica_de_privacidade", "teste_gratis"])
+        await tx.insertInto("termos_aceite").values({ id: uuidv7(), tenant_id: r.tenantId, usuario_id: r.usuarioId, email, documento: doc, versao: TERMOS_VERSAO, ip, momento: agora }).execute();
+    });
+    cobranca.esquecer(r.tenantId);
+    const token = await abrirSessao(r.tenantId, r.usuarioId, null);
+    return c.json({ ...r, token, teste_ate: agora + DIAS_TESTE_GRATIS * 86_400_000 }, 201);
+  });
+
+  // ---------------- onboarding (spec 89 §3): ramo e respostas montam o menu ----------------
+  rota("GET", "/v1/onboarding", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const t = await a.semTenant((tx) => tx.selectFrom("tenant").select(["ramo", "perfil_negocio", "respostas_onboarding", "onboarding_concluido_em", "documento"]).where("id", "=", s.tenantId).executeTakeFirst());
+    return c.json({
+      ramo: t?.ramo ?? null,
+      perfil: t?.perfil_negocio ?? (t?.documento && t.documento.replace(/\D/g, "").length === 14 ? "empresa" : t?.documento ? "pessoa" : null),
+      respostas: t?.respostas_onboarding ? JSON.parse(t.respostas_onboarding) : {},
+      concluido_em: t?.onboarding_concluido_em ?? null,
+    });
+  });
+  rota("PUT", "/v1/onboarding", { tela: "empresa_lojas" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ ramo: z.enum(RAMOS_ONBOARDING), perfil: z.enum(["pessoa", "empresa"]), respostas: z.record(z.string().max(40), z.boolean()).default({}), telas_ocultas: z.array(z.enum(TODAS_TELAS as [Tela, ...Tela[]])).max(100).optional(), concluir: z.boolean().default(true) }));
+    const ocultas = e.telas_ocultas ?? telasOcultasDoOnboarding(e.ramo, e.respostas, e.perfil);
+    await a.emTenant(s.tenantId, async (tx) => {
+      await tx.updateTable("tenant").set({ ramo: e.ramo, perfil_negocio: e.perfil, respostas_onboarding: JSON.stringify(e.respostas), telas_ocultas: JSON.stringify(ocultas), ...(e.concluir ? { onboarding_concluido_em: a.agora() } : {}) }).where("id", "=", s.tenantId).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "onboarding", entidade: "tenant", entidadeId: s.tenantId, depois: { ramo: e.ramo, perfil: e.perfil, respostas: e.respostas } });
+    });
+    return c.json({ ok: true, telas_ocultas: ocultas, passos: primeirosPassosDoRamo(e.ramo, e.respostas) });
   });
 
   rota("POST", "/v1/sessoes", { publica: true }, async (c) => {

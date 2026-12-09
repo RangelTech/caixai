@@ -234,9 +234,9 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     } catch (err) {
       if (err instanceof ErroApi) throw err; // assinatura vencida e afins: a mensagem certa para a pessoa
       console.error("ia roteador:", err instanceof Error ? err.message : err);
-      throw new ErroApi(503, "ia_indisponivel", "A IA está se preparando para a sua empresa. Tente de novo em instantes.");
+      throw new ErroApi(503, "ia_indisponivel", "O Sócio está se preparando para a sua empresa. Tente de novo em instantes.");
     }
-    if (!modelo) throw new ErroApi(503, "ia_desligada", "A IA não está ligada neste servidor.");
+    if (!modelo) throw new ErroApi(503, "ia_desligada", "O Sócio não está ligado neste servidor.");
     const m = modelo;
     const e = await corpo(
       c,

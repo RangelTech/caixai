@@ -9,13 +9,15 @@
  * A nota em contingência já emitida continua podendo ser transmitida (obrigação legal).
  */
 import type { Armazem } from "@caixai/db";
+import { COTA_TESTE, DIAS_TESTE_GRATIS } from "@caixai/core";
+import { uuidv7 } from "@caixai/core";
 import { ErroApi } from "../erros.js";
 
 /** Links de checkout da Cakto (oferta mensal, sem teste). Primeira compra e renovação usam a mesma oferta. */
 const MENSAL = { essencial: "https://pay.cakto.com.br/copquj9", pro: "https://pay.cakto.com.br/32xg2tb", avancado: "https://pay.cakto.com.br/cntjwbv", empresa: "https://pay.cakto.com.br/3d95npf" } as const;
 export const CHECKOUT = { primeira: MENSAL, renovar: MENSAL } as const;
 
-export const DIAS_TESTE = 7;
+export const DIAS_TESTE = DIAS_TESTE_GRATIS;
 export const DIA = 86_400_000;
 /** Folga depois do vencimento (cartão recusado, renovação atrasada) antes de travar. */
 export const FOLGA_DIAS = 5;
@@ -34,6 +36,8 @@ export interface SituacaoAssinatura {
   completo: boolean;
   /** Último estado vindo da Cakto (teste, ativa, recusada, cancelada), para explicar o bloqueio. */
   status?: string | null;
+  /** "teste_gratis": teste sem cartão criado aqui (spec 89); nulo: veio da Cakto. */
+  origem?: string | null;
 }
 
 /** Motivo do bloqueio, em português de quem usa, e o checkout para voltar (com o plano que a empresa tinha em destaque). */
@@ -73,17 +77,28 @@ export function criarControleAssinatura(a: Armazem, ligado: boolean): ControleAs
   async function calcular(tenantId: string): Promise<SituacaoAssinatura> {
     const agora = a.agora();
     const t = await a.semTenant((tx) => tx.selectFrom("tenant").select(["plano"]).where("id", "=", tenantId).executeTakeFirst());
-    const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").select(["status", "plano", "valido_ate"]).where("tenant_id", "=", tenantId).orderBy("atualizado_em", "desc").orderBy("id", "desc").executeTakeFirst());
+    const ass = await a.semTenant((tx) => tx.selectFrom("assinatura").select(["status", "plano", "valido_ate", "origem"]).where("tenant_id", "=", tenantId).orderBy("atualizado_em", "desc").orderBy("id", "desc").executeTakeFirst());
     if (!ass) return { situacao: "sem_assinatura", plano: t?.plano ?? null, ate: 0, dias_restantes: 0, liberado: false, completo: false };
     const ate = ass.valido_ate ?? 0;
     const dias = Math.max(Math.ceil((ate - agora) / DIA), 0);
     const status = ass.status;
     if (ate <= agora || ass.status === "cancelada") return { situacao: "vencida", plano: ass.plano, ate, dias_restantes: 0, liberado: false, completo: false, status };
-    if (ass.status === "teste") return { situacao: "teste", plano: ass.plano, ate, dias_restantes: dias, liberado: true, completo: false, status };
+    if (ass.status === "teste") return { situacao: "teste", plano: ass.plano, ate, dias_restantes: dias, liberado: true, completo: false, status, origem: ass.origem ?? null };
     // cobrança recusada, ou a renovação não chegou e já está na folga: continua funcionando, com a faixa de aviso (spec 67 §27.3)
     if (ass.status === "recusada" || ate - FOLGA_DIAS * DIA < agora)
       return { situacao: "pagamento_pendente", plano: ass.plano, ate, dias_restantes: dias, liberado: true, completo: true, status };
     return { situacao: "ativa", plano: ass.plano, ate, dias_restantes: dias, liberado: true, completo: true, status };
+  }
+
+  /** Conta um pedido ao Sócio no dia (horário de Brasília); passou da cota, recusa até amanhã. */
+  async function consumirCotaSocio(tenantId: string) {
+    const dia = new Date(a.agora() - 3 * 3_600_000).toISOString().slice(0, 10);
+    await a.semTenant(async (tx) => {
+      const r = await tx.selectFrom("uso_diario").select(["id", "quantidade"]).where("tenant_id", "=", tenantId).where("dia", "=", dia).where("recurso", "=", "socio").executeTakeFirst();
+      if ((r?.quantidade ?? 0) >= COTA_TESTE.socioPedidosDia) throw new ErroApi(429, "cota_socio", "Seu Sócio descansa até amanhã. Com o plano, ele trabalha sem limite.");
+      if (r) await tx.updateTable("uso_diario").set({ quantidade: r.quantidade + 1 }).where("id", "=", r.id).execute();
+      else await tx.insertInto("uso_diario").values({ id: uuidv7(), tenant_id: tenantId, dia, recurso: "socio", quantidade: 1 }).execute();
+    });
   }
 
   return {
@@ -100,8 +115,13 @@ export function criarControleAssinatura(a: Armazem, ligado: boolean): ControleAs
       if (!ligado) return;
       const s = await this.situacao(tenantId);
       if (s.completo) return;
-      const o = recurso === "ia" ? "A inteligência artificial" : "A emissão de nota fiscal";
-      if (s.situacao === "teste") throw new ErroApi(403, "assinatura_em_teste", `${o} libera depois da primeira cobrança do plano (fim do teste de 7 dias). O resto do sistema já está liberado.`);
+      // teste grátis sem cartão (spec 89): o Sócio funciona com cota diária; nota fiscal só com a assinatura
+      if (s.situacao === "teste" && s.origem === "teste_gratis" && recurso === "ia") {
+        await consumirCotaSocio(tenantId);
+        return;
+      }
+      const o = recurso === "ia" ? "O Sócio" : "A emissão de nota fiscal";
+      if (s.situacao === "teste") throw new ErroApi(403, "assinatura_em_teste", `${o} libera quando a assinatura começar. O resto do sistema já está liberado no teste.`);
       throw new ErroApi(403, "assinatura_necessaria", "Assinatura vencida ou não encontrada. Assine ou renove o Caixaí para continuar.");
     },
     esquecer(tenantId) {
