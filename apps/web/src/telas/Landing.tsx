@@ -242,7 +242,17 @@ function JornadaHome() {
 }
 
 /** Página de venda do Caixaí (quem não está logado cai aqui). */
-const FAIXA = ["Vende sem internet", "NFC-e, NF-e e NFS-e", "Pix na hora", "Maquininha integrada", "Loja online", "Delivery e cardápio", "Agenda com link", "Ordem de serviço", "Ponto e folha", "17 bancos conectados", "Relatórios que você monta", "IA que atende no WhatsApp", "Do MEI ao Lucro Real"];
+const FAIXA = ["Fila andando no caixa", "Cliente respondido na hora", "Lucro do mês em reais", "Nota que sai sozinha", "Estoque que avisa antes de faltar", "Fiado cobrado por você", "Vende até sem internet", "Do MEI ao Lucro Real"];
+
+/** Spec 89 §4.3: cada bloco é um problema que o dono sente → como o Sócio resolve → o resultado. Função nunca é título. */
+const PROBLEMAS = [
+  { dor: "Fila no caixa e cliente indo embora.", como: "O caixa fecha a venda em segundos, com a maquininha que você já tem, e continua vendendo se a internet cair.", fim: "Ninguém desiste da compra." },
+  { dor: "Cliente chama no WhatsApp e ninguém responde a tempo.", como: "O Sócio responde, monta o pedido e manda o Pix na hora, enquanto você atende quem está na loja.", fim: "Venda que antes se perdia." },
+  { dor: "Não sei se tive lucro no mês.", como: "Pergunte ao Sócio \"tive lucro?\" e ele mostra em reais, com o que entrou, o que saiu e o que sobrou.", fim: "Decisão com número, não com chute." },
+  { dor: "Nota fiscal me dá dor de cabeça.", como: "A nota sai sozinha na venda, com a tributação sugerida pelo próprio sistema, e o Sócio avisa se algo está errado.", fim: "Sem multa e sem pagar emissor à parte." },
+  { dor: "Mercadoria some e eu não sei onde.", como: "O estoque baixa sozinho a cada venda e avisa o que está acabando antes de faltar na prateleira.", fim: "Compra certa, sem dinheiro parado." },
+  { dor: "Fiado que ninguém paga.", como: "O Sócio cobra por você no WhatsApp, com o Pix pronto, e a baixa entra sozinha quando o cliente paga.", fim: "Dinheiro de volta no caixa." },
+] as const;
 
 export function Landing() {
   const [anual, setAnual] = useState(true); // abre no anual (o menor valor por mês)
@@ -272,6 +282,32 @@ export function Landing() {
               </span>
             ))}
           />
+        </div>
+      </section>
+
+      {/* PROBLEMAS: o dono se reconhece na dor e vê o Sócio resolvendo (spec 89 §4.3) */}
+      <section id="problemas" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
+        <Revelar className="mx-auto max-w-3xl text-center">
+          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">O que tira o seu sono</span>
+          <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Os problemas da loja. E como o Sócio resolve.</h2>
+        </Revelar>
+        <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {PROBLEMAS.map((p, k) => (
+            <Revelar key={p.dor} atraso={(k % 3) * 90}>
+              <article className="flex h-full flex-col rounded-3xl border border-zinc-200 bg-white p-7">
+                <p className="text-xl font-extrabold leading-snug tracking-tight">{p.dor}</p>
+                <p className="mt-4 flex-1 text-[15px] leading-relaxed text-zinc-600">{p.como}</p>
+                <p className="mt-6 flex items-center gap-2 text-sm font-bold text-[#0B2A36]">
+                  <CircleCheck className="size-4 text-[#FF6B1A]" aria-hidden /> {p.fim}
+                </p>
+              </article>
+            </Revelar>
+          ))}
+        </div>
+        <div className="mt-12 text-center">
+          <a href="#/comecar" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA)}>
+            Testar 3 dias grátis <ArrowRight className="size-4" aria-hidden />
+          </a>
         </div>
       </section>
 

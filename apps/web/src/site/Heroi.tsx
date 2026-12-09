@@ -52,20 +52,18 @@ export function Heroi() {
       <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:pb-24 lg:pt-20">
         <div className="flex flex-col gap-7 animate-[entra_.6s_ease-out]">
           <span className="flex w-fit items-center gap-2 rounded-full border border-[#FF6B1A]/40 bg-[#FF6B1A]/10 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-            <Sparkles className="size-3.5" aria-hidden /> Sistema de gestão com IA para o comércio e os serviços
+            <Sparkles className="size-3.5" aria-hidden /> O Sócio: a inteligência artificial que trabalha junto com você
           </span>
-          <h1 className="text-[34px] font-extrabold leading-[1.06] tracking-tight sm:text-[56px] xl:text-[64px]">
-            <span className="block">O sistema que</span>
-            <span className="block sm:whitespace-nowrap">
-              {fem ? "a sua" : "o seu"}{" "}
-              <span key={palavra} className="inline-block animate-[entra_.45s_ease-out] text-[#FF6B1A]">
-                {palavra}
-              </span>
-            </span>
-            <span className="block">precisava.</span>
+          <h1 className="text-[34px] font-extrabold leading-[1.06] tracking-tight sm:text-[52px] xl:text-[60px]">
+            <span className="block">Você não precisa de mais um sistema.</span>
+            <span className="block text-[#FF6B1A]">Precisa de um sócio.</span>
           </h1>
           <p className="max-w-xl text-lg leading-relaxed text-zinc-300">
-            Caixa que vende sem internet, nota fiscal em qualquer estado, estoque, financeiro ligado ao seu banco e a maquininha que você já tem. Tudo num sistema só, com uma IA que lança, cobra e atende o seu cliente por você.
+            Alguém para dividir os problemas {fem ? "da sua" : "do seu"}{" "}
+            <span key={palavra} className="inline-block animate-[entra_.45s_ease-out] font-semibold text-white">
+              {palavra}
+            </span>{" "}
+            e resolver de verdade: vende, cobra, atende o cliente, cuida do caixa e da nota. Funciona até sem internet.
           </p>
           <div className="flex flex-wrap gap-3">
             <a href="#/comecar" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA)}>
@@ -75,7 +73,7 @@ export function Heroi() {
               Pedir orçamento
             </a>
             <a href="#planos" onClick={irPara("planos")} className="rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold text-white transition hover:bg-white/5">
-              Ver preços
+              Assinar agora
             </a>
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-zinc-400">
@@ -122,7 +120,7 @@ export function Heroi() {
                 <Sparkles className="size-4" aria-hidden />
               </span>
               <div>
-                <div className="text-xs text-zinc-400">IA do Caixaí</div>
+                <div className="text-xs text-zinc-400">O Sócio</div>
                 <div className="text-sm font-semibold">Conta lançada e cliente avisado.</div>
               </div>
             </div>

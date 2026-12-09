@@ -83,7 +83,7 @@ export const RAMOS: Ramo[] = [
         ],
       },
     ],
-    ia: { atendimento: c("food", "ia_atendimento"), chat: c("food", "dono_ia"), frase: "A IA atende no WhatsApp, mostra o cardápio, calcula a entrega e anota o pedido." },
+    ia: { atendimento: c("food", "ia_atendimento"), chat: c("food", "dono_ia"), frase: "O Sócio atende no WhatsApp, mostra o cardápio, calcula a entrega e anota o pedido." },
     destaques: ["QR na mesa e garçom no celular", "Cozinha e bar na tela", "Totem de autoatendimento", "Delivery próprio sem comissão", "Divisão de conta e 10%", "Acerto dos motoboys"],
   },
   {
@@ -135,7 +135,7 @@ export const RAMOS: Ramo[] = [
         ],
       },
     ],
-    ia: { atendimento: c("supermercado", "20_ia_atendimento"), chat: c("supermercado", "17_ia"), frase: "No WhatsApp a IA responde preço e disponibilidade direto do seu estoque e anota a entrega." },
+    ia: { atendimento: c("supermercado", "20_ia_atendimento"), chat: c("supermercado", "17_ia"), frase: "No WhatsApp o Sócio responde preço e disponibilidade direto do seu estoque e anota a entrega." },
     destaques: ["Vende sem internet (app instalado)", "Balança e leitor", "Vários caixas e operadoras com PIN", "Sangria e fechamento cego", "NFC-e e reforma tributária", "Crediário próprio"],
   },
   {
@@ -153,7 +153,7 @@ export const RAMOS: Ramo[] = [
         passos: [
           { titulo: "O mês dele na primeira tela", texto: "Quanto vendeu, a meta, a comissão estimada e os pedidos que ainda não faturaram.", img: c("distribuidora", "vendedor_inicio"), cel: true },
           { titulo: "A rota do dia", texto: "As visitas marcadas, com endereço e botão de mapa. Chegou no cliente, toca em \"Fazer pedido\".", img: c("distribuidora", "vendedor_rota"), cel: true },
-          { titulo: "Conhece o cliente antes de entrar", texto: "O que ele compra, de quanto em quanto tempo e o que está devendo. A IA sugere o que oferecer.", img: c("distribuidora", "vendedor_cliente"), cel: true },
+          { titulo: "Conhece o cliente antes de entrar", texto: "O que ele compra, de quanto em quanto tempo e o que está devendo. O Sócio sugere o que oferecer.", img: c("distribuidora", "vendedor_cliente"), cel: true },
           { titulo: "Lança o pedido na visita", texto: "Catálogo com o preço de atacado por quantidade e o prazo do boleto. O escritório recebe na hora.", img: c("distribuidora", "vendedor_pedido"), cel: true },
         ],
       },
@@ -189,7 +189,7 @@ export const RAMOS: Ramo[] = [
         ],
       },
     ],
-    ia: { atendimento: c("distribuidora", "ia_atendimento"), chat: c("distribuidora", "dono_ia"), frase: "O cliente pergunta preço de atacado no WhatsApp e a IA responde pela sua tabela." },
+    ia: { atendimento: c("distribuidora", "ia_atendimento"), chat: c("distribuidora", "dono_ia"), frase: "O cliente pergunta preço de atacado no WhatsApp e o Sócio responde pela sua tabela." },
     destaques: ["Força de vendas no celular, sem instalar", "Rota e carteira do vendedor", "Preço de atacado por quantidade", "Compra em fardo pelo XML", "NF-e e boleto no faturamento", "Metas e comissão"],
   },
   {
@@ -239,7 +239,7 @@ export const RAMOS: Ramo[] = [
         ],
       },
     ],
-    ia: { atendimento: c("oficina", "ia_atendimento"), chat: c("oficina", "dono_ia"), frase: "A IA marca a revisão pelo WhatsApp e responde quanto custa cada serviço." },
+    ia: { atendimento: c("oficina", "ia_atendimento"), chat: c("oficina", "dono_ia"), frase: "O Sócio marca a revisão pelo WhatsApp e responde quanto custa cada serviço." },
     destaques: ["OS com foto e laudo", "Orçamento aprovado pelo celular", "Agenda dos mecânicos", "NFS-e e NF-e", "Estoque de veículos com FIPE", "Vitrine online dos carros"],
   },
   {
@@ -249,7 +249,7 @@ export const RAMOS: Ramo[] = [
     icone: Stethoscope,
     fotos: [a("clinica")],
     titulo: "O paciente chega, o prontuário já está pronto.",
-    chamada: "Agenda da equipe, fila do consultório, evolução com CID-10, receita e atestado impressos com o seu conselho, e uma IA que lê os exames do paciente para você.",
+    chamada: "Agenda da equipe, fila do consultório, evolução com CID-10, receita e atestado impressos com o seu conselho, e o Sócio, que lê os exames do paciente para você.",
     pessoas: [
       {
         quem: "A recepção",
@@ -283,8 +283,8 @@ export const RAMOS: Ramo[] = [
         passos: [{ titulo: "Pergunta à IA", texto: "\"Quantos atendimentos hoje? Quem faltou na semana?\" A resposta vem da agenda real, por profissional.", img: c("clinica", "dono_ia") }],
       },
     ],
-    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA marca horário pelo WhatsApp e, no consultório, lê os exames do paciente para o profissional." },
-    destaques: ["Fila do consultório", "Evolução com CID-10", "Receita e atestado impressos", "IA lê os exames", "Prontuário com sigilo", "Link para o paciente marcar"],
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O Sócio marca horário pelo WhatsApp e, no consultório, lê os exames do paciente para o profissional." },
+    destaques: ["Fila do consultório", "Evolução com CID-10", "Receita e atestado impressos", "O Sócio lê os exames", "Prontuário com sigilo", "Link para o paciente marcar"],
   },
   {
     id: "beleza",
@@ -314,8 +314,8 @@ export const RAMOS: Ramo[] = [
         passos: [{ titulo: "Escolhe o serviço e o horário", texto: "Os serviços com foto, tempo e preço. Só aparece horário livre de verdade, com a profissional que faz o serviço.", img: c("beleza", "04_cliente_marca_pelo_link"), cel: true }],
       },
     ],
-    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA marca o horário pelo WhatsApp com a profissional certa." },
-    destaques: ["Agenda por profissional", "Ficha com fórmula e alergias", "Comanda com produtos", "Comissão automática", "Link para a cliente marcar", "IA no WhatsApp"],
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O Sócio marca o horário pelo WhatsApp com a profissional certa." },
+    destaques: ["Agenda por profissional", "Ficha com fórmula e alergias", "Comanda com produtos", "Comissão automática", "Link para a cliente marcar", "O Sócio no WhatsApp"],
   },
   {
     id: "campo",
@@ -354,7 +354,7 @@ export const RAMOS: Ramo[] = [
         passos: [{ titulo: "Relatório por técnico", texto: "Resolvido na 1ª visita, tempo no local, não atendidas por motivo, valor cobrado e avaliação.", img: c("campo", "08_relatorio_campo") }],
       },
     ],
-    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O cliente conta o problema no WhatsApp e a IA abre o chamado na fila do suporte." },
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O cliente conta o problema no WhatsApp e o Sócio abre o chamado na fila do suporte." },
     destaques: ["Despacho com arrastar", "Técnico no celular", "Fotos com hora e GPS", "Cobrança na rua", "Funciona sem sinal", "Cliente acompanha e avalia"],
   },
   {
@@ -390,7 +390,7 @@ export const RAMOS: Ramo[] = [
         ],
       },
     ],
-    ia: { atendimento: c("roupas", "ia_atendimento"), chat: c("roupas", "dono_ia"), frase: "A IA responde se tem o tamanho, manda o link e explica o parcelamento." },
+    ia: { atendimento: c("roupas", "ia_atendimento"), chat: c("roupas", "dono_ia"), frase: "O Sócio responde se tem o tamanho, manda o link e explica o parcelamento." },
     destaques: ["Grade de cor e tamanho", "Crediário próprio", "Loja online pronta", "Vendedoras e comissão", "Troca no caixa", "Lembrete de parcela"],
   },
   {
@@ -422,7 +422,7 @@ export const RAMOS: Ramo[] = [
         passos: [{ titulo: "SNGPC pelo sistema", texto: "Entradas pela nota do distribuidor, vendas com receita e perdas viram o arquivo do SNGPC. O sistema mostra o que falta e envia direto para a ANVISA.", img: c("farmacia", "sngpc") }],
       },
     ],
-    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA responde preço e disponibilidade no WhatsApp e avisa quando o medicamento chega." },
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O Sócio responde preço e disponibilidade no WhatsApp e avisa quando o medicamento chega." },
     destaques: ["Pré-venda no balcão", "Receita retida e livro de controlados", "SNGPC direto para a ANVISA", "Lote, validade e PMC", "Vende o lote que vence primeiro", "NFC-e com dados do medicamento"],
   },
   {
@@ -461,7 +461,7 @@ export const RAMOS: Ramo[] = [
         passos: [{ titulo: "Folha e custo da equipe", texto: "Salário, hora extra, comissão de personal e vales. Fechou o mês, os salários vão para Contas a pagar.", img: c("equipe", "folha") }],
       },
     ],
-    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "A IA responde horários e planos no WhatsApp e manda o link de pagamento da mensalidade." },
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O Sócio responde horários e planos no WhatsApp e manda o link de pagamento da mensalidade." },
     destaques: ["Mensalidade recorrente", "Catraca que não para sem internet", "App Shape para o aluno", "Ponto da equipe com foto", "Folha e comissão de personal", "Link e boleto da mensalidade"],
   },
   {
@@ -493,7 +493,7 @@ export const RAMOS: Ramo[] = [
         ],
       },
     ],
-    ia: { atendimento: c("eletronicos", "ia_atendimento"), frase: "A IA calcula o parcelamento e oferece o acessório certo." },
+    ia: { atendimento: c("eletronicos", "ia_atendimento"), frase: "O Sócio calcula o parcelamento e oferece o acessório certo." },
     destaques: ["Crédito parcelado", "NFC-e em toda venda", "Assistência técnica com OS", "Loja online", "Garantia e IMEI na OS", "Estoque mínimo"],
   },
 ];

@@ -409,7 +409,7 @@ function VerArtigo({ a, whatsapp, empresa }: { a: Artigo; whatsapp: string; empr
 
       <Cartao className="flex flex-col items-center gap-3 py-10 text-center">
         <div className="text-xl font-semibold">Ainda com dúvida?</div>
-        <p className="max-w-md text-[15px] text-zinc-500">{publico ? "Nosso time responde pelo WhatsApp e mostra o Caixaí funcionando no seu tipo de negócio." : "Nosso time responde pelo WhatsApp. Se preferir, a IA do Caixaí responde na hora (tecla F1)."}</p>
+        <p className="max-w-md text-[15px] text-zinc-500">{publico ? "Nosso time responde pelo WhatsApp e mostra o Caixaí funcionando no seu tipo de negócio." : "Nosso time responde pelo WhatsApp. Se preferir, o Sócio responde na hora (tecla F1)."}</p>
         <BotaoSuporte whatsapp={whatsapp} empresa={empresa} assunto={a.titulo} grande />
       </Cartao>
 

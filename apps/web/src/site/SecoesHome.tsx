@@ -98,16 +98,16 @@ export function SecaoIa() {
         <div className="grid items-end gap-8 lg:grid-cols-[1.2fr_1fr]">
           <div>
             <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-              <Lightbulb className="size-3.5" aria-hidden /> A IA do Caixaí
+              <Lightbulb className="size-3.5" aria-hidden /> O Sócio
             </span>
             <h2 className="mt-5 text-4xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl">
-              Ela conhece o seu negócio.
+              Ele conhece o seu negócio.
               <br />
               <span className="text-[#FF6B1A]">Quem melhor para te ajudar a decidir?</span>
             </h2>
           </div>
           <p className="text-lg leading-relaxed text-zinc-300">
-            Ela tem todos os dados do seu sistema: cada venda, cada produto, cada conta, cada cliente. Sabe o seu momento, o que está dando certo e onde você está perdendo dinheiro. Pergunte como perguntaria a um sócio que entende de comércio.
+            Ele tem todos os dados do seu sistema: cada venda, cada produto, cada conta, cada cliente. Sabe o seu momento, o que está dando certo e onde você está perdendo dinheiro. Pergunte como perguntaria a um sócio que entende de comércio.
           </p>
         </div>
         <div className="mt-14">

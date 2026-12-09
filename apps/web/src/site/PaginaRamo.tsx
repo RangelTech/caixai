@@ -112,11 +112,11 @@ export function PaginaRamo({ id }: { id: string }) {
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:py-28">
           <div>
             <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-              <Sparkles className="size-3.5" aria-hidden /> IA no seu {r.curto.toLowerCase()}
+              <Sparkles className="size-3.5" aria-hidden /> O Sócio no seu {r.curto.toLowerCase()}
             </span>
-            <h2 className="mt-5 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Ela conhece o seu negócio melhor que qualquer consultor.</h2>
+            <h2 className="mt-5 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Ele conhece o seu negócio melhor que qualquer consultor.</h2>
             <p className="mt-5 text-lg leading-relaxed text-zinc-300">
-              A IA do Caixaí tem os dados do seu sistema: vendas, estoque, clientes, contas e agenda. {r.ia.frase} Para você, ela tira o relatório, aponta o que está parado, quem está devendo, e faz o que você pedir, com a sua confirmação.
+              O Sócio tem os dados do seu sistema: vendas, estoque, clientes, contas e agenda. {r.ia.frase} Para você, ele tira o relatório, aponta o que está parado, quem está devendo, e faz o que você pedir, com a sua confirmação.
             </p>
             <ul className="mt-6 grid gap-3">
               {["Atende o seu cliente no WhatsApp e no Instagram", "Responde com os números reais da empresa", "Executa: lança conta, cadastra, marca, gera link de pagamento"].map((t) => (

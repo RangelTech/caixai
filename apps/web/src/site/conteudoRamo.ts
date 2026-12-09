@@ -22,7 +22,7 @@ const c = (ramo: string, n: string) => `/site/c/${ramo}/${n}.webp`;
 const FISCAL: Recurso = { grupo: "Fiscal e reforma", icone: FileText, itens: ["NFC-e e NF-e em todos os estados", "NFS-e pelo emissor nacional", "Simples, MEI, presumido e lucro real", "IBS, CBS e cClassTrib sugeridos pelo NCM", "Contingência sem internet", "Situação da SEFAZ do seu estado na tela", "XML e DANFE para o contador"] };
 const DINHEIRO: Recurso = { grupo: "Dinheiro e bancos", icone: Landmark, itens: ["Pix pela sua chave, sem taxa", "Boleto automático em 17 bancos e Pix direto no banco em 11", "Maquininha integrada: Point, Stone, Cielo, Rede, Getnet, PagBank", "Link de pagamento no WhatsApp", "Contas a pagar e a receber", "Conciliação do extrato"] };
 const EQUIPE: Recurso = { grupo: "Equipe e ponto", icone: Clock, itens: ["Ponto pelo celular com foto e localização", "Tablet de ponto com PIN e foto", "Espelho do mês com extra, falta e feriado", "Folha com salário, comissão e vales", "Custo da equipe por mês"] };
-const IA: Recurso = { grupo: "IA que trabalha", icone: Bot, itens: ["Atende no WhatsApp e no Instagram", "Responde com os números da sua empresa", "Lança conta, cadastra e marca horário", "Ajusta a tributação da reforma", "Ou conecte o seu Claude, ChatGPT ou Gemini"] };
+const IA: Recurso = { grupo: "O Sócio trabalha junto", icone: Bot, itens: ["Atende no WhatsApp e no Instagram", "Responde com os números da sua empresa", "Lança conta, cadastra e marca horário", "Ajusta a tributação da reforma", "Ou conecte o seu Claude, ChatGPT ou Gemini"] };
 
 export const CONTEUDO: Record<string, Conteudo> = {
   food: {
@@ -45,7 +45,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
     ],
   },
   mercado: {
-    capa: { tela: c("supermercado", "06_caixa"), cel: c("supermercado", "20_ia_atendimento"), legenda: "O caixa passando as compras e a IA respondendo um cliente no WhatsApp." },
+    capa: { tela: c("supermercado", "06_caixa"), cel: c("supermercado", "20_ia_atendimento"), legenda: "O caixa passando as compras e o Sócio respondendo um cliente no WhatsApp." },
     numeros: [
       ["< 100 ms", "para o item aparecer na tela do caixa"],
       ["Offline", "o caixa instalado vende e emite sem internet"],
@@ -71,7 +71,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
       ["Automática", "a baixa do boleto pelo retorno do banco"],
     ],
     recursos: [
-      { grupo: "Força de vendas", icone: Users, itens: ["Rota e agenda de visitas", "Carteira de clientes por vendedor", "Pedido na visita, com o preço de atacado", "Meta e comissão na primeira tela", "Sugestão da IA do que oferecer", "Funciona no navegador do celular"] },
+      { grupo: "Força de vendas", icone: Users, itens: ["Rota e agenda de visitas", "Carteira de clientes por vendedor", "Pedido na visita, com o preço de atacado", "Meta e comissão na primeira tela", "Sugestão do Sócio do que oferecer", "Funciona no navegador do celular"] },
       { grupo: "Pedidos e faturamento", icone: ClipboardList, itens: ["Orçamento vira pedido", "Etapas: separação, pronto, em rota", "Faturar gera NF-e e parcelas", "Preço de atacado por quantidade", "Entrega com endereço e motorista"] },
       { grupo: "Compras e estoque", icone: Boxes, itens: ["XML do fornecedor com fator de conversão", "Compra em fardo, vende em unidade", "Custo médio atualizado", "Duplicatas no contas a pagar", "Estoque mínimo"] },
       { grupo: "Financeiro", icone: Banknote, itens: ["Boleto pela API do seu banco", "Retorno dá baixa sozinho", "Aviso de vencimento no WhatsApp", "Pagamento em lote", "Fluxo de caixa"] },
@@ -91,7 +91,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
     ],
     recursos: [
       { grupo: "Ordem de serviço", icone: Wrench, itens: ["Fotos do veículo e laudo", "Peças do estoque e mão de obra", "Etapas: aberta, aguardando, aprovada, pronta", "Aprovação do cliente por link", "Assinatura na entrega", "Busca por placa"] },
-      { grupo: "Agenda", icone: CalendarClock, itens: ["Agenda por mecânico", "Tempo de cada serviço", "IA marca a revisão pelo WhatsApp", "Lembrete para o cliente"] },
+      { grupo: "Agenda", icone: CalendarClock, itens: ["Agenda por mecânico", "Tempo de cada serviço", "O Sócio marca a revisão pelo WhatsApp", "Lembrete para o cliente"] },
       { grupo: "Revenda de veículos", icone: Store, itens: ["Ficha completa com tabela FIPE", "Fotos, opcionais e preço mínimo", "Vitrine online dos carros", "Propostas e NF-e na venda", "OS interna de preparação"] },
       { grupo: "Peças e estoque", icone: Boxes, itens: ["Entrada pelo XML", "Peça sai pela OS", "Estoque mínimo", "Custo e margem por peça"] },
       FISCAL,
@@ -204,7 +204,7 @@ export const CONTEUDO: Record<string, Conteudo> = {
     ],
   },
   eletronicos: {
-    capa: { tela: c("eletronicos", "caixa_pagamento"), cel: c("eletronicos", "ia_atendimento"), legenda: "A venda parcelada no caixa e a IA respondendo o cliente." },
+    capa: { tela: c("eletronicos", "caixa_pagamento"), cel: c("eletronicos", "ia_atendimento"), legenda: "A venda parcelada no caixa e o Sócio respondendo o cliente." },
     numeros: [
       ["10x", "no crédito, com a NFC-e na hora"],
       ["IMEI", "e número de série na OS da assistência"],
