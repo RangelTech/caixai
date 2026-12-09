@@ -75,7 +75,7 @@ export const PERGUNTAS_RAMO: Record<RamoOnboarding, PerguntaRamo[]> = {
   ],
   farmacia: [{ id: "delivery", texto: "Entrega em casa?", liga: ["delivery"] }],
   auto: [
-    { id: "os", texto: "Faz serviço (ordem de serviço)?", liga: ["ordens_servico"] },
+    { id: "os", texto: "Faz serviço (ordem de serviço)?", liga: ["ordens_servico", "reparador"] },
     { id: "veiculos", texto: "Vende veículos?", liga: ["veiculos"] },
   ],
   clinica: [

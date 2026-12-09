@@ -43,6 +43,7 @@ export const TELAS = {
   agenda: { nome: "Agenda", grupo: "servicos", descricao: "Horários marcados, visitas e o link para o cliente agendar" },
   agenda_equipe: { nome: "Agenda da equipe", grupo: "servicos", descricao: "Ver e marcar na agenda de todos e configurar a agenda (sem ela, cada um vê só a sua)" },
   ordens_servico: { nome: "Ordens de serviço", grupo: "servicos", descricao: "Abrir, orçar, executar e entregar OS" },
+  reparador: { nome: "Assistente do reparador", grupo: "servicos", descricao: "Ajuda na manutenção do veículo: causa provável, teste, passo a passo e peças" },
   consultorio: { nome: "Consultório", grupo: "servicos", descricao: "Atender o paciente: fila do dia, evolução com CID, receita, atestado, exames e IA de apoio no prontuário" },
   campo: { nome: "Técnico em campo", grupo: "servicos", descricao: "Minha agenda de OS na rua: a caminho, cheguei, evidências, cobrança e assinatura do cliente" },
   campo_despacho: { nome: "Despacho de campo", grupo: "servicos", descricao: "Abrir chamado, agendar e distribuir as OS de campo entre os técnicos, ver todas e os relatórios do campo" },

@@ -13,6 +13,7 @@ import { AtivarComputador } from "./telas/AtivarComputador";
 import { LiberarFuncao } from "./telas/LiberarFuncao";
 import { Onboarding } from "./telas/Onboarding";
 import { AreaCliente } from "./telas/AreaCliente";
+import { Reparador } from "./telas/Reparador";
 import { INFO_FUNCAO, caminhoPermitidoNaFuncao, type FuncaoComputador } from "@caixai/core";
 import { CriarEmpresa } from "./telas/CriarEmpresa";
 import { MeuPlano } from "./telas/MeuPlano";
@@ -356,6 +357,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
       <GarcomComPin />
     );
   if (caminho.startsWith("/aparelhos")) return <Aparelhos />;
+  if (caminho.startsWith("/reparador")) return <Reparador />;
   if (caminho.startsWith("/os")) return <OrdensServico />;
   if (caminho.startsWith("/campo")) return <TelasCampo caminho={caminho} />;
   if (caminho.startsWith("/consultorio")) return <ConsultorioTela />;

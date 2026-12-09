@@ -10,8 +10,12 @@ export interface ChamadaFerramenta {
   argumentos: string;
 }
 
+/** Parte de mensagem com imagem (formato OpenAI): texto + foto (data URL), para modelos com visão. */
+export type ParteMensagem = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
 export type MensagemModelo =
-  | { role: "system" | "user"; content: string }
+  | { role: "system"; content: string }
+  | { role: "user"; content: string | ParteMensagem[] }
   | { role: "assistant"; content: string; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
   | { role: "tool"; content: string; tool_call_id: string };
 

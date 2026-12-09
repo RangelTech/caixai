@@ -29,6 +29,7 @@ import { registrarFood } from "./rotas/food.js";
 import { registrarSenhas } from "./rotas/senhas.js";
 import { registrarOs } from "./rotas/os.js";
 import { registrarAreaCliente } from "./rotas/areaCliente.js";
+import { registrarReparador } from "./rotas/reparador.js";
 import { registrarCampo } from "./rotas/campo.js";
 import { registrarConsultorio } from "./rotas/consultorio.js";
 import { registrarAgenda } from "./rotas/agenda.js";
@@ -1123,6 +1124,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)), o.agente ?? null);
   registrarVendedor(ctx, ia.modeloDa);
   registrarConsultorio(ctx, { modeloDa: ia.modeloDa });
+  registrarReparador(ctx, { modeloDa: ia.modeloDa });
   const iaBase = registrarIaBase(ctx, { modeloDa: ia.modeloDa, ...(o.buscarLink ? { buscarLink: o.buscarLink } : {}) });
   const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, campo, agenda });
   ctx.whatsapp.avisar = canais.avisar;

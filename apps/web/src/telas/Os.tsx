@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Check, Copy, MessageCircle, Plus, Trash2, Wrench, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
+import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Selo, Titulo, cn } from "../ui/base";
 import { Exportar } from "../ui/Exportar";
 import { Linha, Vazio, BuscaDaLista, useBusca } from "../ui/busca";
@@ -155,11 +156,13 @@ export function OrdensServico() {
   // #/os?abrir=<id>: a agenda manda direto para a OS que acabou de abrir
   const [aberta, setAberta] = useState<string | null>(() => /[?&]abrir=([0-9a-f-]{36})/.exec(location.hash)?.[1] ?? null);
   const [nova, setNova] = useState(false);
-  const [f, setF] = useState({ cliente_nome: "", telefone: "", equipamento: "", marca_modelo: "", defeito: "", previsao: "" });
+  const [f, setF] = useState({ cliente_nome: "", telefone: "", equipamento: "", marca_modelo: "", defeito: "", previsao: "", placa: "", veiculo_ano: "", veiculo_motor: "", km: "" });
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  // oficina: a OS ganha os dados do veículo (spec 90 §3)
+  const oficina = useSessao().eu.telas.includes("reparador");
   const criar = useMutation({
     mutationFn: () => api<OsDetalhe>("POST", "/v1/os", Object.fromEntries(Object.entries(f).filter(([, v]) => v.trim()))),
-    onSuccess: (r) => (setNova(false), setF({ cliente_nome: "", telefone: "", equipamento: "", marca_modelo: "", defeito: "", previsao: "" }), void qc.invalidateQueries({ queryKey: ["os"] }), setAberta(r.id)),
+    onSuccess: (r) => (setNova(false), setF({ cliente_nome: "", telefone: "", equipamento: "", marca_modelo: "", defeito: "", previsao: "", placa: "", veiculo_ano: "", veiculo_motor: "", km: "" }), void qc.invalidateQueries({ queryKey: ["os"] }), setAberta(r.id)),
     onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível abrir a OS." }),
   });
   useContextoIa({ tela: "ordens_servico", titulo: "Ordens de serviço", dados: { filtro, quantidade: lista.data?.length ?? 0 }, sugestoes: ["Quais OS estão atrasadas?", "Como mando o orçamento pelo WhatsApp?", "A OS sai com NFS-e?"] });
@@ -215,6 +218,14 @@ export function OrdensServico() {
             <label htmlFor="defeito" className="text-sm font-medium text-zinc-800">Defeito que o cliente relatou</label>
             <textarea id="defeito" rows={3} value={f.defeito} onChange={(e) => setF({ ...f, defeito: e.target.value })} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
           </div>
+          {oficina && (
+            <div className="grid gap-4 rounded-2xl border border-zinc-200 p-4 sm:grid-cols-4" aria-label="Veículo">
+              <Campo rotulo="Placa" value={f.placa} onChange={(e) => setF({ ...f, placa: e.target.value.toUpperCase() })} placeholder="ABC1D23" />
+              <Campo rotulo="Ano" inputMode="numeric" value={f.veiculo_ano} onChange={(e) => setF({ ...f, veiculo_ano: e.target.value })} />
+              <Campo rotulo="Motor" value={f.veiculo_motor} onChange={(e) => setF({ ...f, veiculo_motor: e.target.value })} placeholder="1.6 MSI" />
+              <Campo rotulo="Km" inputMode="numeric" value={f.km} onChange={(e) => setF({ ...f, km: e.target.value })} />
+            </div>
+          )}
           <Campo rotulo="Previsão de entrega" type="date" value={f.previsao} onChange={(e) => setF({ ...f, previsao: e.target.value })} />
         </div>
       </PainelLateral>
@@ -231,6 +242,7 @@ function PainelOs({ id, aoFechar }: { id: string; aoFechar: () => void }) {
   const [recebido, setRecebido] = useState("");
   const [assinatura, setAssinatura] = useState<string | null>(null);
   const [laudo, setLaudo] = useState("");
+  const temReparador = useSessao().eu.telas.includes("reparador");
   const [copiado, setCopiado] = useState(false);
   const fotoRef = useRef<HTMLInputElement>(null);
   const o = d.data;
@@ -268,6 +280,11 @@ function PainelOs({ id, aoFechar }: { id: string; aoFechar: () => void }) {
           <span className="text-sm text-zinc-500">{o.cliente_nome}{o.telefone ? ` · ${o.telefone}` : ""}{o.previsao ? ` · previsão ${o.previsao.split("-").reverse().join("/")}` : ""}</span>
         </div>
         <div className="rounded-2xl bg-zinc-50 p-4 text-[15px]"><span className="font-medium">Defeito relatado:</span> {o.defeito}</div>
+        {temReparador && (
+          <a href={`#/reparador?os=${id}`} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-[15px] font-medium text-violet-800 hover:bg-violet-100">
+            <Wrench className="size-4" aria-hidden /> Pedir ajuda ao assistente do reparador
+          </a>
+        )}
         {o.tecnico && <div className="text-sm text-zinc-500">Técnico: <span className="font-medium text-zinc-800">{o.tecnico}</span> (a venda conta para ele)</div>}
 
         <div className="flex flex-wrap gap-2">

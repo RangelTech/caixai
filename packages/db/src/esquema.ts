@@ -872,6 +872,12 @@ export const ESQUEMA = {
       usuario_id: c.uuid, momento: c.momento,
       /** quem fez o serviço (spec 80): recebe o crédito da venda no relatório por vendedor e na comissão */
       tecnico_id: c.uuidNulo,
+      /** Veículo do cliente na oficina (spec 90 §3, opcional): placa, ano, motor, combustível e km. */
+      placa: c.textoNulo,
+      veiculo_ano: c.textoNulo,
+      veiculo_motor: c.textoNulo,
+      veiculo_combustivel: c.textoNulo,
+      km: c.textoNulo,
     },
     unicos: [["tenant_id", "loja_id", "numero"], ["token"]],
     indices: [["tenant_id", "loja_id", "status"]],

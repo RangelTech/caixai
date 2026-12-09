@@ -92,7 +92,7 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
   });
 
   /** Abre a OS (também usada pela agenda: o atendimento vira OS). Devolve id e token do link do cliente. */
-  async function criarOs(tx: Tx, s: Sessao, loja: string, e: { cliente_id?: string | undefined; cliente_nome?: string | undefined; telefone?: string | undefined; equipamento: string; marca_modelo?: string | undefined; serie?: string | undefined; defeito: string; observacoes?: string | undefined; previsao?: string | undefined }) {
+  async function criarOs(tx: Tx, s: Sessao, loja: string, e: { cliente_id?: string | undefined; cliente_nome?: string | undefined; telefone?: string | undefined; equipamento: string; marca_modelo?: string | undefined; serie?: string | undefined; defeito: string; observacoes?: string | undefined; previsao?: string | undefined; placa?: string | undefined; veiculo_ano?: string | undefined; veiculo_motor?: string | undefined; veiculo_combustivel?: string | undefined; km?: string | undefined }) {
     let nome = e.cliente_nome ?? "";
     let fone = e.telefone ?? null;
     if (e.cliente_id) {
@@ -112,7 +112,8 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
         id, tenant_id: s.tenantId, loja_id: loja, numero: Number(ultimo?.n ?? 0) + 1, status: "aberta", cliente_id: e.cliente_id ?? null, cliente_nome: nome.trim(), telefone: fone,
         equipamento: e.equipamento, marca_modelo: e.marca_modelo ?? null, serie: e.serie ?? null, defeito: e.defeito, observacoes: e.observacoes ?? null, laudo: null,
         responsavel_id: s.usuarioId, previsao: e.previsao ?? null, token, aprovada_em: null, aprovado_por: null, recusa_motivo: null, entregue_em: null, recebido_por: null,
-        assinatura: null, venda_id: null, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle(),
+        assinatura: null, venda_id: null, usuario_id: s.usuarioId, momento: a.agora(),
+        placa: e.placa || null, veiculo_ano: e.veiculo_ano ?? null, veiculo_motor: e.veiculo_motor ?? null, veiculo_combustivel: e.veiculo_combustivel ?? null, km: e.km ?? null, ...a.controle(),
       })
       .execute();
     return { id, token };
@@ -133,6 +134,7 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
         defeito: z.string().trim().min(3, "Descreva o defeito que o cliente relatou.").max(2000),
         observacoes: z.string().trim().max(2000).optional(),
         previsao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        placa: z.string().trim().max(10).transform((x) => x.toUpperCase().replace(/[^A-Z0-9]/g, "")).optional(), veiculo_ano: z.string().trim().max(9).optional(), veiculo_motor: z.string().trim().max(40).optional(), veiculo_combustivel: z.string().trim().max(20).optional(), km: z.string().trim().max(12).optional(),
       }),
     );
     const loja = lojaDe(s, e.loja);
@@ -167,7 +169,7 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
   rota("PATCH", "/v1/os/:id", { tela: "ordens_servico" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ laudo: z.string().trim().max(4000).nullable().optional(), tecnico_id: z.uuid().nullable().optional(), observacoes: z.string().trim().max(2000).nullable().optional(), previsao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), telefone: z.string().trim().max(20).nullable().optional() }));
+    const e = await corpo(c, z.object({ laudo: z.string().trim().max(4000).nullable().optional(), tecnico_id: z.uuid().nullable().optional(), observacoes: z.string().trim().max(2000).nullable().optional(), previsao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), telefone: z.string().trim().max(20).nullable().optional(), placa: z.string().trim().max(10).transform((x) => x.toUpperCase().replace(/[^A-Z0-9]/g, "")).nullable().optional(), veiculo_ano: z.string().trim().max(9).nullable().optional(), veiculo_motor: z.string().trim().max(40).nullable().optional(), veiculo_combustivel: z.string().trim().max(20).nullable().optional(), km: z.string().trim().max(12).nullable().optional(), }));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const os = await carregar(tx, s, id);
       if (os.status === "entregue" || os.status === "cancelada") throw new ErroApi(409, "os_encerrada", "Esta OS já foi encerrada.");
