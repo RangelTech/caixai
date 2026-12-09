@@ -14,6 +14,8 @@ export interface ConfigLocal {
   /** Chave privada Ed25519 do terminal (PEM). */
   chave_privada: string;
   ativado_em: number;
+  /** Função escolhida na ativação (spec 81 item 12): vale até a linha do terminal chegar pela sincronização. */
+  funcao?: string;
 }
 
 export interface GuardaConfig {

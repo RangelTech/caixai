@@ -327,6 +327,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
         token_terminal: String(t.json.token),
         chave_privada: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
         ativado_em: a.agora(),
+        funcao: e.funcao,
       });
       await guardarVerificador(tenantId, e.email, e.senha);
       // a empresa não sincroniza como tabela: o instalado guarda a cópia dela na ativação
@@ -564,7 +565,8 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     const cfg = o.config.ler();
     if (!cfg) return c.json({ terminal_id: null, funcao: "livre", setor: null, quiosque: false, inicia_com_sistema: false, liberada: true });
     const t = await a.emTenant(cfg.tenant_id, (tx) => tx.selectFrom("terminal").select(["funcao", "setor"]).where("tenant_id", "=", cfg.tenant_id).where("id", "=", cfg.terminal_id).executeTakeFirst());
-    const funcao = funcaoDe(t?.funcao);
+    // a linha do terminal chega pela sincronização; até lá vale a função escolhida na ativação
+    const funcao = funcaoDe(t ? t.funcao : cfg.funcao);
     return c.json({ terminal_id: cfg.terminal_id, funcao, setor: t?.setor ?? null, quiosque: INFO_FUNCAO[funcao].quiosque, inicia_com_sistema: INFO_FUNCAO[funcao].iniciaComSistema, liberada: !INFO_FUNCAO[funcao].sairComPin || Date.now() < liberadoAte });
   });
 

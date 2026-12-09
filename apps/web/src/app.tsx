@@ -141,12 +141,12 @@ function Raiz() {
 
   // função do computador (spec 81 itens 12-13): o app instalado abre na tela da função; outra tela pede o PIN de um gerente
   const funcao = useQuery({
-    queryKey: ["local-funcao"],
+    queryKey: ["local-funcao", tem],
     queryFn: () => api<{ terminal_id: string | null; funcao: FuncaoComputador; setor: string | null }>("GET", "/local/funcao"),
     enabled: instalado && tem,
     retry: false,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
   const [funcaoLiberada, setFuncaoLiberada] = useState(() => sessionStorage.getItem("caixai-funcao-liberada") === "1");
   const [pedirPin, setPedirPin] = useState(false);
