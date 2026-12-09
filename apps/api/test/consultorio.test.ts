@@ -19,7 +19,7 @@ describe("consultório: fila, evolução com CID, receita, atestado, IA de apoio
   const ia: ModeloIa = {
     async *responder(msgs) {
       const u = msgs.find((m) => m.role === "user")?.content ?? "";
-      pedidos.push(String(u));
+      pedidos.push(typeof u === "string" ? u : JSON.stringify(u));
       yield String(u).includes("Hemoglobina 10,2") ? "Hemoglobina baixa (10,2; ref 12-16).\nApoio à decisão; a conduta é do profissional." : "Resumo do histórico.";
     },
   };
@@ -74,6 +74,19 @@ describe("consultório: fila, evolução com CID, receita, atestado, IA de apoio
     expect(pedidos.at(-1)).toContain("Hemoglobina 10,2");
     expect((await req("medica", "POST", `/v1/consultorio/paciente/${paciente}/ia`, { acao: "resumir" })).json.texto).toBe("Resumo do histórico.");
     expect((await req("recepcao", "POST", `/v1/consultorio/paciente/${paciente}/ia`, { acao: "resumir" })).status).toBe(403);
+  });
+
+  it("IA não recebe o nome do paciente e lê exame em foto (visão)", async () => {
+    expect(pedidos.some((p) => p.includes("Rui Barbosa") || p.includes("Barbosa"))).toBe(false);
+    const foto = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP" + "A".repeat(60);
+    const an = (await req("medica", "POST", `/v1/fichas/${paciente}/anexos`, { nome: "raio-x.jpg", conteudo: foto })).json.id;
+    expect(an).toBeTruthy();
+    const r = await req("medica", "POST", `/v1/consultorio/paciente/${paciente}/ia`, { acao: "analisar", anexo_id: an });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    const ultimo = pedidos.at(-1)!;
+    expect(ultimo).toContain('"type":"image_url"');
+    expect(ultimo).toContain("exame em imagem");
+    expect(ultimo).not.toContain("Rui Barbosa");
   });
 
   it("finaliza com evolução, receita e atestado; CID errado recusa; a recepção cobra pela agenda", async () => {

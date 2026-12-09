@@ -298,26 +298,36 @@ export function registrarConsultorio({ a, rota, corpo, idDaRota }: Contexto, o: 
       const f = await tx.selectFrom("ficha_cliente").select(["alertas", "preferencias"]).where("tenant_id", "=", s.tenantId).where("cliente_id", "=", id).executeTakeFirst();
       const regs = await tx.selectFrom("ficha_registro").select(["tipo", "titulo", "texto", "momento", "profissional"]).where("tenant_id", "=", s.tenantId).where("cliente_id", "=", id).where("apagado_em", "is", null).orderBy("momento", "desc").limit(25).execute();
       const anexos = await tx.selectFrom("ficha_anexo").select(["id", "nome", "mime", "legenda", "momento"]).where("tenant_id", "=", s.tenantId).where("cliente_id", "=", id).where("apagado_em", "is", null).orderBy("momento", "desc").limit(30).execute();
-      let exame: { nome: string; texto: string } | null = null;
+      let exame: { nome: string; texto: string; imagem: string | null } | null = null;
       if (e.anexo_id) {
         const x = await tx.selectFrom("ficha_anexo").select(["nome", "mime", "conteudo", "legenda"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.anexo_id).where("cliente_id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
         if (!x) throw naoEncontrado("Exame");
         const buf = Buffer.from(x.conteudo.slice(x.conteudo.indexOf(",") + 1), "base64");
         const t = x.mime === "application/pdf" ? extrairTexto(x.nome, x.mime, buf).texto.trim() : "";
-        exame = { nome: x.nome, texto: t ? t.slice(0, 24_000) : `(imagem sem texto legível pela IA${x.legenda ? `; legenda: ${x.legenda}` : ""})` };
+        // foto ou imagem do exame vai como imagem para o modelo ler (visão); PDF escaneado sem texto ainda não (OCR depois)
+        const imagem = /^image\/(jpeg|png|webp)$/.test(x.mime) && x.conteudo.startsWith("data:") ? x.conteudo : null;
+        exame = { nome: x.nome, texto: t ? t.slice(0, 24_000) : imagem ? `(exame em imagem, anexado a esta mensagem${x.legenda ? `; legenda: ${x.legenda}` : ""})` : `(arquivo sem texto legível pela IA${x.legenda ? `; legenda: ${x.legenda}` : ""})`, imagem };
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "consultorio", acao: "ia_prontuario", entidade: "cliente", entidadeId: id, depois: { acao: e.acao, anexo: e.anexo_id ?? null } });
       return { cl, f, regs, anexos, exame };
     });
     const data = (ms: number) => diaBrDe(ms).split("-").reverse().join("/");
+    // proteção do paciente (spec 89 §8.2): o modelo não precisa da identidade; nome e documento saem do que vai para ele
+    const anonimo = (txt: string) => {
+      let r = txt;
+      const partes = [ctx.cl.nome, ...ctx.cl.nome.split(/\s+/).filter((p) => p.length >= 4), ctx.cl.documento ?? "", (ctx.cl.documento ?? "").replace(/\D/g, "")];
+      for (const x of partes.filter((v) => v.length >= 3)) r = r.split(x).join("o paciente");
+      return r;
+    };
     const historico = [
-      `Paciente: ${ctx.cl.nome}.`,
+      "Paciente: (identidade omitida).",
       ctx.f?.alertas ? `Alergias e alertas: ${ctx.f.alertas}` : "Sem alergias registradas.",
       ctx.regs.length ? `Registros (mais recente primeiro):\n${ctx.regs.map((r) => `[${data(r.momento)} · ${r.titulo ?? r.tipo}${r.profissional ? ` · ${r.profissional}` : ""}]\n${r.texto}`).join("\n\n")}` : "Sem registros anteriores.",
       ctx.anexos.length ? `Exames e anexos: ${ctx.anexos.map((x) => `${x.nome} (${data(x.momento)})`).join("; ")}` : "",
       ctx.exame ? `Conteúdo do exame "${ctx.exame.nome}":\n${ctx.exame.texto}` : "",
     ]
       .filter(Boolean)
+      .map(anonimo)
       .join("\n\n")
       .slice(0, 60_000);
     const pedido =
@@ -335,7 +345,9 @@ export function registrarConsultorio({ a, rota, corpo, idDaRota }: Contexto, o: 
           "Use só os dados fornecidos; quando algo não estiver nos dados, diga que não está. Não dê diagnóstico definitivo nem prescreva: aponte possibilidades e o que conferir. " +
           "Termine com a linha: 'Apoio à decisão; a conduta é do profissional.' Sem emojis.",
       },
-      { role: "user", content: `${historico}\n\nPedido: ${pedido}` },
+      ctx.exame?.imagem
+        ? { role: "user" as const, content: [{ type: "text" as const, text: `${historico}\n\nPedido: ${anonimo(pedido)}` }, { type: "image_url" as const, image_url: { url: ctx.exame.imagem } }] }
+        : { role: "user" as const, content: `${historico}\n\nPedido: ${anonimo(pedido)}` },
     ]))
       if (typeof p === "string") texto += p;
     return c.json({ texto: texto.trim() });
