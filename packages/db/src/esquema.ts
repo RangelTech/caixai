@@ -135,6 +135,10 @@ export const ESQUEMA = {
       sistema: c.textoNulo, versao_app: c.textoNulo, servidor_loja: c.nao, visto_em: c.momentoNulo, ativo: c.sim,
       /** Formas deste computador de caixa (spec 73): nulo = segue a loja. */
       formas_caixa_json: { tipo: "json", nulo: true },
+      /** Função do computador (spec 81 item 12): livre, caixa, balcao, totem, ponto, cozinha. Nulo = livre. */
+      funcao: c.textoNulo,
+      /** Setor da cozinha (chapa, bar, pizza...) quando a função é cozinha. */
+      setor: c.textoNulo,
     },
     indices: [["tenant_id", "loja_id"]],
   },

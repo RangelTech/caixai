@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { sql } from "kysely";
 import { ErroApi, conferirSenha, criarApp, hashSenha, type AppCaixai, type PerifericosLocais, type ProvedorLogin } from "@caixai/api";
-import { uuidv7 } from "@caixai/core";
+import { FUNCOES_COMPUTADOR, INFO_FUNCAO, funcaoDe, uuidv7 } from "@caixai/core";
 import type { Armazem } from "@caixai/db";
 import { enviarRede, enviarSerial, enviarWindows, lerBalancaRede, lerBalancaSerial, listarImpressorasWindows, listarPortasSerie, type ProtocoloBalanca } from "@caixai/impressao";
 import { Hono } from "hono";
@@ -259,6 +259,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
       .min(2)
       .max(60)
       .default(() => hostname().slice(0, 60) || "Caixa"),
+    funcao: z.enum(FUNCOES_COMPUTADOR).default("livre"),
     tenant_id: z.uuid().optional(),
     loja_id: z.uuid().optional(),
   });
@@ -312,6 +313,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
           chave_publica: publicKey.export({ type: "spki", format: "pem" }).toString(),
           sistema: sistema(),
           versao_app: o.versaoApp ?? "dev",
+          funcao: e.funcao,
         }),
       });
       if (t.status !== 201) return c.json(t.json, t.status as 403);
@@ -550,6 +552,21 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     return "ok";
   }
   local.post("/licenca", async (c) => c.json({ resultado: await verificarLicenca(), bloqueio: guardaBloqueio.ler() }));
+
+  // ---------- função do computador (spec 81 item 12): lida do terminal sincronizado, funciona sem internet ----------
+  // a janela do app (Rust) pergunta se pode fechar: só depois do PIN de um gerente (vale 15 min)
+  let liberadoAte = 0;
+  local.post("/funcao/liberada", (c) => {
+    liberadoAte = Date.now() + 15 * 60_000;
+    return c.json({ ok: true });
+  });
+  local.get("/funcao", async (c) => {
+    const cfg = o.config.ler();
+    if (!cfg) return c.json({ terminal_id: null, funcao: "livre", setor: null, quiosque: false, inicia_com_sistema: false, liberada: true });
+    const t = await a.emTenant(cfg.tenant_id, (tx) => tx.selectFrom("terminal").select(["funcao", "setor"]).where("tenant_id", "=", cfg.tenant_id).where("id", "=", cfg.terminal_id).executeTakeFirst());
+    const funcao = funcaoDe(t?.funcao);
+    return c.json({ terminal_id: cfg.terminal_id, funcao, setor: t?.setor ?? null, quiosque: INFO_FUNCAO[funcao].quiosque, inicia_com_sistema: INFO_FUNCAO[funcao].iniciaComSistema, liberada: !INFO_FUNCAO[funcao].sairComPin || Date.now() < liberadoAte });
+  });
 
   // ---------- atualização MANUAL (spec 67 §27.2): mostra que há versão nova; o operador clica em "Atualizar sistema" ----------
   const plataforma = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "mac" : "linux";

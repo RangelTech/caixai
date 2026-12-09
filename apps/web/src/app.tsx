@@ -10,6 +10,8 @@ import { api, quandoBloquear, quandoSessaoExpirar, token, type Eu, type StatusLo
 import { TelaAssinatura, type Bloqueio } from "./telas/Assinar";
 import { telaDoCaminho } from "./menu";
 import { AtivarComputador } from "./telas/AtivarComputador";
+import { LiberarFuncao } from "./telas/LiberarFuncao";
+import { INFO_FUNCAO, caminhoPermitidoNaFuncao, type FuncaoComputador } from "@caixai/core";
 import { CriarEmpresa } from "./telas/CriarEmpresa";
 import { MeuPlano } from "./telas/MeuPlano";
 import { Entrar } from "./telas/Entrar";
@@ -137,6 +139,34 @@ function Raiz() {
   const eu = useQuery({ queryKey: ["eu"], queryFn: () => api<Eu>("GET", "/v1/eu"), enabled: tem, retry: false });
   const ctx = useMemo(() => (eu.data ? { eu: eu.data, sair, instalado } : null), [eu.data, sair, instalado]);
 
+  // função do computador (spec 81 itens 12-13): o app instalado abre na tela da função; outra tela pede o PIN de um gerente
+  const funcao = useQuery({
+    queryKey: ["local-funcao"],
+    queryFn: () => api<{ terminal_id: string | null; funcao: FuncaoComputador; setor: string | null }>("GET", "/local/funcao"),
+    enabled: instalado && tem,
+    retry: false,
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+  const [funcaoLiberada, setFuncaoLiberada] = useState(() => sessionStorage.getItem("caixai-funcao-liberada") === "1");
+  const [pedirPin, setPedirPin] = useState(false);
+  useEffect(() => {
+    // atalho escondido para o gerente sair da tela da função (tela cheia, sem menu): Ctrl+Shift+F12
+    const tecla = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key === "F12") setPedirPin(true);
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, []);
+  const liberarFuncao = useCallback(() => {
+    sessionStorage.setItem("caixai-funcao-liberada", "1");
+    // avisa a janela do app (bandeja "Sair" só fecha depois do PIN)
+    void api("POST", "/local/funcao/liberada").catch(() => {});
+    setFuncaoLiberada(true);
+    setPedirPin(false);
+    ir("/");
+  }, []);
+
   // loja online do cliente: no endereço próprio (<apelido>.loja.rangeltech.net) ou em /#/loja/<apelido>, sem login
   const hostLoja = typeof window !== "undefined" ? apelidoDoHost(window.location.hostname) : null;
   if (hostLoja) return <Vitrine apelido={hostLoja} prefixo="" caminho={caminho} />;
@@ -205,6 +235,19 @@ function Raiz() {
     return <Entrar podeCriarEmpresa={!instalado} aoEntrar={() => (setTem(true), caminho.startsWith("/entrar") && ir("/"))} />;
   }
   if (!ctx) return null;
+
+  const f = instalado ? funcao.data?.funcao : undefined;
+  if (f && f !== "livre" && INFO_FUNCAO[f].sairComPin && !funcaoLiberada) {
+    if (pedirPin) return <LiberarFuncao funcao={f} terminal={funcao.data?.terminal_id ?? null} aoLiberar={liberarFuncao} aoVoltar={() => setPedirPin(false)} />;
+    if (!caminhoPermitidoNaFuncao(f, caminho)) {
+      // abrindo o app (início): vai direto para a tela da função; outra tela: pede o PIN
+      if (caminho === "/" || caminho === "" || caminho.startsWith("/entrar")) {
+        ir(INFO_FUNCAO[f].rota);
+        return null;
+      }
+      return <LiberarFuncao funcao={f} terminal={funcao.data?.terminal_id ?? null} aoLiberar={liberarFuncao} aoVoltar={() => ir(INFO_FUNCAO[f].rota)} />;
+    }
+  }
 
   // pagamento da assinatura não identificado: faixa no topo de toda tela da equipe (o totem, que o cliente usa, fica sem)
   const faixa = (

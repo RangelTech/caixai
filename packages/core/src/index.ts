@@ -31,3 +31,4 @@ export * from "./farmacia.js";
 export * from "./sngpc.js";
 export * from "./equipe.js";
 export * from "./senhas.js";
+export * from "./computador.js";

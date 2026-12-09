@@ -1,5 +1,5 @@
 import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verificarAssinatura } from "node:crypto";
-import { PERFIS_PADRAO, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
+import { FUNCOES_COMPUTADOR, PERFIS_PADRAO, podeAcessar, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, funcaoDe, situacaoPinSaida, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -787,6 +787,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     chave_publica: z.string().min(32).max(2000),
     sistema: z.enum(["windows", "macos", "linux"]).optional(),
     versao_app: z.string().max(40).optional(),
+    funcao: z.enum(FUNCOES_COMPUTADOR).optional(),
+    setor: z.string().trim().max(40).optional(),
   });
 
   rota("POST", "/v1/terminais", { tela: "terminais" }, async (c) => {
@@ -799,9 +801,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       await conferirLimite(tx, s.tenantId, "caixas");
       await tx
         .insertInto("terminal")
-        .values({ id, tenant_id: s.tenantId, loja_id: e.loja_id, nome: e.nome, chave_publica: e.chave_publica, sistema: e.sistema ?? null, versao_app: e.versao_app ?? null, servidor_loja: 0, visto_em: a.agora(), ativo: 1, ...a.controle() })
+        .values({ id, tenant_id: s.tenantId, loja_id: e.loja_id, nome: e.nome, chave_publica: e.chave_publica, sistema: e.sistema ?? null, versao_app: e.versao_app ?? null, servidor_loja: 0, visto_em: a.agora(), ativo: 1, funcao: e.funcao && e.funcao !== "livre" ? e.funcao : null, setor: e.funcao === "cozinha" ? (e.setor ?? null) : null, ...a.controle() })
         .execute();
-      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "terminais", acao: "registrar", entidade: "terminal", entidadeId: id, lojaId: e.loja_id, depois: { nome: e.nome, sistema: e.sistema } });
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "terminais", acao: "registrar", entidade: "terminal", entidadeId: id, lojaId: e.loja_id, depois: { nome: e.nome, sistema: e.sistema, funcao: e.funcao ?? "livre" } });
     });
     // token do terminal: dura mais que o de navegador e morre se o terminal for desativado
     const token = await abrirSessao(s.tenantId, s.usuarioId, id, o.duracaoTerminalMs ?? NOVENTA_DIAS);
@@ -830,18 +832,76 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json({ estado: b ? "bloqueado" : "ok", situacao: sit.situacao, completo: sit.completo, ate: sit.ate, ...(b ? { bloqueio: b } : {}) });
   });
 
+  // ---------- função do computador (spec 81 itens 12 e 13) ----------
+  // Erros de PIN de saída por computador (memória do processo: na nuvem e em cada app instalado).
+  const errosPinSaida = new Map<string, number[]>();
+  async function terminalDaFuncao(tx: Tx, s: Sessao, informado: string | undefined) {
+    const id = s.terminalId ?? informado;
+    if (!id) return null;
+    return tx.selectFrom("terminal").select(["id", "loja_id", "funcao", "setor", "nome"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+  }
+
+  /** Função deste computador (o app instalado abre direto na tela dela). Navegador comum: livre. */
+  rota("GET", "/v1/computador/funcao", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const t = await a.emTenant(s.tenantId, (tx) => terminalDaFuncao(tx, s, c.req.query("terminal") || undefined));
+    return c.json({ terminal_id: t?.id ?? null, nome: t?.nome ?? null, loja_id: t?.loja_id ?? null, funcao: funcaoDe(t?.funcao), setor: t?.setor ?? null });
+  });
+
+  /** Quem pode liberar a saída da função (gerentes com PIN que autorizam no caixa daquela loja). */
+  rota("GET", "/v1/computador/autorizadores", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const t = await terminalDaFuncao(tx, s, c.req.query("terminal") || undefined);
+      const us = await tx.selectFrom("usuario").select(["id", "nome", "pin_hash"]).where("tenant_id", "=", s.tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("nome").execute();
+      const lista: { id: string; nome: string }[] = [];
+      for (const u of us) {
+        if (!u.pin_hash) continue;
+        const ac = await carregarAcesso(tx, s.tenantId, u.id);
+        if (ac && podeAcessar(ac, "autorizacoes_caixa", t?.loja_id ?? undefined)) lista.push({ id: u.id, nome: u.nome });
+      }
+      return lista;
+    });
+    return c.json(r);
+  });
+
+  /** Libera a saída da tela da função com o PIN de um gerente. 5 erros em 5 minutos travam este computador por 5 minutos. */
+  rota("POST", "/v1/computador/liberar", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ usuario_id: z.uuid(), pin: z.string().min(4).max(12), terminal_id: z.uuid().optional() }));
+    const chave = `${s.tenantId}:${s.terminalId ?? e.terminal_id ?? s.sessaoId}`;
+    const agora = a.agora();
+    const sit = situacaoPinSaida(errosPinSaida.get(chave) ?? [], agora);
+    if (sit.travado) throw new ErroApi(429, "pin_travado", `Muitas tentativas erradas. Tente de novo em ${Math.ceil(((sit.liberaEm ?? agora) - agora) / 60_000)} min.`);
+    const ok = await a.emTenant(s.tenantId, async (tx) => {
+      const t = await terminalDaFuncao(tx, s, e.terminal_id);
+      const u = await tx.selectFrom("usuario").select(["id", "pin_hash", "ativo"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.usuario_id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!u || u.ativo !== 1 || !u.pin_hash || !(await conferirSenha(e.pin, u.pin_hash))) return false;
+      const ac = await carregarAcesso(tx, s.tenantId, u.id);
+      if (!ac || !podeAcessar(ac, "autorizacoes_caixa", t?.loja_id ?? undefined)) return false;
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: u.id, tela: "terminais", acao: "liberar_funcao", entidade: "terminal", entidadeId: t?.id ?? s.sessaoId, depois: { funcao: funcaoDe(t?.funcao) } });
+      return true;
+    });
+    if (!ok) {
+      errosPinSaida.set(chave, [...(errosPinSaida.get(chave) ?? []).filter((x) => agora - x < 10 * 60_000), agora]);
+      throw new ErroApi(403, "pin_invalido", "PIN não confere ou essa pessoa não pode liberar.");
+    }
+    errosPinSaida.delete(chave);
+    return c.json({ ok: true });
+  });
+
   rota("GET", "/v1/terminais", { tela: "terminais" }, async (c) => {
     const s = c.get("sessao");
     const r = await a.emTenant(s.tenantId, (tx) =>
-      tx.selectFrom("terminal").select(["id", "nome", "loja_id", "sistema", "versao_app", "servidor_loja", "visto_em", "ativo"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute(),
+      tx.selectFrom("terminal").select(["id", "nome", "loja_id", "sistema", "versao_app", "servidor_loja", "visto_em", "ativo", "funcao", "setor"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("nome").execute(),
     );
-    return c.json(r.map((t) => ({ ...t, ativo: t.ativo === 1, servidor_loja: t.servidor_loja === 1 })));
+    return c.json(r.map((t) => ({ ...t, ativo: t.ativo === 1, servidor_loja: t.servidor_loja === 1, funcao: funcaoDe(t.funcao) })));
   });
 
   rota("PATCH", "/v1/terminais/:id", { tela: "terminais" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ nome: z.string().trim().min(2).max(60).optional(), ativo: z.boolean().optional(), servidor_loja: z.boolean().optional() }));
+    const e = await corpo(c, z.object({ nome: z.string().trim().min(2).max(60).optional(), ativo: z.boolean().optional(), servidor_loja: z.boolean().optional(), funcao: z.enum(FUNCOES_COMPUTADOR).optional(), setor: z.string().trim().max(40).nullable().optional() }));
     await a.emTenant(s.tenantId, async (tx) => {
       const t = await tx.selectFrom("terminal").select(["id", "nome", "ativo"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!t) throw naoEncontrado("Terminal");
@@ -852,6 +912,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
           ...(e.nome !== undefined ? { nome: e.nome } : {}),
           ...(e.ativo !== undefined ? { ativo: e.ativo ? 1 : 0 } : {}),
           ...(e.servidor_loja !== undefined ? { servidor_loja: e.servidor_loja ? 1 : 0 } : {}),
+          ...(e.funcao !== undefined ? { funcao: e.funcao === "livre" ? null : e.funcao, ...(e.funcao !== "cozinha" ? { setor: null } : {}) } : {}),
+          ...(e.setor !== undefined && (e.funcao ?? "cozinha") === "cozinha" ? { setor: e.setor || null } : {}),
           atualizado_em: ctl.atualizado_em,
           versao: ctl.versao,
           origem: ctl.origem,

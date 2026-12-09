@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { FUNCOES_COMPUTADOR, INFO_FUNCAO, type FuncaoComputador } from "@caixai/core";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo } from "../ui/base";
 import { Entrada } from "./Entrada";
@@ -7,7 +8,7 @@ const NUVEM_PADRAO = (import.meta.env.VITE_CAIXAI_NUVEM as string | undefined) ?
 
 /** Primeira vez no app instalado: liga este computador à empresa. */
 export function AtivarComputador({ aoAtivar }: { aoAtivar: () => void }) {
-  const [f, setF] = useState({ email: "", senha: "", nome_terminal: "" });
+  const [f, setF] = useState<{ email: string; senha: string; nome_terminal: string; funcao: FuncaoComputador }>({ email: "", senha: "", nome_terminal: "", funcao: "caixa" });
   const [lojas, setLojas] = useState<{ id: string; nome: string }[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
@@ -21,6 +22,7 @@ export function AtivarComputador({ aoAtivar }: { aoAtivar: () => void }) {
         email: f.email,
         senha: f.senha,
         ...(f.nome_terminal.trim() ? { nome_terminal: f.nome_terminal.trim() } : {}),
+        funcao: f.funcao,
         ...(lojaId ? { loja_id: lojaId } : {}),
       });
       aoAtivar();
@@ -58,6 +60,22 @@ export function AtivarComputador({ aoAtivar }: { aoAtivar: () => void }) {
         <Campo rotulo="E-mail" type="email" required autoFocus value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <Campo rotulo="Senha" type="password" required value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} />
         <Campo rotulo="Nome deste computador" placeholder="Caixa 1" ajuda="Para você reconhecer na lista de computadores." value={f.nome_terminal} onChange={(e) => setF({ ...f, nome_terminal: e.target.value })} />
+        <label className="flex flex-col gap-2 text-sm font-medium text-zinc-700">
+          Função deste computador
+          <select
+            aria-label="Função deste computador"
+            value={f.funcao}
+            onChange={(e) => setF({ ...f, funcao: e.target.value as FuncaoComputador })}
+            className="h-12 rounded-xl border border-zinc-200 bg-white px-3 text-[15px] font-normal text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+          >
+            {FUNCOES_COMPUTADOR.map((x) => (
+              <option key={x} value={x}>
+                {INFO_FUNCAO[x].nome}
+              </option>
+            ))}
+          </select>
+          <span className="text-sm font-normal text-zinc-500">{INFO_FUNCAO[f.funcao].descricao} Dá para trocar depois em Computadores.</span>
+        </label>
         {erro && <Aviso>{erro}</Aviso>}
         <Botao type="submit" tamanho="lg" carregando={carregando}>
           Ativar

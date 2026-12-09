@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Monitor } from "lucide-react";
+import { FUNCOES_COMPUTADOR, INFO_FUNCAO, type FuncaoComputador } from "@caixai/core";
 import { api } from "../api";
 import { Botao, Cartao, Selo, Titulo } from "../ui/base";
 import { Exportar } from "../ui/Exportar";
@@ -12,6 +13,8 @@ interface TerminalApi {
   visto_em: number | null;
   ativo: boolean;
   servidor_loja: boolean;
+  funcao: FuncaoComputador;
+  setor: string | null;
 }
 
 const SISTEMA: Record<string, string> = { windows: "Windows", macos: "Mac", linux: "Linux" };
@@ -30,7 +33,7 @@ export function Terminais() {
   const qc = useQueryClient();
   const lista = useQuery({ queryKey: ["terminais"], queryFn: () => api<TerminalApi[]>("GET", "/v1/terminais") });
   const alterar = useMutation({
-    mutationFn: (p: { id: string; ativo: boolean }) => api("PATCH", `/v1/terminais/${p.id}`, { ativo: p.ativo }),
+    mutationFn: (p: { id: string; ativo?: boolean; funcao?: FuncaoComputador; setor?: string | null }) => api("PATCH", `/v1/terminais/${p.id}`, { ativo: p.ativo, funcao: p.funcao, setor: p.setor }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["terminais"] }),
   });
 
@@ -38,13 +41,13 @@ export function Terminais() {
     <>
       <Titulo
         titulo="Computadores"
-        descricao="Onde o Caixaí está instalado. Para instalar em outro, baixe o app e entre com a conta do dono ou do gerente."
+        descricao="Onde o Caixaí está instalado e a função de cada um (caixa, totem, cozinha...). O app abre direto na tela da função e pede o PIN de um gerente para sair dela."
         acao={
           <Exportar
             dados={() => ({
               nome: "Computadores",
-              colunas: ["Nome", "Sistema", "Versão do app", "Visto", "Ativo", "Servidor da loja"],
-              linhas: (lista.data ?? []).map((t) => [t.nome, t.sistema ? (SISTEMA[t.sistema] ?? t.sistema) : "", t.versao_app ?? "", quandoVisto(t.visto_em), t.ativo ? "sim" : "não", t.servidor_loja ? "sim" : "não"]),
+              colunas: ["Nome", "Função", "Sistema", "Versão do app", "Visto", "Ativo", "Servidor da loja"],
+              linhas: (lista.data ?? []).map((t) => [t.nome, INFO_FUNCAO[t.funcao]?.nome ?? "Livre", t.sistema ? (SISTEMA[t.sistema] ?? t.sistema) : "", t.versao_app ?? "", quandoVisto(t.visto_em), t.ativo ? "sim" : "não", t.servidor_loja ? "sim" : "não"]),
             })}
           />
         }
@@ -68,7 +71,34 @@ export function Terminais() {
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {t.ativo && (
+                <label className="flex items-center gap-2 text-sm text-zinc-600">
+                  <span>Função</span>
+                  <select
+                    aria-label={`Função de ${t.nome}`}
+                    value={t.funcao}
+                    title={INFO_FUNCAO[t.funcao].descricao}
+                    onChange={(ev) => alterar.mutate({ id: t.id, funcao: ev.target.value as FuncaoComputador })}
+                    className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+                  >
+                    {FUNCOES_COMPUTADOR.map((f) => (
+                      <option key={f} value={f}>
+                        {INFO_FUNCAO[f].nome}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {t.ativo && t.funcao === "cozinha" && (
+                <input
+                  aria-label={`Setor da cozinha de ${t.nome}`}
+                  defaultValue={t.setor ?? ""}
+                  placeholder="Setor (chapa, bar...)"
+                  onBlur={(ev) => ev.target.value.trim() !== (t.setor ?? "") && alterar.mutate({ id: t.id, setor: ev.target.value.trim() || null })}
+                  className="h-10 w-40 rounded-xl border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+                />
+              )}
               {t.servidor_loja && <Selo tom="marca">Servidor da loja</Selo>}
               {!t.ativo && <Selo tom="alerta">Desativado</Selo>}
               {t.ativo ? (
