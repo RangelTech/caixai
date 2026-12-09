@@ -512,24 +512,22 @@ export const CAMPOS_RESULTADO_PGWEB: (keyof typeof PWINFO)[] = [
 /** Formas do ControlPay (doc "Valores de status, IDs e tipos"). */
 export const CONTROLPAY_FORMA: Record<FormaTef, number> = { qualquer: 20, credito: 21, debito: 22, voucher: 23, pix: 25 };
 
-/** intencaoVendaStatus.id -> situação do Caixaí. */
+/** intencaoVendaStatus.id -> situação do Caixaí (doc "Transacional", enum das intenções de venda, lida em 09/12/2026). */
 export function statusControlPay(id: number): StatusTef {
   switch (id) {
-    case 10: // Creditado (pago)
+    case 10: // Creditado (pagamento aprovado)
       return "aprovada";
-    case 5: // Pendente
+    case 5: // Pendente (criada, sem fluxo de pagamento ainda)
     case 6: // Em pagamento
-    case 17: // Em cancelamento
-    case 18: // Cancelamento pendente
-    case 19: // Em estorno
+    case 18: // Cancelamento iniciado
+    case 19: // Em cancelamento
       return "andamento";
-    case 15: // Expirado
-    case 20: // Recusado
-    case 21: // Abortado (ex.: o operador desistiu no PayGo Windows)
+    case 15: // Expirado (o PayGo Windows não respondeu em 15 s)
       return "cancelada";
-    case 25: // Cancelado
-    case 30: // Estornado
+    case 20: // Cancelado
       return "desfeita";
+    case 25: // Pagamento recusado
+      return "negada";
     default:
       return "andamento";
   }

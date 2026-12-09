@@ -1,6 +1,7 @@
 import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
+import { controlPaySimulado, criarFabricaControlPay } from "../src/servicos/tefControlPay.js";
 
 describe("TEF: sessão da transação com o simulador (spec 88 §2)", () => {
   let a: Armazem;
@@ -105,5 +106,61 @@ describe("TEF: sessão da transação com o simulador (spec 88 §2)", () => {
     expect(h.length).toBeGreaterThanOrEqual(7);
     const log = await a.semTenant((tx) => tx.selectFrom("tef_transacao").select("log_json").where("status", "=", "desfeita").executeTakeFirstOrThrow());
     expect(log.log_json).toContain("pergunta: TIPO DE CARTAO");
+  });
+});
+
+describe("TEF pela internet: PayGo ControlPay (simulado)", () => {
+  let a: Armazem;
+  let app: AppCaixai;
+  let tk = "";
+  const cp = controlPaySimulado();
+  const req = async (m: string, c: string, corpo?: unknown) => {
+    const r = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: `Bearer ${tk}` }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
+    const t = await r.text();
+    return { status: r.status, json: t ? JSON.parse(t) : null };
+  };
+  const ate = async (id: string, cond: (x: { status: string; pergunta: { id: string } | null }) => boolean) => {
+    for (let i = 0; i < 200; i++) {
+      const x = (await req("GET", `/v1/tef/transacoes/${id}`)).json;
+      if (cond(x)) return x;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error("tempo esgotado");
+  };
+  beforeAll(async () => {
+    a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem" });
+    app = criarApp(a, { permiteCadastro: true, fiscal: { chave: new Uint8Array(32).fill(7) }, tef: { fabricas: { paygo_api: criarFabricaControlPay({ fetch: cp.fetch, esperaMs: 1 }) } } });
+    tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Loja ControlPay", nome: "Cid", email: "cid@c.com", senha: "senha-forte-1" }) })).json()).token;
+    expect((await req("PUT", "/v1/tef/config", { provedor: "paygo_api", ambiente: "homologacao", parametros: { terminal_id: "81" }, segredos: { chave: "chave-teste", senha_tecnica: "123456" } })).status).toBe(200);
+  });
+  afterAll(async () => a.fechar());
+
+  it("venda no débito: cria a intenção no terminal, acompanha e aprova sem precisar confirmar", async () => {
+    const { id } = (await req("POST", "/v1/tef/transacoes", { valor: 2590, forma: "debito" })).json;
+    const x = await ate(id, (v) => v.status !== "andamento");
+    expect(x).toMatchObject({ status: "confirmada", forma: "debito", autorizacao: "153624" });
+    const vend = cp.chamadas.find((c) => c.caminho === "Venda/Vender")!.corpo as Record<string, unknown>;
+    expect(vend).toMatchObject({ formaPagamentoId: 22, terminalId: "81", valorTotalVendido: "25,90", iniciarTransacaoAutomaticamente: true, referencia: id });
+    expect((await req("GET", "/v1/tef/config")).json.config).toMatchObject({ provedor: "paygo_api", tem_segredos: true });
+  });
+
+  it("recusada no ControlPay vira negada", async () => {
+    const { id } = (await req("POST", "/v1/tef/transacoes", { valor: 100001, forma: "credito" })).json;
+    expect((await ate(id, (v) => v.status !== "andamento")).status).toBe("negada");
+  });
+
+  it("cancelamento pede a senha técnica e cancela a intenção original", async () => {
+    const { id: venda } = (await req("POST", "/v1/tef/transacoes", { valor: 1000, forma: "credito" })).json;
+    const v = await ate(venda, (x) => x.status !== "andamento");
+    const { id } = (await req("POST", "/v1/tef/transacoes", { operacao: "cancelamento", valor: 1000, original: { nsu: (v as unknown as { nsu: string }).nsu, data: "09122026", valor: 1000 } })).json;
+    const p = await ate(id, (x) => x.status === "pergunta");
+    await req("POST", `/v1/tef/transacoes/${id}/responder`, { pergunta_id: p.pergunta!.id, resposta: "123456" });
+    expect((await ate(id, (x) => x.status !== "andamento")).status).toBe("confirmada");
+    expect(cp.chamadas.some((c) => c.caminho === "Venda/CancelarVenda")).toBe(true);
+  });
+
+  it("callback responde 200 (a situação vem da consulta)", async () => {
+    const r = await app.request("/v1/tef/controlpay/callback?cpfCnpj=1&intencaoVendaId=5001", { method: "POST" });
+    expect(r.status).toBe(200);
   });
 });

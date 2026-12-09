@@ -94,8 +94,9 @@ describe("PayGo ControlPay", () => {
   it("status da intenção e valor com vírgula", () => {
     expect(statusControlPay(10)).toBe("aprovada");
     expect(statusControlPay(6)).toBe("andamento");
-    expect(statusControlPay(21)).toBe("cancelada");
-    expect(statusControlPay(25)).toBe("desfeita");
+    expect(statusControlPay(15)).toBe("cancelada");
+    expect(statusControlPay(20)).toBe("desfeita");
+    expect(statusControlPay(25)).toBe("negada");
     expect(valorControlPay(123456)).toBe("1234,56");
   });
 });

@@ -310,6 +310,9 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     return c.json(r);
   });
 
+  /** Callback do ControlPay: só avisa; a situação vem sempre do GetById (a doc manda consultar, não confiar no callback). */
+  rota("POST", "/v1/tef/controlpay/callback", { publica: true }, async (c) => c.json({ ok: true }));
+
   /** Histórico (aba Testar, conciliação, suporte). */
   rota("GET", "/v1/tef/transacoes", { tela: "pdv" }, async (c) => {
     const s = c.get("sessao");
