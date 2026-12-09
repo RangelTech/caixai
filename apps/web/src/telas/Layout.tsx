@@ -68,7 +68,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
             <Home className="size-4" aria-hidden /> Início
           </a>
           <a href="#/ia" className={cn("-mt-3 flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", ativo("/ia") ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}>
-            <Sparkles className="size-4 text-violet-600" aria-hidden /> IA <kbd className="ml-auto rounded border border-zinc-200 px-1.5 text-[10px] text-zinc-400">F1</kbd>
+            <Sparkles className="size-4 text-violet-600" aria-hidden /> Sócio <kbd className="ml-auto rounded border border-zinc-200 px-1.5 text-[10px] text-zinc-400">F1</kbd>
           </a>
           <a href="#/aparelhos" className={cn("-mt-3 flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors", ativo("/aparelhos") ? "bg-zinc-100 text-zinc-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900")}>
             <Download className="size-4" aria-hidden /> Aparelhos e downloads

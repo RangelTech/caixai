@@ -15,7 +15,7 @@ export interface ContextoIa {
 
 interface Estado {
   aberto: boolean;
-  /** Pergunta já preenchida (botão "?" dos campos, "Corrigir com a IA"...). */
+  /** Pergunta já preenchida (botão "?" dos campos, "Corrigir com o Sócio"...). */
   pergunta: { texto: string; enviar: boolean; n: number } | null;
   contexto: ContextoIa | null;
   abrir: (pergunta?: string, enviar?: boolean) => void;

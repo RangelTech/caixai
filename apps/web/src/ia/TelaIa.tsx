@@ -60,7 +60,7 @@ export function TelaIa() {
         </a>
       </div>
       <div className="flex min-h-0 flex-col">
-        <h1 className="mb-2 text-[28px] font-bold tracking-tight">IA do Caixaí</h1>
+        <h1 className="mb-2 text-[28px] font-bold tracking-tight">Sócio</h1>
         <p className="text-[15px] text-zinc-500">Pergunte sobre vendas, estoque, contas, notas, impostos e a reforma tributária. Em qualquer tela, aperte F1.</p>
         <Chat key={chave} conversaId={atual} aoMudarConversa={setAtual} contexto={null} />
       </div>

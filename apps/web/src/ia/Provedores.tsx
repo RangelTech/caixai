@@ -394,7 +394,7 @@ function LinhaConexao({ c, nos, aoMudar }: { c: Conexao; nos: No[]; aoMudar: (tx
     }
   };
   const remover = async () => {
-    if (!window.confirm(`Remover "${c.name || nomeProv}"?\n\nA IA do Caixaí deixa de usar esta conta; a IA da casa continua de reserva.`)) return;
+    if (!window.confirm(`Remover "${c.name || nomeProv}"?\n\nO Sócio deixa de usar esta conta; o padrão da casa continua de reserva.`)) return;
     setOcupado("remover");
     try {
       await motor("DELETE", `providers/${c.id}`);
@@ -460,7 +460,7 @@ export function ProvedoresIa() {
 
   useContextoIa({
     tela: "ia",
-    titulo: "Provedores de IA",
+    titulo: "Provedores do Sócio",
     dados: { provedores: lista.map((c) => ({ nome: c.name, provedor: c.provider, tipo: c.authType, situacao: statusConexao(c)[1] })) },
     sugestoes: ["Vale a pena usar a minha conta do ChatGPT?", "Qual provedor é mais barato para perguntas do dia a dia?", "O que acontece se a minha conta parar de funcionar?"],
   });
@@ -471,7 +471,7 @@ export function ProvedoresIa() {
   };
   const conectado = (nome: string) => {
     setModal(null);
-    setMsg({ tipo: "ok", texto: `${nome} conectado. A IA do Caixaí passa a usar essa conta; se ela falhar, a IA da casa responde.` });
+    setMsg({ tipo: "ok", texto: `${nome} conectado. O Sócio passa a usar essa conta; se ela falhar, o padrão da casa responde.` });
     recarregar();
   };
   const abrir = (p: ProvedorIaCatalogo) => (setMsg(null), setModal({ tipo: p.categoria === "oauth" ? "conta" : "chave", p }));
@@ -492,7 +492,7 @@ export function ProvedoresIa() {
     <>
       <Titulo
         titulo="Provedores"
-        descricao="Contas e chaves que a IA do Caixaí usa para responder. Conecte quantas quiser; a IA da casa fica sempre de reserva."
+        descricao="Contas e chaves que o Sócio usa para pensar e responder. Conecte quantas quiser; o padrão da casa fica sempre de reserva."
         acao={
           dono ? (
             <Botao variante="secundario" onClick={() => (setMsg(null), setModal({ tipo: "compat" }))}>
@@ -513,7 +513,7 @@ export function ProvedoresIa() {
           <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>
         </div>
       )}
-      {!dono && <Aviso tipo="info">Só o dono da empresa conecta ou remove provedores de IA.</Aviso>}
+      {!dono && <Aviso tipo="info">Só o dono da empresa conecta ou remove provedores.</Aviso>}
       {dono && conex.isError && <Aviso>{msgErro(conex.error, "Falha ao carregar.")}</Aviso>}
       {dono && (
         <div className="flex flex-col gap-8">
@@ -523,7 +523,7 @@ export function ProvedoresIa() {
             </div>
             <div className="min-w-[200px] flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">IA da casa</span>
+                <span className="font-semibold">Padrão da casa</span>
                 <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">{ativos ? "Reserva" : "Em uso"}</span>
               </div>
               <p className="text-sm text-zinc-500">A IA da Rangel Tech: já vem pronta, sem chave. {ativos ? "Responde quando as suas contas falharem." : "Conecte a sua conta abaixo se quiser usar outro modelo."}</p>
@@ -541,7 +541,7 @@ export function ProvedoresIa() {
                 ))}
               </div>
             ) : (
-              <div className="rounded-2xl border border-dashed border-zinc-300 px-5 py-6 text-sm text-zinc-500">Nenhum provedor conectado ainda. Escolha um abaixo; enquanto isso, a IA da casa responde.</div>
+              <div className="rounded-2xl border border-dashed border-zinc-300 px-5 py-6 text-sm text-zinc-500">Nenhum provedor conectado ainda. Escolha um abaixo; enquanto isso, o padrão da casa responde.</div>
             )}
           </section>
 

@@ -15,7 +15,7 @@ export function GavetaIa() {
   if (!ia) return null;
   return (
     <aside
-      aria-label="IA do Caixaí"
+      aria-label="Sócio"
       aria-hidden={!ia.aberto}
       className={cn(
         "fixed inset-y-0 right-0 z-[60] flex w-full flex-col border-l border-zinc-200 bg-white shadow-[0_0_40px_rgba(0,0,0,0.08)] transition-[translate,opacity] duration-300 sm:w-[420px]",
@@ -27,7 +27,7 @@ export function GavetaIa() {
           <Sparkles className="size-4" aria-hidden />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-[15px] font-semibold">IA do Caixaí</div>
+          <div className="text-[15px] font-semibold">Sócio</div>
           {ia.contexto && <div className="truncate text-xs text-zinc-500">Vendo: {ia.contexto.titulo}</div>}
         </div>
         <button
@@ -50,17 +50,17 @@ export function GavetaIa() {
   );
 }
 
-/** Botão "Pergunte à IA" que aparece no cabeçalho de toda tela. */
+/** Botão "Pergunte ao Sócio" que aparece no cabeçalho de toda tela. */
 export function BotaoIa() {
   const ia = useIa();
   if (!ia) return null;
   return (
     <button
       onClick={() => ia.abrir()}
-      title="Pergunte à IA (F1)"
+      title="Fale com o Sócio (F1)"
       className="inline-flex h-10 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-sm font-medium text-zinc-700 shadow-sm transition-all hover:border-zinc-300 hover:text-zinc-900 active:scale-[0.98]"
     >
-      <Sparkles className="size-4 text-violet-600" aria-hidden /> Pergunte à IA
+      <Sparkles className="size-4 text-violet-600" aria-hidden /> Pergunte ao Sócio
     </button>
   );
 }
@@ -73,8 +73,8 @@ export function PerguntaCampo({ pergunta }: { pergunta: string }) {
     <button
       type="button"
       onClick={() => ia.abrir(pergunta, true)}
-      aria-label={`Perguntar à IA: ${pergunta}`}
-      title="Perguntar à IA"
+      aria-label={`Perguntar ao Sócio: ${pergunta}`}
+      title="Chamar o Sócio"
       className="inline-flex size-5 items-center justify-center rounded-full border border-zinc-300 text-[11px] font-semibold text-zinc-500 transition-colors hover:border-violet-400 hover:text-violet-700"
     >
       ?

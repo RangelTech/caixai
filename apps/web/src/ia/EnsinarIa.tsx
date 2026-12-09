@@ -41,7 +41,7 @@ export function EnsinarIa({ alvoPadrao = "atendente" }: { alvoPadrao?: "atendent
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             <Brain className="size-5" aria-hidden /> Ensinar a IA
           </h2>
-          <p className="text-[15px] text-zinc-500">O que você ensina aqui vale para a IA que atende seus clientes e para a IA que ajuda a equipe. Ela também aprende com as conversas: você aprova antes de valer.</p>
+          <p className="text-[15px] text-zinc-500">O que você ensina aqui vale para o atendimento automático dos seus clientes e para o Sócio, que ajuda a equipe. Ela também aprende com as conversas: você aprova antes de valer.</p>
         </div>
       </div>
       <div className="inline-flex w-fit rounded-2xl border border-zinc-200 bg-zinc-50 p-1" role="tablist">
@@ -79,7 +79,7 @@ function Habilidades({ base, alvoPadrao, aoMudar, aoErro, aoOk }: { base: Base; 
   const arq = useRef<HTMLInputElement>(null);
   const salvar = useMutation({
     mutationFn: (s: Partial<Skill>) => (s.id ? api("PUT", `/v1/ia/skills/${s.id}`, { nome: s.nome, descricao: s.descricao ?? "", conteudo: s.conteudo, alvo: s.alvo, ativa: s.ativa ?? true }) : api("POST", "/v1/ia/skills", { nome: s.nome, descricao: s.descricao ?? "", conteudo: s.conteudo, alvo: s.alvo ?? alvoPadrao })),
-    onSuccess: () => (setEdit(null), aoMudar(), aoOk("Habilidade salva. A IA já usa a partir da próxima mensagem.")),
+    onSuccess: () => (setEdit(null), aoMudar(), aoOk("Habilidade salva. O Sócio já usa a partir da próxima mensagem.")),
     onError: aoErro,
   });
   const ligar = useMutation({ mutationFn: (s: Skill) => api("PUT", `/v1/ia/skills/${s.id}`, { ...s, ativa: !s.ativa }), onSuccess: aoMudar, onError: aoErro });
@@ -180,7 +180,7 @@ function Conhecimento({ docs, aoMudar, aoErro, aoOk }: { docs: Doc[]; aoMudar: (
   const teste = useMutation({ mutationFn: () => api<{ origem: string; texto: string }[]>("POST", "/v1/ia/conhecimento/buscar", { pergunta }) });
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-zinc-500">Dê material para a IA consultar: o site da loja, o catálogo em PDF, a tabela de preços ou de frete em Excel, as perguntas frequentes. Ela lê só o trecho que combina com cada pergunta.</p>
+      <p className="text-sm text-zinc-500">Dê material para o Sócio consultar: o site da loja, o catálogo em PDF, a tabela de preços ou de frete em Excel, as perguntas frequentes. Ela lê só o trecho que combina com cada pergunta.</p>
       <div className="flex flex-wrap gap-2">
         <Botao variante="secundario" onClick={() => setModo(modo === "link" ? null : "link")}><Link2 className="size-4" aria-hidden /> Link de site</Botao>
         <Botao variante="secundario" carregando={subir.isPending} onClick={() => arq.current?.click()}><Upload className="size-4" aria-hidden /> PDF, Excel ou texto</Botao>
@@ -226,11 +226,11 @@ function Conhecimento({ docs, aoMudar, aoErro, aoOk }: { docs: Doc[]; aoMudar: (
           <div className="mb-2 text-sm font-semibold">Testar a busca</div>
           <div className="flex gap-2">
             <input className={cn(campo, "flex-1")} placeholder="Ex.: vocês entregam no Setor Bueno?" value={pergunta} onChange={(e) => setPergunta(e.target.value)} aria-label="Pergunta de teste" onKeyDown={(e) => e.key === "Enter" && pergunta.trim().length > 2 && teste.mutate()} />
-            <Botao variante="secundario" disabled={pergunta.trim().length < 3} carregando={teste.isPending} onClick={() => teste.mutate()}>Ver o que a IA leria</Botao>
+            <Botao variante="secundario" disabled={pergunta.trim().length < 3} carregando={teste.isPending} onClick={() => teste.mutate()}>Ver o que o Sócio leria</Botao>
           </div>
           {teste.data && (
             <div className="entrar mt-3 flex flex-col gap-2">
-              {teste.data.length ? teste.data.map((t, i) => <div key={i} className="rounded-xl bg-white p-3 text-sm"><div className="mb-1 text-xs font-semibold text-zinc-500">{t.origem}</div><div className="line-clamp-4 whitespace-pre-wrap">{t.texto}</div></div>) : <p className="text-sm text-zinc-500">Nada na base fala disso. A IA vai dizer que confirma com a loja.</p>}
+              {teste.data.length ? teste.data.map((t, i) => <div key={i} className="rounded-xl bg-white p-3 text-sm"><div className="mb-1 text-xs font-semibold text-zinc-500">{t.origem}</div><div className="line-clamp-4 whitespace-pre-wrap">{t.texto}</div></div>) : <p className="text-sm text-zinc-500">Nada na base fala disso. O Sócio vai dizer que confirma com a loja.</p>}
             </div>
           )}
         </div>
@@ -256,7 +256,7 @@ function Memorias({ memorias, aoMudar, aoErro }: { memorias: Memoria[]; aoMudar:
       ) : (
         <div className="min-w-0 flex-1 text-[15px]">
           {m.texto}
-          <div className="text-xs text-zinc-400">{m.origem === "conversa" ? "aprendido numa conversa com cliente" : m.origem === "assistente" ? "ensinado no chat da IA" : "escrito aqui"}</div>
+          <div className="text-xs text-zinc-400">{m.origem === "conversa" ? "aprendido numa conversa com cliente" : m.origem === "assistente" ? "ensinado no chat do Sócio" : "escrito aqui"}</div>
         </div>
       )}
       <div className="flex shrink-0 gap-1">
@@ -291,7 +291,7 @@ function Memorias({ memorias, aoMudar, aoErro }: { memorias: Memoria[]; aoMudar:
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Da empresa ({emp.length})</h3>
         {emp.map((m) => <Linha key={m.id} m={m} />)}
-        {!emp.length && <p className="text-sm text-zinc-500">Quando alguém da loja responder um cliente, a IA sugere aqui o que aprendeu. No chat da IA, diga "lembra que..." para ensinar na hora.</p>}
+        {!emp.length && <p className="text-sm text-zinc-500">Quando alguém da loja responder um cliente, o Sócio sugere aqui o que aprendeu. No chat do Sócio, diga "lembra que..." para ensinar na hora.</p>}
       </section>
       {minhas.length > 0 && (
         <section className="flex flex-col gap-2">

@@ -68,7 +68,7 @@ export function Chat({
   });
   const conversaParaEnvio = (): ConteudoEnvio => ({
     tipo: "tabela",
-    dados: () => ({ nome: "Conversa com a IA", subtitulo: new Date().toLocaleString("pt-BR"), colunas: ["Quem", "Mensagem"], linhas: msgs.filter((m) => m.texto.trim()).map((m) => [m.papel === "usuario" ? "Você" : "IA", m.texto.replace(/\*\*/g, "")]) }),
+    dados: () => ({ nome: "Conversa com o Sócio", subtitulo: new Date().toLocaleString("pt-BR"), colunas: ["Quem", "Mensagem"], linhas: msgs.filter((m) => m.texto.trim()).map((m) => [m.papel === "usuario" ? "Você" : "IA", m.texto.replace(/\*\*/g, "")]) }),
   });
 
   // carrega a conversa escolhida (a que acabou de nascer aqui já está na tela)
@@ -126,7 +126,7 @@ export function Chat({
         },
       });
     } catch (e) {
-      if (!ctl.signal.aborted) anexar(e instanceof ErroApi ? e.message : "A IA não respondeu agora.", true);
+      if (!ctl.signal.aborted) anexar(e instanceof ErroApi ? e.message : "O Sócio não respondeu agora.", true);
     } finally {
       setRespondendo(false);
       parar.current = null;
@@ -135,7 +135,7 @@ export function Chat({
     }
   }
 
-  // pergunta que veio de um botão da tela ("?" do campo, "Corrigir com a IA")
+  // pergunta que veio de um botão da tela ("?" do campo, "Corrigir com o Sócio")
   useEffect(() => {
     if (!perguntaInicial) return;
     if (perguntaInicial.enviar) void enviar(perguntaInicial.texto);
@@ -247,7 +247,7 @@ export function Chat({
               }
             }}
             placeholder="Pergunte qualquer coisa…"
-            aria-label="Pergunta para a IA"
+            aria-label="Pergunte ao Sócio"
             className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] focus:outline-none"
           />
           {respondendo ? (
@@ -260,7 +260,7 @@ export function Chat({
             </button>
           )}
         </div>
-        <p className="mt-2 px-1 text-xs text-zinc-400">A IA pode errar. Imposto e nota: confirme com seu contador.</p>
+        <p className="mt-2 px-1 text-xs text-zinc-400">O Sócio é um assistente automático e pode errar. Imposto e nota: confirme com seu contador.</p>
       </form>
       {envio && <EnviarArquivo conteudo={envio} canalInicial={canalPadrao} aoFechar={() => setEnvio(null)} />}
     </div>

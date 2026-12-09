@@ -101,7 +101,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     const r = exigirRoteador();
     return comRoteador(async () => {
       await modeloDa(s.tenantId);
-      return c.json({ catalogo: CATALOGO_PROVEDORES, provedores: await listarProvedores(r, s.tenantId), reserva: "IA da casa (Rangel Tech)" });
+      return c.json({ catalogo: CATALOGO_PROVEDORES, provedores: await listarProvedores(r, s.tenantId), reserva: "Padrão da casa (Rangel Tech)" });
     });
   });
 
@@ -285,7 +285,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     const mensagens: MensagemModelo[] =
       prep.caminho === "conversa"
         ? [
-            { role: "system", content: `Você é a IA do Caixaí, o sistema de gestão da empresa ${prep.empresa}. Quem fala com você: ${prep.usuario}. Hoje é ${hoje}. Responda em português, curto e cordial (uma ou duas frases), e se fizer sentido ofereça ajuda com vendas, estoque, financeiro ou cadastros. Não invente números.` },
+            { role: "system", content: `Você é o Sócio, o assistente automático do sistema de gestão da empresa ${prep.empresa} (não é uma pessoa). Quem fala com você: ${prep.usuario}. Hoje é ${hoje}. Responda em português, curto e cordial (uma ou duas frases), e se fizer sentido ofereça ajuda com vendas, estoque, financeiro ou cadastros. Não invente números.` },
             ...prep.anteriores.slice(-4).map((m) => ({ role: m.papel === "usuario" ? ("user" as const) : ("assistant" as const), content: m.texto })),
             { role: "user", content: e.mensagem },
           ]
