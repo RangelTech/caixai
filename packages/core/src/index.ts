@@ -33,3 +33,4 @@ export * from "./equipe.js";
 export * from "./senhas.js";
 export * from "./computador.js";
 export * from "./onboarding.js";
+export * from "./tef.js";
