@@ -25,6 +25,11 @@ export const ROTAS_PRONTAS: Partial<Record<Tela, string>> = {
   senhas_config: "/senhas/configurar",
   senhas: "/senhas",
   agenda: "/agenda",
+  // escola: as mais específicas primeiro
+  escola_horario: "/escola/horario",
+  escola_diario: "/escola/diario",
+  escola_recados: "/escola/recados",
+  escola: "/escola",
   relatorios: "/relatorios",
   canais: "/canais",
   contas_receber: "/receber",
