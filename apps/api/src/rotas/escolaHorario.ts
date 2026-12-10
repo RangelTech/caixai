@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
+import type { ModeloIa } from "../servicos/ia.js";
 import { configDaEscola } from "./escola.js";
 
 export interface OpcoesHorario {
@@ -98,7 +99,7 @@ export async function montarInstancia(tx: Tx, tenantId: string, anoId: string, t
   return { inst, tempos, pendencias };
 }
 
-export function registrarEscolaHorario({ a, rota, corpo, idDaRota }: Contexto, o: { horario: OpcoesHorario | null }) {
+export function registrarEscolaHorario({ a, rota, corpo, idDaRota }: Contexto, o: { horario: OpcoesHorario | null; modeloDa?: (tenantId: string) => Promise<ModeloIa | null> }) {
   const TELA = { tela: "escola_horario" } as const;
   const LER = { telas: ["escola", "escola_horario", "escola_diario"] } as const;
 
@@ -224,6 +225,60 @@ export function registrarEscolaHorario({ a, rota, corpo, idDaRota }: Contexto, o
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "escola_horario", acao: "publicar_horario", entidade: "esc_horario_versao", entidadeId: id });
     });
     return c.json({ ok: true });
+  });
+
+  // ---------------- o Sócio traduz a regra dita em português (spec 91 §1.3) ----------------
+  const Acao = z.object({ tipo: z.enum(["indisponivel", "evitar", "max_dia", "max_semana"]), professor_id: z.uuid(), marcas: z.array(z.string().regex(/^(manha|tarde|noite|integral)-[0-6]-([1-9]|1[0-6])$/)).max(120).default([]), valor: z.number().int().min(0).max(80).nullable().default(null) });
+  /** Entende a regra e devolve uma PROPOSTA (nada muda até a coordenação aplicar). */
+  rota("POST", "/v1/escola/horario/regra", TELA, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ texto: z.string().trim().min(3).max(1000) }));
+    const modelo = o.modeloDa ? await o.modeloDa(s.tenantId) : null;
+    if (!modelo) throw new ErroApi(503, "sem_ia", "O Sócio ainda não está ligado neste servidor.");
+    const { profs, turnos } = await a.emTenant(s.tenantId, async (tx) => ({
+      profs: await tx.selectFrom("esc_professor").select(["id", "nome"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).execute(),
+      turnos: await tx.selectFrom("esc_tempo").select(["turno", "ordem", "inicio"]).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).orderBy("turno").orderBy("ordem").execute(),
+    }));
+    const sistema = [
+      "Você traduz regras de horário escolar ditas em português para JSON. Responda SÓ com um objeto JSON, sem texto fora dele.",
+      'Formato: {"acoes":[{"tipo":"indisponivel|evitar|max_dia|max_semana","professor_id":"<id>","marcas":["<turno>-<dia>-<ordem>"],"valor":<número ou null>}],"explicacao":"<uma frase em português>"}',
+      "Marca de horário: turno (manha, tarde, noite, integral) - dia (0 = segunda ... 4 = sexta, 5 = sábado) - ordem da aula (1 = primeira). Ex.: sexta na 1ª aula da manhã = manha-4-1.",
+      "indisponivel = o professor não pode dar aula naqueles horários; evitar = prefere não (o gerador tenta); max_dia/max_semana = limite de aulas (use valor, marcas vazio).",
+      "Dia inteiro: liste todas as aulas daquele turno no dia. Se não entender ou o professor não existir, devolva acoes vazio e explique.",
+      `Professores: ${JSON.stringify(profs)}`,
+      `Tempos de aula por turno: ${JSON.stringify(turnos)}`,
+    ].join("\n");
+    let txt = "";
+    for await (const p of modelo.responder([{ role: "system", content: sistema }, { role: "user", content: e.texto }])) if (typeof p === "string") txt += p;
+    const m = /\{[\s\S]*\}/.exec(txt);
+    let bruto: { acoes?: unknown[]; explicacao?: string } = {};
+    try {
+      bruto = m ? JSON.parse(m[0]) : {};
+    } catch {
+      bruto = {};
+    }
+    const validos = new Set(profs.map((p) => p.id));
+    const acoes = (bruto.acoes ?? []).map((x) => Acao.safeParse(x)).filter((r) => r.success && validos.has(r.data.professor_id)).map((r) => r.data!);
+    const nome = new Map(profs.map((p) => [p.id, p.nome]));
+    return c.json({ acoes: acoes.map((x) => ({ ...x, professor: nome.get(x.professor_id) })), explicacao: typeof bruto.explicacao === "string" ? bruto.explicacao.slice(0, 400) : acoes.length ? "" : "Não entendi a regra. Diga o nome do professor e o dia ou a aula." });
+  });
+  /** Aplica a proposta confirmada: junta as marcas na disponibilidade do professor ou ajusta o limite. */
+  rota("POST", "/v1/escola/horario/regra/aplicar", TELA, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ acoes: z.array(Acao).min(1).max(20) }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      for (const x of e.acoes) {
+        const p = await tx.selectFrom("esc_professor").select(["id", "indisponivel", "evitar"]).where("tenant_id", "=", s.tenantId).where("id", "=", x.professor_id).where("apagado_em", "is", null).executeTakeFirst();
+        if (!p) throw naoEncontrado("Professor");
+        if (x.tipo === "indisponivel" || x.tipo === "evitar") {
+          const atual = json<string[]>(x.tipo === "indisponivel" ? p.indisponivel : p.evitar, []);
+          const novo = JSON.stringify([...new Set([...atual, ...x.marcas])]);
+          await tx.updateTable("esc_professor").set({ ...(x.tipo === "indisponivel" ? { indisponivel: novo } : { evitar: novo }), atualizado_em: a.agora() }).where("id", "=", p.id).execute();
+        } else await tx.updateTable("esc_professor").set({ ...(x.tipo === "max_dia" ? { max_dia: x.valor } : { max_semana: x.valor }), atualizado_em: a.agora() }).where("id", "=", p.id).execute();
+      }
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "escola_horario", acao: "regra_socio", entidade: "esc_professor", entidadeId: e.acoes[0]!.professor_id, depois: e.acoes });
+    });
+    return c.json({ ok: true, aplicadas: e.acoes.length });
   });
 
   /** Cópia de uma versão (para ajustar a publicada sem mexer no que os alunos veem). */

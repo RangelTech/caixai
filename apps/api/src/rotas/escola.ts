@@ -380,6 +380,22 @@ export function registrarEscola({ a, rota, corpo, idDaRota }: Contexto, o: { dar
     return c.json({ ok: true });
   });
 
+  /** Declaração de matrícula (e de frequência): dados para a página de impressão com o cabeçalho da escola. */
+  rota("GET", "/v1/escola/matriculas/:id/declaracao", TELA, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const m = await tx.selectFrom("esc_matricula as m").innerJoin("cliente as cl", "cl.id", "m.aluno_id").innerJoin("esc_turma as t", "t.id", "m.turma_id").innerJoin("esc_ano as an", "an.id", "m.ano_id")
+        .select(["m.numero", "m.situacao", "m.data", "m.aluno_id", "cl.nome as aluno", "cl.documento", "t.nome as turma", "t.turno", "an.nome as ano"]).where("m.tenant_id", "=", s.tenantId).where("m.id", "=", id).executeTakeFirst();
+      if (!m) throw naoEncontrado("Matrícula");
+      const emp = await tx.selectFrom("tenant").select(["nome", "documento"]).where("id", "=", s.tenantId).executeTakeFirstOrThrow();
+      const loja = await tx.selectFrom("loja").selectAll().where("tenant_id", "=", s.tenantId).executeTakeFirst();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "escola", acao: "declaracao_matricula", entidade: "esc_matricula", entidadeId: id });
+      return { escola: emp.nome, cnpj: emp.documento, endereco: (loja as { endereco?: string | null } | undefined)?.endereco ?? null, ...m, emitida: hoje() };
+    });
+    return c.json(r);
+  });
+
   /** Boletim do aluno no ano: por disciplina, a média de cada período, a frequência e a situação. */
   rota("GET", "/v1/escola/alunos/:id/boletim", LER, async (c) => {
     const s = c.get("sessao");

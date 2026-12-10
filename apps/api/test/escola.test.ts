@@ -50,7 +50,18 @@ describe.skipIf(!temGerador)("escolas (spec 91): da secretaria à área do aluno
       await new Promise((r) => setTimeout(r, 200));
     }
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem" });
-    app = criarApp(a, { permiteCadastro: true, horario: { url: `http://127.0.0.1:${porta}`, token: "tk-horario" }, canais: { gateway: null, chave: new Uint8Array(32).fill(5), urlPublica: "https://escola.test" } });
+    // Sócio falso: acha o id do Beto na lista que a API mandou e devolve a regra em JSON (com texto em volta, como modelo real faz)
+    const ia = {
+      async *responder(msgs: { role: string; content: unknown }[]) {
+        const sis = String(msgs[0]!.content);
+        const beto = /"id":"([0-9a-f-]{36})","nome":"Beto Português"/.exec(sis)?.[1];
+        const pedido = String(msgs.at(-1)!.content);
+        if (!beto || !pedido.includes("Beto")) return void (yield '{"acoes":[],"explicacao":"Não achei o professor."}');
+        yield "Claro! ";
+        yield JSON.stringify({ acoes: [{ tipo: "indisponivel", professor_id: beto, marcas: ["manha-4-1", "manha-4-2", "manha-4-3", "manha-4-4", "manha-4-5"], valor: null }, { tipo: "indisponivel", professor_id: "00000000-0000-7000-8000-000000000000", marcas: ["manha-0-1"] }], explicacao: "Beto não dá aula na sexta de manhã." });
+      },
+    };
+    app = criarApp(a, { permiteCadastro: true, ia: ia as never, horario: { url: `http://127.0.0.1:${porta}`, token: "tk-horario" }, canais: { gateway: null, chave: new Uint8Array(32).fill(5), urlPublica: "https://escola.test" } });
     tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Colégio Aurora", nome: "Diretora Lia", email: "lia@aurora.com", senha: "senha-forte-1" }) })).json()).token;
   }, 60_000);
   afterAll(async () => {
@@ -94,6 +105,21 @@ describe.skipIf(!temGerador)("escolas (spec 91): da secretaria à área do aluno
     ids.td_mat6a = tds.find((x: { disciplina: string }) => x.disciplina === "Matemática").id;
   });
 
+  it("o Sócio traduz a regra dita em português; só muda depois de aplicar; id inventado é descartado", async () => {
+    const r = await req("POST", "/v1/escola/horario/regra", { texto: "O Beto não pode dar aula na sexta de manhã" });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(r.json.acoes).toHaveLength(1);
+    expect(r.json.acoes[0]).toMatchObject({ tipo: "indisponivel", professor: "Beto Português" });
+    expect(r.json.explicacao).toContain("sexta");
+    let beto = (await req("GET", "/v1/escola/professores")).json.find((p: { nome: string }) => p.nome === "Beto Português");
+    expect(beto.indisponivel).toEqual(["manha-0-1", "manha-0-2"]);
+    const ap = await req("POST", "/v1/escola/horario/regra/aplicar", { acoes: r.json.acoes.map(({ professor, ...x }: { professor: string }) => x) });
+    expect(ap.status, JSON.stringify(ap.json)).toBe(200);
+    beto = (await req("GET", "/v1/escola/professores")).json.find((p: { nome: string }) => p.nome === "Beto Português");
+    expect(beto.indisponivel).toEqual(["manha-0-1", "manha-0-2", "manha-4-1", "manha-4-2", "manha-4-3", "manha-4-4", "manha-4-5"]);
+    expect((await req("POST", "/v1/escola/horario/regra", { texto: "a Joana sai cedo" })).json.acoes).toEqual([]);
+  });
+
   it("pré-requisito em círculo é recusado", async () => {
     const x = await criar("/v1/escola/disciplinas", { nome: "X", pre_requisitos: [] });
     const y = await criar("/v1/escola/disciplinas", { nome: "Y", pre_requisitos: [x] });
@@ -120,6 +146,8 @@ describe.skipIf(!temGerador)("escolas (spec 91): da secretaria à área do aluno
     ids.mmaria = m2.json.id;
     expect(m2.json.acesso).toBeNull();
     expect((await req("GET", `/v1/escola/matriculas?turma_id=${ids.t6a}`)).json.map((x: { aluno: string }) => x.aluno)).toEqual(["João Pedro Lima", "Maria Clara"]);
+    const dec = (await req("GET", `/v1/escola/matriculas/${ids.mjoao}/declaracao`)).json;
+    expect(dec).toMatchObject({ escola: "Colégio Aurora", aluno: "João Pedro Lima", turma: "6º A", ano: "2027", situacao: "ativa" });
   });
 
   it("horário: gera pelo serviço apartado, confere, recusa ajuste com conflito e publica", async () => {

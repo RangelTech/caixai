@@ -1180,7 +1180,6 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const areaCliente = registrarAreaCliente(ctx, { urlPublica });
   // Escolas (spec 91): secretaria, horário, diário e área do aluno
   const escola = registrarEscola(ctx, { darAcesso: areaCliente.darAcesso });
-  registrarEscolaHorario(ctx, { horario: o.horario ?? null });
   registrarEscolaDiario(ctx);
   registrarEscolaAluno(ctx, { exigirSessao: areaCliente.exigirSessao, boletimDoAluno: escola.boletimDoAluno });
   const campo = registrarCampo(ctx, { urlPublica, abrirOs: ordens.abrirOs });
@@ -1213,6 +1212,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarVendedor(ctx, ia.modeloDa);
   registrarConsultorio(ctx, { modeloDa: ia.modeloDa });
   registrarReparador(ctx, { modeloDa: ia.modeloDa });
+  registrarEscolaHorario(ctx, { horario: o.horario ?? null, modeloDa: ia.modeloDa });
   const iaBase = registrarIaBase(ctx, { modeloDa: ia.modeloDa, ...(o.buscarLink ? { buscarLink: o.buscarLink } : {}) });
   const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, campo, agenda, ...(o.voz?.stt ? { transcrever: async (tenantId: string, url: string, mime: string | null, nome: string | null) => {
     const r = await transcreverAudioDaUrl(o.voz!.stt!, url, mime, nome, o.voz!.stt!.fetch ?? fetch);

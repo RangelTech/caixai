@@ -64,6 +64,7 @@ export function HorarioTela() {
         )}
       </div>
       {msg(gerar.error) && <div className="mb-4"><Aviso>{msg(gerar.error)}</Aviso></div>}
+      <RegraSocio />
       {atual ? <GradeVersao id={atual} /> : <Cartao className="p-8 text-[15px] text-zinc-500">Nenhum horário gerado para este turno ainda.</Cartao>}
     </Moldura>
   );
@@ -153,6 +154,42 @@ function GradeVersao({ id }: { id: string }) {
           <Lock className="size-4" aria-hidden /> {pegou.travada ? "Destravar" : "Travar"} esta aula (o gerador não mexe)
         </Botao>
       )}
+    </Cartao>
+  );
+}
+
+/** A coordenação dita ou escreve a regra; o Sócio entende e propõe; nada muda até aplicar. */
+function RegraSocio() {
+  const qc = useQueryClient();
+  const [texto, setTexto] = useState("");
+  const entender = useMutation({ mutationFn: () => api<{ acoes: { tipo: string; professor_id: string; professor: string; marcas: string[]; valor: number | null }[]; explicacao: string }>("POST", "/v1/escola/horario/regra", { texto }) });
+  const aplicar = useMutation({
+    mutationFn: () => api("POST", "/v1/escola/horario/regra/aplicar", { acoes: entender.data!.acoes.map(({ professor: _p, ...x }) => x) }),
+    onSuccess: () => {
+      setTexto("");
+      entender.reset();
+      void qc.invalidateQueries({ queryKey: ["escola"] });
+    },
+  });
+  const ROT: Record<string, string> = { indisponivel: "não pode", evitar: "prefere não", max_dia: "máximo por dia", max_semana: "máximo por semana" };
+  return (
+    <Cartao className="mb-6 p-5">
+      <p className="mb-2 flex items-center gap-2 text-sm font-medium text-zinc-800"><Sparkles className="size-4" aria-hidden /> Diga a regra ao Sócio</p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+        <div className="flex-1"><TextoComVoz rows={1} valor={texto} aoMudar={setTexto} placeholder="Ex.: a professora Ana não vem às sextas" className="w-full rounded-xl border border-zinc-200 p-3 text-[15px]" /></div>
+        <Botao variante="secundario" disabled={texto.trim().length < 3} carregando={entender.isPending} onClick={() => entender.mutate()}>Entender</Botao>
+      </div>
+      {msg(entender.error ?? aplicar.error) && <div className="mt-3"><Aviso>{msg(entender.error ?? aplicar.error)}</Aviso></div>}
+      {entender.data && (
+        <div className="mt-3 rounded-xl bg-zinc-50 p-4 text-[15px]">
+          {entender.data.explicacao && <p>{entender.data.explicacao}</p>}
+          <ul className="mt-2 text-sm text-zinc-600">
+            {entender.data.acoes.map((x, i) => <li key={i}>{x.professor}: {ROT[x.tipo]} {x.valor ?? x.marcas.map((m) => { const [t, d, o] = m.split("-"); return `${DIAS[Number(d)]?.slice(0, 3)} ${o}ª (${TURNOS[t!]})`; }).join(", ")}</li>)}
+          </ul>
+          {entender.data.acoes.length > 0 && <Botao className="mt-3" carregando={aplicar.isPending} onClick={() => aplicar.mutate()}><Check className="size-4" aria-hidden /> Aplicar e gerar de novo depois</Botao>}
+        </div>
+      )}
+      {aplicar.isSuccess && <div className="mt-3"><Aviso tipo="ok">Regra aplicada. Gere o horário de novo para valer.</Aviso></div>}
     </Cartao>
   );
 }

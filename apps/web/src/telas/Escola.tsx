@@ -100,6 +100,7 @@ function DetalheTurma({ turma }: { turma: Turma }) {
             </span>
             <span className="flex items-center gap-2">
               <a href={`#/escola/boletim/${m.aluno_id}`} className="text-sm font-medium text-zinc-700 underline">Boletim</a>
+              <a href={`#/escola/declaracao/${m.id}`} className="text-sm font-medium text-zinc-700 underline">Declaração</a>
               {m.situacao === "ativa" ? (
                 <select aria-label={`Situação de ${m.aluno}`} className={cn(sel, "h-9 text-sm")} value="ativa" onChange={(e) => situacao.mutate({ id: m.id, situacao: e.target.value })}>
                   <option value="ativa">Ativa</option>
@@ -422,5 +423,31 @@ export function TabelaBoletim({ b }: { b: Boletim }) {
         </tbody>
       </table>
     </Cartao>
+  );
+}
+
+// ---------------------------------------------------------------- declaração de matrícula
+export function DeclaracaoTela({ matriculaId }: { matriculaId: string }) {
+  const d = useQuery({ queryKey: ["escola", "declaracao", matriculaId], queryFn: () => api<{ escola: string; cnpj: string | null; aluno: string; documento: string | null; turma: string; turno: string; ano: string; numero: number; situacao: string; emitida: string }>("GET", `/v1/escola/matriculas/${matriculaId}/declaracao`) });
+  if (!d.data) return null;
+  const x = d.data;
+  const data = new Date(`${x.emitida}T12:00:00Z`).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return (
+    <div className="max-w-3xl">
+      <div className="mb-6 flex justify-end print:hidden"><Botao onClick={() => window.print()}>Imprimir</Botao></div>
+      <Cartao className="p-12 print:border-0 print:shadow-none">
+        <p className="text-center text-xl font-semibold">{x.escola}</p>
+        {x.cnpj && <p className="text-center text-sm text-zinc-500">CNPJ {x.cnpj}</p>}
+        <h1 className="mt-10 text-center text-2xl font-bold">Declaração de matrícula</h1>
+        <p className="mt-8 text-justify text-[16px] leading-8">
+          Declaramos, para os devidos fins, que <strong>{x.aluno}</strong>{x.documento ? `, documento ${x.documento},` : ""} {x.situacao === "ativa" ? "está regularmente matriculado(a)" : `teve a matrícula ${x.situacao}`} nesta instituição na turma <strong>{x.turma}</strong>, turno {TURNOS[x.turno]?.toLowerCase()}, no ano letivo de {x.ano}, sob o número de matrícula {x.numero}.
+        </p>
+        <p className="mt-10 text-right text-[16px]">{data}.</p>
+        <div className="mt-20 text-center">
+          <div className="mx-auto w-72 border-t border-zinc-400" />
+          <p className="mt-2 text-sm">Secretaria escolar</p>
+        </div>
+      </Cartao>
+    </div>
   );
 }
