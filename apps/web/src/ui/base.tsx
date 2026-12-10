@@ -1,7 +1,7 @@
 import { Explica } from "./Explica";
 import { clsx, type ClassValue } from "clsx";
 import { Loader2 } from "lucide-react";
-import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type HTMLAttributes } from "react";
 import { twMerge } from "tailwind-merge";
 import { BotaoIa } from "../ia/GavetaIa";
 
@@ -71,8 +71,8 @@ export const Campo = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   },
 );
 
-export function Cartao({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]", className)}>{children}</div>;
+export function Cartao({ children, className, ...resto }: { children: ReactNode; className?: string } & Omit<HTMLAttributes<HTMLDivElement>, "className" | "children">) {
+  return <div {...resto} className={cn("rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]", className)}>{children}</div>;
 }
 
 export function Aviso({ tipo = "erro", children }: { tipo?: "erro" | "info" | "ok"; children: ReactNode }) {

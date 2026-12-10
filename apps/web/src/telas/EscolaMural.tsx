@@ -110,7 +110,7 @@ export function MuralTela() {
                 <button type="button" aria-label="Apagar post" onClick={() => apagar.mutate(p.id)}><Trash2 className="size-4" /></button>
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2">{p.fotos.map((f) => <FotoEquipe key={f} id={f} />)}</div>
+            <div className={cn("grid gap-2", p.fotos.length === 1 ? "max-w-md grid-cols-1" : "grid-cols-3")}>{p.fotos.map((f) => <FotoEquipe key={f} id={f} />)}</div>
             {p.legenda && <p className="mt-3 text-[15px]">{p.legenda}</p>}
             <p className="mt-2 flex items-center gap-4 text-sm text-zinc-500"><span className="flex items-center gap-1"><Heart className="size-4" aria-hidden /> {p.curtidas}</span><span className="flex items-center gap-1"><MessageCircle className="size-4" aria-hidden /> {p.comentarios.length}</span></p>
             {p.comentarios.map((c) => (
@@ -143,7 +143,7 @@ export function MuralFamilia({ chamar, base, sessao, alunoQ }: { chamar: Chamar;
       {posts.map((p) => (
         <div key={p.id} className="rounded-2xl border border-zinc-200 bg-white p-4" data-post-familia={p.id}>
           <p className="mb-2 text-sm text-zinc-500"><b className="text-zinc-900">{p.turma}</b> · {p.autor} · {quando(p.criado_em)}</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className={cn("grid gap-2", p.fotos.length === 1 ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-3")}>
             {p.fotos.map((f) => (
               <div key={f} className="relative">
                 <img src={foto(f)} alt="Foto da turma" className="aspect-square w-full rounded-xl object-cover" loading="lazy" />
