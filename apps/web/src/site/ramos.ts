@@ -223,7 +223,7 @@ export const RAMOS: Ramo[] = [
       },
       {
         quem: "O gerente",
-        frase: "Entrega com assinatura, cobra e emite a nota.",
+        frase: "Entrega o carro sem papelada: assinatura, cobrança e nota de uma vez.",
         passos: [
           { titulo: "Entregas do período", texto: "OS entregues com assinatura do cliente na tela e o pagamento registrado.", img: c("oficina", "gerente_entregues") },
           { titulo: "NFS-e da mão de obra", texto: "Nota de serviço no padrão nacional, com o código 14.01 e o ISS configurados.", img: c("oficina", "gerente_notas") },
@@ -231,7 +231,7 @@ export const RAMOS: Ramo[] = [
       },
       {
         quem: "A revenda",
-        frase: "O pátio inteiro com ficha, foto e FIPE.",
+        frase: "Carro no pátio não fica esquecido: ficha, foto e FIPE na mão.",
         passos: [
           { titulo: "O pátio numa tela", texto: "Cada carro com foto, preço e quanto está abaixo da FIPE. Em estoque e vendidos.", img: c("veiculos", "estoque") },
           { titulo: "A ficha completa do carro", texto: "Marca, modelo e ano pela tabela FIPE, placa, km, opcionais, preço e preço mínimo para o consultor negociar.", img: c("veiculos", "ficha") },
@@ -281,7 +281,7 @@ export const RAMOS: Ramo[] = [
       },
       {
         quem: "Você, a dona",
-        frase: "A agenda vira número para decidir.",
+        frase: "Você vê a cadeira vazia e a falta antes de virarem prejuízo.",
         passos: [{ titulo: "Pergunta à IA", texto: "\"Quantos atendimentos hoje? Quem faltou na semana?\" A resposta vem da agenda real, por profissional.", img: c("clinica", "dono_ia") }],
       },
     ],
@@ -299,12 +299,12 @@ export const RAMOS: Ramo[] = [
     pessoas: [
       {
         quem: "A recepção",
-        frase: "Agenda de cada profissional na mesma tela.",
+        frase: "Acabou o caderno de horários: a agenda de cada profissional numa tela só.",
         passos: [{ titulo: "O dia do salão", texto: "Quem está na cadeira, quem chega e os horários livres de cada profissional.", img: c("beleza", "01_agenda_do_dia") }],
       },
       {
         quem: "A profissional",
-        frase: "Abre a ficha, faz o serviço, fecha a comanda.",
+        frase: "Ela sabe o que a cliente fez da última vez e não perde a comissão.",
         passos: [
           { titulo: "Ficha da cliente e comanda", texto: "Alergias e preferências em destaque. Soma escova, hidratação ou o produto vendido e cobra tudo de uma vez; a venda conta na comissão dela.", img: c("beleza", "02_ficha_e_comanda") },
           { titulo: "O jeito do salão", texto: "Em Agenda › Configurar você escolhe \"Salão, barbearia e estética\": o menu mostra ficha e comanda, sem telas que o salão não usa.", img: c("beleza", "03_configurar_jeito") },
@@ -330,7 +330,7 @@ export const RAMOS: Ramo[] = [
     pessoas: [
       {
         quem: "O suporte",
-        frase: "Abre o chamado e manda para o técnico livre.",
+        frase: "Nenhum chamado esquecido: cada um vai para o técnico livre.",
         passos: [
           { titulo: "Abrir o chamado", texto: "Cliente, contrato, endereço, problema, janela de horário e se cobra ou não. O cliente recebe a marcação no WhatsApp.", img: c("campo", "06_despacho_abrir_chamado") },
           { titulo: "Quadro do dia", texto: "Uma coluna por técnico. Arraste para atribuir ou reagendar; atrasadas em vermelho; não atendidas voltam para a fila.", img: c("campo", "05_despacho_quadro") },
@@ -352,7 +352,7 @@ export const RAMOS: Ramo[] = [
       },
       {
         quem: "Você, o dono",
-        frase: "O campo vira número.",
+        frase: "Você sabe quanto cada técnico resolve, sem ligar para ninguém.",
         passos: [{ titulo: "Relatório por técnico", texto: "Resolvido na 1ª visita, tempo no local, não atendidas por motivo, valor cobrado e avaliação.", img: c("campo", "08_relatorio_campo") }],
       },
     ],
@@ -433,8 +433,8 @@ export const RAMOS: Ramo[] = [
     curto: "Academia",
     icone: Dumbbell,
     fotos: [c("academia", "mensalidades_shape")],
-    titulo: "Mensalidade que entra sozinha e catraca que só libera quem pagou.",
-    chamada: "A mensalidade cobra no Pix ou no cartão todo mês, a catraca libera quem está em dia e o Sócio cobra quem atrasou, no WhatsApp com o Pix pronto.",
+    titulo: "Mensalidade que entra sozinha e aluno que não some.",
+    chamada: "A mensalidade cobra no Pix ou no cartão todo mês, a catraca libera quem está em dia e o sistema mostra quem sumiu para você chamar de volta no WhatsApp antes de cancelar.",
     pessoas: [
       {
         quem: "A recepção",
@@ -446,12 +446,12 @@ export const RAMOS: Ramo[] = [
       },
       {
         quem: "O seu aluno",
-        frase: "Ele treina com o app da academia no celular.",
+        frase: "Ele treina com o app no celular, e se sumir, você fica sabendo.",
         passos: [{ titulo: "App Shape", texto: "Matriculou, o aluno ganha o app: o Gesthor cria o acesso e manda o link no WhatsApp ou no e-mail. Treino, dieta e evolução com IA no celular, liberados enquanto a mensalidade está em dia. Um valor pequeno por aluno, que a academia repassa na mensalidade. Com o servidor exclusivo, o app vai com a marca da sua academia, instalado no seu servidor.", img: c("academia", "mensalidades_shape") }],
       },
       {
         quem: "Os professores",
-        frase: "Eles batem o ponto pelo celular ou no tablet da recepção.",
+        frase: "Nada de folha de ponto em papel: eles batem no celular ou no tablet da recepção.",
         passos: [
           { titulo: "Ponto com foto", texto: "Pelo celular, com a localização e uma selfie. Ou no tablet da recepção, com o PIN.", img: c("equipe", "ponto_celular"), cel: true },
           { titulo: "Espelho do mês", texto: "Horas, extras e faltas de cada professor, com os feriados já descontados.", img: c("equipe", "ponto_espelho") },
@@ -541,7 +541,7 @@ export const RAMOS: Ramo[] = [
       },
       {
         quem: "Você, o dono",
-        frase: "Vitrine online e estoque caro sob controle.",
+        frase: "Celular caro parado no estoque deixa de ser surpresa, e a vitrine online vende à noite.",
         passos: [
           { titulo: "Loja online com destaque", texto: "Os lançamentos em destaque, parcelamento e retirada na loja.", img: c("eletronicos", "vitrine") },
           { titulo: "Produtos com foto e garantia", texto: "Cada produto com EAN, foto, garantia e estoque mínimo.", img: c("eletronicos", "produtos") },

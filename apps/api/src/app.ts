@@ -55,7 +55,7 @@ import { registrarRegua } from "./rotas/regua.js";
 import { registrarDelivery } from "./rotas/delivery.js";
 import { registrarIfood } from "./rotas/ifood.js";
 import { registrarTef, type OpcoesTef } from "./rotas/tef.js";
-import { registrarInicio } from "./rotas/inicio.js";
+import { lembrarMontagem, registrarInicio } from "./rotas/inicio.js";
 import { registrarVendedor } from "./rotas/vendedor.js";
 import { registrarAssinaturas } from "./rotas/assinaturas.js";
 import { registrarExclusivo } from "./rotas/exclusivo.js";
@@ -503,7 +503,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
       perfil: t?.perfil_negocio ?? (t?.documento && t.documento.replace(/\D/g, "").length === 14 ? "empresa" : t?.documento ? "pessoa" : null),
       ...(() => {
         const r = (t?.respostas_onboarding ? JSON.parse(t.respostas_onboarding) : {}) as Record<string, unknown>;
-        const { modulos, ...respostas } = r;
+        const { modulos, ...resto } = r;
+        const respostas = Object.fromEntries(Object.entries(resto).filter(([, v]) => typeof v === "boolean"));
         return { respostas, modulos: (modulos as Record<string, string> | undefined) ?? null };
       })(),
       concluido_em: t?.onboarding_concluido_em ?? null,
@@ -514,8 +515,11 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const e = await corpo(c, z.object({ ramo: z.enum(RAMOS_ONBOARDING), perfil: z.enum(["pessoa", "empresa"]), respostas: z.record(z.string().max(40), z.boolean()).default({}), modulos: z.record(z.string().max(40), z.enum(USOS_MODULO)).optional(), telas_ocultas: z.array(z.enum(TODAS_TELAS as [Tela, ...Tela[]])).max(100).optional(), concluir: z.boolean().default(true) }));
     // spec 94 §6: os módulos "agora não" saem do menu (o acesso pelo perfil continua)
     const ocultas = e.telas_ocultas ?? (e.modulos ? (() => { const v = new Set(aplicarModulos(telasVisiveisDoOnboarding(e.ramo, e.respostas, e.perfil), e.ramo, e.modulos)); return TODAS_TELAS.filter((t) => !v.has(t)); })() : telasOcultasDoOnboarding(e.ramo, e.respostas, e.perfil));
+    // o lembrete do dia seguinte (spec 94 §6.3) é marcado uma vez só: mexer nos módulos não o reenvia
+    const antigo = await a.semTenant((tx) => tx.selectFrom("tenant").select("respostas_onboarding").where("id", "=", s.tenantId).executeTakeFirst());
+    const lembrete = antigo?.respostas_onboarding ? (JSON.parse(antigo.respostas_onboarding) as { lembrete_montagem_em?: number }).lembrete_montagem_em : undefined;
     await a.emTenant(s.tenantId, async (tx) => {
-      await tx.updateTable("tenant").set({ ramo: e.ramo, perfil_negocio: e.perfil, respostas_onboarding: JSON.stringify(e.modulos ? { ...e.respostas, modulos: e.modulos } : e.respostas), telas_ocultas: JSON.stringify(ocultas), ...(e.concluir ? { onboarding_concluido_em: a.agora() } : {}) }).where("id", "=", s.tenantId).execute();
+      await tx.updateTable("tenant").set({ ramo: e.ramo, perfil_negocio: e.perfil, respostas_onboarding: JSON.stringify({ ...e.respostas, ...(e.modulos ? { modulos: e.modulos } : {}), ...(lembrete ? { lembrete_montagem_em: lembrete } : {}) }), telas_ocultas: JSON.stringify(ocultas), ...(e.concluir ? { onboarding_concluido_em: a.agora() } : {}) }).where("id", "=", s.tenantId).execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "onboarding", entidade: "tenant", entidadeId: s.tenantId, depois: { ramo: e.ramo, perfil: e.perfil, respostas: e.respostas } });
     });
     return c.json({ ok: true, telas_ocultas: ocultas, passos: primeirosPassosDoRamo(e.ramo, e.respostas) });
@@ -1272,7 +1276,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarPainel(ctx, o.painel ?? null, criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a)));
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, ifood: { ciclo: ifood.ciclo }, avisarCobrancaTeste: () => avisarCobrancaTeste(a, o.correio ?? null, urlPublica), recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas }, notasSefaz: { buscarTodas: fiscalApi.buscarTodasNotasSefaz } });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, ifood: { ciclo: ifood.ciclo }, avisarCobrancaTeste: () => avisarCobrancaTeste(a, o.correio ?? null, urlPublica), lembrarMontagem: () => lembrarMontagem(a, o.correio ?? null, urlPublica), recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas }, notasSefaz: { buscarTodas: fiscalApi.buscarTodasNotasSefaz } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

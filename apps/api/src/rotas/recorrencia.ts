@@ -139,7 +139,7 @@ export function criarSincronizacaoShape({ a, correio, whatsapp }: Pick<Contexto,
   return { sincronizar, deTodos, ligado: !!shape };
 }
 
-export function registrarRecorrencia({ a, rota, corpo }: Contexto, shapeSync: ReturnType<typeof criarSincronizacaoShape>) {
+export function registrarRecorrencia({ a, rota, corpo, whatsapp }: Contexto, shapeSync: ReturnType<typeof criarSincronizacaoShape>) {
   const Entrada = z.object({
     loja_id: z.uuid().optional(),
     cliente_id: z.uuid(),
@@ -200,6 +200,48 @@ export function registrarRecorrencia({ a, rota, corpo }: Contexto, shapeSync: Re
       return { recorrencias: lista, ativas: rs.filter((x) => x.status === "ativa").length, receita_mensal: mensal, atrasados: lista.filter((x) => x.status === "ativa" && x.situacao !== "em_dia").length };
     });
     return c.json(r);
+  });
+
+  // ---------------- alunos que sumiram (spec 94 §5.4): plano ativo e sem passar na catraca há N dias ----------------
+  const sumidos = async (tenantId: string, loja: string, dias: number) =>
+    a.emTenant(tenantId, async (tx) => {
+      const ativos = await tx.selectFrom("recorrencia").select(["cliente_id", "criado_em"]).where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("status", "=", "ativa").where("apagado_em", "is", null).execute();
+      if (!ativos.length) return [];
+      const ids = [...new Set(ativos.map((x) => x.cliente_id))];
+      const passagens = await tx.selectFrom("acesso_passagem").select(["cliente_id", (eb) => eb.fn.max("momento").as("ultima")]).where("tenant_id", "=", tenantId).where("liberado", "=", 1).where("cliente_id", "in", ids).groupBy("cliente_id").execute();
+      const ultima = new Map(passagens.map((p) => [p.cliente_id, Number(p.ultima)]));
+      const cls = new Map((await tx.selectFrom("cliente").select(["id", "nome", "telefone"]).where("tenant_id", "=", tenantId).where("id", "in", ids).execute()).map((x) => [x.id, x]));
+      const agora = a.agora();
+      const limite = agora - dias * 864e5;
+      return ids
+        .map((id) => {
+          const u = ultima.get(id) ?? null;
+          const desde = u ?? Math.min(...ativos.filter((x) => x.cliente_id === id).map((x) => x.criado_em));
+          return { cliente_id: id, nome: cls.get(id)?.nome ?? "?", telefone: cls.get(id)?.telefone ?? null, ultima_visita: u, dias: Math.floor((agora - desde) / 864e5), nunca_veio: u === null };
+        })
+        .filter((x) => (x.ultima_visita ?? x.dias * 0) < limite && x.dias >= dias)
+        .sort((x, y) => y.dias - x.dias);
+    });
+  rota("GET", "/v1/academia/sumidos", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDa(s, c.req.query("loja"));
+    const dias = Math.min(Math.max(Number(c.req.query("dias") ?? 10) || 10, 3), 90);
+    return c.json({ dias, alunos: await sumidos(s.tenantId, loja, dias) });
+  });
+  rota("POST", "/v1/academia/sumidos/chamar", { tela: "contas_receber" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ loja: z.uuid().optional(), dias: z.number().int().min(3).max(90).default(10), clientes: z.array(z.uuid()).min(1).max(200), mensagem: z.string().trim().min(10).max(1000) }));
+    const loja = lojaDa(s, e.loja);
+    const lista = (await sumidos(s.tenantId, loja, e.dias)).filter((x) => e.clientes.includes(x.cliente_id));
+    const conectado = await whatsapp.conectado(s.tenantId);
+    const resultado: { cliente_id: string; nome: string; enviado: boolean; link: string | null }[] = [];
+    for (const x of lista) {
+      const texto = e.mensagem.replace(/\{nome\}/g, x.nome.split(" ")[0]!);
+      const enviado = conectado && x.telefone ? await whatsapp.avisar(s.tenantId, x.cliente_id, x.telefone, texto).catch(() => false) : false;
+      const fone = (x.telefone ?? "").replace(/\D/g, "");
+      resultado.push({ cliente_id: x.cliente_id, nome: x.nome, enviado, link: !enviado && fone ? `https://wa.me/${fone.length <= 11 ? "55" + fone : fone}?text=${encodeURIComponent(texto)}` : null });
+    }
+    return c.json({ whatsapp_conectado: conectado, enviados: resultado.filter((x) => x.enviado).length, resultado });
   });
 
   rota("POST", "/v1/recorrencias", { tela: "contas_receber" }, async (c) => {

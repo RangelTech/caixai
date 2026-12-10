@@ -83,6 +83,11 @@ export function Montar() {
                         ))}
                       </ol>
                     )}
+                    {t && aberto === i.id && t.guia && (
+                      <a href={`#/ajuda/${t.guia}`} className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-[#1F8F66]">
+                        Guia completo, com prints <ArrowRight className="size-4" aria-hidden />
+                      </a>
+                    )}
                   </div>
                 </div>
               </li>

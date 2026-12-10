@@ -7,7 +7,7 @@ import { useIa } from "../ia/contexto";
 import { Cartao, cn } from "../ui/base";
 
 /** Arquivos da Central de Ajuda (catálogo, imagens, slides e PowerPoint). Fora da nuvem (app instalado, exclusivo), lê da nuvem. */
-const BASE_AJUDA = /(^|\.)rangeltech\.net$/.test(location.hostname) ? "/ajuda-arquivos/" : "https://caixai.rangeltech.net/ajuda-arquivos/";
+const BASE_AJUDA = /(^|\.)rangeltech\.net$/.test(location.hostname) ? "/ajuda-arquivos/" : "https://gesthor.rangeltech.net/ajuda-arquivos/";
 const url = (rel: string) => BASE_AJUDA + rel.split("/").map(encodeURIComponent).join("/");
 
 interface Passo {
@@ -48,9 +48,9 @@ interface Catalogo {
 /** Tipo de negócio → os guias que mais ajudam nele (a jornada do ramo vem primeiro). */
 const RAMOS: { id: string; nome: string; guias: string[] }[] = [
   { id: "mercado", nome: "Supermercado e mercearia", guias: ["guia-frente-de-caixa", "guia-estoque-e-compras", "guia-ia-que-faz-de-verdade"] },
-  { id: "food", nome: "Restaurante, bar e delivery", guias: ["guia-delivery-e-cardapio", "guia-senhas-e-chamada", "guia-frente-de-caixa"] },
+  { id: "food", nome: "Restaurante, bar e delivery", guias: ["guia-delivery-e-cardapio", "guia-totem-de-autoatendimento", "guia-senhas-e-chamada"] },
   { id: "distribuidora", nome: "Distribuidora e atacado", guias: ["guia-financeiro-e-bancos", "guia-notas-fiscais", "guia-ia-que-faz-de-verdade"] },
-  { id: "oficina", nome: "Oficina e autopeças", guias: ["guia-senhas-e-chamada", "guia-estoque-e-compras", "guia-notas-fiscais"] },
+  { id: "oficina", nome: "Oficina e autopeças", guias: ["guia-contratos-e-assinatura", "guia-estoque-e-compras", "guia-notas-fiscais"] },
   { id: "veiculos", nome: "Revenda de veículos", guias: ["guia-loja-online", "guia-financeiro-e-bancos", "guia-ia-que-faz-de-verdade"] },
   { id: "roupas", nome: "Loja de roupas e calçados", guias: ["guia-frente-de-caixa", "guia-estoque-e-compras", "guia-loja-online"] },
   { id: "eletronicos", nome: "Eletrônicos e assistência", guias: ["guia-frente-de-caixa", "guia-estoque-e-compras", "guia-notas-fiscais"] },
@@ -58,6 +58,7 @@ const RAMOS: { id: string; nome: string; guias: string[] }[] = [
   { id: "academia", nome: "Academia e estúdio", guias: ["guia-financeiro-e-bancos", "guia-equipe-ponto-e-folha", "guia-bancos-pix-boleto-extrato-e-pagar-contas"] },
   { id: "clinica", nome: "Clínica e consultório", guias: ["guia-consultorio-atender-e-prontuario", "guia-agendamento", "guia-senhas-e-chamada"] },
   { id: "salao", nome: "Salão e barbearia", guias: ["guia-salao-barbearia-e-estetica", "guia-agendamento", "guia-financeiro-e-bancos"] },
+  { id: "escola", nome: "Escola, faculdade e cursos", guias: ["guia-primeiros-passos-com-o-socio", "guia-contratos-e-assinatura", "guia-financeiro-e-bancos"] },
   { id: "fibra", nome: "Provedor e técnico em campo", guias: ["guia-tecnico-em-campo", "guia-financeiro-e-bancos", "guia-bancos-pix-boleto-extrato-e-pagar-contas"] },
 ];
 const CHAVE_RAMO = "caixai.ajuda.ramo";

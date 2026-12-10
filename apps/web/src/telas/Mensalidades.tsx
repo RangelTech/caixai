@@ -216,6 +216,7 @@ export function Mensalidades() {
       {nova && <Nova aoFechar={() => setNova(false)} />}
       {editando && <Nova editar={editando} aoFechar={() => setEditando(null)} />}
       <ShapeCartao />
+      <Sumidos />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Cartao>
           <div className="text-sm text-zinc-500">Planos ativos</div>
@@ -328,5 +329,67 @@ function ShapeCartao() {
         </a>
       </div>
     </div>
+  );
+}
+
+
+/** Alunos que sumiram (spec 94 §5.4): plano ativo e sem passar na catraca há N dias; chama de volta pelo WhatsApp. */
+function Sumidos() {
+  const [dias, setDias] = useState(10);
+  const [msg, setMsg] = useState("Oi, {nome}! Sentimos sua falta aqui na academia. Que tal voltar esta semana? Se quiser, a gente monta um treino novo para você.");
+  const [sel, setSel] = useState<Set<string> | null>(null);
+  const q = useQuery({ queryKey: ["sumidos", dias], queryFn: () => api<{ alunos: { cliente_id: string; nome: string; telefone: string | null; ultima_visita: number | null; dias: number; nunca_veio: boolean }[] }>("GET", `/v1/academia/sumidos?dias=${dias}`) });
+  const chamar = useMutation({ mutationFn: (ids: string[]) => api<{ whatsapp_conectado: boolean; enviados: number; resultado: { cliente_id: string; nome: string; enviado: boolean; link: string | null }[] }>("POST", "/v1/academia/sumidos/chamar", { dias, clientes: ids, mensagem: msg }) });
+  const alunos = q.data?.alunos ?? [];
+  if (!alunos.length) return null;
+  const marcados = sel ?? new Set(alunos.map((a) => a.cliente_id));
+  return (
+    <section className="mb-6 rounded-3xl border border-amber-200 bg-amber-50/60 p-5" data-sumidos>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-lg font-semibold">
+            {alunos.length} {alunos.length === 1 ? "aluno sumiu" : "alunos sumiram"}
+          </p>
+          <p className="text-sm text-zinc-600">Plano ativo e sem passar na catraca há {dias} dias ou mais. Chame de volta antes de cancelarem.</p>
+        </div>
+        <select aria-label="Dias sem vir" value={dias} onChange={(e) => (setDias(Number(e.target.value)), setSel(null))} className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm">
+          {[7, 10, 15, 30].map((d) => (
+            <option key={d} value={d}>
+              {d} dias sem vir
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {alunos.map((a) => {
+          const on = marcados.has(a.cliente_id);
+          return (
+            <button key={a.cliente_id} type="button" aria-pressed={on} data-sumido={a.cliente_id} onClick={() => { const n = new Set(marcados); on ? n.delete(a.cliente_id) : n.add(a.cliente_id); setSel(n); }} className={cn("rounded-full border px-3 py-1.5 text-sm", on ? "border-zinc-900 bg-white" : "border-zinc-200 bg-white/50 text-zinc-400")}>
+              {a.nome.split(" ").slice(0, 2).join(" ")} · {a.nunca_veio ? "nunca veio" : `${a.dias} dias`}
+            </button>
+          );
+        })}
+      </div>
+      <textarea aria-label="Mensagem para chamar de volta" value={msg} onChange={(e) => setMsg(e.target.value)} rows={2} className="mt-4 w-full rounded-2xl border border-zinc-200 bg-white p-3 text-[15px]" />
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Botao disabled={!marcados.size || chamar.isPending} onClick={() => chamar.mutate([...marcados])}>
+          <Send className="size-4" aria-hidden /> Chamar de volta ({marcados.size})
+        </Botao>
+        <span className="text-xs text-zinc-500">{"{nome}"} vira o primeiro nome de cada aluno.</span>
+      </div>
+      {chamar.data && (
+        <div className="mt-3 rounded-2xl bg-white p-3 text-sm" data-chamou>
+          {chamar.data.enviados > 0 && <p className="font-medium">{chamar.data.enviados} mensagens enviadas pelo WhatsApp da academia.</p>}
+          {!chamar.data.whatsapp_conectado && <p className="text-zinc-600">O WhatsApp da academia não está conectado: envie pelos links abaixo (ou conecte em Canais).</p>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {chamar.data.resultado.filter((x) => x.link).map((x) => (
+              <a key={x.cliente_id} href={x.link!} target="_blank" rel="noreferrer" className="rounded-full border border-zinc-200 px-3 py-1 hover:bg-zinc-50">
+                {x.nome.split(" ")[0]} no WhatsApp
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

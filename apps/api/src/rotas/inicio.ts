@@ -59,19 +59,57 @@ export function registrarInicio({ a, rota }: Contexto) {
   // spec 94 §6: "Montar com o Sócio" (checklist do básico, feito/não feito lido dos dados) e os tutoriais do ramo
   rota("GET", "/v1/montagem", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
-    const t = await a.semTenant((tx) => tx.selectFrom("tenant").select(["ramo", "respostas_onboarding", "logo_id"]).where("id", "=", s.tenantId).executeTakeFirst());
-    const ramo: RamoOnboarding = (RAMOS_ONBOARDING as readonly string[]).includes(t?.ramo ?? "") ? (t!.ramo as RamoOnboarding) : "outro";
-    const respostas = (t?.respostas_onboarding ? JSON.parse(t.respostas_onboarding) : {}) as Record<string, unknown>;
-    const usos = { ...usoSugerido(ramo, Object.fromEntries(Object.entries(respostas).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>), ...((respostas.modulos as Record<string, UsoModulo> | undefined) ?? {}) };
-    const sinais = await a.emTenant(s.tenantId, async (tx: Tx) => {
-      const n = (tb: "produto" | "venda" | "mesa" | "ordem_servico" | "esc_turma" | "agenda_profissional") =>
-        conta(tx.selectFrom(tb).select((eb) => eb.fn.countAll<number>().as("n")).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).executeTakeFirst());
-      const pix = await tx.selectFrom("pix_config").select("chave").where("tenant_id", "=", s.tenantId).where("chave", "is not", null).executeTakeFirst();
-      const loja = await tx.selectFrom("loja_online").select("publicada_em").where("tenant_id", "=", s.tenantId).where("ativa", "=", 1).executeTakeFirst();
-      const wa = await tx.selectFrom("canal").select("id").where("tenant_id", "=", s.tenantId).where("provedor", "=", "whatsapp").where("estado", "=", "connected").where("apagado_em", "is", null).executeTakeFirst();
-      return { produtos: await n("produto"), pix: !!pix?.chave, logo: !!t?.logo_id, loja_online: !!loja, whatsapp: !!wa, mesas: await n("mesa"), agenda: (await n("agenda_profissional")) > 0, turmas: await n("esc_turma"), vendas: await n("venda"), os: await n("ordem_servico") };
-    });
-    const itens = checklistMontagem(ramo, usos, sinais);
-    return c.json({ ramo, modulos: MODULOS_RAMO[ramo].map((m) => ({ ...m, uso: m.essencial ? "dia_a_dia" : usos[m.id] ?? "experimentar" })), itens, feitos: itens.filter((i) => i.feito).length, tutoriais: tutoriaisDoRamo(ramo) });
+    const { respostas: _r, ...m } = await montagemDe(a, s.tenantId);
+    return c.json(m);
   });
+}
+
+/** Checklist "Montar com o Sócio" de uma empresa (lido dos dados). Usado pela tela e pelo lembrete do dia seguinte. */
+export async function montagemDe(a: Contexto["a"], tenantId: string) {
+  const t = await a.semTenant((tx) => tx.selectFrom("tenant").select(["ramo", "respostas_onboarding", "logo_id"]).where("id", "=", tenantId).executeTakeFirst());
+  const ramo: RamoOnboarding = (RAMOS_ONBOARDING as readonly string[]).includes(t?.ramo ?? "") ? (t!.ramo as RamoOnboarding) : "outro";
+  const respostas = (t?.respostas_onboarding ? JSON.parse(t.respostas_onboarding) : {}) as Record<string, unknown>;
+  const usos = { ...usoSugerido(ramo, Object.fromEntries(Object.entries(respostas).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>), ...((respostas.modulos as Record<string, UsoModulo> | undefined) ?? {}) };
+  const sinais = await a.emTenant(tenantId, async (tx: Tx) => {
+    const n = (tb: "produto" | "venda" | "mesa" | "ordem_servico" | "esc_turma" | "agenda_profissional") =>
+      conta(tx.selectFrom(tb).select((eb) => eb.fn.countAll<number>().as("n")).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).executeTakeFirst());
+    const pix = await tx.selectFrom("pix_config").select("chave").where("tenant_id", "=", tenantId).where("chave", "is not", null).executeTakeFirst();
+    const loja = await tx.selectFrom("loja_online").select("publicada_em").where("tenant_id", "=", tenantId).where("ativa", "=", 1).executeTakeFirst();
+    const wa = await tx.selectFrom("canal").select("id").where("tenant_id", "=", tenantId).where("provedor", "=", "whatsapp").where("estado", "=", "connected").where("apagado_em", "is", null).executeTakeFirst();
+    return { produtos: await n("produto"), pix: !!pix?.chave, logo: !!t?.logo_id, loja_online: !!loja, whatsapp: !!wa, mesas: await n("mesa"), agenda: (await n("agenda_profissional")) > 0, turmas: await n("esc_turma"), vendas: await n("venda"), os: await n("ordem_servico") };
+  });
+  const itens = checklistMontagem(ramo, usos, sinais);
+  return { ramo, modulos: MODULOS_RAMO[ramo].map((m) => ({ ...m, uso: m.essencial ? "dia_a_dia" : usos[m.id] ?? "experimentar" })), itens, feitos: itens.filter((i) => i.feito).length, tutoriais: tutoriaisDoRamo(ramo), respostas };
+}
+
+/** Spec 94 §6.3: no dia seguinte ao onboarding, se faltar algo do básico, o Sócio lembra o dono por e-mail (uma vez só). */
+export async function lembrarMontagem(a: Contexto["a"], correio: Contexto["correio"], urlPublica: string): Promise<number> {
+  if (!correio) return 0;
+  const agora = a.agora();
+  const candidatos = await a.semTenant((tx) =>
+    tx.selectFrom("tenant").select(["id", "nome"]).where("demonstracao", "=", 0).where("onboarding_concluido_em", "<=", agora - 20 * 3_600_000).where("onboarding_concluido_em", ">=", agora - 7 * 86_400_000).execute(),
+  );
+  let n = 0;
+  for (const t of candidatos) {
+    const m = await montagemDe(a, t.id);
+    if (m.respostas.lembrete_montagem_em) continue;
+    const faltam = m.itens.filter((i) => !i.feito);
+    if (faltam.length) {
+      const dono = await a.emTenant(t.id, (tx) => tx.selectFrom("usuario").select(["email", "nome"]).where("tenant_id", "=", t.id).where("dono", "=", 1).where("ativo", "=", 1).executeTakeFirst());
+      if (dono?.email) {
+        await correio.enviar({
+          para: dono.email,
+          loja: "Gesthor",
+          assunto: `Faltam ${faltam.length} ${faltam.length === 1 ? "coisa" : "coisas"} para o ${t.nome} ficar pronto`,
+          titulo: "Seu Sócio separou o que falta",
+          linhas: [`Olá, ${dono.nome.split(" ")[0]}!`, "Para o seu negócio rodar inteiro no Gesthor, faltam:", ...faltam.map((i) => `• ${i.titulo}`), "Eu faço com você: é só abrir e pedir. Ou siga o passo a passo de cada item."],
+          botao: { texto: "Montar com o Sócio", url: `${urlPublica}/#/montar` },
+        });
+        n++;
+      }
+    }
+    const resp = { ...m.respostas, lembrete_montagem_em: agora };
+    await a.semTenant((tx) => tx.updateTable("tenant").set({ respostas_onboarding: JSON.stringify(resp) }).where("id", "=", t.id).execute());
+  }
+  return n;
 }

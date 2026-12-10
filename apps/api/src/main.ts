@@ -303,6 +303,8 @@ if (ifood)
   }, 30_000);
 // teste com cartão: aviso 24 h antes da cobrança automática (spec 89 §2.1)
 setInterval(() => void app.avisarCobrancaTeste().catch((e) => console.error("aviso teste:", e instanceof Error ? e.message : e)), 30 * 60_000);
+// spec 94 §6.3: lembrete do Sócio (e-mail) no dia seguinte ao onboarding, se faltar algo do básico
+setInterval(() => void app.lembrarMontagem().catch((e) => console.error("lembrete montagem:", e instanceof Error ? e.message : e)), 60 * 60_000);
 setInterval(() => void app.delivery.expirarPagamentos().catch((e) => console.error("delivery:", e instanceof Error ? e.message : e)), 5 * 60_000);
 
 const pastaWeb = resolve(process.env.CAIXAI_WEB ?? "../web/dist");

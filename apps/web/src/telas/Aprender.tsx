@@ -46,6 +46,11 @@ export function Aprender() {
                       <a href={`#${t.caminho}`} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#111113] px-4 text-sm font-semibold text-white">
                         Fazer agora <ArrowRight className="size-4" aria-hidden />
                       </a>
+                      {t.guia && (
+                        <a href={`#/ajuda/${t.guia}`} data-guia={t.guia} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-zinc-200 px-4 text-sm font-semibold">
+                          <BookOpen className="size-4" aria-hidden /> Guia com prints
+                        </a>
+                      )}
                       <button type="button" onClick={() => ia?.abrir(`Me ajude com: ${t.titulo.toLowerCase()}`, false)} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-zinc-200 px-4 text-sm font-semibold">
                         <Sparkles className="size-4 text-[#1F8F66]" aria-hidden /> Pedir ao Sócio
                       </button>
