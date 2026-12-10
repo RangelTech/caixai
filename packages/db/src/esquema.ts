@@ -48,6 +48,8 @@ export const ESQUEMA = {
     porTenant: false,
     controle: true,
     colunas: {
+      /** Voz ao vivo (spec 89 §9.2): chave do 9Router só para a voz, cifrada; existe quando a empresa liga a conta Claude dela. */
+      voz_chave_cifrada: c.textoNulo,
       id: c.uuid, nome: c.texto, documento: c.textoNulo, plano: c.textoNulo, ativo: c.sim,
       /** Empresa de demonstração (spec 73 §4): nota fiscal passa pelo fluxo todo com SEFAZ simulada. Só por SQL, nunca pela tela. */
       demonstracao: c.nao,

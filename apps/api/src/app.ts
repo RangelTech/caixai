@@ -5,6 +5,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { carregarAcesso } from "./acesso.js";
 import { avisarCobrancaTeste, avisoPagamento, bloqueio, criarControleAssinatura } from "./servicos/assinatura.js";
+import { limiteVozTeste, segundosDeVozHoje, somarSegundosDeVoz } from "./servicos/voz.js";
 import { conferirDocumento, type ConsultaCnpj } from "./servicos/documento.js";
 import { ErroApi, naoEncontrado, tratarErro } from "./erros.js";
 import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/empresa.js";
@@ -128,6 +129,8 @@ export interface OpcoesApp {
   pagamentos?: OpcoesPagamentos;
   /** Banco do lojista pela API NeXT (spec 72). */
   banco?: OpcoesBanco | null;
+  /** Voz (spec 89 §9): a ponte ao vivo está ligada (main.ts) e onde fica o Whisper do plano B (gravação inteira). */
+  voz?: { aoVivo?: boolean; stt?: { url: string; chave: string; fetch?: typeof fetch } | null };
   /** TEF com pinpad (spec 88 §2): motores extras (o app instalado injeta DLL e troca de arquivos) e tempo do simulador. */
   tef?: Pick<OpcoesTef, "fabricas" | "passoSimuladorMs" | "tempoPerguntaMs">;
   /** iFood (spec 88 §4): cliente do app centralizado da Rangel Tech, ou o simulador. Sem isto, as rotas do iFood respondem 503. */
@@ -1100,6 +1103,33 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const exclusivo = registrarExclusivo(ctx, o.exclusivo ?? null);
   const cobrancaSmartPosW = criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a));
   const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca, linkConvite, exclusivo.registrarCompra, cobrancaSmartPosW);
+
+  // ---------------- voz (spec 89 §9) ----------------
+  rota("GET", "/v1/voz/disponivel", { autenticado: true }, async (c) => c.json({ ao_vivo: !!o.voz?.aoVivo, gravacao: !!o.voz?.stt }));
+
+  /** Plano B: a gravação inteira vai ao Whisper (GPU, com o da CPU atrás). O áudio não é guardado: só o texto volta. */
+  rota("POST", "/v1/voz/transcrever", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const stt = o.voz?.stt;
+    if (!stt) throw new ErroApi(503, "voz_desligada", "O ditado está indisponível agora. Escreva ou tente em instantes.");
+    const corpoForm = await c.req.parseBody();
+    const arq = corpoForm["arquivo"];
+    if (!(arq instanceof File)) throw new ErroApi(422, "arquivo", "Mande o áudio.");
+    if (arq.size > 25 * 1024 * 1024) throw new ErroApi(422, "grande", "Áudio grande demais (até 25 MB).");
+    const sit = cobranca.ligado ? await cobranca.situacao(s.tenantId) : null;
+    if (sit && !sit.liberado) throw new ErroApi(403, "assinatura_necessaria", "O ditado libera com a assinatura.");
+    const estimado = Math.max(1, Math.ceil(arq.size / 4000)); // opus/aac ~32 kbps
+    if (sit?.situacao === "teste" && (await segundosDeVozHoje(a, s.tenantId)) + estimado > limiteVozTeste()) throw new ErroApi(429, "voz_cota", "Os minutos de voz do teste acabaram por hoje. Com o plano, a voz é à vontade.");
+    const fd = new FormData();
+    fd.append("file", arq, arq.name || "audio.webm");
+    fd.append("model", "whisper-1");
+    fd.append("language", "pt");
+    const r = await (stt.fetch ?? fetch)(`${stt.url.replace(/\/$/, "")}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${stt.chave}` }, body: fd });
+    if (!r.ok) throw new ErroApi(503, "voz_falhou", "O ditado está indisponível agora. Escreva ou tente em instantes.");
+    const j = (await r.json().catch(() => ({}))) as { text?: string };
+    await somarSegundosDeVoz(a, s.tenantId, estimado);
+    return c.json({ texto: (j.text ?? "").trim() });
+  });
 
   // ---------------- teste grátis com cartão (spec 89 §2.1) ----------------
   /** Link do checkout da oferta com 3 dias de teste, com o e-mail e o nome do dono preenchidos. */
