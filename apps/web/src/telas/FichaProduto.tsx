@@ -14,6 +14,7 @@ import { FarmaciaProduto } from "./Farmacia";
 import { Interruptor } from "../ui/busca";
 import { Explica } from "../ui/Explica";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
+import { TextoComVoz } from "../ui/Microfone";
 
 export interface Categoria {
   id: string;
@@ -607,9 +608,9 @@ export function FichaProduto({ inicial, aoFechar }: { inicial: Rascunho; aoFecha
                     <Interruptor rotulo="Destaque na página inicial" marcado={e.destaque_online} aoMudar={(v) => mudar({ destaque_online: v })} />
                     <label className="flex flex-col gap-1.5">
                       <span className="text-sm font-medium text-zinc-800">Descrição no site</span>
-                      <textarea
-                        value={e.descricao_online}
-                        onChange={(x) => mudar({ descricao_online: x.target.value })}
+                      <TextoComVoz
+                        valor={e.descricao_online}
+                        aoMudar={(v) => mudar({ descricao_online: v.slice(0, 2000) })}
                         rows={3}
                         maxLength={2000}
                         placeholder="Material, medidas, como usar. O cliente lê antes de comprar."

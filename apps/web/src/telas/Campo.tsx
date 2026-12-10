@@ -19,6 +19,7 @@ import { reais } from "../ui/numeros";
 import { Abas, PainelLateral, TelaCheia } from "../ui/painel";
 import { CobrancaNaTela } from "../ui/Pix";
 import { Assinatura, reduzirFoto } from "./Os";
+import { TextoComVoz } from "../ui/Microfone";
 
 // ---------------------------------------------------------------- tipos
 interface Endereco {
@@ -507,11 +508,11 @@ function Registro({ o, aoSalvar }: { o: Detalhe; aoSalvar: (r: Detalhe | null, r
       </div>
       <label className="flex flex-col gap-1 text-sm font-medium text-zinc-800">
         O que encontrou
-        <textarea value={diag} onChange={(e) => setDiag(e.target.value)} rows={2} className="rounded-xl border border-zinc-200 p-3 text-[15px] font-normal" />
+        <TextoComVoz valor={diag} aoMudar={setDiag} rows={2} className="rounded-xl border border-zinc-200 p-3 text-[15px] font-normal" />
       </label>
       <label className="flex flex-col gap-1 text-sm font-medium text-zinc-800">
         O que fez
-        <textarea value={laudo} onChange={(e) => setLaudo(e.target.value)} rows={3} className="rounded-xl border border-zinc-200 p-3 text-[15px] font-normal" />
+        <TextoComVoz valor={laudo} aoMudar={setLaudo} rows={3} className="rounded-xl border border-zinc-200 p-3 text-[15px] font-normal" />
       </label>
       {o.exigencias.medicoes.map((m) => (
         <Campo key={m} rotulo={m} value={med[m] ?? ""} onChange={(e) => setMed({ ...med, [m]: e.target.value })} />
@@ -810,7 +811,7 @@ function AbrirChamado({ tecnicos, dataInicial, aoFechar }: { tecnicos: Tecnico[]
         </div>
         <label className="flex flex-col gap-1 text-sm font-medium">
           O problema (o que o cliente contou)
-          <textarea value={f.problema} onChange={set("problema")} rows={3} className="rounded-xl border border-zinc-200 p-3 text-[15px] font-normal" />
+          <TextoComVoz valor={f.problema} aoMudar={(v) => setF({ ...f, problema: v })} rows={3} className="rounded-xl border border-zinc-200 p-3 text-[15px] font-normal" />
         </label>
         <div className="grid grid-cols-[1fr_96px] gap-3">
           <Campo rotulo="Rua" value={f.logradouro} onChange={set("logradouro")} />

@@ -1140,7 +1140,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const oferta = OFERTAS_TESTE_CARTAO[plano];
     const p = PLANOS.find((x) => x.id === plano);
     if (!p) throw new ErroApi(422, "plano", "Plano inválido.");
-    if (!oferta) throw new ErroApi(503, "teste_cartao_indisponivel", "O teste com cartão ainda não está disponível. Use o teste sem cartão ou assine.");
+    if (!oferta) throw new ErroApi(503, "teste_cartao_indisponivel", "O teste com cartão ainda não está disponível. Assine ou fale com o suporte.");
     const sit = cobranca.ligado ? await cobranca.situacao(s.tenantId) : null;
     if (sit && sit.situacao === "teste") throw new ErroApi(409, "ja_tem_cartao", "O seu teste já está com cartão.");
     if (sit && (sit.situacao === "ativa" || sit.situacao === "pagamento_pendente")) throw new ErroApi(409, "ja_assinante", "Você já é assinante.");

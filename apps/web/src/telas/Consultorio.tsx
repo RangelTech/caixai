@@ -11,6 +11,7 @@ import { useSessao } from "../app";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Seletor, Vazio } from "../ui/busca";
 import { TelaCheia } from "../ui/painel";
+import { TextoComVoz } from "../ui/Microfone";
 
 type Situacao = "marcado" | "aguardando" | "em_atendimento" | "atendido" | "concluido" | "faltou";
 interface ItemFila {
@@ -165,7 +166,7 @@ function Atendimento({ id, aoFechar }: { id: string; aoFechar: () => void }) {
   const area = (k: keyof Evolucao, rotulo: string, linhas = 3) => (
     <label className="flex flex-col gap-1 text-sm font-medium text-zinc-800">
       {rotulo}
-      <textarea value={ev[k] as string} onChange={(e) => setEv(k, e.target.value)} rows={linhas} disabled={!!feito} className="rounded-xl border border-zinc-200 p-3 text-[15px] font-normal" />
+      <TextoComVoz valor={ev[k] as string} aoMudar={(v) => setEv(k, v)} rows={linhas} disabled={!!feito} className="rounded-xl border border-zinc-200 p-3 text-[15px] font-normal" />
     </label>
   );
   return (

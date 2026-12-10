@@ -596,6 +596,39 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
       throw e;
     }
   });
+  // ---------- ditado (spec 89 §9): a transcrição é da nuvem; sem internet, o microfone fica desligado ----------
+  const exigirSessao = async (auth: string) => {
+    const r = await api.request("/v1/eu", { headers: { authorization: auth } });
+    if (r.status !== 200) throw new ErroApi(401, "nao_autenticado", "Entre novamente.");
+  };
+  raiz.get("/v1/voz/disponivel", async (c) => {
+    await exigirSessao(c.req.header("authorization") ?? "");
+    const cfg = o.config.ler();
+    if (!cfg) return c.json({ ao_vivo: false, gravacao: false });
+    try {
+      const r = await nuvem("/v1/voz/disponivel", { token: cfg.token_terminal, tempoMs: 5000 });
+      return c.json(r.json, r.status as 200);
+    } catch (e) {
+      if (e instanceof SemRede) return c.json({ erro: "sem_rede", mensagem: "O ditado precisa de internet." }, 503);
+      throw e;
+    }
+  });
+  raiz.post("/v1/voz/transcrever", async (c) => {
+    await exigirSessao(c.req.header("authorization") ?? "");
+    const cfg = o.config.ler();
+    if (!cfg) throw new ErroApi(409, "nao_ativado", "Ative este computador primeiro.");
+    try {
+      const r = await f(`${cfg.nuvem_url.replace(/\/$/, "")}/v1/voz/transcrever`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${cfg.token_terminal}`, "content-type": c.req.header("content-type") ?? "application/octet-stream" },
+        body: await c.req.arrayBuffer(),
+        signal: AbortSignal.timeout(120_000),
+      });
+      return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+    } catch {
+      return c.json({ erro: "sem_rede", mensagem: "O ditado precisa de internet." }, 503);
+    }
+  });
   // ---------- licença: a nuvem decide; aqui só obedece (offline vale a última resposta) ----------
   async function limparPorFraude(mensagem: string) {
     const copia = await (o.copiarBanco?.() ?? Promise.resolve(null)).catch(() => null);

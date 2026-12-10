@@ -54,7 +54,7 @@ beforeAll(async () => {
   const pgl = new PGlite();
   for (const s of gerarDdl("postgres")) await pgl.exec(s);
   nuvemArm = criarArmazem("postgres", kyselyPglite(pgl), { no: "nuvem", agora: relogioTeste });
-  nuvem = criarApp(nuvemArm, { permiteCadastro: true, fiscal: { chave: Buffer.alloc(32, 3), transporte: sefaz }, ifood: criarSimuladorIfood(relogioTeste) });
+  nuvem = criarApp(nuvemArm, { permiteCadastro: true, fiscal: { chave: Buffer.alloc(32, 3), transporte: sefaz }, ifood: criarSimuladorIfood(relogioTeste), voz: { aoVivo: true, stt: { url: "http://stt.test/v1", chave: "k", fetch: (async () => new Response(JSON.stringify({ text: "troca de óleo e filtro" }))) as unknown as typeof fetch } } });
   dono = (await naNuvem("POST", "/v1/empresas", { empresa: "Padaria Pão Quente", nome: "Joana", email: "joana@pao.com", senha: "senha-forte-1" })).json;
 
   localArm = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "caixa1", agora: relogioTeste });
@@ -289,6 +289,22 @@ describe("servidor local do instalado", () => {
     expect((await noLocal("GET", "/v1/ifood/pendentes", undefined, tk)).json.erro).toBe("sem_rede");
     online = true;
     expect((await noLocal("GET", "/v1/ifood", undefined, "token-falso")).status).toBe(401);
+  });
+
+  it("ditado no caixa instalado: disponível e transcrição pela nuvem com o token do terminal; sem internet, desligado", async () => {
+    const tk = (await noLocal("POST", "/v1/sessoes", { email: "joana@pao.com", senha: "senha-nova-22" })).json.token;
+    expect((await noLocal("GET", "/v1/voz/disponivel", undefined, tk)).json).toEqual({ ao_vivo: true, gravacao: true });
+    const fd = new FormData();
+    fd.append("arquivo", new File([new Uint8Array(6000)], "fala.webm", { type: "audio/webm" }));
+    const r = await (local.app as { request(u: string, i: RequestInit): Promise<Response> }).request("/v1/voz/transcrever", { method: "POST", headers: { authorization: `Bearer ${tk}` }, body: fd });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ texto: "troca de óleo e filtro" });
+    online = false;
+    const off = await noLocal("GET", "/v1/voz/disponivel", undefined, tk);
+    expect(off.status).toBe(503);
+    expect(off.json.mensagem).toBe("O ditado precisa de internet.");
+    online = true;
+    expect((await noLocal("GET", "/v1/voz/disponivel", undefined, "token-falso")).status).toBe(401);
   });
 
   it("fraude: computador desativado na nuvem guarda cópia, limpa o banco, trava e volta para a ativação", async () => {

@@ -11,6 +11,7 @@ import { CaixaBusca, Interruptor, Linha, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { TelaCheia } from "../ui/painel";
 import { CampoFoto } from "../ui/CampoFoto";
+import { TextoComVoz } from "../ui/Microfone";
 
 interface PessoaApi {
   id: string;
@@ -352,7 +353,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
               )}
               {!ehTransp && (
                 <Bloco titulo="Observação">
-                  <textarea aria-label="Observação" rows={4} value={edicao.observacao} onChange={(e) => setEdicao({ ...edicao, observacao: e.target.value })} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+                  <TextoComVoz aria-label="Observação" rows={4} valor={edicao.observacao} aoMudar={(v) => setEdicao({ ...edicao, observacao: v })} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
                 </Bloco>
               )}
               {edicao.id && (

@@ -14,6 +14,7 @@ import { Aviso, Botao, Selo, Titulo, cn } from "../ui/base";
 import { FotoPessoa } from "../ui/CampoFoto";
 import { reais } from "../ui/numeros";
 import { reduzirImagem } from "./fotos";
+import { TextoComVoz } from "../ui/Microfone";
 
 type Modelo = "saude" | "beleza" | null;
 const TEXTOS = {
@@ -216,7 +217,7 @@ function FichaCliente({ id, agendamento, modelo }: { id: string; agendamento: st
           {d.pode_ler && (
             <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-5">
               <label htmlFor="registro" className="text-sm font-semibold">{corrige ? `Correção do registro de ${quando(corrige.momento)}` : emAtendimento ? `${t.registro} deste atendimento` : t.novo}</label>
-              <textarea id="registro" rows={5} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={t.placeholder} className="rounded-xl border border-zinc-200 p-3 text-[15px] outline-none focus:border-zinc-400" />
+              <TextoComVoz id="registro" rows={5} valor={texto} aoMudar={setTexto} placeholder={t.placeholder} className="rounded-xl border border-zinc-200 p-3 text-[15px] outline-none focus:border-zinc-400" />
               <div className="flex flex-wrap gap-2">
                 <Botao disabled={texto.trim().length < 3} carregando={registrar.isPending} onClick={() => registrar.mutate()}>Salvar registro</Botao>
                 {corrige && <Botao variante="secundario" onClick={() => setCorrige(null)}>Cancelar correção</Botao>}

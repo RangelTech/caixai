@@ -8,7 +8,7 @@ const alvo = process.env.CAIXAI_API ?? "http://127.0.0.1:4517";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   base: "./",
-  server: { port: 5180, proxy: { "/v1": alvo, "/local": alvo } },
+  server: { port: 5180, proxy: { "/v1": { target: alvo, ws: true }, "/local": alvo } },
   build: { outDir: "dist", target: "es2022", sourcemap: true },
   test: { environment: "jsdom", setupFiles: ["test/preparar.ts"] },
 });

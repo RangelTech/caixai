@@ -14,6 +14,7 @@ import { bloqueioEmArquivo, configEmArquivo, kitEmArquivo } from "./config.js";
 import { servirEstaticos } from "@caixai/api";
 import { criarServidorLocal } from "./servidor.js";
 import { iniciarCatracas } from "./catracas.js";
+import { criarRelayVozLocal } from "./vozLocal.js";
 
 const dados = resolve(process.env.CAIXAI_DADOS ?? "./dados");
 const porta = Number(process.env.CAIXAI_PORTA ?? 4517);
@@ -52,8 +53,40 @@ const timerAtualizacao = setInterval(() => void cicloAtualizacao().catch(() => "
 const estaticos = servirEstaticos(resolve(process.env.CAIXAI_WEB ?? join(dados, "..", "web")));
 app.get("*", (c, next) => (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/") ? next() : (estaticos(c.req.path) ?? next())));
 
-const bun = (globalThis as { Bun?: { serve(o: { fetch: typeof app.fetch; port: number; hostname: string }): unknown } }).Bun;
-if (bun) bun.serve({ fetch: app.fetch, port: porta, hostname: host });
+// ditado (spec 89 §9): /v1/voz é websocket; o caixa repassa à nuvem com o token do terminal
+const vozLocal = criarRelayVozLocal({
+  conferirSessao: async (t) => (await app.request("/v1/eu", { headers: { authorization: `Bearer ${t}` } })).status === 200,
+  nuvem: () => {
+    const c = config.ler();
+    return c?.nuvem_url && c.token_terminal ? { url: c.nuvem_url, token: c.token_terminal } : null;
+  },
+});
+type SocketBun = { send(d: string | ArrayBuffer | Uint8Array): unknown; close(code?: number, motivo?: string): unknown };
+type ServidorBun = { upgrade(req: Request): boolean };
+const bun = (globalThis as {
+  Bun?: {
+    serve(o: {
+      fetch(req: Request, server: ServidorBun): Response | Promise<Response> | undefined;
+      port: number;
+      hostname: string;
+      websocket: { open(ws: SocketBun): void; message(ws: SocketBun, m: string | Uint8Array): void; close(ws: SocketBun): void };
+    }): unknown;
+  };
+}).Bun;
+if (bun)
+  bun.serve({
+    fetch(req, server) {
+      if (new URL(req.url).pathname === "/v1/voz" && req.headers.get("upgrade")?.toLowerCase() === "websocket" && server.upgrade(req)) return undefined;
+      return app.fetch(req);
+    },
+    port: porta,
+    hostname: host,
+    websocket: {
+      open: (ws) => vozLocal.abrir(ws),
+      message: (ws, m) => void vozLocal.mensagem(ws, m),
+      close: (ws) => vozLocal.fechar(ws),
+    },
+  });
 else serve({ fetch: app.fetch, port: porta, hostname: host });
 
 sincronizador.iniciar();

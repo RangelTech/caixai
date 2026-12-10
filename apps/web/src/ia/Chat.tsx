@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { cn } from "../ui/base";
 import { EnviarArquivo, useCanaisEnvio, type ConteudoEnvio } from "../ui/EnviarArquivo";
+import { Microfone } from "../ui/Microfone";
 import { aplicarAgente, perguntar, type MensagemChat } from "./fluxo";
 import { PainelAgente } from "./PainelAgente";
 import { TextoIa } from "./TextoIa";
@@ -250,6 +251,7 @@ export function Chat({
             aria-label="Pergunte ao Sócio"
             className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] focus:outline-none"
           />
+          {!respondendo && <Microfone valor={texto} aoMudar={setTexto} rotulo="Falar com o Sócio" />}
           {respondendo ? (
             <button type="button" aria-label="Parar" onClick={() => parar.current?.abort()} className="flex size-10 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700">
               <Square className="size-4" />

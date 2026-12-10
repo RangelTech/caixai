@@ -10,6 +10,7 @@ import { reais } from "../ui/numeros";
 import { PainelLateral } from "../ui/painel";
 import { useContextoIa } from "../ia/contexto";
 import { ReceberAgora } from "../ui/ReceberAgora";
+import { TextoComVoz } from "../ui/Microfone";
 
 type StatusOs = "aberta" | "orcamento" | "aprovada" | "recusada" | "execucao" | "pronta" | "entregue" | "cancelada";
 interface OsLista {
@@ -216,7 +217,7 @@ export function OrdensServico() {
           </div>
           <div className="flex flex-col gap-2">
             <label htmlFor="defeito" className="text-sm font-medium text-zinc-800">Defeito que o cliente relatou</label>
-            <textarea id="defeito" rows={3} value={f.defeito} onChange={(e) => setF({ ...f, defeito: e.target.value })} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+            <TextoComVoz id="defeito" rows={3} valor={f.defeito} aoMudar={(v) => setF({ ...f, defeito: v })} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
           </div>
           {oficina && (
             <div className="grid gap-4 rounded-2xl border border-zinc-200 p-4 sm:grid-cols-4" aria-label="Veículo">
@@ -315,7 +316,7 @@ function PainelOs({ id, aoFechar }: { id: string; aoFechar: () => void }) {
         {(o.status === "execucao" || o.status === "pronta" || o.status === "aprovada") && (
           <div className="flex flex-col gap-2">
             <label htmlFor="laudo" className="text-sm font-medium text-zinc-800">Laudo técnico (o que foi feito)</label>
-            <textarea id="laudo" rows={3} value={laudo} onChange={(e) => setLaudo(e.target.value)} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] focus:border-zinc-400 focus:outline-none" />
+            <TextoComVoz id="laudo" rows={3} valor={laudo} aoMudar={setLaudo} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] focus:border-zinc-400 focus:outline-none" />
             <Botao variante="secundario" carregando={salvarLaudo.isPending} onClick={() => salvarLaudo.mutate()}>Salvar laudo</Botao>
           </div>
         )}

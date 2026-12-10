@@ -7,6 +7,7 @@ import { guardar } from "../pedidos/fila";
 import { PinAutorizacao } from "../pdv/modais";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { CampoDinheiro, lerQuantidade, qtd, reais, useAtrasado } from "../ui/numeros";
+import { TextoComVoz } from "../ui/Microfone";
 import { TelaCheia } from "../ui/painel";
 
 export interface ProdutoCat {
@@ -394,7 +395,10 @@ export function EditorPedido({ editor, setEditor, aoSalvar }: { editor: Editor; 
         </Bloco>
       )}
 
-      <Campo rotulo="Observação" value={editor.observacao} onChange={(e) => mudar({ observacao: e.target.value })} />
+      <label className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium text-zinc-800">Observação</span>
+        <TextoComVoz rows={2} valor={editor.observacao} aoMudar={(v) => mudar({ observacao: v })} className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-[15px] focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+      </label>
       {erro && <Aviso>{erro}</Aviso>}
     </div>
   );
