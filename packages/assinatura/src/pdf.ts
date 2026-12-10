@@ -105,3 +105,53 @@ export function mascararDocumento(doc: string | null | undefined): string | null
   if (d.length === 14) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
   return null;
 }
+
+/**
+ * PDF a partir do texto do contrato (caminho B, spec 92 §2.2). Linha que começa com "# " vira título; "## " ou
+ * "CLÁUSULA" vira subtítulo; o resto, parágrafo. Rodapé com página e o código do contrato.
+ */
+export async function textoParaPdf(titulo: string, texto: string, o: { emissor: string; codigo: string }): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setTitle(limpar(titulo));
+  doc.setProducer("Caixaí (Rangel Tech)");
+  const reg = await doc.embedFont(StandardFonts.Helvetica);
+  const neg = await doc.embedFont(StandardFonts.HelveticaBold);
+  const [L, A] = [595.28, 841.89];
+  const M = 64;
+  let pag = doc.addPage([L, A]);
+  let y = A - M;
+  const nova = () => {
+    pag = doc.addPage([L, A]);
+    y = A - M;
+  };
+  const escrever = (t: string, f: PDFFont, tam: number, depois: number, centro = false) => {
+    for (const l of quebrar(t, f, tam, L - 2 * M)) {
+      if (y < M + 30) nova();
+      const x = centro ? (L - f.widthOfTextAtSize(l, tam)) / 2 : M;
+      pag.drawText(l, { x, y, size: tam, font: f, color: rgb(0.09, 0.09, 0.11) });
+      y -= tam + 4;
+    }
+    y -= depois;
+  };
+  escrever(titulo.toUpperCase(), neg, 14, 12, true);
+  for (const bruto of texto.replace(/\r/g, "").split("\n")) {
+    const l = bruto.trim();
+    if (!l) continue;
+    if (l.startsWith("# ")) escrever(l.slice(2), neg, 13, 8, true);
+    else if (l.startsWith("## ") || /^CL[ÁA]USULA\b/i.test(l)) escrever(l.replace(/^##\s+/, ""), neg, 11, 4);
+    else escrever(l, reg, 10.5, 6);
+  }
+  const n = doc.getPageCount();
+  doc.getPages().forEach((p, i) => p.drawText(limpar(`${o.emissor} · contrato ${o.codigo} · página ${i + 1} de ${n}`), { x: M, y: 28, size: 7.5, font: reg, color: rgb(0.45, 0.47, 0.52) }));
+  return doc.save({ useObjectStreams: false });
+}
+
+/** O arquivo abre como PDF? */
+export async function pdfAbre(b: Uint8Array): Promise<boolean> {
+  try {
+    await PDFDocument.load(b, { updateMetadata: false });
+    return true;
+  } catch {
+    return false;
+  }
+}

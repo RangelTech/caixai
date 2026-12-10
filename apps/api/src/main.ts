@@ -15,6 +15,7 @@ import { clienteGateway } from "./servicos/canais.js";
 import { serve } from "@hono/node-server";
 import { criarArmazem, gerarDdl, kyselyPglite, kyselyPostgres, migrarPostgres, type Armazem } from "@caixai/db";
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { lerPfx } from "@caixai/fiscal";
 import { Readable } from "node:stream";
 import { join, resolve } from "node:path";
 import { atualizarPerfisPadrao } from "./servicos/empresa.js";
@@ -232,7 +233,21 @@ for (const par of (process.env.CAIXAI_OFERTAS_TESTE_CARTAO ?? "").split(",")) {
   const [plano, oferta] = par.split(":").map((x) => x.trim());
   if (plano && oferta && plano in OFERTAS_TESTE_CARTAO) OFERTAS_TESTE_CARTAO[plano as keyof typeof OFERTAS_TESTE_CARTAO] = oferta;
 }
-const app = criarApp(armazem, { painel, exclusivo, connecttef, shape, ifood, voz: { aoVivo: !!chaveVozCasa, stt: sttVoz }, ...(process.env.CAIXAI_HORARIO_URL ? { horario: { url: process.env.CAIXAI_HORARIO_URL, ...(process.env.CAIXAI_HORARIO_TOKEN ? { token: process.env.CAIXAI_HORARIO_TOKEN } : {}) } } : {}), tef: { fabricas: { paygo_api: (await import("./servicos/tefControlPay.js")).criarFabricaControlPay() } }, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, ...(process.env.CAIXAI_TRAVA_SEGREDO || process.env.CAIXAI_LOG_CODIGO === "1" ? { testeGratis: { segredo: process.env.CAIXAI_TRAVA_SEGREDO ?? "caixai-trava-desenvolvimento", ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (email: string, codigo: string) => console.log(`[teste grátis] código ${codigo} para ${email}`) } : {}) } } : {}), cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), agente, ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
+// selo dos contratos quando a empresa não tem A1 (spec 92 §4.3): A1 da plataforma, opcional
+const seloContratos = (() => {
+  const arq = process.env.CAIXAI_SELO_PFX_FILE;
+  const senhaArq = process.env.CAIXAI_SELO_SENHA_FILE;
+  if (!arq || !senhaArq) return null;
+  try {
+    const c = lerPfx(readFileSync(arq), readFileSync(senhaArq, "utf8").trim());
+    console.log(`contratos: selo da plataforma ${c.titular}, válido até ${c.validoAte.toISOString().slice(0, 10)}`);
+    return { chavePem: c.chavePem, certPem: c.certPem };
+  } catch (e) {
+    console.warn(`contratos: selo da plataforma não abriu (${(e as Error).message}); contratos saem sem selo`);
+    return null;
+  }
+})();
+const app = criarApp(armazem, { contratos: { selo: seloContratos, ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (d: string, cod: string) => console.log(`[contratos] código ${cod} para ${d}`) } : {}) }, painel, exclusivo, connecttef, shape, ifood, voz: { aoVivo: !!chaveVozCasa, stt: sttVoz }, ...(process.env.CAIXAI_HORARIO_URL ? { horario: { url: process.env.CAIXAI_HORARIO_URL, ...(process.env.CAIXAI_HORARIO_TOKEN ? { token: process.env.CAIXAI_HORARIO_TOKEN } : {}) } } : {}), tef: { fabricas: { paygo_api: (await import("./servicos/tefControlPay.js")).criarFabricaControlPay() } }, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, ...(process.env.CAIXAI_TRAVA_SEGREDO || process.env.CAIXAI_LOG_CODIGO === "1" ? { testeGratis: { segredo: process.env.CAIXAI_TRAVA_SEGREDO ?? "caixai-trava-desenvolvimento", ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (email: string, codigo: string) => console.log(`[teste grátis] código ${codigo} para ${email}`) } : {}) } } : {}), cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), agente, ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
 // perfis prontos de empresas antigas ganham as telas e perfis novos (só acrescenta)
 void atualizarPerfisPadrao(armazem).then((r) => console.log(`perfis prontos: ${r.perfis} criados, ${r.telas} telas novas em ${r.empresas} empresas`)).catch((e) => console.error("perfis prontos:", e));
 // servidor exclusivo: cria a máquina paga, acompanha a instalação, desliga quem parou de pagar (a cada minuto)

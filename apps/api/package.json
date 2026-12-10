@@ -21,6 +21,7 @@
   "dependencies": {
     "@caixai/core": "workspace:*",
     "@caixai/db": "workspace:*",
+    "@caixai/assinatura": "workspace:*",
     "@caixai/fiscal": "workspace:*",
     "@caixai/impressao": "workspace:*",
     "@caixai/sync": "workspace:*",

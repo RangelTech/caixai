@@ -52,9 +52,9 @@ export const PERFIS_PADRAO: readonly Perfil[] = [
   P("padrao:recepcao", "Recepção", ["agenda", "agenda_equipe", "clientes", "ordens_servico", "senhas"]),
   P("padrao:profissional", "Profissional", ["agenda", "ordens_servico", "clientes", "ficha_clientes"]),
   P("padrao:professor", "Professor", ["escola_diario", "escola_recados"]),
-  P("padrao:secretaria_escolar", "Secretaria escolar", ["escola", "escola_recados", "clientes", "contas_receber", "agenda"]),
+  P("padrao:secretaria_escolar", "Secretaria escolar", ["escola", "escola_recados", "clientes", "contas_receber", "agenda", "contratos"]),
   P("padrao:coordenacao", "Coordenação", ["escola", "escola_horario", "escola_diario", "escola_recados", "clientes", "agenda"]),
-  P("padrao:financeiro", "Financeiro", ["contas_receber", "contas_pagar", "fluxo_caixa", "relatorios", "fornecedores", "clientes", "fechamentos_caixa", "folha"]),
+  P("padrao:financeiro", "Financeiro", ["contas_receber", "contas_pagar", "fluxo_caixa", "relatorios", "fornecedores", "clientes", "fechamentos_caixa", "folha", "contratos"]),
 ];
 
 export function telasDoUsuario(u: UsuarioAcesso): Set<Tela> {

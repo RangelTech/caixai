@@ -167,3 +167,17 @@ export function verificarPdf(pdf: Uint8Array): ResultadoVerificacao {
   }
   return { assinaturas: out };
 }
+
+/** Certificado autoassinado SÓ para testes e desenvolvimento (nunca vale como ICP-Brasil). */
+export function gerarCertificadoDeTeste(cn: string): CertificadoSelo {
+  const k = forge.pki.rsa.generateKeyPair(2048);
+  const c = forge.pki.createCertificate();
+  c.publicKey = k.publicKey;
+  c.serialNumber = "01";
+  c.validity.notBefore = new Date(Date.now() - 864e5);
+  c.validity.notAfter = new Date(Date.now() + 365 * 864e5);
+  c.setSubject([{ name: "commonName", value: cn }]);
+  c.setIssuer([{ name: "commonName", value: `${cn} (teste)` }]);
+  c.sign(k.privateKey, forge.md.sha256.create());
+  return { chavePem: forge.pki.privateKeyToPem(k.privateKey), certPem: forge.pki.certificateToPem(c) };
+}

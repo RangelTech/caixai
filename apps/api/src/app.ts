@@ -37,6 +37,7 @@ import { registrarEscolaHorario } from "./rotas/escolaHorario.js";
 import { registrarEscolaPais } from "./rotas/escolaPais.js";
 import { registrarEscolaConferencias } from "./rotas/escolaConferencias.js";
 import { registrarEscolaMural } from "./rotas/escolaMural.js";
+import { registrarContratos, type OpcoesContratos } from "./rotas/contratos.js";
 import { registrarReparador } from "./rotas/reparador.js";
 import { registrarCampo } from "./rotas/campo.js";
 import { registrarConsultorio } from "./rotas/consultorio.js";
@@ -112,6 +113,8 @@ export interface OpcoesApp {
   aoGravar?: () => void;
   /** Emissão de notas (chave de cifra dos segredos fiscais). Sem ela, as rotas fiscais respondem 503. */
   fiscal?: OpcoesFiscal;
+  /** Contratos e assinatura (spec 92): selo da plataforma e o gancho do código nos testes. */
+  contratos?: Omit<OpcoesContratos, "urlPublica" | "chaveFiscal">;
   /** SNGPC (ANVISA): endereço e fetch injetáveis (testes). */
   sngpc?: OpcoesSngpc;
   /** Liga a cobrança (produção): sem assinatura o sistema trava; no teste da Cakto, sem IA e sem nota. */
@@ -1181,6 +1184,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarSenhas(ctx);
   const ordens = registrarOs(ctx);
   const areaCliente = registrarAreaCliente(ctx, { urlPublica });
+  // Contratos (spec 92): o Fecha Aí dentro do Caixaí; a escola usa na rematrícula e no diploma
+  const contratos = registrarContratos(ctx, { urlPublica, chaveFiscal: o.fiscal?.chave ?? null, ...o.contratos });
+  void contratos;
   // Escolas (spec 91): secretaria, horário, diário e área do aluno
   const escola = registrarEscola(ctx, { darAcesso: areaCliente.darAcesso });
   registrarEscolaDiario(ctx);

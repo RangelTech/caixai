@@ -19,6 +19,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@caixai/assinatura':
+        specifier: workspace:*
+        version: link:../../packages/assinatura
       '@caixai/core':
         specifier: workspace:*
         version: link:../../packages/core

@@ -1575,6 +1575,53 @@ export const ESQUEMA = {
     },
     indices: [["email"], ["tenant_id"], ["documento"]],
   },
+  // ================= Contratos e assinatura (spec 92, Fecha Aí dentro do Caixaí) =================
+  ctr_contrato: {
+    // fonte: upload (caminho A), ia (caminho B) ou registro (matrícula, OS...); codigo = verificação pública
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, titulo: c.texto, fonte: c.texto, estado: c.texto, vinculo_tipo: c.textoNulo, vinculo_id: c.uuidNulo,
+      ficha: c.textoNulo, texto: c.textoNulo, hash_original: c.textoNulo, hash_final: c.textoNulo, codigo: c.texto, ordem: c.texto,
+      prazo: c.momentoNulo, enviado_em: c.momentoNulo, concluido_em: c.momentoNulo, motivo: c.textoNulo, criado_por: c.uuid, selo: c.textoNulo,
+    },
+    unicos: [["codigo"]],
+    indices: [["tenant_id", "estado"], ["tenant_id", "vinculo_tipo", "vinculo_id"]],
+  },
+  ctr_arquivo: {
+    // original e final (PDF em base64); só a nuvem
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, contrato_id: c.uuid, tipo: c.texto, mime: c.texto, conteudo: c.texto, hash: c.texto },
+    unicos: [["contrato_id", "tipo"]],
+  },
+  ctr_signatario: {
+    // tipo: empresa (assina quem tem a permissão), avancada (link + código), icp (A3 pelo app instalado: diploma)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, contrato_id: c.uuid, ordem: c.inteiro, papel: c.texto, nome: c.texto, documento: c.textoNulo,
+      email: c.textoNulo, telefone: c.textoNulo, cliente_id: c.uuidNulo, usuario_id: c.uuidNulo, tipo: c.texto, estado: c.texto,
+      token_hash: c.textoNulo, codigo_hash: c.textoNulo, codigo_expira: c.momentoNulo, codigo_canal: c.textoNulo, tentativas: c.inteiro,
+      assinado_em: c.momentoNulo, desenho: c.textoNulo, ip: c.textoNulo, aparelho: c.textoNulo, motivo: c.textoNulo, lembretes: c.inteiro, ultimo_lembrete: c.momentoNulo,
+    },
+    unicos: [["token_hash"]],
+    indices: [["tenant_id", "contrato_id"]],
+  },
+  ctr_evento: {
+    // só entra, nunca muda: hash encadeado ao anterior (packages/assinatura cadeia.ts)
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, contrato_id: c.uuid, seq: c.inteiro, tipo: c.texto, em: c.momento, signatario_id: c.uuidNulo, dados: c.texto, hash_anterior: c.texto, hash: c.texto },
+    unicos: [["contrato_id", "seq"]],
+  },
+  ctr_mensagem: {
+    // conversa do caminho B (o Sócio monta o contrato)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, contrato_id: c.uuid, papel: c.texto, conteudo: c.texto },
+    indices: [["tenant_id", "contrato_id"]],
+  },
   // ================= Escolas (spec 91): só na nuvem (o caixa instalado não precisa) =================
   esc_config: {
     // configuração da escola: avaliação (nota ou conceito, períodos, médias) e avisos

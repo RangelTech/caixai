@@ -70,6 +70,8 @@ export const TELAS = {
 
   relatorios: { nome: "Relatórios", grupo: "gestao", descricao: "Vendas, margem, estoque e inadimplência" },
   ia: { nome: "Assistente IA", grupo: "gestao", descricao: "Conversar com a IA do sistema" },
+  contratos: { nome: "Contratos", grupo: "gestao", descricao: "Subir ou montar contratos com o Sócio, mandar para assinar e acompanhar quem já assinou" },
+  contratos_assinar: { nome: "Assinar pela empresa", grupo: "gestao", descricao: "Assinar contratos em nome da empresa (com o certificado da empresa, quando houver)" },
   canais: { nome: "Canais", grupo: "gestao", descricao: "WhatsApp, Instagram e perfil de atendimento" },
 
   empresa_lojas: { nome: "Empresa e lojas", grupo: "configuracao", descricao: "Dados da empresa e das lojas" },
