@@ -29,7 +29,7 @@ export function alvoAtual(plataforma = process.platform, arq = process.arch) {
  */
 export function metadadosWindows(alvoRust, versao, icone) {
   if (!alvoRust.includes("windows")) return [];
-  return [`--windows-icon=${icone}`, "--windows-title=Caixaí", "--windows-publisher=Rangel Tech", `--windows-version=${versao}.0`, "--windows-description=Caixaí - servidor local do caixa", "--windows-copyright=Rangel Tech"];
+  return [`--windows-icon=${icone}`, "--windows-title=Gesthor", "--windows-publisher=Rangel Tech", `--windows-version=${versao}.0`, "--windows-description=Gesthor - servidor local do caixa", "--windows-copyright=Rangel Tech"];
 }
 
 export function nomeDoBinario(alvoRust) {

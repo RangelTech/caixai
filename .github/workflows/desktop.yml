@@ -1,5 +1,5 @@
 name: desktop
-# Instaladores do Caixaí (Windows, macOS Intel e Apple Silicon, Linux).
+# Instaladores do Gesthor (Windows, macOS Intel e Apple Silicon, Linux).
 # Tag v* gera rascunho de release; tag com hífen (v0.2.0-teste.1) é pré-lançamento (PC do Lucas antes do geral).
 on:
   push:
@@ -74,7 +74,7 @@ jobs:
           projectPath: apps/desktop
           args: --target ${{ matrix.rust }} ${{ matrix.extra }}
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: "Caixaí ${{ github.ref_name }}"
+          releaseName: "Gesthor ${{ github.ref_name }}"
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
       - name: confere a assinatura dos executáveis (Windows)

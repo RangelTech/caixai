@@ -1,4 +1,4 @@
-// Caixaí desktop: sobe o servidor local (sidecar compilado com Bun) e abre a janela nele.
+// Gesthor desktop: sobe o servidor local (sidecar compilado com Bun) e abre a janela nele.
 // Toda a regra de negócio está no servidor local (a mesma API da nuvem sobre SQLite);
 // este processo só cuida de janela, bandeja, início com o sistema e ciclo de vida.
 //
@@ -135,7 +135,7 @@ fn main() {
                 WebviewUrl::App("index.html".into())
             };
             let mut janela = WebviewWindowBuilder::new(app, "principal", url)
-                .title("Caixaí")
+                .title("Gesthor")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(1024.0, 640.0);
             if funcao.quiosque {
@@ -151,10 +151,10 @@ fn main() {
             janela.build()?;
 
             // bandeja: abrir e sair (sair pede PIN quando o computador tem função)
-            let abrir = MenuItem::with_id(app, "abrir", "Abrir o Caixaí", true, None::<&str>)?;
+            let abrir = MenuItem::with_id(app, "abrir", "Abrir o Gesthor", true, None::<&str>)?;
             let sair = MenuItem::with_id(app, "sair", "Sair", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&abrir, &sair])?;
-            let mut bandeja = TrayIconBuilder::with_id("caixai").tooltip("Caixaí").menu(&menu).on_menu_event(|app, ev| match ev.id().as_ref() {
+            let mut bandeja = TrayIconBuilder::with_id("caixai").tooltip("Gesthor").menu(&menu).on_menu_event(|app, ev| match ev.id().as_ref() {
                 "abrir" => mostrar(app),
                 "sair" => sair_pela_bandeja(app),
                 _ => {}
@@ -173,7 +173,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("não foi possível iniciar o Caixaí")
+        .expect("não foi possível iniciar o Gesthor")
         .run(|app, ev| {
             if let RunEvent::Exit = ev {
                 if let Some(s) = app.try_state::<Sidecar>() {
