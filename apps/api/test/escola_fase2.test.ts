@@ -118,4 +118,23 @@ describe("escolas fase 2 (spec 91 §9)", () => {
       await req("PUT", "/v1/escola/config", { avaliacao: cfg.avaliacao, aviso_falta: true, recado_whatsapp: true, sabado: false, rematricula_bloqueia: false });
     });
   });
+
+  describe("avisos da LDB (§9.4): avisam, nunca travam", () => {
+    it("ano curto e professor sem formação aparecem; salvar continua livre", async () => {
+      const curto = await criar("/v1/escola/anos", { nome: "2028 (curto)", inicio: dia(400), fim: dia(520), periodos: [], sem_aula: [], minutos_por_dia: 200 });
+      const t = await criar("/v1/escola/turmas", { ano_id: curto, serie_id: ids.serie, nome: "3º C", turno: "tarde", capacidade: 30 });
+      const disc = await criar("/v1/escola/disciplinas", { curso_id: ids.curso, nome: "Matemática" });
+      const prof = await criar("/v1/escola/professores", { nome: "Prof. Sem Formação" });
+      expect((await req("PUT", `/v1/escola/turmas/${t}/disciplinas`, [{ disciplina_id: disc, professor_id: prof, aulas_semana: 5 }])).status).toBe(200);
+      const r = (await req("GET", "/v1/escola/conferencias")).json;
+      const cods = r.avisos.map((x: { codigo: string; alvo: { nome: string } }) => `${x.codigo}:${x.alvo.nome}`);
+      expect(cods).toContain("dias_letivos:2028 (curto)");
+      expect(cods).toContain("carga_anual:2028 (curto)");
+      expect(cods).toContain("professor_sem_formacao:Prof. Sem Formação");
+      expect(cods.some((x: string) => x.startsWith("dias_letivos:2027"))).toBe(false);
+      expect(r.observacao).toContain("só avisam");
+      // nada trava: matrícula na turma do ano curto entra normal
+      expect((await req("POST", "/v1/escola/matriculas", { turma_id: t, aluno: { nome: "Caio Teste" }, dar_acesso: false })).status).toBe(201);
+    });
+  });
 });

@@ -35,3 +35,4 @@ export * from "./computador.js";
 export * from "./onboarding.js";
 export * from "./tef.js";
 export * from "./escola.js";
+export * from "./escolaLdb.js";
