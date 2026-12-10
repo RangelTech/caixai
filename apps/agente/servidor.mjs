@@ -1,9 +1,9 @@
-// Executor do agente de IA do Caixaí (spec 86 §8). Recebe a tarefa do Caixaí, roda o harness (Claude Code, `claude -p`)
+// Executor do agente de IA do Gesthor (spec 86 §8). Recebe a tarefa do Gesthor, roda o harness (Claude Code, `claude -p`)
 // e devolve o andamento em NDJSON. Sem dependências: só Node.
 //
 // Isolamento: cada empresa ganha um usuário Unix próprio (uid fixo por empresa, guardado em /dados/uids.json) e uma pasta
 // 0700 só dela; o processo do harness roda com esse uid. Tem internet (pesquisar, instalar biblioteca), mas os dados da
-// empresa só chegam pelo MCP do Caixaí (token curto da tarefa, permissão de quem pediu) e o modelo pelo 9Router. Segredos vão por variável de ambiente e
+// empresa só chegam pelo MCP do Gesthor (token curto da tarefa, permissão de quem pediu) e o modelo pelo 9Router. Segredos vão por variável de ambiente e
 // arquivo 0600, nunca na linha de comando (que outros processos enxergam).
 //
 // Fila: no máximo AGENTE_MAX tarefas ao mesmo tempo e 1 por empresa; o resto espera e recebe a posição.
@@ -347,4 +347,4 @@ createServer(async (req, res) => {
     sair(p.tenant);
     res.end();
   }
-}).listen(PORTA, () => console.log(`agente do Caixaí na porta ${PORTA} (máx. ${MAX} ao mesmo tempo, root=${souRoot})`));
+}).listen(PORTA, () => console.log(`agente do Gesthor na porta ${PORTA} (máx. ${MAX} ao mesmo tempo, root=${souRoot})`));

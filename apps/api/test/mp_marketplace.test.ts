@@ -66,7 +66,7 @@ describe("Conectar Mercado Pago (marketplace): conta do cliente com um clique e 
   });
   afterAll(async () => a.fechar());
 
-  it("só o dono conecta; o link leva ao login do Mercado Pago com a aplicação do Caixaí", async () => {
+  it("só o dono conecta; o link leva ao login do Mercado Pago com a aplicação do Gesthor", async () => {
     expect((await req("POST", "/v1/pagamentos/mp/conectar", {}, tkCaixa)).status).toBe(403);
     const r = await req("POST", "/v1/pagamentos/mp/conectar", {});
     const u = new URL(r.json.url);
@@ -93,7 +93,7 @@ describe("Conectar Mercado Pago (marketplace): conta do cliente com um clique e 
     expect(cf.refresh_cifrado).not.toContain("TG-");
   });
 
-  it("Pix e link saem na conta do cliente, com a comissão do Caixaí", async () => {
+  it("Pix e link saem na conta do cliente, com a comissão do Gesthor", async () => {
     const pix = await req("POST", "/v1/cobrancas", { tipo: "pix", valor: 5000, descricao: "Venda balcão", origem_tipo: "avulsa" });
     expect(pix.status, JSON.stringify(pix.json)).toBe(201);
     const cp = mp.chamadas.find((c) => c.url.endsWith("/v1/payments"))!;

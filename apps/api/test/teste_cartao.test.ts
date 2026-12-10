@@ -22,7 +22,7 @@ describe("teste grátis com cartão (spec 89 §2.1)", () => {
     app.request("/v1/webhooks/cakto", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ secret: "seg", event, data: { id: "ped-cartao", amount: o.valor ?? 0, product: { id: PRO }, offer: { name: "Caixaí Pro - Mensal 3 dias grátis" }, customer: { email: "bia.lima@gmail.com", name: "Bia Lima" }, subscription: { id: "sub-1", trial_days: 3, paid_payments_quantity: o.pagas, next_payment_date: new Date(o.proxima).toISOString() } } }),
+      body: JSON.stringify({ secret: "seg", event, data: { id: "ped-cartao", amount: o.valor ?? 0, product: { id: PRO }, offer: { name: "Gesthor Pro - Mensal 3 dias grátis" }, customer: { email: "bia.lima@gmail.com", name: "Bia Lima" }, subscription: { id: "sub-1", trial_days: 3, paid_payments_quantity: o.pagas, next_payment_date: new Date(o.proxima).toISOString() } } }),
     });
   const assinatura = () => a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", "bia.lima@gmail.com").execute());
 

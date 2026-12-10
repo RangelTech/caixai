@@ -1,5 +1,5 @@
 /**
- * IA > Provedores (spec 67 §22.5): a mesma tela do Cérebro Pro, dentro do Caixaí. Todos os provedores do 9Router
+ * IA > Provedores (spec 67 §22.5): a mesma tela do Cérebro Pro, dentro do Gesthor. Todos os provedores do 9Router
  * (assinatura/OAuth, chave de API e gratuitos), conectados no tenant da empresa no 9Router compartilhado.
  * A tela fala com /v1/ia/motor/<rota do 9Router>; a API repassa só as rotas de provedores, nós compatíveis e OAuth.
  * A IA da casa fica sempre de reserva no fim do combo e não aparece na lista.
@@ -283,7 +283,7 @@ function ModalConta({ p, aoFechar, aoConectar, aoUsarChave }: { p: ProvedorIaCat
         <p className="text-[15px] text-zinc-600">Entre com a sua conta {p.nome}. O login abre numa aba nova e o acesso fica guardado na conta da sua empresa, cifrado.</p>
       ) : (
         <Aviso tipo="info">
-          A entrada por conta de {p.nome} ainda não está disponível no Caixaí.{modoChave ? " Você pode usar uma chave de API." : ""}
+          A entrada por conta de {p.nome} ainda não está disponível no Gesthor.{modoChave ? " Você pode usar uma chave de API." : ""}
         </Aviso>
       )}
       {etapa === "codigo" && codigo && (

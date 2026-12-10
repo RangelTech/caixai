@@ -1,6 +1,6 @@
 /**
  * Balança de checkout (spec 67 §6.3). O cadastro vale para a loja ou para um computador; a LEITURA só acontece no
- * Caixaí instalado (é ele que está ligado no cabo). No PDV, item vendido por peso pergunta à balança deste caixa.
+ * Gesthor instalado (é ele que está ligado no cabo). No PDV, item vendido por peso pergunta à balança deste caixa.
  */
 import { exigirTela, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
@@ -38,7 +38,7 @@ function lojaDe(s: Sessao, pedida: string | undefined, tela: "perifericos" | "pd
 
 export function registrarBalanca({ a, rota, corpo, idDaRota, terminalLocal, perifericos }: Contexto) {
   const exigirLocal = () => {
-    if (!perifericos) throw new ErroApi(409, "so_no_app", "A balança é lida pelo Caixaí instalado no computador do caixa.");
+    if (!perifericos) throw new ErroApi(409, "so_no_app", "A balança é lida pelo Gesthor instalado no computador do caixa.");
     return perifericos;
   };
   const ler = async (b: { protocolo: string; tipo: string; endereco: string; baud: number }) => {

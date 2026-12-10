@@ -1,6 +1,6 @@
 # caixai-horario
 
-Gerador de horário escolar (spec 91 §4). Serviço interno: só a API do Caixaí chama (`CAIXAI_HORARIO_URL`).
+Gerador de horário escolar (spec 91 §4). Serviço interno: só a API do Gesthor chama (`CAIXAI_HORARIO_URL`).
 
 - Motor: OR-Tools CP-SAT (estudo na spec 91 §1.3). Regras fortes garantidas; regras fracas como custo; sem solução,
   devolve o grupo de regras que trava.

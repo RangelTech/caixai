@@ -93,7 +93,7 @@ for (const f of arquivos) {
     linhas.push(`- ${metodo} ${caminho} [${tela}]${desc ? `: ${desc}` : ""}${qs.length ? `\n  - query: ${qs.join(", ")}` : ""}${corpoTxt ? `\n  - corpo: ${corpoTxt}` : ""}`);
   });
 }
-const cab = `# Rotas da API do Caixaí (gerado de apps/api/src: não edite à mão)
+const cab = `# Rotas da API do Gesthor (gerado de apps/api/src: não edite à mão)
 Dinheiro em centavos (inteiro). Quantidade em milésimos. Datas AAAA-MM-DD. Campo com ? é opcional. [tela] = permissão exigida.
 `;
 writeFileSync(join(aqui, "guia", "ROTAS.md"), cab + "\n" + linhas.join("\n") + "\n");

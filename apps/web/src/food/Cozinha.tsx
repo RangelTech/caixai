@@ -42,7 +42,7 @@ const COLUNAS = [
 export function Cozinha() {
   const qc = useQueryClient();
   const itens = useQuery({ queryKey: ["producao"], queryFn: () => api<ItemProducao[]>("GET", "/v1/producao"), refetchInterval: 4000 });
-  // no Caixaí instalado, os pedidos novos saem sozinhos na impressora de cada setor
+  // no Gesthor instalado, os pedidos novos saem sozinhos na impressora de cada setor
   const { instalado } = useSessao();
   useQuery({ queryKey: ["producao-imprimir"], queryFn: () => api<{ impressos: number; falhas: string[] }>("POST", "/v1/producao/imprimir", {}), enabled: instalado, refetchInterval: 4000, retry: false });
   // cada tela (tablet da cozinha, TV do bar) lembra a área que mostra

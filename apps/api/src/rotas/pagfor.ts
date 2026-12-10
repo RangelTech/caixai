@@ -1,6 +1,6 @@
 /**
  * Pagar fornecedores pelo banco (spec 72 §10, PagFor): o lojista marca como cada conta a pagar sai (boleto pela linha
- * digitável, Pix pela chave do fornecedor ou TED para a conta dele), o Caixaí gera a remessa CNAB 240 para ele subir no
+ * digitável, Pix pela chave do fornecedor ou TED para a conta dele), o Gesthor gera a remessa CNAB 240 para ele subir no
  * internet banking e aprovar, e o retorno do banco dá baixa nas pagas, marca as agendadas e mostra as rejeitadas.
  * 13 bancos (pagfor/ListaBancos da NeXT). Não precisa de credencial de API do banco: só a conta e, em alguns, o convênio.
  */
@@ -41,7 +41,7 @@ interface PagamentoForn {
 }
 
 const ler = <T,>(j: unknown): T | null => (typeof j === "string" && j ? (JSON.parse(j) as T) : null);
-/** Forma da baixa no Caixaí para cada forma do banco. */
+/** Forma da baixa no Gesthor para cada forma do banco. */
 const FORMA_BAIXA: Record<FormaPagFor, "boleto" | "pix" | "outro"> = { boleto: "boleto", pix: "pix", ted: "outro" };
 
 export function registrarPagFor({ a, rota, corpo, idDaRota }: Contexto, bancoOp: OpcoesBanco | null) {

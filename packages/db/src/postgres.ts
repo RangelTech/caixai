@@ -3,7 +3,7 @@ import pg from "pg";
 import { PAPEL_APP, gerarDdl } from "./ddl.js";
 import type { Banco } from "./esquema.js";
 
-// bigint do Postgres (dinheiro, momento) volta como number: todos os valores do Caixaí cabem em 2^53.
+// bigint do Postgres (dinheiro, momento) volta como number: todos os valores do Gesthor cabem em 2^53.
 pg.types.setTypeParser(20, (v: string) => {
   const n = Number(v);
   if (!Number.isSafeInteger(n)) throw new Error(`bigint fora do intervalo seguro: ${v}`);

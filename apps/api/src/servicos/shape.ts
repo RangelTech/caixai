@@ -1,5 +1,5 @@
 /**
- * App Shape para os alunos da academia (spec 76 §3). O Caixaí é parceiro do Shape: cria a conta do aluno pelo e-mail
+ * App Shape para os alunos da academia (spec 76 §3). O Gesthor é parceiro do Shape: cria a conta do aluno pelo e-mail
  * (ou pelo WhatsApp, quando não há e-mail), libera o plano da academia até a data paga e recebe um link de entrada.
  * Mensalidade em dia renova; atrasou além da tolerância da catraca, o acesso vence sozinho; cancelou, revoga na hora.
  */

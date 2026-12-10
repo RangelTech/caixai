@@ -30,7 +30,7 @@ export function PedirExclusao({ dono, botao }: { dono: boolean; botao: (abrir: (
               <p>
                 {dono
                   ? "Apagamos os dados pessoais da empresa: clientes, equipe e contatos. Nada some na hora: o suporte confere o pedido e avisa quando terminar."
-                  : "Você pode pedir que apaguem os seus dados pessoais no Caixaí. O dono da empresa fica sabendo do pedido."}
+                  : "Você pode pedir que apaguem os seus dados pessoais no Gesthor. O dono da empresa fica sabendo do pedido."}
               </p>
               <div className="rounded-2xl bg-zinc-50 p-4">
                 <p className="mb-2 flex items-center gap-2 font-medium text-zinc-900">

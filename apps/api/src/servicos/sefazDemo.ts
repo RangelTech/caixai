@@ -1,5 +1,5 @@
 /**
- * SEFAZ e Sefin Nacional SIMULADAS para empresa de demonstração (spec 73 §4). A nota percorre o fluxo inteiro do Caixaí
+ * SEFAZ e Sefin Nacional SIMULADAS para empresa de demonstração (spec 73 §4). A nota percorre o fluxo inteiro do Gesthor
  * (XML, assinatura, numeração, DANFE, cancelamento, carta de correção), mas a resposta é montada aqui: nada sai para o fisco.
  * Só vale para tenant com `demonstracao = 1` (marcado por SQL). Ambiente sempre homologação: o DANFE sai "sem valor fiscal".
  */

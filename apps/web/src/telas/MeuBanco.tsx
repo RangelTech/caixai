@@ -190,10 +190,10 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
       {testando && (
         <Modal titulo="Teste do Pix pelo banco" aoFechar={() => setTestando(null)}>
           <CobrancaNaTela
-            pedido={{ tipo: "pix", valor: 100, descricao: "Teste do Caixaí" }}
+            pedido={{ tipo: "pix", valor: 100, descricao: "Teste do Gesthor" }}
             criar={() => api<Cobranca>("POST", `/v1/bancos/${testando}/testar?loja=${loja}`)}
             aoVoltar={() => setTestando(null)}
-            aoPago={() => (setTestando(null), setMsg({ tipo: "ok", texto: "Funcionou! O Pix caiu no seu banco e o Caixaí viu sozinho." }))}
+            aoPago={() => (setTestando(null), setMsg({ tipo: "ok", texto: "Funcionou! O Pix caiu no seu banco e o Gesthor viu sozinho." }))}
           />
         </Modal>
       )}
@@ -275,7 +275,7 @@ function Assistente({ catalogo, loja, aoFechar, aoConectar, aoEscolher }: { cata
                   <span className="text-zinc-500">{b.tempo}</span>
                 </span>
                 <ChipsServicos b={b} />
-                {b.emTeste && <span className="text-xs text-zinc-500">Novo no Caixaí: acompanhamos o seu primeiro uso</span>}
+                {b.emTeste && <span className="text-xs text-zinc-500">Novo no Gesthor: acompanhamos o seu primeiro uso</span>}
               </button>
             ))}
             <button type="button" onClick={() => setFora(true)} className="flex flex-col items-start gap-1 rounded-2xl border border-dashed border-zinc-300 bg-white p-4 text-left hover:border-zinc-500">
@@ -348,7 +348,7 @@ function Assistente({ catalogo, loja, aoFechar, aoConectar, aoEscolher }: { cata
                 <Campo key={c} rotulo={NOME_CAMPO[c]} type={c === "client_secret" || c === "senha_pfx" || c === "api_key" ? "password" : "text"} autoComplete="off" value={valores[c] ?? ""} onChange={(e) => setValores({ ...valores, [c]: e.target.value })} />
               ),
             )}
-            <p className="text-xs text-zinc-500">As credenciais vão direto para a integração bancária e não ficam guardadas no Caixaí.</p>
+            <p className="text-xs text-zinc-500">As credenciais vão direto para a integração bancária e não ficam guardadas no Gesthor.</p>
             {conectar.isError && <Aviso>{conectar.error instanceof ErroApi ? conectar.error.message : "Não deu para conectar."}</Aviso>}
             <div className="flex justify-between gap-2">
               <Botao variante="fantasma" onClick={() => setPasso(2)}>
@@ -446,16 +446,16 @@ function MeuBancoNaoEsta({ aoVoltar }: { aoVoltar: () => void }) {
       <p className="font-semibold">Dá para receber assim mesmo:</p>
       <ul className="flex flex-col gap-2 pl-5 [&>li]:list-disc">
         <li>
-          <strong>Boleto por arquivo (remessa e retorno):</strong> funciona com 17 bancos, entre eles Caixa, Santander, Banrisul, Sicredi, Unicred, Ailos, Cresol, BRB e Banco do Nordeste. O Caixaí gera o boleto e o arquivo; você sobe o arquivo no internet banking e depois sobe o retorno para dar baixa.
+          <strong>Boleto por arquivo (remessa e retorno):</strong> funciona com 17 bancos, entre eles Caixa, Santander, Banrisul, Sicredi, Unicred, Ailos, Cresol, BRB e Banco do Nordeste. O Gesthor gera o boleto e o arquivo; você sobe o arquivo no internet banking e depois sobe o retorno para dar baixa.
         </li>
         <li>
-          <strong>Pix:</strong> pelo Mercado Pago (baixa sozinha) ou pela chave Pix da sua conta (você confere no app do banco e confirma no Caixaí).
+          <strong>Pix:</strong> pelo Mercado Pago (baixa sozinha) ou pela chave Pix da sua conta (você confere no app do banco e confirma no Gesthor).
         </li>
         <li>
           <strong>Conferir o extrato:</strong> importe o arquivo OFX que todo internet banking exporta (Fluxo de caixa).
         </li>
         <li>
-          <strong>Peça o seu banco:</strong> fale com o suporte do Caixaí; cada banco que aparece em clientes entra na integração.
+          <strong>Peça o seu banco:</strong> fale com o suporte do Gesthor; cada banco que aparece em clientes entra na integração.
         </li>
       </ul>
       <div>

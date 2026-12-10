@@ -76,7 +76,7 @@ export function ConferirExtrato() {
       <Abas abas={ABAS_FLUXO} atual="/fluxo/banco" />
       <Titulo
         titulo="Conferir extrato do banco"
-        descricao="O Caixaí lê o extrato e confere com o que foi vendido, recebido e pago. O que não bater aparece para você identificar."
+        descricao="O Gesthor lê o extrato e confere com o que foi vendido, recebido e pago. O que não bater aparece para você identificar."
         acao={
           <div className="flex flex-wrap gap-2">
             <Exportar

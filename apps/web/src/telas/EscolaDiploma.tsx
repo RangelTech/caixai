@@ -150,10 +150,10 @@ function LinhaDiploma({ d, aoMudar }: { d: Diploma; aoMudar: () => void }) {
   const [certs, setCerts] = useState<CertLocal[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const local = (m: string, c: string, b?: unknown) => fetch(c, { method: m, headers: { "content-type": "application/json", "x-caixai-app": "1" }, ...(b ? { body: JSON.stringify(b) } : {}) }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j as { mensagem?: string }).mensagem ?? "Abra no app instalado do Caixaí, no computador com o certificado."); return j; });
+  const local = (m: string, c: string, b?: unknown) => fetch(c, { method: m, headers: { "content-type": "application/json", "x-caixai-app": "1" }, ...(b ? { body: JSON.stringify(b) } : {}) }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j as { mensagem?: string }).mensagem ?? "Abra no app instalado do Gesthor, no computador com o certificado."); return j; });
   const listar = () => {
     setErro(null);
-    local("GET", "/local/certificados").then((x) => setCerts(x as CertLocal[])).catch(() => setErro("Assinar com o certificado A3 é pelo app instalado do Caixaí, no computador onde o token está."));
+    local("GET", "/local/certificados").then((x) => setCerts(x as CertLocal[])).catch(() => setErro("Assinar com o certificado A3 é pelo app instalado do Gesthor, no computador onde o token está."));
   };
   const assinarCom = async (c: CertLocal) => {
     setOcupado(true);

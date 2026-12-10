@@ -166,7 +166,7 @@ function Moldura({ children }: { children: React.ReactNode }) {
     <div className="min-h-dvh bg-zinc-50 px-5 py-8">
       <div className="mx-auto max-w-lg">
         {children}
-        <p className="mt-10 flex items-center gap-2 text-xs text-zinc-400"><ShieldCheck className="size-4" aria-hidden /> Assinatura eletrônica com registro de data, hora, IP e aparelho. Caixaí · Rangel Tech</p>
+        <p className="mt-10 flex items-center gap-2 text-xs text-zinc-400"><ShieldCheck className="size-4" aria-hidden /> Assinatura eletrônica com registro de data, hora, IP e aparelho. Gesthor · Rangel Tech</p>
       </div>
     </div>
   );

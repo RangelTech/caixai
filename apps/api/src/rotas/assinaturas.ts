@@ -1,7 +1,7 @@
 import { enviarEmSegundoPlano } from "../servicos/email.js";
 import type { CobrancaSmartPos } from "../servicos/smartposCobranca.js";
 /**
- * Assinatura do Caixaí pela Cakto (spec 67 §23.3). Não há teste grátis sem cartão: o teste de 7 dias é a oferta mensal
+ * Assinatura do Gesthor pela Cakto (spec 67 §23.3). Não há teste grátis sem cartão: o teste de 7 dias é a oferta mensal
  * da Cakto com trial (cartão cadastrado, cobra no 8º dia). A compra ativa o plano na empresa cujo dono tem o mesmo e-mail;
  * se a empresa ainda não existe, o plano fica guardado e vale quando ela for criada com esse e-mail.
  *   subscription_created / compra sem valor -> teste (tudo menos IA e nota)
@@ -203,10 +203,10 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
         if (link)
           enviarEmSegundoPlano(correio, {
             para: email,
-            loja: "Caixaí",
-            assunto: "Bem-vindo ao Caixaí: crie o seu acesso",
+            loja: "Gesthor",
+            assunto: "Bem-vindo ao Gesthor: crie o seu acesso",
             titulo: "Pagamento recebido. Agora é só criar o seu acesso.",
-            linhas: [`Olá${d.customer?.name ? `, ${d.customer.name.split(" ")[0]}` : ""}!`, "Obrigado por assinar o Caixaí. Clique no botão para criar a sua senha, aceitar os termos e cadastrar a empresa.", "O link é pessoal e vale por 30 dias."],
+            linhas: [`Olá${d.customer?.name ? `, ${d.customer.name.split(" ")[0]}` : ""}!`, "Obrigado por assinar o Gesthor. Clique no botão para criar a sua senha, aceitar os termos e cadastrar a empresa.", "O link é pessoal e vale por 30 dias."],
             botao: { texto: "Criar meu acesso", url: link },
           });
       }

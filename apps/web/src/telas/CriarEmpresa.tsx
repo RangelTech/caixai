@@ -69,7 +69,7 @@ export function CriarEmpresa({ aoCriar }: { aoCriar: () => void }) {
           <Botao tamanho="lg" onClick={() => ((window.location.hash = "/"), setTimeout(() => document.getElementById("planos")?.scrollIntoView({ behavior: "smooth" }), 300))}>
             Ver os planos
           </Botao>
-          <p className="text-sm text-zinc-500">Já pagou e não achou o e-mail? Procure por "Bem-vindo ao Caixaí" na caixa de spam, ou fale com o suporte.</p>
+          <p className="text-sm text-zinc-500">Já pagou e não achou o e-mail? Procure por "Bem-vindo ao Gesthor" na caixa de spam, ou fale com o suporte.</p>
         </div>
       </Entrada>
     );
@@ -85,7 +85,7 @@ export function CriarEmpresa({ aoCriar }: { aoCriar: () => void }) {
     );
   if (cv.data.ja_tem_conta)
     return (
-      <Entrada titulo="Você já tem conta" descricao={`O e-mail ${cv.data.email} já tem acesso ao Caixaí. É só entrar.`}>
+      <Entrada titulo="Você já tem conta" descricao={`O e-mail ${cv.data.email} já tem acesso ao Gesthor. É só entrar.`}>
         <Botao tamanho="lg" onClick={() => ir("/entrar")}>
           Entrar
         </Botao>
@@ -119,7 +119,7 @@ export function CriarEmpresa({ aoCriar }: { aoCriar: () => void }) {
             <a href="#/privacidade" target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4">
               política de privacidade
             </a>{" "}
-            do Caixaí.
+            do Gesthor.
           </span>
         </label>
         {erro && !Object.keys(campos).length && <Aviso>{erro}</Aviso>}

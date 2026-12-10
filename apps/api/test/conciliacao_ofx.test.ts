@@ -29,7 +29,7 @@ describe("conferir extrato por OFX (spec 81 itens 78, 79, 80, 81)", () => {
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "t1", agora: () => AGORA });
     app = criarApp(a, { permiteCadastro: true });
     tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Mercadinho", nome: "Rita", email: "rita@m.com", senha: "senha-forte-1" }) })).json()).token;
-    // conta de luz paga hoje pelo Caixaí: R$ 230,00
+    // conta de luz paga hoje pelo Gesthor: R$ 230,00
     const luz = (await req("POST", "/v1/pagar", { descricao: "Conta de luz", valor: 23000, vencimento: "2026-12-03" })).json;
     const id = luz.id ?? luz.ids?.[0];
     expect((await req("POST", `/v1/pagar/${id}/pagar`, { forma: "pix" })).status).toBeLessThan(300);

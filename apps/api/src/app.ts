@@ -137,9 +137,9 @@ export interface OpcoesApp {
   ia?: ModeloIa;
   /** Servidor exclusivo (spec 74): cria a máquina do cliente na Contabo depois da compra. Sem isto, a compra só é registrada. */
   exclusivo?: import("./servicos/exclusivo.js").OpcoesExclusivo | null;
-  /** Segredo do webhook da Cakto (assinatura do Caixaí). */
+  /** Segredo do webhook da Cakto (assinatura do Gesthor). */
   caktoSegredo?: string;
-  /** Checkout transparente: credenciais da API pública da Cakto (conta que vende o Caixaí). */
+  /** Checkout transparente: credenciais da API pública da Cakto (conta que vende o Gesthor). */
   checkout?: OpcoesCheckout;
   /** Mercado Pago com a conta do cliente (sem isto: modo simulado). */
   pagamentos?: OpcoesPagamentos;
@@ -155,7 +155,7 @@ export interface OpcoesApp {
   horario?: import("./rotas/escolaHorario.js").OpcoesHorario | null;
   /** Smart POS de várias adquirentes pela ConnectTEF (chave de parceiro da Rangel Tech). */
   connecttef?: OpcoesConnectTef | null;
-  /** App Shape dos alunos da academia (spec 76 §3): o Caixaí cria a conta e libera o plano até a mensalidade paga. */
+  /** App Shape dos alunos da academia (spec 76 §3): o Gesthor cria a conta e libera o plano até a mensalidade paga. */
   shape?: OpcoesShape | null;
   /** WhatsApp/Instagram pelo gateway de canais da casa (sem isto: só o teste do atendimento). */
   canais?: OpcoesCanais;
@@ -458,7 +458,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const destino = hashTrava("codigo", emailCanonico(e.email));
     await a.semTenant((tx) => tx.insertInto("codigo_verificacao").values({ id: uuidv7(), destino, codigo_hash: hashTrava("valor", codigo), expira_em: agora + 10 * 60_000, tentativas: 0, usado_em: null, criado_em: agora }).execute());
     o.testeGratis?.aoEnviarCodigo?.(e.email, codigo);
-    if (o.correio) await o.correio.enviar({ para: e.email, assunto: `Seu código: ${codigo}`, loja: "Caixaí", titulo: "Seu código para começar o teste grátis", linhas: [`Código: ${codigo}`, "Ele vale por 10 minutos.", "Se não foi você, ignore este e-mail."] });
+    if (o.correio) await o.correio.enviar({ para: e.email, assunto: `Seu código: ${codigo}`, loja: "Gesthor", titulo: "Seu código para começar o teste grátis", linhas: [`Código: ${codigo}`, "Ele vale por 10 minutos.", "Se não foi você, ignore este e-mail."] });
     const [u, d] = e.email.split("@");
     return c.json({ enviado: "email", destino: `${(u ?? "").slice(0, 2)}***@${d ?? ""}` });
   });
@@ -1190,7 +1190,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarSenhas(ctx);
   const ordens = registrarOs(ctx);
   const areaCliente = registrarAreaCliente(ctx, { urlPublica });
-  // Contratos (spec 92): o Fecha Aí dentro do Caixaí; a escola usa na rematrícula e no diploma
+  // Contratos (spec 92): o Fecha Aí dentro do Gesthor; a escola usa na rematrícula e no diploma
   const contratos = registrarContratos(ctx, { urlPublica, chaveFiscal: o.fiscal?.chave ?? null, ...o.contratos });
   // Escolas (spec 91): secretaria, horário, diário e área do aluno
   const escola = registrarEscola(ctx, { darAcesso: areaCliente.darAcesso });

@@ -41,7 +41,7 @@ export function registrarInicio({ a, rota }: Contexto) {
       const passos: Passo[] = [
         { id: "empresa", titulo: "Dados da loja", ajuda: "CNPJ e endereço aparecem no cupom e nas notas.", caminho: "/empresa", feito: !!loja0?.cnpj && !!loja0.endereco_json },
         { id: "produtos", titulo: "Cadastrar os produtos", ajuda: "Código, preço e estoque. Dá para trazer da nota do fornecedor.", caminho: "/produtos", feito: (await n("produto")) > 0 },
-        { id: "computador", titulo: "Instalar o Caixaí no computador do caixa", ajuda: "Vende sem internet e imprime o cupom.", caminho: "/aparelhos", feito: (await n("terminal")) > 0 },
+        { id: "computador", titulo: "Instalar o Gesthor no computador do caixa", ajuda: "Vende sem internet e imprime o cupom.", caminho: "/aparelhos", feito: (await n("terminal")) > 0 },
         { id: "impressora", titulo: "Ligar a impressora do cupom", ajuda: "Rede, USB ou serial.", caminho: "/perifericos", feito: (await n("impressora")) > 0 },
         { id: "venda", titulo: "Fazer a primeira venda", ajuda: "Abra o caixa e venda pelo teclado.", caminho: "/pdv", feito: (await n("venda")) > 0 },
         { id: "equipe", titulo: "Cadastrar a equipe", ajuda: "Cada pessoa com o seu usuário e só as telas dela.", caminho: "/usuarios", feito: (await n("usuario")) > 1 },
@@ -49,7 +49,7 @@ export function registrarInicio({ a, rota }: Contexto) {
         { id: "fiscal", titulo: "Emitir nota fiscal", ajuda: "Certificado digital e dados fiscais.", caminho: "/notas/config", feito: !!fiscal?.certificado_cifrado },
         ...(pode("mesas_comandas") ? [{ id: "mesas", titulo: "Mesas e QR Code", ajuda: "O cliente pede pelo celular na mesa.", caminho: "/mesas", feito: (await n("mesa")) > 0 }] : []),
         ...(pode("delivery") ? [{ id: "delivery", titulo: "Delivery com cardápio online", ajuda: "Entregadores, bairros e o link para o cliente pedir.", caminho: "/delivery", feito: !!delivery || (await n("entregador")) > 0 }] : []),
-        ...(pode("canais") ? [{ id: "canais", titulo: "WhatsApp e Instagram", ajuda: "As conversas no Caixaí e a IA atendendo.", caminho: "/canais", feito: (await n("canal")) > 0 }] : []),
+        ...(pode("canais") ? [{ id: "canais", titulo: "WhatsApp e Instagram", ajuda: "As conversas no Gesthor e a IA atendendo.", caminho: "/canais", feito: (await n("canal")) > 0 }] : []),
       ];
       return { hoje, passos };
     });

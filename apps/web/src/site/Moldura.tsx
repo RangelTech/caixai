@@ -1,13 +1,16 @@
 import { ImagemSuave } from "./Movimento";
+import { MarcaNome, MarcaSimbolo } from "../ui/Marca";
 /** Peças comuns do site (home e páginas por ramo): cabeçalho com menu sanduíche, rodapé, chamadas e molduras dos prints. */
 import { ChevronDown, CreditCard, Dumbbell, Landmark, Menu, MessageCircle, Receipt, Server, Sparkles, Store, X, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "../ui/base";
 import { RAMOS } from "./ramos";
 
-export const WHATS_DEMO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero uma demonstração do Caixaí para o meu negócio.");
-export const WHATS_ORCAMENTO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero um orçamento do Caixaí para o meu negócio.");
-export const LARANJA = "bg-[#FF6B1A] text-white hover:bg-[#FF8240]";
+export const WHATS_DEMO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero uma demonstração do Gesthor para o meu negócio.");
+export const WHATS_ORCAMENTO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero um orçamento do Gesthor para o meu negócio.");
+export const DESTAQUE = "bg-[#2ECF94] text-[#0A0A0C] hover:bg-[#3BE0A3]";
+/** @deprecated use DESTAQUE */
+export const LARANJA = "bg-[#2ECF94] text-[#0A0A0C] hover:bg-[#3BE0A3]";
 
 /** Vai para uma âncora da home (de qualquer página do site). */
 export function irPara(id: string) {
@@ -30,7 +33,7 @@ export function irPara(id: string) {
 
 export function BotaoDemo({ className, children = "Pedir uma demonstração" }: { className?: string; children?: ReactNode }) {
   return (
-    <a href={WHATS_DEMO} target="_blank" rel="noreferrer" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA, className)}>
+    <a href={WHATS_DEMO} target="_blank" rel="noreferrer" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#2ECF94]/25 transition", LARANJA, className)}>
       <MessageCircle className="size-4" aria-hidden /> {children}
     </a>
   );
@@ -38,7 +41,7 @@ export function BotaoDemo({ className, children = "Pedir uma demonstração" }: 
 
 export function Tela({ src, alt, className }: { src: string; alt: string; className?: string }) {
   return (
-    <div className={cn("overflow-hidden rounded-2xl border border-[#0B2A36]/10 bg-white shadow-[0_30px_80px_-20px_rgba(4,22,30,0.45)]", className)}>
+    <div className={cn("overflow-hidden rounded-2xl border border-[#111113]/10 bg-white shadow-[0_30px_80px_-20px_rgba(4,22,30,0.45)]", className)}>
       <div className="flex items-center gap-1.5 border-b border-zinc-100 bg-zinc-50 px-3 py-2">
         <span className="size-2.5 rounded-full bg-zinc-300" />
         <span className="size-2.5 rounded-full bg-zinc-300" />
@@ -51,7 +54,7 @@ export function Tela({ src, alt, className }: { src: string; alt: string; classN
 
 export function Celular({ src, alt, className }: { src: string; alt: string; className?: string }) {
   return (
-    <div className={cn("rounded-[34px] bg-[#04161E] p-2 shadow-[0_30px_80px_-20px_rgba(4,22,30,0.55)] ring-1 ring-white/10", className)}>
+    <div className={cn("rounded-[34px] bg-[#070708] p-2 shadow-[0_30px_80px_-20px_rgba(4,22,30,0.55)] ring-1 ring-white/10", className)}>
       <div className="overflow-hidden rounded-[26px] bg-white">
         <ImagemSuave src={src} alt={alt} />
       </div>
@@ -66,7 +69,7 @@ const RECURSOS: { href: string; nome: string; texto: string; icone: LucideIcon }
   { href: "#bancos", nome: "Bancos e Pix", texto: "Pix e boleto com baixa automática", icone: Landmark },
   { href: "#fiscal", nome: "Nota fiscal", texto: "NFC-e, NF-e e reforma tributária", icone: Receipt },
   { href: "#/solucoes/academia", nome: "App do aluno", texto: "Treino e dieta para os alunos da academia", icone: Dumbbell },
-  { href: "#exclusivo", nome: "Servidor exclusivo", texto: "O Caixaí só da sua empresa", icone: Server },
+  { href: "#exclusivo", nome: "Servidor exclusivo", texto: "O Gesthor só da sua empresa", icone: Server },
 ];
 
 /** Links simples do topo e do rodapé. */
@@ -93,7 +96,7 @@ function Suspenso({ rotulo, aberto, mudar, largura, children }: { rotulo: string
       </button>
       {aberto && (
         <div className={cn("absolute left-1/2 top-full -translate-x-1/2 pt-3", largura)}>
-          <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#0B2A36] p-2 shadow-2xl">{children}</div>
+          <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#111113] p-2 shadow-2xl">{children}</div>
         </div>
       )}
     </div>
@@ -103,7 +106,7 @@ function Suspenso({ rotulo, aberto, mudar, largura, children }: { rotulo: string
 function ItemSuspenso({ href, icone: Icone, nome, texto, onClick }: { href: string; icone: LucideIcon; nome: string; texto: string; onClick?: (e: React.MouseEvent) => void }) {
   return (
     <a href={href} onClick={onClick} className="flex items-start gap-3 rounded-xl p-3 transition-colors hover:bg-white/5">
-      <Icone className="mt-0.5 size-5 shrink-0 text-[#FF6B1A]" aria-hidden />
+      <Icone className="mt-0.5 size-5 shrink-0 text-[#2ECF94]" aria-hidden />
       <span>
         <span className="block font-semibold text-white">{nome}</span>
         <span className="mt-0.5 block text-xs leading-snug text-zinc-400">{texto}</span>
@@ -122,13 +125,11 @@ export function Cabecalho() {
   }, []);
   const fecha = () => (setAberto(false), setMenu(null));
   return (
-    <header className="sticky top-0 z-40 border-b border-white/5 bg-[#061A22]/95 text-white backdrop-blur">
+    <header className="sticky top-0 z-40 border-b border-white/5 bg-[#0A0A0C]/95 text-white backdrop-blur">
       <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <a href="#/" className="flex shrink-0 items-center gap-2 text-lg font-bold tracking-tight">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-[#FF6B1A] text-white">
-            <Store className="size-4" aria-hidden />
-          </span>
-          Caixaí
+        <a href="#/" aria-label="Gesthor, início" className="flex shrink-0 items-center gap-2.5">
+          <MarcaSimbolo className="size-8" />
+          <MarcaNome tema="escuro" className="h-6" />
         </a>
         <nav className="hidden items-center gap-6 text-sm font-medium text-zinc-300 lg:flex xl:gap-8" aria-label="Principal">
           <Suspenso rotulo="Soluções" aberto={menu === "solucoes"} mudar={(v) => setMenu(v ? "solucoes" : null)} largura="w-[560px]">
@@ -163,12 +164,12 @@ export function Cabecalho() {
         </div>
       </div>
       {aberto && (
-        <div className="max-h-[calc(100dvh-72px)] overflow-y-auto border-t border-white/10 bg-[#061A22] px-4 pb-6 lg:hidden">
+        <div className="max-h-[calc(100dvh-72px)] overflow-y-auto border-t border-white/10 bg-[#0A0A0C] px-4 pb-6 lg:hidden">
           <div className="pt-4 text-xs font-bold uppercase tracking-wider text-zinc-500">Soluções</div>
           <div className="mt-2 flex flex-col">
             {RAMOS.map((r) => (
               <a key={r.id} href={`#/solucoes/${r.id}`} className="flex items-center gap-3 rounded-xl px-2 py-3 text-[15px] hover:bg-white/5">
-                <r.icone className="size-5 text-[#FF6B1A]" aria-hidden /> {r.nome}
+                <r.icone className="size-5 text-[#2ECF94]" aria-hidden /> {r.nome}
               </a>
             ))}
           </div>
@@ -176,11 +177,11 @@ export function Cabecalho() {
           <div className="mt-2 flex flex-col">
             {RECURSOS.map((r) => (
               <a key={r.href} href={r.href} onClick={linkRecurso(r.href, fecha)} className="flex items-center gap-3 rounded-xl px-2 py-3 text-[15px] hover:bg-white/5">
-                <r.icone className="size-5 text-[#FF6B1A]" aria-hidden /> {r.nome}
+                <r.icone className="size-5 text-[#2ECF94]" aria-hidden /> {r.nome}
               </a>
             ))}
           </div>
-          <div className="mt-4 text-xs font-bold uppercase tracking-wider text-zinc-500">Caixaí</div>
+          <div className="mt-4 text-xs font-bold uppercase tracking-wider text-zinc-500">Gesthor</div>
           <div className="mt-2 flex flex-col">
             {NAV.map(([id, nome]) => (
               <a key={id} href={`#${id}`} onClick={(e) => (fecha(), irPara(id)(e))} className="rounded-xl px-2 py-3 text-[15px] hover:bg-white/5">
@@ -202,14 +203,12 @@ export function Cabecalho() {
 
 export function Rodape() {
   return (
-    <footer className="bg-[#061A22] text-zinc-400">
+    <footer className="bg-[#0A0A0C] text-zinc-400">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
         <div>
-          <div className="flex items-center gap-2 text-lg font-bold text-white">
-            <span className="grid size-8 place-items-center rounded-lg bg-[#FF6B1A]">
-              <Store className="size-4" aria-hidden />
-            </span>
-            Caixaí
+          <div className="flex items-center gap-2.5">
+            <MarcaSimbolo className="size-8" />
+            <MarcaNome tema="escuro" className="h-6" />
           </div>
           <p className="mt-3 text-sm leading-relaxed">Um produto da Rangel Tech, software house com 12 anos de mercado.</p>
           <p className="mt-3 text-sm leading-relaxed">Av. Rio Grande do Sul, 343, sala 03, Setor Campinas, Goiânia, GO</p>
@@ -227,7 +226,7 @@ export function Rodape() {
           </ul>
         </div>
         <div>
-          <div className="text-sm font-bold text-white">Caixaí</div>
+          <div className="text-sm font-bold text-white">Gesthor</div>
           <ul className="mt-3 flex flex-col gap-2 text-sm">
             {RECURSOS.map((r) => (
               <li key={r.href}>
@@ -257,20 +256,20 @@ export function Rodape() {
         </div>
         <div>
           <div className="text-sm font-bold text-white">Fale com um especialista</div>
-          <p className="mt-3 text-sm leading-relaxed">Mostramos o Caixaí funcionando no seu tipo de negócio, com os seus produtos.</p>
+          <p className="mt-3 text-sm leading-relaxed">Mostramos o Gesthor funcionando no seu tipo de negócio, com os seus produtos.</p>
           <BotaoDemo className="mt-4 px-5 py-3" />
         </div>
       </div>
       <div className="border-t border-white/5">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-2 px-4 py-6 text-xs sm:flex-row sm:px-6">
-          <span>Caixaí · Rangel Tech</span>
+          <span>Gesthor · Rangel Tech</span>
           <a href="#/entrar" className="hover:text-white">
             Já sou cliente: entrar
           </a>
         </div>
       </div>
       {/* celular: chamada fixa no rodapé */}
-      <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-white/10 bg-[#061A22]/95 p-3 backdrop-blur sm:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-white/10 bg-[#0A0A0C]/95 p-3 backdrop-blur sm:hidden">
         <a href="#planos" onClick={irPara("planos")} className="flex-1 rounded-xl border border-white/15 py-3 text-center text-[15px] font-bold text-white">
           Ver preços
         </a>

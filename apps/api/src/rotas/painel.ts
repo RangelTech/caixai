@@ -1,5 +1,5 @@
 /**
- * Painel interno do Caixaí (spec 80): caixai-painel.rangeltech.net. Só os sócios (login de admin da Rangel Tech,
+ * Painel interno do Gesthor (spec 80): caixai-painel.rangeltech.net. Só os sócios (login de admin da Rangel Tech,
  * RT_ADMIN_USUARIO / RT_ADMIN_SENHA). Raio-x de cada cliente: plano, cobrança, quanto rende e já rendeu, lojas,
  * usuários, maquininhas, segmento pelo uso, movimento do negócio dele, máquina própria ou nuvem; e as máquinas com custo.
  */

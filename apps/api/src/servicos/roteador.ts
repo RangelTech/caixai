@@ -1,6 +1,6 @@
 /**
- * IA por empresa no 9Router multi-tenant (spec 67 §22.5): cada empresa do Caixaí é um tenant, com a "IA da casa" como provedor
- * padrão e uma chave de consumo RESTRITA ao combo do Caixaí. O Caixaí fala com o gerenciamento (/api/*) pelo token de serviço
+ * IA por empresa no 9Router multi-tenant (spec 67 §22.5): cada empresa do Gesthor é um tenant, com a "IA da casa" como provedor
+ * padrão e uma chave de consumo RESTRITA ao combo do Gesthor. O Gesthor fala com o gerenciamento (/api/*) pelo token de serviço
  * (x-admin-token) e sempre com x-tenant-id; as perguntas vão ao Hermes único (ou direto ao /v1 do 9Router) com a chave do tenant.
  * Contrato: repos/9router-multitenant/docs/multitenant/BFF-API.md.
  */
@@ -46,7 +46,7 @@ function cliente(o: OpcoesRoteador) {
 }
 
 /**
- * Cria (ou completa) o tenant da empresa e devolve uma chave nova restrita ao combo do Caixaí. Idempotente nos passos:
+ * Cria (ou completa) o tenant da empresa e devolve uma chave nova restrita ao combo do Gesthor. Idempotente nos passos:
  * tenant, nó "casa", conexão da casa e combo só são criados se faltarem.
  */
 export async function provisionarTenant(o: OpcoesRoteador, tenantId: string, nome: string): Promise<{ chave: string; combo: string }> {
@@ -83,7 +83,7 @@ export async function usoDoTenant(o: OpcoesRoteador, tenantId: string, desde: st
 
 // ---------------- provedores do cliente (tela IA > Provedores) ----------------
 
-/** Provedores que o Caixaí oferece na tela, com o id do 9Router e o modelo padrão (nomes que o dono reconhece). */
+/** Provedores que o Gesthor oferece na tela, com o id do 9Router e o modelo padrão (nomes que o dono reconhece). */
 export const CATALOGO_PROVEDORES = [
   { id: "openai", nome: "ChatGPT (OpenAI)", modelo: "gpt-5.4-mini", ajuda: "Chave em platform.openai.com > API keys" },
   { id: "anthropic", nome: "Claude (Anthropic)", modelo: "claude-sonnet-4-20250514", ajuda: "Chave em console.anthropic.com > API Keys" },
@@ -138,7 +138,7 @@ export function motivoProvedor(erro: string | null | undefined): string | null {
   return "O provedor não respondeu. Enquanto isso, a IA da casa responde.";
 }
 
-/** O combo do Caixaí: provedores do cliente primeiro (na ordem em que foram ligados), a IA da casa por último como reserva. */
+/** O combo do Gesthor: provedores do cliente primeiro (na ordem em que foram ligados), a IA da casa por último como reserva. */
 export async function reconstruirCombo(o: OpcoesRoteador, tenantId: string) {
   const api = cliente(o);
   const { casa, lista, nos } = await conexoes(o, tenantId);
@@ -163,7 +163,7 @@ export async function reconstruirCombo(o: OpcoesRoteador, tenantId: string) {
   }
   modelos.push(`${PREFIXO_CASA}/${o.casa.modelo}`);
   const combo = ((await api<{ combos?: { id: string; name: string }[] }>("GET", "/api/combos", undefined, tenantId)).json.combos ?? []).find((c) => c.name === COMBO_CAIXAI);
-  if (!combo) throw new ErroRoteador("combo do Caixaí não existe neste tenant");
+  if (!combo) throw new ErroRoteador("combo do Gesthor não existe neste tenant");
   await api("PUT", `/api/combos/${combo.id}`, { name: COMBO_CAIXAI, models: [...new Set(modelos)], strategy: { fallbackStrategy: "fallback" } }, tenantId);
   return modelos;
 }
@@ -180,7 +180,7 @@ export async function adicionarProvedor(o: OpcoesRoteador, tenantId: string, p: 
 
 // ---------------- ponte da tela nativa de provedores (igual à do Cérebro Pro) ----------------
 
-/** Rotas do 9Router que a tela do Caixaí pode usar. Tenant, chaves, combos e o resto do gerenciamento ficam fechados. */
+/** Rotas do 9Router que a tela do Gesthor pode usar. Tenant, chaves, combos e o resto do gerenciamento ficam fechados. */
 const PONTE_PERMITIDA: [string, RegExp][] = [
   ["GET", /^providers$/],
   ["POST", /^providers$/],
@@ -200,7 +200,7 @@ export function ponteLiberada(metodo: string, caminho: string) {
   return PONTE_PERMITIDA.some(([m, r]) => m === metodo && r.test(caminho));
 }
 
-/** Mudou provedor do cliente: o combo do Caixaí precisa ser remontado. */
+/** Mudou provedor do cliente: o combo do Gesthor precisa ser remontado. */
 function mudaCombo(metodo: string, caminho: string) {
   if (metodo === "GET" || /\/(test|validate)$/.test(caminho)) return false;
   return /^(providers|provider-nodes)/.test(caminho) || /^oauth\/[^/]+\/(exchange|poll)$/.test(caminho);

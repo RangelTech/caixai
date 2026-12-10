@@ -1,6 +1,6 @@
 /**
  * Gateway de canais da casa (rt-canais; contrato em chatwoot-rt/docs/canais/CONTRATO_GATEWAY.md).
- * O Caixaí não fala com WhatsApp/Instagram direto: pede a conexão ao gateway, recebe os avisos assinados (HMAC)
+ * O Gesthor não fala com WhatsApp/Instagram direto: pede a conexão ao gateway, recebe os avisos assinados (HMAC)
  * e manda as respostas por ele. Senha e código do Instagram passam só pelo passo síncrono (nunca ficam gravados).
  */
 import { createHmac, timingSafeEqual } from "node:crypto";

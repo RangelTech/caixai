@@ -41,7 +41,7 @@ export function Terminais() {
     <>
       <Titulo
         titulo="Computadores"
-        descricao="Onde o Caixaí está instalado e a função de cada um (caixa, totem, cozinha...). O app abre direto na tela da função e pede o PIN de um gerente para sair dela."
+        descricao="Onde o Gesthor está instalado e a função de cada um (caixa, totem, cozinha...). O app abre direto na tela da função e pede o PIN de um gerente para sair dela."
         acao={
           <Exportar
             dados={() => ({

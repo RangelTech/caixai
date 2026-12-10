@@ -1,7 +1,7 @@
 /**
  * Porteiro da IA (spec 86 §8): decide o caminho de cada pergunta, sem gastar modelo.
  *  - "conversa": saudação, agradecimento, despedida → a IA responde direto, sem ferramentas nem consulta (rápido).
- *  - "laco": o resto → o laço do Caixaí (ferramentas prontas, segundos).
+ *  - "laco": o resto → o laço do Gesthor (ferramentas prontas, segundos).
  *  - "agente": continuação de uma conversa que já está com o agente (ele espera o "sim" ou segue a tarefa).
  * Depois do laço, `avaliarLaco` diz se a resposta precisa subir para o agente: o laço disse que fez e não fez, admitiu que
  * não consegue, ou era um pedido de ação que terminou sem ação e sem pedir confirmação.
@@ -14,7 +14,7 @@ const SAUDACOES = [
   "muito obrigado", "muito obrigada", "obrigado", "obrigada", "brigado", "brigada", "valeu", "vlw", "tchau", "ate mais",
   "ate logo", "ate amanha", "falou", "blz", "beleza", "okay", "ok", "show", "top", "perfeito", "legal", "massa", "entendi",
   "certo", "ta bom", "tranquilo", "oi", "oii", "oiii", "ola", "opa", "e ai", "eai", "eae", "fala", "salve", "hello", "hi",
-  "pessoal", "chefe", "amigo", "amiga", "ia", "caixai", "por favor", "pra voce tambem", "voce tambem", "igualmente", "e voce",
+  "pessoal", "chefe", "amigo", "amiga", "ia", "caixai", "gesthor", "socio", "por favor", "pra voce tambem", "voce tambem", "igualmente", "e voce",
 ].sort((x, y) => y.length - x.length);
 
 /** Saudação/agradecimento puro (até 8 palavras, sem pedido junto): "oi, bom dia!", "valeu, obrigado". */

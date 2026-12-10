@@ -19,7 +19,7 @@ function Moldura({ escola, children }: { escola?: string | undefined; children: 
       <div className="mx-auto max-w-lg">
         <p className="flex items-center gap-2 text-sm text-zinc-500"><GraduationCap className="size-4" aria-hidden /> {escola ?? ""}</p>
         {children}
-        <p className="mt-10 text-xs text-zinc-400">Seus dados ficam com a escola e são usados só para a matrícula (LGPD). Caixaí · Rangel Tech</p>
+        <p className="mt-10 text-xs text-zinc-400">Seus dados ficam com a escola e são usados só para a matrícula (LGPD). Gesthor · Rangel Tech</p>
       </div>
     </div>
   );

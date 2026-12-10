@@ -89,7 +89,7 @@ describe("IA que aprende (spec 79 §4)", () => {
       const sis = String(vistos[0]![0]!.content);
       expect(sis).toContain("Tom de voz");
       expect(sis).toContain("Troca só com etiqueta");
-      expect(sis).toContain("Atendimento que vende (padrão Caixaí)");
+      expect(sis).toContain("Atendimento que vende (padrão Gesthor)");
       expect(sis).toContain("Estacionamento grátis");
       expect(sis).toContain("Pix tem 5% de desconto");
       // memória do usuário não vai para o atendente

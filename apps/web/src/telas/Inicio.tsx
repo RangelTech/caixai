@@ -46,7 +46,7 @@ export function Inicio() {
           <div className="mb-4 flex items-end justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold">Primeiros passos</h2>
-              <p className="text-sm text-zinc-500">O que falta para a loja rodar inteira no Caixaí.</p>
+              <p className="text-sm text-zinc-500">O que falta para a loja rodar inteira no Gesthor.</p>
             </div>
             <span className="text-sm font-medium tabular-nums text-zinc-600">
               {feitos} de {passos.length}

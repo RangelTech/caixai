@@ -248,7 +248,7 @@ describe.skipIf(!ligado)("SEFAZ GO REAL (homologação ou produção): dois caix
     const inut = await naNuvem("POST", "/v1/fiscal/inutilizacoes", { modelo: 65, serie: cfg.serie_nfce, inicio: cfg.proximo_nfce, fim: cfg.proximo_nfce + 1, justificativa: "Numeracao pulada por falha do sistema" });
     anotar("inutilizacao", { http: inut.status, ...inut.json });
     // A SEFAZ GO devolve 999 "Erro não catalogado" de forma intermitente (02/12/2026: em produção o reenvio passa; o pacote
-    // fiscal já repete o 999). Se ainda assim vier 999, o Caixaí trata como recusa (422) e não mexe na numeração.
+    // fiscal já repete o 999). Se ainda assim vier 999, o Gesthor trata como recusa (422) e não mexe na numeração.
     if (inut.status === 422 && /não catalogado/i.test(inut.json.mensagem)) {
       expect((await naNuvem("GET", "/v1/fiscal/config")).json.proximo_nfce).toBe(cfg.proximo_nfce);
       return;

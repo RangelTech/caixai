@@ -1,4 +1,4 @@
-"""Serviço do gerador de horário (spec 91 §4): API interna, só a API do Caixaí chama.
+"""Serviço do gerador de horário (spec 91 §4): API interna, só a API do Gesthor chama.
 
 POST /resolver   {"instancia": {...}, "tempo_max_s": 60}  -> resultado (ver solver.Resultado)
 GET  /saude      -> {"ok": true}

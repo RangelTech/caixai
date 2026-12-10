@@ -71,7 +71,7 @@ export function PagarPeloBanco() {
             <p className="text-sm text-zinc-500">
               {c
                 ? `${c.banco_nome} · ag. ${c.agencia} · conta ${c.conta}. Marque como cada conta sai (boleto, Pix ou TED), gere o arquivo e aprove no seu banco. O retorno dá baixa sozinho.`
-                : "Pague boletos, Pix e TED de fornecedores de uma vez: o Caixaí gera o arquivo de pagamentos, você sobe no internet banking e aprova. Funciona em 13 bancos, sem precisar de API do banco."}
+                : "Pague boletos, Pix e TED de fornecedores de uma vez: o Gesthor gera o arquivo de pagamentos, você sobe no internet banking e aprova. Funciona em 13 bancos, sem precisar de API do banco."}
             </p>
           </div>
         </div>

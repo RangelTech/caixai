@@ -50,7 +50,7 @@ const EXPLICA: Record<AbaPagamentos, { titulo: string; descricao: string; texto:
   banco: {
     titulo: "Banco",
     descricao: "Conecte o banco da empresa uma vez e ligue o que ele tem.",
-    texto: "Boleto: o boleto sobe sozinho no banco, vai para o cliente e, quando ele paga, o título baixa sozinho (4 vezes ao dia). Pix do banco: o QR sai pelo seu banco. Conferir o extrato (conciliação bancária): o Caixaí lê o extrato e confere com o que foi vendido e pago. Pagar contas pelo banco: paga boletos e fornecedores sem entrar no internet banking.",
+    texto: "Boleto: o boleto sobe sozinho no banco, vai para o cliente e, quando ele paga, o título baixa sozinho (4 vezes ao dia). Pix do banco: o QR sai pelo seu banco. Conferir o extrato (conciliação bancária): o Gesthor lê o extrato e confere com o que foi vendido e pago. Pagar contas pelo banco: paga boletos e fornecedores sem entrar no internet banking.",
   },
   testar: {
     titulo: "Testar",
@@ -206,7 +206,7 @@ export function Pagamentos({ aba = "pix" }: { aba?: AbaPagamentos }) {
             <Botao tamanho="lg" variante={(contas.data?.contas.length ?? 0) > 0 ? "secundario" : "primario"} carregando={conectar.isPending} onClick={() => (setMsg(null), conectar.mutate())}>
               <Plus className="h-4 w-4" aria-hidden /> Conectar conta Mercado Pago
             </Botao>
-            <p className="text-sm text-zinc-500">Você entra com o login do Mercado Pago (CPF ou CNPJ) e autoriza o Caixaí. Não precisa de chave de desenvolvedor. Dá para conectar mais de uma e escolher qual usar.</p>
+            <p className="text-sm text-zinc-500">Você entra com o login do Mercado Pago (CPF ou CNPJ) e autoriza o Gesthor. Não precisa de chave de desenvolvedor. Dá para conectar mais de uma e escolher qual usar.</p>
             {!avancado && (
               <button type="button" className="w-fit text-sm text-zinc-500 underline-offset-4 hover:underline" onClick={() => setAvancado(true)}>
                 Opções avançadas: colar o Access Token
@@ -260,7 +260,7 @@ export function Pagamentos({ aba = "pix" }: { aba?: AbaPagamentos }) {
             pedido={{
               tipo: "pix",
               valor: 100,
-              descricao: "Teste do Caixaí",
+              descricao: "Teste do Gesthor",
               origem_tipo: "avulsa",
             }}
             aoVoltar={() => setTeste(false)}
@@ -484,11 +484,11 @@ function SmartPos({ loja }: { loja: string }) {
       )}
       {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
       <Compativeis />
-      <p className="text-xs text-zinc-400">As taxas do cartão continuam as do seu contrato com a adquirente. O Caixaí não passa a mão no dinheiro: ele cai direto na sua conta.</p>
+      <p className="text-xs text-zinc-400">As taxas do cartão continuam as do seu contrato com a adquirente. O Gesthor não passa a mão no dinheiro: ele cai direto na sua conta.</p>
       {pedir && <PedirLiberacao loja={loja} aoFechar={(ok) => (setPedir(false), ok && setMsg({ tipo: "ok", texto: "Pedido enviado. Avisamos quando o aplicativo estiver liberado na sua maquininha." }))} />}
       {testar && (
         <Modal titulo="Teste na maquininha" aoFechar={() => setTestar(null)}>
-          <CobrancaNaTela pedido={{ tipo: "point", valor: 100, descricao: "Teste do Caixaí", origem_tipo: "avulsa", point_id: testar }} aoVoltar={() => setTestar(null)} aoPago={() => (setTestar(null), setMsg({ tipo: "ok", texto: "Teste aprovado: a maquininha está pronta para o caixa." }))} />
+          <CobrancaNaTela pedido={{ tipo: "point", valor: 100, descricao: "Teste do Gesthor", origem_tipo: "avulsa", point_id: testar }} aoVoltar={() => setTestar(null)} aoPago={() => (setTestar(null), setMsg({ tipo: "ok", texto: "Teste aprovado: a maquininha está pronta para o caixa." }))} />
         </Modal>
       )}
     </Cartao>
@@ -496,7 +496,7 @@ function SmartPos({ loja }: { loja: string }) {
 }
 
 /**
- * Maquininhas que funcionam com o Caixaí, por adquirente, com busca pelo modelo da etiqueta. Fechada por padrão:
+ * Maquininhas que funcionam com o Gesthor, por adquirente, com busca pelo modelo da etiqueta. Fechada por padrão:
  * quem já tem a maquininha ligada não precisa dela; quem vai comprar ou trocar confere antes.
  */
 function Compativeis() {
@@ -514,12 +514,12 @@ function Compativeis() {
           <div className="grid items-center gap-4 rounded-2xl bg-zinc-50 p-4 sm:grid-cols-[140px_1fr]">
             <img src="/site/maq_smartpos.webp" alt="Maquininha smart com tela" loading="lazy" className="mx-auto h-36 w-36 rounded-xl object-contain" />
             <div className="flex flex-col gap-2">
-              <div className="text-[15px] font-semibold text-zinc-900">Quanto custa ligar a maquininha no Caixaí</div>
+              <div className="text-[15px] font-semibold text-zinc-900">Quanto custa ligar a maquininha no Gesthor</div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="rounded-xl border border-emerald-200 bg-white p-3">
                   <div className="text-xs text-zinc-500">Mercado Pago (Point)</div>
                   <div className="text-xl font-bold text-emerald-700">R$ 0</div>
-                  <div className="text-xs text-zinc-500">integração própria, sem custo no Caixaí</div>
+                  <div className="text-xs text-zinc-500">integração própria, sem custo no Gesthor</div>
                 </div>
                 <div className="rounded-xl border border-zinc-200 bg-white p-3">
                   <div className="text-xs text-zinc-500">Outras maquininhas smart</div>
@@ -527,7 +527,7 @@ function Compativeis() {
                   <div className="text-xs text-zinc-500">por maquininha que vendeu no mês; parada não paga</div>
                 </div>
               </div>
-              <p className="text-xs text-zinc-500">A taxa do cartão continua a do seu contrato com a adquirente. O valor sai junto com a mensalidade do Caixaí.</p>
+              <p className="text-xs text-zinc-500">A taxa do cartão continua a do seu contrato com a adquirente. O valor sai junto com a mensalidade do Gesthor.</p>
             </div>
           </div>
           <p className="text-sm text-zinc-500">Precisa ser uma maquininha smart, com tela e loja de aplicativos. O modelo vem na etiqueta atrás dela. Vai comprar ou trocar? Confira aqui antes.</p>

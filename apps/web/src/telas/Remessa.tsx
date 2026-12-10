@@ -123,7 +123,7 @@ export function ConfigurarCnab({ aoFechar, aoSalvar }: { aoFechar: () => void; a
   return (
     <Modal titulo="Boleto por arquivo (remessa e retorno)" aoFechar={aoFechar}>
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-zinc-500">Para quem não tem a API do banco: o Caixaí gera o arquivo de remessa, você sobe no internet banking e depois traz o arquivo de retorno. Os dados vêm do contrato de cobrança (convênio) com o seu banco.</p>
+        <p className="text-sm text-zinc-500">Para quem não tem a API do banco: o Gesthor gera o arquivo de remessa, você sobe no internet banking e depois traz o arquivo de retorno. Os dados vêm do contrato de cobrança (convênio) com o seu banco.</p>
         <label className="flex flex-col gap-1.5 text-sm">
           <span className="font-medium">Banco</span>
           <select className="h-11 rounded-xl border border-zinc-200 bg-white px-3" value={f.banco_numero} onChange={(e) => setF({ ...f, banco_numero: e.target.value })}>

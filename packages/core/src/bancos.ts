@@ -56,7 +56,7 @@ export const BANCOS: readonly Banco[] = [
     passos: [
       "Entre no Internet Banking do Inter Empresas (pelo computador).",
       "Vá em Soluções para sua empresa > Nova integração (API Banking).",
-      "Dê um nome (ex.: Caixaí) e marque as permissões de Pix (cobranças, Pix recebidos, webhook), de Boleto/Cobrança e de Extrato.",
+      "Dê um nome (ex.: Gesthor) e marque as permissões de Pix (cobranças, Pix recebidos, webhook), de Boleto/Cobrança e de Extrato.",
       "Conclua: o Inter baixa um arquivo .zip com o certificado (.crt e .key) e mostra o Client ID e o Client Secret.",
       "Volte aqui, cole o Client ID e o Client Secret e envie os dois arquivos do certificado.",
     ],
@@ -232,7 +232,7 @@ export const TIPO_CHAVE_NEXT: Record<string, number> = { email: 1, cpf: 2, cnpj:
 export function cartaGerente(banco: Banco, empresa: { nome: string; documento: string | null }): string {
   return [
     `Olá! Sou da ${empresa.nome}${empresa.documento ? ` (CNPJ/CPF ${empresa.documento})` : ""}.`,
-    `Preciso que liberem para a nossa conta no ${banco.nome} ${[banco.psp !== null && "a API Pix (cobranças Pix com QR Code e consulta de Pix recebidos)", banco.tipoCobranca !== null && "a API de Cobrança (registro e consulta de boletos)", banco.extrato && "a API de Extrato"].filter(Boolean).join(", ")} para integração com o nosso sistema de vendas (Caixaí).`,
+    `Preciso que liberem para a nossa conta no ${banco.nome} ${[banco.psp !== null && "a API Pix (cobranças Pix com QR Code e consulta de Pix recebidos)", banco.tipoCobranca !== null && "a API de Cobrança (registro e consulta de boletos)", banco.extrato && "a API de Extrato"].filter(Boolean).join(", ")} para integração com o nosso sistema de vendas (Gesthor).`,
     "Precisamos do Client ID, do Client Secret e do certificado da aplicação de produção.",
     "Obrigado!",
   ].join("\n");

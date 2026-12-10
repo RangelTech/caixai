@@ -14,7 +14,7 @@ interface Downloads {
   linux: string | null;
 }
 
-/** Endereço de uma tela do Caixaí nesta instalação (para abrir no celular ou no tablet). */
+/** Endereço de uma tela do Gesthor nesta instalação (para abrir no celular ou no tablet). */
 export function enderecoTela(caminho: string, origem = typeof window !== "undefined" ? window.location.origin + window.location.pathname : ""): string {
   return `${origem.replace(/\/$/, "")}/#${caminho}`;
 }
@@ -87,13 +87,13 @@ export function Aparelhos() {
   const { eu } = useSessao();
   const d = useQuery({ queryKey: ["downloads"], queryFn: () => api<Downloads>("GET", "/v1/downloads") });
   const v = aparelhosDoUsuario(eu.telas);
-  useContextoIa({ tela: "aparelhos", titulo: "Aparelhos e downloads", sugestoes: ["Como instalo o Caixaí no computador do caixa?", "Como o garçom usa o celular dele?", "Que tablet serve para a cozinha?"] });
+  useContextoIa({ tela: "aparelhos", titulo: "Aparelhos e downloads", sugestoes: ["Como instalo o Gesthor no computador do caixa?", "Como o garçom usa o celular dele?", "Que tablet serve para a cozinha?"] });
   return (
     <>
       <Titulo titulo="Aparelhos e downloads" descricao="Tudo o que você instala ou abre em cada aparelho da loja, num lugar só." />
       <div className="flex flex-col gap-4">
         {v.caixa && (
-          <Cartao icone={<Monitor className="size-5" aria-hidden />} titulo="Computador do caixa" texto="O Caixaí instalado vende mesmo sem internet, imprime o cupom e fala com a balança. Instale e ative com o código que aparece em Computadores.">
+          <Cartao icone={<Monitor className="size-5" aria-hidden />} titulo="Computador do caixa" texto="O Gesthor instalado vende mesmo sem internet, imprime o cupom e fala com a balança. Instale e ative com o código que aparece em Computadores.">
             {d.data?.windows ? (
               <a href={d.data.windows} className={botao}>
                 <Download className="size-4" aria-hidden /> Baixar para Windows{d.data.versao ? ` (${d.data.versao})` : ""}
@@ -137,7 +137,7 @@ export function Aparelhos() {
           </Cartao>
         )}
         {v.canais && (
-          <Cartao icone={<MessageCircle className="size-5" aria-hidden />} titulo="WhatsApp e Instagram" texto="Conecte o WhatsApp e o Instagram da loja lendo um QR. As conversas ficam no Caixaí e a IA responde preço, anota pedidos e consulta o crediário quando você ligar.">
+          <Cartao icone={<MessageCircle className="size-5" aria-hidden />} titulo="WhatsApp e Instagram" texto="Conecte o WhatsApp e o Instagram da loja lendo um QR. As conversas ficam no Gesthor e a IA responde preço, anota pedidos e consulta o crediário quando você ligar.">
             <a href="#/canais" className={botao}><MessageCircle className="size-4" aria-hidden /> Conectar canais</a>
           </Cartao>
         )}

@@ -166,7 +166,7 @@ function TesteCatraca() {
       <div className="flex items-center gap-2 font-semibold">
         <DoorOpen className="size-5" aria-hidden /> Catraca e controle de acesso
       </div>
-      <p className="mt-1 text-sm text-zinc-500">A catraca consulta o Caixaí pelo CPF ou pelo cartão: em dia libera; passou de 5 dias de atraso, bloqueia. Teste aqui:</p>
+      <p className="mt-1 text-sm text-zinc-500">A catraca consulta o Gesthor pelo CPF ou pelo cartão: em dia libera; passou de 5 dias de atraso, bloqueia. Teste aqui:</p>
       <form className="mt-4 flex gap-2" onSubmit={(e) => (e.preventDefault(), void consultar())}>
         <input aria-label="CPF do cliente" inputMode="numeric" placeholder="CPF" value={doc} onChange={(e) => setDoc(e.target.value)} className="h-11 min-w-0 flex-1 rounded-xl border border-zinc-200 px-4" />
         <Botao type="submit" variante="secundario" disabled={doc.replace(/\D/g, "").length < 11}>
@@ -306,7 +306,7 @@ function ShapeCartao() {
           <Smartphone className="size-5" aria-hidden /> App Shape para os seus alunos
         </div>
         <p className="text-sm text-zinc-500">
-          Treino, dieta e evolução no celular do aluno. Ao matricular, o Caixaí cria o acesso e manda o link; atrasou a mensalidade, o app pausa junto com a catraca.{" "}
+          Treino, dieta e evolução no celular do aluno. Ao matricular, o Gesthor cria o acesso e manda o link; atrasou a mensalidade, o app pausa junto com a catraca.{" "}
           {reais(d.por_aluno)} por aluno com o app por mês ({d.com_app} {d.com_app === 1 ? "aluno" : "alunos"} com o app hoje; cobrança mínima de 20). Dá para repassar na mensalidade.
         </p>
       </div>

@@ -2,7 +2,7 @@ import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
 
-describe("painel interno do Caixaí (spec 80)", () => {
+describe("painel interno do Gesthor (spec 80)", () => {
   let a: Armazem;
   let app: AppCaixai;
   let dono: string;

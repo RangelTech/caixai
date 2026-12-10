@@ -43,7 +43,7 @@ const qtd = (n: number, um: string, varios: string) => (Number.isFinite(n) ? `${
 const SUPORTE: Record<PlanoId, { titulo: string; itens: string[] }> = {
   essencial: {
     titulo: "Para começar com tudo",
-    itens: ["Todas as funções do Caixaí, sem módulo extra", "Nota fiscal (NFC-e, NF-e e NFS-e) sem custo por nota", "Pix pela sua chave e Mercado Pago, sem limite", "IA que faz por você, sem limite", "Suporte por chat e WhatsApp", "Implante sozinho, sem custo, com suporte remoto", "Quer implantação com especialista? Fale com a gente", "Central de ajuda e vídeos"],
+    itens: ["Todas as funções do Gesthor, sem módulo extra", "Nota fiscal (NFC-e, NF-e e NFS-e) sem custo por nota", "Pix pela sua chave e Mercado Pago, sem limite", "IA que faz por você, sem limite", "Suporte por chat e WhatsApp", "Implante sozinho, sem custo, com suporte remoto", "Quer implantação com especialista? Fale com a gente", "Central de ajuda e vídeos"],
   },
   pro: {
     titulo: "Tudo do Essencial, mais",
@@ -55,7 +55,7 @@ const SUPORTE: Record<PlanoId, { titulo: string; itens: string[] }> = {
   },
   empresa: {
     titulo: "Tudo do Avançado, mais",
-    itens: ["Suporte presencial na sua empresa", "Atendimento com prazo de resposta (SLA) e plantão", "Acesso remoto sempre que precisar", "Implantação por projeto, com cronograma e orçamento", "Prioridade no Caixaí Sob Medida", "2 lojas e até 10 caixas somados, usuários ilimitados", "Conciliação de 8 contas bancárias", "Integrações com outros sistemas da empresa", "Ambiente de homologação para a sua equipe", "Reunião de resultados com a diretoria"],
+    itens: ["Suporte presencial na sua empresa", "Atendimento com prazo de resposta (SLA) e plantão", "Acesso remoto sempre que precisar", "Implantação por projeto, com cronograma e orçamento", "Prioridade no Gesthor Sob Medida", "2 lojas e até 10 caixas somados, usuários ilimitados", "Conciliação de 8 contas bancárias", "Integrações com outros sistemas da empresa", "Ambiente de homologação para a sua equipe", "Reunião de resultados com a diretoria"],
   },
 };
 
@@ -77,30 +77,30 @@ const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currenc
 const adicionalServidor = (id: PlanoId, anual: boolean) => (anual ? Math.round((SERVIDOR_EXCLUSIVO[id].totalAnual - (PLANOS_CORE.find((p) => p.id === id)?.anual ?? 0)) / 12) : SERVIDOR_EXCLUSIVO[id].mensal);
 const reaisCurto = (c: number) => (c % 100 === 0 ? `R$ ${(c / 100).toLocaleString("pt-BR")}` : reais(c));
 
-const WHATS_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero falar com um especialista sobre o Caixaí com servidor exclusivo.");
-const WHATS_AGENDA_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero agendar uma demonstração do Caixaí com servidor exclusivo.");
+const WHATS_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero falar com um especialista sobre o Gesthor com servidor exclusivo.");
+const WHATS_AGENDA_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero agendar uma demonstração do Gesthor com servidor exclusivo.");
 
 const EXCLUSIVO = [
-  { icone: Server, titulo: "Instalação só sua", texto: "O Caixaí roda num servidor da sua empresa, no endereço com o nome da sua loja (sualoja.caixai.rangeltech.net), sem dividir máquina nem banco de dados com ninguém." },
+  { icone: Server, titulo: "Instalação só sua", texto: "O Gesthor roda num servidor da sua empresa, num endereço com o nome da sua loja, sem dividir máquina nem banco de dados com ninguém." },
   { icone: Wrench, titulo: "Ajustes em até 7 dias*", texto: "Precisa de um campo, uma regra ou um relatório diferente? A gente ajusta o sistema para o seu jeito de trabalhar." },
   { icone: Database, titulo: "Seu banco de dados", texto: "Acesso direto aos seus dados para Power BI, Metabase, planilhas e integrações." },
-  { icone: KeyRound, titulo: "API do Caixaí", texto: "Chave própria para ligar o Caixaí aos outros sistemas da empresa." },
+  { icone: KeyRound, titulo: "API do Gesthor", texto: "Chave própria para ligar o Gesthor aos outros sistemas da empresa." },
   { icone: DatabaseBackup, titulo: "Backup todo dia", texto: "Cópia diária guardada fora do servidor." },
-  { icone: RefreshCw, titulo: "Sempre atualizado", texto: "As novidades do Caixaí chegam de madrugada, sem perder os seus ajustes." },
+  { icone: RefreshCw, titulo: "Sempre atualizado", texto: "As novidades do Gesthor chegam de madrugada, sem perder os seus ajustes." },
 ] as const;
 
-/** Spec 74: o mesmo Caixaí, numa instalação só do cliente, que se adapta a ele. */
+/** Spec 74: o mesmo Gesthor, numa instalação só do cliente, que se adapta a ele. */
 function SecaoServidorExclusivo() {
   return (
-    <section id="exclusivo" className="bg-[#0B2A36] text-white">
+    <section id="exclusivo" className="bg-[#111113] text-white">
       <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <div className="grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:items-start">
           <div>
-            <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
+            <span className="flex w-fit items-center gap-2 rounded-full bg-[#2ECF94]/15 px-3.5 py-1.5 text-xs font-semibold text-[#8EEBC4]">
               <Server className="size-3.5" aria-hidden /> Servidor exclusivo · a partir de + {reaisCurto(adicionalServidor("essencial", true))}/mês
             </span>
-            <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Seu Caixaí, no seu servidor. O sistema se adapta a você.</h2>
-            <p className="mt-5 text-lg leading-relaxed text-zinc-300">Sistema engessado obriga a empresa a mudar o jeito de trabalhar. Com o servidor exclusivo, o Caixaí roda numa instalação só da sua empresa e a nossa equipe ajusta o sistema ao seu processo. Vale para qualquer plano.</p>
+            <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Seu Gesthor, no seu servidor. O sistema se adapta a você.</h2>
+            <p className="mt-5 text-lg leading-relaxed text-zinc-300">Sistema engessado obriga a empresa a mudar o jeito de trabalhar. Com o servidor exclusivo, o Gesthor roda numa instalação só da sua empresa e a nossa equipe ajusta o sistema ao seu processo. Vale para qualquer plano.</p>
             <div className="mt-8 overflow-hidden rounded-3xl border border-white/10">
               {PLANOS_CORE.map((p, i) => {
                 const x = SERVIDOR_EXCLUSIVO[p.id];
@@ -116,7 +116,7 @@ function SecaoServidorExclusivo() {
                       <span className="text-2xl font-extrabold">+ {reaisCurto(adicionalServidor(p.id, true))}</span>
                       <span className="text-sm text-zinc-400">/mês</span>
                     </div>
-                    <a href={`#/checkout/${p.id}?periodo=anual&servidor=1`} className="whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#0B2A36] transition hover:bg-zinc-200">
+                    <a href={`#/checkout/${p.id}?periodo=anual&servidor=1`} className="whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#111113] transition hover:bg-zinc-200">
                       Assinar
                     </a>
                   </div>
@@ -124,7 +124,7 @@ function SecaoServidorExclusivo() {
               })}
             </div>
             <div className="mt-8 flex flex-wrap gap-3">
-              <a href={WHATS_EXCLUSIVO} target="_blank" rel="noreferrer" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA)}>
+              <a href={WHATS_EXCLUSIVO} target="_blank" rel="noreferrer" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#2ECF94]/25 transition", LARANJA)}>
                 <MessageCircle className="size-4" aria-hidden /> Fale com um especialista
               </a>
               <a href={WHATS_AGENDA_EXCLUSIVO} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold transition hover:bg-white/5">
@@ -136,7 +136,7 @@ function SecaoServidorExclusivo() {
           <div className="grid gap-4 sm:grid-cols-2">
             {EXCLUSIVO.map(({ icone: Icone, titulo, texto }) => (
               <div key={titulo} className="rounded-3xl border border-white/10 bg-white/[0.04] p-6">
-                <span className="grid size-11 place-items-center rounded-2xl bg-[#FF6B1A]/15 text-[#FF8240]">
+                <span className="grid size-11 place-items-center rounded-2xl bg-[#2ECF94]/15 text-[#3BE0A3]">
                   <Icone className="size-5" aria-hidden />
                 </span>
                 <h3 className="mt-4 text-lg font-bold">{titulo}</h3>
@@ -146,7 +146,7 @@ function SecaoServidorExclusivo() {
           </div>
         </div>
         <p className="mt-10 max-w-4xl text-xs leading-relaxed text-zinc-500">
-          * Ajustes pontuais dentro das horas do plano, entregues em até 7 dias depois de uma análise rápida da nossa equipe. Pedidos maiores recebem orçamento e cronograma. Horas acima da franquia são cobradas à parte e não acumulam de um mês para o outro. O acesso ao banco de dados é de leitura; alterações de dados são feitas pela API. O acesso administrativo ao servidor é exclusivo da equipe do Caixaí. A assinatura do plano com servidor exclusivo pode ser mensal ou anual (valores por mês no anual: total do ano dividido por 12), sem teste grátis: o servidor é criado na hora.
+          * Ajustes pontuais dentro das horas do plano, entregues em até 7 dias depois de uma análise rápida da nossa equipe. Pedidos maiores recebem orçamento e cronograma. Horas acima da franquia são cobradas à parte e não acumulam de um mês para o outro. O acesso ao banco de dados é de leitura; alterações de dados são feitas pela API. O acesso administrativo ao servidor é exclusivo da equipe do Gesthor. A assinatura do plano com servidor exclusivo pode ser mensal ou anual (valores por mês no anual: total do ano dividido por 12), sem teste grátis: o servidor é criado na hora.
         </p>
       </div>
     </section>
@@ -199,11 +199,12 @@ const COMPARATIVO = [
 ] as const;
 
 const FAQ = [
-  ["Tem que comprar módulo?", "Não. Todo plano tem todas as funções do Caixaí: caixa, nota fiscal, estoque, financeiro, delivery, mesas, força de vendas, ordens de serviço, agenda, loja online e IA. O que muda de um plano para o outro é o porte (lojas, caixas e usuários) e o nível de suporte."],
+  ["E se eu não souber mexer?", "Você não precisa aprender o sistema inteiro. Na entrada, você conta o que faz e o Gesthor liga só o que você usa. Depois o Sócio monta o básico junto com você: cadastra os produtos a partir de uma foto ou planilha, deixa o Pix e a loja online prontos e mostra o passo a passo de cada coisa. Se travar, é só perguntar a ele."],
+  ["Tem que comprar módulo?", "Não. Todo plano tem todas as funções do Gesthor: caixa, nota fiscal, estoque, financeiro, delivery, mesas, força de vendas, ordens de serviço, agenda, loja online e IA. O que muda de um plano para o outro é o porte (lojas, caixas e usuários) e o nível de suporte."],
   ["A IA faz mesmo as coisas por mim?", "Faz. Peça em português: lançar uma conta, cadastrar um cliente ou produto, marcar um horário, gerar um link de pagamento ou acertar a tributação de um produto. Ela mostra o que vai fazer, você confirma e está feito. Ela só mexe no que o seu usuário pode mexer."],
   ["Posso usar a minha própria IA?", "Pode. A IA da casa vem inclusa e sem limite. Se preferir, conecte a sua conta do Claude, ChatGPT, Gemini ou OpenRouter."],
   ["Funciona com a minha maquininha?", "Funciona com a maquininha Smart POS que você já tem: Stone, Cielo, Rede, Getnet, PagBank, Mercado Pago, Sicredi, Sicoob/Sipag, Vero e outras. O caixa, o faturamento de pedidos e as contas a receber mandam o valor direto para ela, e a venda fecha quando o cartão aprova. A taxa do cartão continua a do seu contrato com a adquirente."],
-  ["Como funciona o Pix?", "Do jeito que você quiser: pela sua chave Pix, sem taxa nenhuma (o QR aparece no caixa e o operador confirma que caiu); pela API do seu banco, que confirma sozinho; ou pelo Mercado Pago, com Pix, maquininha Point e link de pagamento. O dinheiro cai direto na sua conta, nunca passa pelo Caixaí."],
+  ["Como funciona o Pix?", "Do jeito que você quiser: pela sua chave Pix, sem taxa nenhuma (o QR aparece no caixa e o operador confirma que caiu); pela API do seu banco, que confirma sozinho; ou pelo Mercado Pago, com Pix, maquininha Point e link de pagamento. O dinheiro cai direto na sua conta, nunca passa pelo Gesthor."],
   ["Está pronto para a reforma tributária?", "Sim. Pelo NCM o sistema sugere a tributação nova (IBS, CBS e cClassTrib) com base na LC 214/2025 e na tabela oficial, além do CEST. Vale para MEI, Simples, Presumido e Real."],
   ["Funciona sem internet?", "Sim. O caixa instalado no computador vende, imprime e emite a nota em contingência. Quando a internet volta, tudo sincroniza com a nuvem."],
   ["Emite nota em qualquer estado?", "Emite. NFC-e e NF-e nos 27 estados, cada um pelo servidor da sua SEFAZ, já com o leiaute da reforma tributária (IBS e CBS). A tela Situação da SEFAZ mostra se o serviço do seu estado está no ar antes de você vender."],
@@ -211,9 +212,9 @@ const FAQ = [
   ["Funciona para farmácia e academia?", "Funciona. Na farmácia, o farmacêutico lança a receita no balcão e o caixa só puxa o número; o SNGPC vai direto para a ANVISA. Na academia, a mensalidade cobra sozinha, a catraca libera quem está em dia mesmo sem internet e o aluno ganha o app Shape de treino e dieta."],
   ["Vocês fazem a implantação?", "Fazemos. Do cadastro dos produtos à impressora e à balança, com treinamento da equipe. Cada loja é uma implantação, orçada conforme o tamanho da operação (número de caixas, balanças, migração de dados). Fale com a gente pelo WhatsApp. No Essencial e no Pro você também pode se implantar sozinho, sem custo, com o nosso suporte remoto."],
   ["E se eu tiver mais lojas ou caixas que o plano?", "Essencial e Pro atendem 1 loja. Avançado e Empresa atendem 2 lojas, com até 5 e 10 caixas somados. Passou disso, cada loja a mais custa 80% do plano que você assina e já traz os caixas dela; no anual, os 80% saem do preço anual (desconto em cima do desconto). Da 10ª loja em diante, a loja a mais sai com 60% de desconto na mensalidade. Você contrata em Meu plano e uso, sem trocar de sistema."],
-  ["Posso ter o Caixaí num servidor só da minha empresa?", "Pode. Com o adicional Servidor exclusivo, o Caixaí roda numa instalação só sua, com acesso ao seu banco de dados e à API, backup diário e horas de ajuste no mês para adaptar o sistema ao seu processo, entregues em até 7 dias depois de uma análise rápida. Vale para qualquer plano. Para academia, o app Shape dos alunos vai junto no servidor, com a marca da academia."],
-  ["Preciso de algo que o sistema não tem. E agora?", "Somos uma software house. No Caixaí Sob Medida desenvolvemos o que a sua empresa precisa, integrado ao Caixaí ou fora dele, com orçamento à parte."],
-  ["Contrato assinado pelo Caixaí vale?", "Vale. As partes aceitam a assinatura eletrônica (MP 2.200-2/2001, art. 10, §2º); cada assinatura tem código pelo outro canal, CPF conferido, data, hora, IP e aparelho, e o documento final leva selo digital ICP-Brasil e verificação pública. Imóvel acima de 30 salários mínimos a lei pede escritura em cartório, e o sistema avisa."],
+  ["Posso ter o Gesthor num servidor só da minha empresa?", "Pode. Com o adicional Servidor exclusivo, o Gesthor roda numa instalação só sua, com acesso ao seu banco de dados e à API, backup diário e horas de ajuste no mês para adaptar o sistema ao seu processo, entregues em até 7 dias depois de uma análise rápida. Vale para qualquer plano. Para academia, o app Shape dos alunos vai junto no servidor, com a marca da academia."],
+  ["Preciso de algo que o sistema não tem. E agora?", "Somos uma software house. No Gesthor Sob Medida desenvolvemos o que a sua empresa precisa, integrado ao Gesthor ou fora dele, com orçamento à parte."],
+  ["Contrato assinado pelo Gesthor vale?", "Vale. As partes aceitam a assinatura eletrônica (MP 2.200-2/2001, art. 10, §2º); cada assinatura tem código pelo outro canal, CPF conferido, data, hora, IP e aparelho, e o documento final leva selo digital ICP-Brasil e verificação pública. Imóvel acima de 30 salários mínimos a lei pede escritura em cartório, e o sistema avisa."],
   ["Meus dados têm backup?", "Têm. Backup automático todo dia, cifrado e guardado fora do servidor, além do caixa instalado que guarda o dia da loja no computador."],
   ["Como saio do meu sistema atual?", "Na implantação a gente traz clientes, produtos e estoque, inclusive pelos XML das suas notas de compra, e treina a equipe."],
   ["Serve para escola e faculdade?", "Serve. Matrícula com mensalidade, área dos pais com mural da turma, rematrícula online com contrato assinado, horário de aula gerado sem conflito, diário pelo celular, Educacenso e, na faculdade, o aluno monta a própria grade."],
@@ -229,7 +230,7 @@ function JornadaHome() {
     <div>
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Tipo de negócio">
         {RAMOS.map((x) => (
-          <button key={x.id} type="button" role="tab" aria-selected={ramo === x.id} onClick={() => setRamo(x.id)} className={cn("flex shrink-0 items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold transition", ramo === x.id ? "border-[#0B2A36] bg-[#0B2A36] text-white" : "border-zinc-200 bg-white text-[#0B2A36] hover:border-zinc-300")}>
+          <button key={x.id} type="button" role="tab" aria-selected={ramo === x.id} onClick={() => setRamo(x.id)} className={cn("flex shrink-0 items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold transition", ramo === x.id ? "border-[#111113] bg-[#111113] text-white" : "border-zinc-200 bg-white text-[#111113] hover:border-zinc-300")}>
             <x.icone className="size-4" aria-hidden /> {x.nome}
           </button>
         ))}
@@ -239,7 +240,7 @@ function JornadaHome() {
         <Carrossel passos={passos} rotulo={r.nome} />
       </div>
       <div className="mt-8 text-center">
-        <a href={`#/solucoes/${r.id}`} className="inline-flex items-center gap-2 font-bold text-[#0B2A36] underline-offset-4 hover:underline">
+        <a href={`#/solucoes/${r.id}`} className="inline-flex items-center gap-2 font-bold text-[#111113] underline-offset-4 hover:underline">
           Ver a jornada completa de {r.nome.toLowerCase()} <ArrowRight className="size-4" aria-hidden />
         </a>
       </div>
@@ -255,7 +256,7 @@ const CASES_MEDIDOS = [
   { ramo: "contratos", numero: "1 toque", titulo: "Parcela que não fecha, pega antes", texto: "O sistema confere o contrato e o Sócio ajusta sozinho, mostrando a linha que mudou.", img: "/site/c/contratos/socio_ajustado.webp", cel: false },
 ] as const;
 
-/** Página de venda do Caixaí (quem não está logado cai aqui). */
+/** Página de venda do Gesthor (quem não está logado cai aqui). */
 const FAIXA = ["Fila andando no caixa", "Cliente respondido na hora", "Lucro do mês em reais", "Nota que sai sozinha", "Estoque que avisa antes de faltar", "Fiado cobrado por você", "Vende até sem internet", "Do MEI ao Lucro Real"];
 
 /** Spec 89 §4.3: cada bloco é um problema que o dono sente → como o Sócio resolve → o resultado. Função nunca é título. */
@@ -265,18 +266,27 @@ const PROBLEMAS = [
   { dor: "Não sei se tive lucro no mês.", como: "Pergunte ao Sócio \"tive lucro?\" e ele mostra em reais, com o que entrou, o que saiu e o que sobrou.", fim: "Decisão com número, não com chute." },
   { dor: "Nota fiscal me dá dor de cabeça.", como: "A nota sai sozinha na venda, com a tributação sugerida pelo próprio sistema, e o Sócio avisa se algo está errado.", fim: "Sem multa e sem pagar emissor à parte." },
   { dor: "Mercadoria some e eu não sei onde.", como: "O estoque baixa sozinho a cada venda e avisa o que está acabando antes de faltar na prateleira.", fim: "Compra certa, sem dinheiro parado." },
+  { dor: "Contrato e papelada me tomam o dia.", como: "O Sócio escreve o contrato do seu jeito, confere os valores e o cliente assina pelo celular, com validade jurídica.", fim: "Fechou na hora, sem cartório." },
   { dor: "Fiado que ninguém paga.", como: "O Sócio cobra por você no WhatsApp, com o Pix pronto, e a baixa entra sozinha quando o cliente paga.", fim: "Dinheiro de volta no caixa." },
+] as const;
+
+/** Spec 94 §5.3: a agitação (o sistema "completo" virou o problema) e o plano em 3 passos. */
+const DOR_SISTEMA = ["Você pagou por mil funções e usa três.", "O funcionário erra porque a tela é confusa.", "No fim do mês, você ainda não sabe se teve lucro."] as const;
+const PASSOS_VIRADA = [
+  ["Conta o que você faz", "Seu ramo e o seu jeito de trabalhar. Leva 2 minutos."],
+  ["O sistema liga só o que você usa", "O resto fica guardado. Menu limpo, do tamanho do seu negócio."],
+  ["O Sócio cuida do resto", "Cadastra, cobra, responde e avisa. Você decide, ele faz."],
 ] as const;
 
 export function Landing() {
   const [anual, setAnual] = useState(true); // abre no anual (o menor valor por mês)
   return (
-    <div className="min-h-dvh bg-white pb-20 text-[#0B2A36] sm:pb-0">
+    <div className="min-h-dvh bg-white pb-20 text-[#111113] sm:pb-0">
       <style>{ANIMACOES + ANIMACOES_HOME + ANIMACAO_HEROI + CSS_MOVIMENTO}</style>
       <Cabecalho />
 
       <Heroi />
-      <section className="relative bg-[#061A22] text-white">
+      <section className="relative bg-[#0A0A0C] text-white">
         <div className="relative border-t border-white/10">
           <dl className="mx-auto grid max-w-7xl grid-cols-2 px-4 sm:px-6 lg:grid-cols-4">
             {FATOS.map(([n, t], k) => (
@@ -292,17 +302,48 @@ export function Landing() {
             escuro
             itens={FAIXA.map((t) => (
               <span className="flex items-center gap-3 text-sm font-semibold text-zinc-300">
-                <span className="size-1.5 rounded-full bg-[#FF6B1A]" /> {t}
+                <span className="size-1.5 rounded-full bg-[#2ECF94]" /> {t}
               </span>
             ))}
           />
         </div>
       </section>
 
+      {/* A DOR QUE NINGUÉM FALA + A VIRADA (spec 94 §5.3: PAS + plano StoryBrand) */}
+      <section id="virada" className="bg-[#F4F4F5]">
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
+          <Revelar className="mx-auto max-w-3xl text-center">
+            <span className="text-sm font-bold uppercase tracking-wider text-[#1F8F66]">A dor que ninguém fala</span>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Sistema completo demais é sistema que ninguém usa.</h2>
+          </Revelar>
+          <div className="mt-12 grid gap-5 md:grid-cols-3">
+            {DOR_SISTEMA.map((t, k) => (
+              <Revelar key={t} atraso={k * 90}>
+                <p className="h-full rounded-3xl border border-zinc-200 bg-white p-7 text-lg font-bold leading-snug tracking-tight">{t}</p>
+              </Revelar>
+            ))}
+          </div>
+          <Revelar className="mx-auto mt-20 max-w-3xl text-center">
+            <h3 className="text-2xl font-extrabold tracking-tight sm:text-4xl">No Gesthor, o sistema se encaixa no seu negócio. Não o contrário.</h3>
+          </Revelar>
+          <ol className="mt-12 grid gap-5 md:grid-cols-3">
+            {PASSOS_VIRADA.map(([t, d], k) => (
+              <Revelar key={t} atraso={k * 90}>
+                <li className="flex h-full flex-col rounded-3xl bg-[#111113] p-7 text-white">
+                  <span className="grid size-10 place-items-center rounded-full bg-[#2ECF94] text-lg font-extrabold text-[#0A0A0C]">{k + 1}</span>
+                  <p className="mt-5 text-xl font-extrabold tracking-tight">{t}</p>
+                  <p className="mt-2 text-[15px] leading-relaxed text-zinc-300">{d}</p>
+                </li>
+              </Revelar>
+            ))}
+          </ol>
+        </div>
+      </section>
+
       {/* PROBLEMAS: o dono se reconhece na dor e vê o Sócio resolvendo (spec 89 §4.3) */}
       <section id="problemas" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <Revelar className="mx-auto max-w-3xl text-center">
-          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">O que tira o seu sono</span>
+          <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">O que tira o seu sono</span>
           <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Os problemas da loja. E como o Sócio resolve.</h2>
         </Revelar>
         <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -311,15 +352,15 @@ export function Landing() {
               <article className="flex h-full flex-col rounded-3xl border border-zinc-200 bg-white p-7">
                 <p className="text-xl font-extrabold leading-snug tracking-tight">{p.dor}</p>
                 <p className="mt-4 flex-1 text-[15px] leading-relaxed text-zinc-600">{p.como}</p>
-                <p className="mt-6 flex items-center gap-2 text-sm font-bold text-[#0B2A36]">
-                  <CircleCheck className="size-4 text-[#FF6B1A]" aria-hidden /> {p.fim}
+                <p className="mt-6 flex items-center gap-2 text-sm font-bold text-[#111113]">
+                  <CircleCheck className="size-4 text-[#2ECF94]" aria-hidden /> {p.fim}
                 </p>
               </article>
             </Revelar>
           ))}
         </div>
         <div className="mt-12 text-center">
-          <a href="#/comecar" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#FF6B1A]/25 transition", LARANJA)}>
+          <a href="#/comecar" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#2ECF94]/25 transition", LARANJA)}>
             Testar 3 dias grátis <ArrowRight className="size-4" aria-hidden />
           </a>
         </div>
@@ -329,7 +370,7 @@ export function Landing() {
       {/* NOVO E MEDIDO (spec 93): cases com número, print real e o caminho para ver mais */}
       <section id="novidades" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
         <div className="mx-auto max-w-3xl text-center">
-          <p className="text-sm font-bold uppercase tracking-widest text-[#FF6B1A]">Novo no Caixaí</p>
+          <p className="text-sm font-bold uppercase tracking-widest text-[#2ECF94]">Novo no Gesthor</p>
           <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Medido na tela, não prometido.</h2>
           <p className="mt-4 text-lg text-zinc-600">Os números abaixo saíram dos nossos testes nas telas de verdade. Clique e veja o passo a passo.</p>
         </div>
@@ -340,10 +381,10 @@ export function Landing() {
                 <img src={x.img} alt={x.titulo} loading="lazy" className={cn("h-full w-full transition group-hover:scale-[1.02]", x.cel ? "object-contain p-3" : "object-cover object-top")} />
               </div>
               <div className="flex flex-1 flex-col gap-2 p-6">
-                <p className="text-3xl font-extrabold tracking-tight text-[#0B2A36]">{x.numero}</p>
+                <p className="text-3xl font-extrabold tracking-tight text-[#111113]">{x.numero}</p>
                 <p className="text-[15px] font-semibold">{x.titulo}</p>
                 <p className="text-sm text-zinc-600">{x.texto}</p>
-                <span className="mt-auto inline-flex items-center gap-1 pt-2 text-sm font-bold text-[#FF6B1A]">Ver como funciona <ArrowRight className="size-4" aria-hidden /></span>
+                <span className="mt-auto inline-flex items-center gap-1 pt-2 text-sm font-bold text-[#2ECF94]">Ver como funciona <ArrowRight className="size-4" aria-hidden /></span>
               </div>
             </a>
           ))}
@@ -352,23 +393,23 @@ export function Landing() {
 
       <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <Revelar className="mx-auto max-w-3xl text-center">
-          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Feito para o seu negócio</span>
+          <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Feito para o seu negócio</span>
           <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Qual é o seu negócio?</h2>
           <p className="mt-4 text-lg text-zinc-600">Cada ramo tem uma página com o dia de cada pessoa da sua equipe, em telas reais do sistema.</p>
         </Revelar>
         <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {RAMOS.map((r, k) => (
             <Revelar key={r.id} atraso={(k % 3) * 90} de="zoom" className={cn(k === 0 && "lg:col-span-2")}>
-            <a href={`#/solucoes/${r.id}`} className="group relative block overflow-hidden rounded-3xl bg-[#0B2A36] text-white transition duration-300 hover:-translate-y-1 hover:shadow-[0_30px_60px_-30px_rgba(4,22,30,0.6)]">
+            <a href={`#/solucoes/${r.id}`} className="group relative block overflow-hidden rounded-3xl bg-[#111113] text-white transition duration-300 hover:-translate-y-1 hover:shadow-[0_30px_60px_-30px_rgba(4,22,30,0.6)]">
               <img src={r.fotos[0]} alt="" loading="lazy" className="absolute inset-0 size-full object-cover opacity-45 transition duration-500 group-hover:scale-105 group-hover:opacity-55" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#061A22] via-[#061A22]/60 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0C] via-[#0A0A0C]/60 to-transparent" />
               <div className="relative flex min-h-[300px] flex-col justify-end p-7">
-                <span className="grid size-11 place-items-center rounded-xl bg-[#FF6B1A]">
+                <span className="grid size-11 place-items-center rounded-xl bg-[#2ECF94]">
                   <r.icone className="size-5" aria-hidden />
                 </span>
                 <div className="mt-4 text-2xl font-extrabold tracking-tight">{r.nome}</div>
                 <p className="mt-2 text-sm leading-relaxed text-zinc-300">{r.destaques.slice(0, 4).join(" · ")}</p>
-                <span className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-[#FFB184]">
+                <span className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-[#8EEBC4]">
                   Ver a jornada <ArrowRight className="size-4 transition group-hover:translate-x-1" aria-hidden />
                 </span>
               </div>
@@ -379,10 +420,10 @@ export function Landing() {
       </section>
 
       {/* SEM GESTÃO x COM GESTÃO */}
-      <section className="bg-[#F3F6F7]">
+      <section className="bg-[#F4F4F5]">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
           <Revelar className="mx-auto max-w-3xl text-center">
-            <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Sem gestão, você não sai do lugar</span>
+            <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Sem gestão, você não sai do lugar</span>
             <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">O mesmo negócio. Outro dono.</h2>
           </Revelar>
           <Revelar atraso={120} className="mt-14 overflow-hidden rounded-3xl border border-zinc-200 bg-white">
@@ -390,8 +431,8 @@ export function Landing() {
               <div className="flex items-center gap-2 px-5 py-4 text-zinc-500 sm:px-8">
                 <X className="size-4" aria-hidden /> Sem gestão
               </div>
-              <div className="flex items-center gap-2 border-l border-zinc-200 bg-[#0B2A36] px-5 py-4 text-white sm:px-8">
-                <Check className="size-4 text-[#FF6B1A]" aria-hidden /> Com o Caixaí
+              <div className="flex items-center gap-2 border-l border-zinc-200 bg-[#111113] px-5 py-4 text-white sm:px-8">
+                <Check className="size-4 text-[#2ECF94]" aria-hidden /> Com o Gesthor
               </div>
             </div>
             {SEM_COM.map(([sem, com]) => (
@@ -407,9 +448,9 @@ export function Landing() {
       {/* JORNADA */}
       <section id="jornadas" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <Revelar className="mx-auto max-w-3xl text-center">
-          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Telas reais do sistema</span>
+          <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Telas reais do sistema</span>
           <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">O dia de quem trabalha com você.</h2>
-          <p className="mt-4 text-lg text-zinc-600">Do caixa ao vendedor na rua, do garçom ao mecânico: veja o que cada pessoa faz no Caixaí.</p>
+          <p className="mt-4 text-lg text-zinc-600">Do caixa ao vendedor na rua, do garçom ao mecânico: veja o que cada pessoa faz no Gesthor.</p>
         </Revelar>
         <div className="mt-12">
           <JornadaHome />
@@ -423,18 +464,18 @@ export function Landing() {
       <SecaoMaquininhas />
 
       {/* FISCAL */}
-      <section id="fiscal" className="bg-[#F3F6F7]">
+      <section id="fiscal" className="bg-[#F4F4F5]">
         <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 py-20 sm:px-6 lg:grid-cols-[1fr_1.15fr] lg:py-28">
           <div>
-            <span className="flex w-fit items-center gap-2 rounded-full bg-[#0B2A36] px-3.5 py-1.5 text-xs font-semibold text-white">
-              <FileCheck2 className="size-3.5 text-[#FF6B1A]" aria-hidden /> 100% preparado para a nova legislação
+            <span className="flex w-fit items-center gap-2 rounded-full bg-[#111113] px-3.5 py-1.5 text-xs font-semibold text-white">
+              <FileCheck2 className="size-3.5 text-[#2ECF94]" aria-hidden /> 100% preparado para a nova legislação
             </span>
             <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Reforma tributária? Já está aqui dentro.</h2>
             <p className="mt-4 text-lg text-zinc-600">Nota fiscal de produto, de serviço e cupom fiscal direto na SEFAZ, sem pagar emissor à parte e sem cobrança por nota.</p>
             <div className="mt-8 grid gap-x-8 gap-y-6 sm:grid-cols-2">
               {FISCAL.map(([t, d]) => (
                 <div key={t} className="flex gap-3">
-                  <CircleCheck className="mt-0.5 size-5 shrink-0 text-[#FF6B1A]" aria-hidden />
+                  <CircleCheck className="mt-0.5 size-5 shrink-0 text-[#2ECF94]" aria-hidden />
                   <div>
                     <div className="font-bold">{t}</div>
                     <p className="mt-0.5 text-sm leading-relaxed text-zinc-600">{d}</p>
@@ -453,13 +494,13 @@ export function Landing() {
       {/* CANAIS */}
       <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <div className="mx-auto max-w-3xl text-center">
-          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Venda onde o cliente estiver</span>
+          <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Venda onde o cliente estiver</span>
           <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Um estoque. Todos os canais.</h2>
         </div>
         <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {CANAIS.map((x) => (
             <div key={x.titulo} className="flex gap-4 rounded-3xl border border-zinc-200 p-6">
-              <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#0B2A36]">
+              <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#111113]">
                 <x.icone className="size-5 text-white" aria-hidden />
               </div>
               <div>
@@ -472,15 +513,15 @@ export function Landing() {
       </section>
 
       {/* PLANOS */}
-      <section id="planos" className="bg-[#061A22] text-white">
+      <section id="planos" className="bg-[#0A0A0C] text-white">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
           <div className="flex flex-col items-center gap-4 text-center">
-            <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Aqui não tem módulo</span>
+            <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Aqui não tem módulo</span>
             <h2 className="text-3xl font-extrabold tracking-tight sm:text-5xl">Todo plano vem com tudo.</h2>
             <p className="max-w-3xl text-lg text-zinc-300">Caixa, nota fiscal, estoque, financeiro, delivery, mesas, força de vendas, OS, agenda, loja online e IA estão em todos os planos. O que muda é o tamanho da sua operação (lojas, caixas e usuários) e o suporte que uma empresa desse porte precisa.</p>
             <div className="flex rounded-2xl border border-white/10 bg-white/5 p-1" role="group" aria-label="Período">
               {[true, false].map((a) => (
-                <button key={String(a)} type="button" onClick={() => setAnual(a)} className={cn("rounded-xl px-5 py-2 text-sm font-semibold transition", anual === a ? "bg-white text-[#0B2A36]" : "text-zinc-400 hover:text-white")}>
+                <button key={String(a)} type="button" onClick={() => setAnual(a)} className={cn("rounded-xl px-5 py-2 text-sm font-semibold transition", anual === a ? "bg-white text-[#111113]" : "text-zinc-400 hover:text-white")}>
                   {a ? "Anual · 2 meses grátis" : "Mensal"}
                 </button>
               ))}
@@ -488,8 +529,8 @@ export function Landing() {
           </div>
           <div className="mt-12 grid items-start gap-6 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0">
             {PLANOS.map((p) => (
-              <div key={p.id} className={cn("flex flex-col rounded-3xl border p-7", p.destaque ? "border-[#FF6B1A] bg-[#FF6B1A]/[0.07] shadow-xl shadow-[#FF6B1A]/10" : "border-white/10 bg-white/[0.03]")}>
-                {p.destaque && <span className="mb-4 w-fit rounded-full bg-[#FF6B1A] px-3 py-1 text-xs font-bold text-white">Mais escolhido</span>}
+              <div key={p.id} className={cn("flex flex-col rounded-3xl border p-7", p.destaque ? "border-[#2ECF94] bg-[#2ECF94]/[0.07] shadow-xl shadow-[#2ECF94]/10" : "border-white/10 bg-white/[0.03]")}>
+                {p.destaque && <span className="mb-4 w-fit rounded-full bg-[#2ECF94] px-3 py-1 text-xs font-bold text-[#0A0A0C]">Mais escolhido</span>}
                 <div className="text-xl font-bold">{p.nome}</div>
                 <div className="text-sm text-zinc-400">{p.para}</div>
                 <div className="mt-6 flex items-baseline gap-1">
@@ -497,7 +538,7 @@ export function Landing() {
                   <span className="text-zinc-400">/mês</span>
                 </div>
                 <div className="mt-1 h-5 text-sm text-zinc-500">{anual ? `${reais(p.anual)} por ano, em até 12x` : ""}</div>
-                <a href={`#/checkout/${p.id}?periodo=${anual ? "anual" : "mensal"}`} className={cn("mt-6 rounded-2xl px-5 py-3.5 text-center text-[15px] font-bold transition", p.destaque ? LARANJA : "bg-white text-[#0B2A36] hover:bg-zinc-200")}>
+                <a href={`#/checkout/${p.id}?periodo=${anual ? "anual" : "mensal"}`} className={cn("mt-6 rounded-2xl px-5 py-3.5 text-center text-[15px] font-bold transition", p.destaque ? LARANJA : "bg-white text-[#111113] hover:bg-zinc-200")}>
                   {`Assinar o ${p.nome}`}
                 </a>
                 <a href={`#/checkout/${p.id}?periodo=${anual ? "anual" : "mensal"}&servidor=1`} className="mt-3 text-center text-[13px] text-zinc-400 underline-offset-4 hover:text-white hover:underline">
@@ -510,11 +551,11 @@ export function Landing() {
                     </div>
                   ))}
                 </div>
-                <div className="mt-6 text-xs font-bold uppercase tracking-wider text-[#FFB184]">{p.suporte.titulo}</div>
+                <div className="mt-6 text-xs font-bold uppercase tracking-wider text-[#8EEBC4]">{p.suporte.titulo}</div>
                 <ul className="mt-3 flex flex-col gap-2.5 text-[14px] text-zinc-300">
                   {p.itens.map((i) => (
                     <li key={i} className="flex items-start gap-2">
-                      <Check className="mt-0.5 size-4 shrink-0 text-[#FF6B1A]" aria-hidden /> {i}
+                      <Check className="mt-0.5 size-4 shrink-0 text-[#2ECF94]" aria-hidden /> {i}
                     </li>
                   ))}
                 </ul>
@@ -524,7 +565,7 @@ export function Landing() {
           {/* extras: loja a mais fica fora do card; 80% sobre o que ele assina (no anual, sobre o anual: desconto sobre desconto) */}
           <div className="mx-auto mt-10 max-w-5xl rounded-3xl border border-white/10 bg-white/[0.03] p-6 sm:p-8">
             <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#FFB184]">Extra · cresceu, abriu outra loja?</div>
+              <div className="text-xs font-bold uppercase tracking-wider text-[#8EEBC4]">Extra · cresceu, abriu outra loja?</div>
               <div className="text-sm text-zinc-400">{anual ? "Preços no anual, por mês" : "Preços no mensal"}</div>
             </div>
             <p className="mt-2 text-[15px] text-zinc-300">
@@ -565,29 +606,29 @@ export function Landing() {
       <SecaoSuporte />
 
       {/* SOB MEDIDA + RANGEL TECH */}
-      <section className="bg-[#0B2A36] text-white">
+      <section className="bg-[#111113] text-white">
         <div className="mx-auto grid max-w-7xl gap-12 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:py-28">
           <div>
-            <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-              <Code2 className="size-3.5" aria-hidden /> Caixaí Sob Medida
+            <span className="flex w-fit items-center gap-2 rounded-full bg-[#2ECF94]/15 px-3.5 py-1.5 text-xs font-semibold text-[#8EEBC4]">
+              <Code2 className="size-3.5" aria-hidden /> Gesthor Sob Medida
             </span>
             <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-5xl">Precisa de algo só seu? A gente desenvolve.</h2>
-            <p className="mt-5 text-lg leading-relaxed text-zinc-300">Somos uma software house. Quando a sua operação precisa de uma regra, um relatório, uma integração ou um módulo que é só da sua empresa, nossa equipe desenvolve para você, integrado ao Caixaí ou fora dele, com orçamento à parte.</p>
+            <p className="mt-5 text-lg leading-relaxed text-zinc-300">Somos uma software house. Quando a sua operação precisa de uma regra, um relatório, uma integração ou um módulo que é só da sua empresa, nossa equipe desenvolve para você, integrado ao Gesthor ou fora dele, com orçamento à parte.</p>
             <ul className="mt-6 grid gap-3 sm:grid-cols-2">
               {["Integração com ERP, e-commerce e marketplaces", "Relatórios e painéis exclusivos", "Regras de preço e comissão específicas", "Aplicativos e automações para a sua equipe"].map((t) => (
                 <li key={t} className="flex items-start gap-2 text-[15px] text-zinc-200">
-                  <Check className="mt-0.5 size-4 shrink-0 text-[#FF6B1A]" aria-hidden /> {t}
+                  <Check className="mt-0.5 size-4 shrink-0 text-[#2ECF94]" aria-hidden /> {t}
                 </li>
               ))}
             </ul>
             <BotaoDemo className="mt-8">Falar sobre o meu projeto</BotaoDemo>
           </div>
           <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-8">
-            <span className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#FFB184]">
+            <span className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-[#8EEBC4]">
               <Users className="size-4" aria-hidden /> Rangel Tech
             </span>
             <h3 className="mt-4 text-2xl font-extrabold">12 anos de mercado.</h3>
-            <p className="mt-4 leading-relaxed text-zinc-300">O Caixaí é feito pela Rangel Tech, empresa de tecnologia com 12 anos de mercado em sistemas de gestão, dados e inteligência artificial para empresas de todos os tamanhos. Quem desenvolve é quem atende: você fala com quem conhece o sistema por dentro.</p>
+            <p className="mt-4 leading-relaxed text-zinc-300">O Gesthor é feito pela Rangel Tech, empresa de tecnologia com 12 anos de mercado em sistemas de gestão, dados e inteligência artificial para empresas de todos os tamanhos. Quem desenvolve é quem atende: você fala com quem conhece o sistema por dentro.</p>
             <div className="mt-6 grid grid-cols-2 gap-4">
               {[
                 ["12 anos", "de mercado"],
@@ -611,14 +652,14 @@ export function Landing() {
       <SecaoSobre />
 
       {/* COMPARATIVO */}
-      <section className="bg-[#F3F6F7]">
+      <section className="bg-[#F4F4F5]">
         <div className="mx-auto max-w-5xl px-4 py-20 sm:px-6 lg:py-24">
           <h2 className="text-center text-3xl font-extrabold tracking-tight sm:text-4xl">O que os outros vendem à parte, aqui já vem junto.</h2>
           <div className="mt-10 overflow-hidden rounded-3xl border border-zinc-200 bg-white">
             <div className="grid grid-cols-[1.1fr_1fr_1fr] bg-zinc-50 px-4 py-3 text-xs font-bold uppercase tracking-wide text-zinc-500 sm:px-6">
               <span />
               <span>Sistema comum</span>
-              <span className="text-[#FF6B1A]">Caixaí</span>
+              <span className="text-[#2ECF94]">Gesthor</span>
             </div>
             {COMPARATIVO.map(([item, comum, nos]) => (
               <div key={item} className="grid grid-cols-[1.1fr_1fr_1fr] items-start gap-3 border-t border-zinc-100 px-4 py-4 text-sm sm:px-6 [&>*]:min-w-0">
@@ -627,7 +668,7 @@ export function Landing() {
                   <Minus className="mt-0.5 size-4 shrink-0" aria-hidden /> {comum}
                 </span>
                 <span className="flex items-start gap-1.5 font-medium">
-                  <Check className="mt-0.5 size-4 shrink-0 text-[#FF6B1A]" aria-hidden /> {nos}
+                  <Check className="mt-0.5 size-4 shrink-0 text-[#2ECF94]" aria-hidden /> {nos}
                 </span>
               </div>
             ))}
@@ -643,7 +684,7 @@ export function Landing() {
             <details key={p} className="group py-5">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[17px] font-semibold marker:hidden">
                 {p}
-                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#F3F6F7] text-lg text-[#0B2A36] transition group-open:rotate-45 group-open:bg-[#FF6B1A] group-open:text-white" aria-hidden>
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#F4F4F5] text-lg text-[#111113] transition group-open:rotate-45 group-open:bg-[#2ECF94] group-open:text-[#0A0A0C]" aria-hidden>
                   +
                 </span>
               </summary>
@@ -655,19 +696,19 @@ export function Landing() {
 
       {/* CTA FINAL */}
       <section className="px-4 pb-20 sm:px-6">
-        <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[32px] bg-[#0B2A36] px-6 py-16 text-center text-white sm:px-12 sm:py-20">
-          <div className="pointer-events-none absolute -right-20 -top-20 size-80 rounded-full bg-[#FF6B1A]/25 blur-3xl" />
+        <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[32px] bg-[#111113] px-6 py-16 text-center text-white sm:px-12 sm:py-20">
+          <div className="pointer-events-none absolute -right-20 -top-20 size-80 rounded-full bg-[#2ECF94]/25 blur-3xl" />
           <h2 className="relative text-3xl font-extrabold tracking-tight sm:text-5xl">
-            Sem gestão, você não vai.
+            Seu negócio já tem um dono.
             <br />
-            <span className="text-[#FF6B1A]">Com gestão, você vai mais longe.</span>
+            <span className="text-[#2ECF94]">Agora tem um sócio.</span>
           </h2>
-          <p className="relative mx-auto mt-5 max-w-xl text-lg text-zinc-300">Fale com um especialista e veja o Caixaí funcionando no seu negócio, com os seus produtos.</p>
+          <p className="relative mx-auto mt-5 max-w-xl text-lg text-zinc-300">Teste 3 dias grátis. O Sócio arruma tudo com você no primeiro dia, e você cancela quando quiser.</p>
           <div className="relative mt-8 flex flex-wrap justify-center gap-3">
-            <BotaoDemo />
-            <a href="#planos" onClick={irPara("planos")} className="rounded-2xl border border-white/20 px-7 py-4 font-semibold hover:bg-white/5">
-              Ver planos
+            <a href="#/comecar" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold transition", LARANJA)}>
+              Testar 3 dias grátis <ArrowRight className="size-4" aria-hidden />
             </a>
+            <BotaoDemo />
           </div>
         </div>
       </section>

@@ -125,7 +125,7 @@ describe("9Router multi-tenant: provisionamento", () => {
   });
 });
 
-describe("IA da empresa pelo 9Router (Caixaí de ponta a ponta)", () => {
+describe("IA da empresa pelo 9Router (Gesthor de ponta a ponta)", () => {
   let a: Armazem;
   let app: AppCaixai;
   let tk: string;

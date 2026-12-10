@@ -107,7 +107,7 @@ const correio =
   process.env.CAIXAI_SMTP_USUARIO && process.env.CAIXAI_SMTP_SENHA
     ? correioSmtp({ host: process.env.CAIXAI_SMTP_HOST ?? "smtp.hostinger.com", porta: Number(process.env.CAIXAI_SMTP_PORTA ?? 465), usuario: process.env.CAIXAI_SMTP_USUARIO, senha: process.env.CAIXAI_SMTP_SENHA })
     : null;
-// aplicação Marketplace do Caixaí no Mercado Pago (conta da Rangel Tech): o cliente conecta com um clique e a comissão sai de cada pagamento
+// aplicação Marketplace do Gesthor no Mercado Pago (conta da Rangel Tech): o cliente conecta com um clique e a comissão sai de cada pagamento
 const marketplace =
   process.env.CAIXAI_MP_CLIENT_ID && process.env.CAIXAI_MP_CLIENT_SECRET && process.env.CAIXAI_URL_PUBLICA
     ? {
@@ -181,7 +181,7 @@ const exclusivo = {
   ),
   backups: process.env.CAIXAI_EXCLUSIVO_BACKUPS ?? null,
 };
-// App Shape dos alunos (spec 76 §3): token de parceiro do Caixaí no Shape
+// App Shape dos alunos (spec 76 §3): token de parceiro do Gesthor no Shape
 const shape = process.env.CAIXAI_SHAPE_TOKEN ? { url: process.env.CAIXAI_SHAPE_URL ?? "https://shape.rangeltech.net", token: process.env.CAIXAI_SHAPE_TOKEN } : null;
 const painel = process.env.RT_ADMIN_USUARIO && process.env.RT_ADMIN_SENHA
   ? {
@@ -189,11 +189,11 @@ const painel = process.env.RT_ADMIN_USUARIO && process.env.RT_ADMIN_SENHA
       senha: process.env.RT_ADMIN_SENHA,
       ...(process.env.CAIXAI_PAINEL_SEGREDO ? { segredo: process.env.CAIXAI_PAINEL_SEGREDO } : {}),
       artefatos: process.env.CAIXAI_ARTEFATOS ?? null,
-      maquinasCasa: JSON.parse(process.env.CAIXAI_PAINEL_MAQUINAS ?? '[{"nome":"VPS central (Contabo)","papel":"Nuvem do Caixaí e demais produtos (rateio)","custo":150}]') as { nome: string; papel: string; custo: number }[],
+      maquinasCasa: JSON.parse(process.env.CAIXAI_PAINEL_MAQUINAS ?? '[{"nome":"VPS central (Contabo)","papel":"Nuvem do Gesthor e demais produtos (rateio)","custo":150}]') as { nome: string; papel: string; custo: number }[],
       produtoPorPlano: exclusivo.produto,
     }
   : null;
-// cobrança da Smart POS (spec 81 itens 18 a 23): produto e oferta de R$ 45/mês na Cakto do Caixaí
+// cobrança da Smart POS (spec 81 itens 18 a 23): produto e oferta de R$ 45/mês na Cakto do Gesthor
 const smartposCakto =
   process.env.CAIXAI_SMARTPOS_PRODUTO && process.env.CAIXAI_SMARTPOS_OFERTA
     ? {

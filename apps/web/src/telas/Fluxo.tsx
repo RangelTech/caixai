@@ -235,7 +235,7 @@ function ConfigSaldo({ aoFechar }: { aoFechar: () => void }) {
       }
     >
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-zinc-600">Quanto a loja tinha somando o dinheiro do caixa e os bancos num dia. Daí para frente, o Caixaí soma o que entrou e saiu e mostra o saldo de cada dia.</p>
+        <p className="text-sm text-zinc-600">Quanto a loja tinha somando o dinheiro do caixa e os bancos num dia. Daí para frente, o Gesthor soma o que entrou e saiu e mostra o saldo de cada dia.</p>
         {!!c.data?.saldos_banco?.length && (
           <div className="flex flex-col gap-2 rounded-2xl bg-zinc-50 p-3 text-sm">
             <span className="font-medium">Saldo que veio do extrato dos bancos</span>

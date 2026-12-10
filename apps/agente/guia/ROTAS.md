@@ -1,4 +1,4 @@
-# Rotas da API do Caixaí (gerado de apps/api/src: não edite à mão)
+# Rotas da API do Gesthor (gerado de apps/api/src: não edite à mão)
 Dinheiro em centavos (inteiro). Quantidade em milésimos. Datas AAAA-MM-DD. Campo com ? é opcional. [tela] = permissão exigida.
 
 - GET /v1/agenda/config [agenda]: ---------- configuração ----------
@@ -135,7 +135,7 @@ Dinheiro em centavos (inteiro). Quantidade em milésimos. Datas AAAA-MM-DD. Camp
 - DELETE /v1/campo/os/:id/itens/:item [campo]
 - POST /v1/campo/os/:id/nao-atendida [campo]: "Não consegui atender": motivo e volta para a fila do despacho reagendar.
   - corpo: motivo: enum(MOTIVOS_NAO_ATENDIDA); obs?: string; ...coord
-- POST /v1/campo/os/:id/concluir [campo]: Concluir: confere as evidências, colhe a assinatura e cobra como a OS manda. Pago (na hora ou depois) vira venda: Pix/cartão/link pela cobrança do Caixaí, dinheiro fica com o técnico (acerto), "depois" gera o boleto no r
+- POST /v1/campo/os/:id/concluir [campo]: Concluir: confere as evidências, colhe a assinatura e cobra como a OS manda. Pago (na hora ou depois) vira venda: Pix/cartão/link pela cobrança do Gesthor, dinheiro fica com o técnico (acerto), "depois" gera o boleto no r
   - corpo: laudo?: string; assinatura?: string; assinatura_nome?: string; assinatura_doc?: string; pagamentos?: lista(objeto({ forma: enum(FORMAS), valor: number, detalhe: string })) (padrão []); vencimento_dias?: number (padrão 7); ...coord
 - GET /v1/campo/relatorio [campo_despacho]: ================= relatórios do campo (spec 81 item 94) =================
   - query: loja, de, ate

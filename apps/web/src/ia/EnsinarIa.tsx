@@ -138,7 +138,7 @@ function Habilidades({ base, alvoPadrao, aoMudar, aoErro, aoOk }: { base: Base; 
           </div>
         </div>
       ))}
-      <div className="mt-2 text-xs font-bold uppercase tracking-wide text-zinc-400">Padrão do Caixaí (sempre ligadas)</div>
+      <div className="mt-2 text-xs font-bold uppercase tracking-wide text-zinc-400">Padrão do Gesthor (sempre ligadas)</div>
       {base.globais.map((g) => (
         <div key={g.nome} className="rounded-2xl border border-zinc-100 bg-zinc-50 p-4">
           <button type="button" onClick={() => setVerGlobal(verGlobal === g.nome ? null : g.nome)} className="flex w-full items-center gap-2 text-left">

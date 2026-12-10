@@ -709,7 +709,7 @@ function AdicionaisProduto({ produtoId }: { produtoId: string }) {
       <div>
         <div className="flex items-center gap-1.5 font-medium">
           Montar o produto (adicionais e combo)
-          <Explica texto={'Como no iFood. Dê o mesmo "Grupo" às opções que o cliente escolhe juntas (ex.: Bebida: Coca, Suco; Molhos: Ketchup, Maionese). Em cada grupo você diz o mínimo e o máximo. Sem grupo = extra livre (ex.: Bacon + R$ 4,00).'} pergunta="Como montar um combo com bebida e acompanhamentos no Caixaí?" />
+          <Explica texto={'Como no iFood. Dê o mesmo "Grupo" às opções que o cliente escolhe juntas (ex.: Bebida: Coca, Suco; Molhos: Ketchup, Maionese). Em cada grupo você diz o mínimo e o máximo. Sem grupo = extra livre (ex.: Bacon + R$ 4,00).'} pergunta="Como montar um combo com bebida e acompanhamentos no Gesthor?" />
         </div>
         <div className="text-sm text-zinc-500">O preço de cada opção soma no preço do produto. Opção sem preço aparece como "incluso".</div>
       </div>

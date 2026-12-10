@@ -1,6 +1,6 @@
 /**
  * Checkout transparente (pedido do Lucas 01/12): assina o plano aqui mesmo, com Pix ou cartão, pela API da Cakto.
- * O cartão vira token no navegador pelo SDK da Cakto: número e CVV nunca passam pelo Caixaí.
+ * O cartão vira token no navegador pelo SDK da Cakto: número e CVV nunca passam pelo Gesthor.
  */
 import { Check, Cloud, CreditCard, Lock, QrCode, Server, ShieldCheck, Store } from "lucide-react";
 import QRCode from "qrcode";
@@ -23,7 +23,7 @@ declare global {
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const reaisCurto = (c: number) => (c % 100 === 0 ? `R$ ${(c / 100).toLocaleString("pt-BR")}` : reais(c));
 const dig = (s: string) => s.replace(/\D/g, "");
-const LARANJA = "bg-[#FF6B1A] text-white hover:bg-[#FF8240]";
+const LARANJA = "bg-[#2ECF94] text-[#0A0A0C] hover:bg-[#3BE0A3]";
 const ITENS_EXCLUSIVO = ["Servidor só da sua empresa, criado na hora", "Ajustes no sistema em até 7 dias*", "Acesso ao seu banco de dados e à API", "Backup todo dia"];
 const ITENS = ["Todas as funções, sem módulo extra", "Nota fiscal (NFC-e, NF-e e NFS-e) sem custo por nota", "Pix direto no seu banco e Pix pela chave, sem taxa", "IA que faz por você, sem limite", "Implantação com especialista pelo WhatsApp", "Cancela quando quiser"];
 
@@ -53,15 +53,15 @@ async function chamar<T>(m: string, p: string, corpo?: unknown): Promise<T> {
 function Campo({ rotulo, ...p }: React.InputHTMLAttributes<HTMLInputElement> & { rotulo: string }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-sm font-semibold text-[#0B2A36]">{rotulo}</span>
-      <input {...p} className="h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 text-[16px] text-[#0B2A36] outline-none transition focus:border-[#0B2A36] focus:ring-2 focus:ring-[#0B2A36]/10" />
+      <span className="mb-1.5 block text-sm font-semibold text-[#111113]">{rotulo}</span>
+      <input {...p} className="h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 text-[16px] text-[#111113] outline-none transition focus:border-[#111113] focus:ring-2 focus:ring-[#111113]/10" />
     </label>
   );
 }
 
 type Periodo = "mensal" | "anual";
 
-/** Duas escolhas independentes: o período da assinatura (abre no anual) e onde o Caixaí roda (nuvem ou servidor exclusivo). */
+/** Duas escolhas independentes: o período da assinatura (abre no anual) e onde o Gesthor roda (nuvem ou servidor exclusivo). */
 export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: string; periodoInicial: string | null; servidorInicial: boolean }) {
   const [dados, setDados] = useState<{ plano: { id: string; nome: string; para: string; mensal: number; anual: number; exclusivo: number; exclusivo_anual: number; servidor: number; horas_ajuste: number }; sdk_client_id: string | null; ativo: boolean } | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>(periodoInicial === "mensal" ? "mensal" : "anual");
@@ -134,7 +134,7 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) return setErro("Confira o e-mail.");
     if (dig(f.whatsapp).length < 10) return setErro("Confira o WhatsApp com DDD.");
     if (![11, 14].includes(dig(f.documento).length)) return setErro("Confira o CPF ou CNPJ.");
-    if (exclusivo && !endereco?.endereco) return setErro("Escreva o nome da loja: ele vira o endereço do seu Caixaí.");
+    if (exclusivo && !endereco?.endereco) return setErro("Escreva o nome da loja: ele vira o endereço do seu Gesthor.");
     setEnviando(true);
     try {
       const corpo: Record<string, unknown> = { periodo, servidor: exclusivo, ...(exclusivo ? { loja: f.loja.trim() } : {}), metodo, cliente: { nome: f.nome.trim(), email: f.email.trim(), whatsapp: f.whatsapp, documento: f.documento }, fingerprint: fingerprint(), parcelas };
@@ -150,7 +150,7 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
       const r = await chamar<{ id: string; pago: boolean; recusado: boolean; status: string; pix: { copia_e_cola: string } | null }>("POST", `/v1/checkout/${plano}/pagar`, corpo);
       if (r.pago) return setPago(true);
       if (r.pix) {
-        const svg = await QRCode.toString(r.pix.copia_e_cola, { type: "svg", margin: 1, width: 220, color: { dark: "#0B2A36", light: "#ffffff" } });
+        const svg = await QRCode.toString(r.pix.copia_e_cola, { type: "svg", margin: 1, width: 220, color: { dark: "#111113", light: "#ffffff" } });
         return setPix({ id: r.id, copia: r.pix.copia_e_cola, svg });
       }
       if (r.recusado) throw new Error("O banco não aprovou esse cartão. Confira os dados, tente outro cartão ou pague com Pix.");
@@ -167,14 +167,14 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
   /** O que aparece grande: sempre o valor por mês (no anual, o total dividido por 12). */
   const porMes = anual ? Math.round(valor / 12) : valor;
   return (
-    <div className="min-h-dvh bg-[#F3F6F7] text-[#0B2A36]">
-      <header className="bg-[#061A22] text-white">
+    <div className="min-h-dvh bg-[#F4F4F5] text-[#111113]">
+      <header className="bg-[#0A0A0C] text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
           <a href="#/" className="flex items-center gap-2 text-lg font-bold">
-            <span className="grid size-8 place-items-center rounded-lg bg-[#FF6B1A]">
+            <span className="grid size-8 place-items-center rounded-lg bg-[#2ECF94]">
               <Store className="size-4" aria-hidden />
             </span>
-            Caixaí
+            Gesthor
           </a>
           <span className="flex items-center gap-1.5 text-sm text-zinc-300">
             <Lock className="size-4" aria-hidden /> Pagamento seguro
@@ -183,23 +183,23 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
       </header>
       <main className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_480px]">
         <section className="order-2 lg:order-1">
-          <div className="rounded-3xl bg-[#0B2A36] p-8 text-white">
-            <div className="text-sm font-semibold text-[#FFB184]">Você está assinando</div>
-            <h1 className="mt-1 text-4xl font-extrabold tracking-tight">Caixaí {p?.nome ?? ""}</h1>
+          <div className="rounded-3xl bg-[#111113] p-8 text-white">
+            <div className="text-sm font-semibold text-[#8EEBC4]">Você está assinando</div>
+            <h1 className="mt-1 text-4xl font-extrabold tracking-tight">Gesthor {p?.nome ?? ""}</h1>
             <p className="mt-1 text-zinc-300">{p?.para}</p>
             <div className="mt-6 grid grid-cols-2 gap-1 rounded-2xl bg-white/10 p-1 sm:w-fit" role="group" aria-label="Período da assinatura">
               {(["anual", "mensal"] as const).map((v) => (
-                <button key={v} type="button" aria-pressed={periodo === v} onClick={() => (setPeriodo(v), setParcelas(1))} className={cn("rounded-xl px-5 py-2 text-sm font-semibold transition", periodo === v ? "bg-white text-[#0B2A36]" : "text-zinc-300 hover:text-white")}>
+                <button key={v} type="button" aria-pressed={periodo === v} onClick={() => (setPeriodo(v), setParcelas(1))} className={cn("rounded-xl px-5 py-2 text-sm font-semibold transition", periodo === v ? "bg-white text-[#111113]" : "text-zinc-300 hover:text-white")}>
                   {v === "anual" ? "Anual · 2 meses grátis" : "Mensal"}
                 </button>
               ))}
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Onde o Caixaí roda">
+            <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Onde o Gesthor roda">
               {([false, true] as const).map((v) => (
-                <button key={String(v)} type="button" aria-pressed={exclusivo === v} onClick={() => setExclusivo(v)} className={cn("rounded-2xl border p-3 text-left transition", exclusivo === v ? "border-[#FF6B1A] bg-[#FF6B1A]/10" : "border-white/15 hover:border-white/30")}>
+                <button key={String(v)} type="button" aria-pressed={exclusivo === v} onClick={() => setExclusivo(v)} className={cn("rounded-2xl border p-3 text-left transition", exclusivo === v ? "border-[#2ECF94] bg-[#2ECF94]/10" : "border-white/15 hover:border-white/30")}>
                   <span className="flex items-center gap-2 text-sm font-bold">
-                    {v ? <Server className="size-4 text-[#FF8240]" aria-hidden /> : <Cloud className="size-4 text-[#FF8240]" aria-hidden />}
-                    {v ? "Servidor exclusivo" : "Nuvem Caixaí"}
+                    {v ? <Server className="size-4 text-[#3BE0A3]" aria-hidden /> : <Cloud className="size-4 text-[#3BE0A3]" aria-hidden />}
+                    {v ? "Servidor exclusivo" : "Nuvem Gesthor"}
                   </span>
                   <span className="mt-1 block text-xs leading-snug text-zinc-300">
                     {v ? <>Instalação só sua, ajustes no sistema · <b className="whitespace-nowrap text-white">+ {p ? reaisCurto(anual ? Math.round((p.exclusivo_anual - p.anual) / 12) : p.servidor) : "…"}/mês</b></> : "Incluso no plano"}
@@ -213,7 +213,7 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
               <span className="text-zinc-300">por mês</span>
             </div>
             {p && (
-              <div className="mt-2 w-fit rounded-full bg-[#FF6B1A]/15 px-3 py-1 text-sm font-semibold text-[#FFB184]">
+              <div className="mt-2 w-fit rounded-full bg-[#2ECF94]/15 px-3 py-1 text-sm font-semibold text-[#8EEBC4]">
                 menos de {reais(Math.floor((anual ? valor / 365 : (valor * 12) / 365) / 10) * 10 + 10)} por dia
               </div>
             )}
@@ -226,7 +226,7 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
             <ul className="mt-8 flex flex-col gap-3">
               {(exclusivo ? [...ITENS_EXCLUSIVO, ...ITENS] : ITENS).map((t) => (
                 <li key={t} className="flex items-start gap-2 text-[15px]">
-                  <Check className="mt-0.5 size-4 shrink-0 text-[#FF6B1A]" aria-hidden /> {t}
+                  <Check className="mt-0.5 size-4 shrink-0 text-[#2ECF94]" aria-hidden /> {t}
                 </li>
               ))}
             </ul>
@@ -234,7 +234,7 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
           <p className="mt-4 flex items-start gap-2 text-sm text-zinc-600">
             <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />{" "}
             {exclusivo
-              ? "Pago, criamos o seu servidor na hora: em cerca de 20 minutos chega no seu e-mail o endereço do seu Caixaí e o link para criar a conta. A assinatura renova sozinha até você cancelar."
+              ? "Pago, criamos o seu servidor na hora: em cerca de 20 minutos chega no seu e-mail o endereço do seu Gesthor e o link para criar a conta. A assinatura renova sozinha até você cancelar."
               : "Pago, você recebe o e-mail para criar a conta (use o mesmo e-mail daqui). A assinatura renova sozinha até você cancelar."}
           </p>
         </section>
@@ -248,7 +248,7 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
               <h2 className="mt-4 text-2xl font-bold">Pagamento aprovado!</h2>
               {exclusivo ? (
                 <p className="mt-2 text-zinc-600">
-                  Estamos criando o servidor só da sua empresa e instalando o Caixaí nele. Em cerca de 20 minutos chega no e-mail <b>{f.email.trim()}</b> o endereço do seu Caixaí e o link para criar a conta.
+                  Estamos criando o servidor só da sua empresa e instalando o Gesthor nele. Em cerca de 20 minutos chega no e-mail <b>{f.email.trim()}</b> o endereço do seu Gesthor e o link para criar a conta.
                 </p>
               ) : (
                 <>
@@ -266,12 +266,12 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
               <div className="mx-auto mt-5 w-fit rounded-2xl border border-zinc-200 p-3" role="img" aria-label="QR Code do Pix" dangerouslySetInnerHTML={{ __html: pix.svg }} />
               <div className="mt-4 flex gap-2">
                 <input readOnly value={pix.copia} aria-label="Pix copia e cola" className="h-12 min-w-0 flex-1 rounded-xl border border-zinc-200 px-3 text-xs" />
-                <button type="button" className="rounded-xl bg-[#0B2A36] px-4 text-sm font-semibold text-white" onClick={async () => (await navigator.clipboard.writeText(pix.copia).catch(() => null), setCopiado(true))}>
+                <button type="button" className="rounded-xl bg-[#111113] px-4 text-sm font-semibold text-white" onClick={async () => (await navigator.clipboard.writeText(pix.copia).catch(() => null), setCopiado(true))}>
                   {copiado ? "Copiado" : "Copiar"}
                 </button>
               </div>
               <div className="mt-5 flex items-center justify-center gap-2 text-sm font-semibold text-zinc-600">
-                <span className="size-2.5 animate-pulse rounded-full bg-[#FF6B1A]" /> Esperando o pagamento…
+                <span className="size-2.5 animate-pulse rounded-full bg-[#2ECF94]" /> Esperando o pagamento…
               </div>
             </div>
           ) : (
@@ -285,11 +285,11 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
               </div>
               {exclusivo && (
                 <div>
-                  <Campo rotulo="Nome da loja (vira o endereço do seu Caixaí)" placeholder="Ex.: Mercado Bom Preço" value={f.loja} onChange={mudar("loja")} />
+                  <Campo rotulo="Nome da loja (vira o endereço do seu Gesthor)" placeholder="Ex.: Mercado Bom Preço" value={f.loja} onChange={mudar("loja")} />
                   <p className="mt-1.5 text-sm text-zinc-500">
                     {endereco?.endereco ? (
                       <>
-                        Seu endereço: <b className="text-[#0B2A36]">{endereco.endereco}</b>
+                        Seu endereço: <b className="text-[#111113]">{endereco.endereco}</b>
                         {endereco.ajustado ? " (esse nome já estava em uso)" : ""}
                       </>
                     ) : (
@@ -298,14 +298,14 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
                   </p>
                 </div>
               )}
-              <div className="mt-2 grid grid-cols-2 gap-2 rounded-2xl bg-[#F3F6F7] p-1" role="group" aria-label="Forma de pagamento">
+              <div className="mt-2 grid grid-cols-2 gap-2 rounded-2xl bg-[#F4F4F5] p-1" role="group" aria-label="Forma de pagamento">
                 {(
                   [
                     ["pix", "Pix", QrCode],
                     ["credit_card", "Cartão", CreditCard],
                   ] as const
                 ).map(([m, n, I]) => (
-                  <button key={m} type="button" aria-pressed={metodo === m} onClick={() => (setMetodo(m), setErro(null))} className={cn("flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-bold transition", metodo === m ? "bg-[#0B2A36] text-white" : "text-zinc-600")}>
+                  <button key={m} type="button" aria-pressed={metodo === m} onClick={() => (setMetodo(m), setErro(null))} className={cn("flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-bold transition", metodo === m ? "bg-[#111113] text-white" : "text-zinc-600")}>
                     <I className="size-4" aria-hidden /> {n}
                   </button>
                 ))}
@@ -342,7 +342,7 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
                 {enviando ? "Processando…" : `Pagar ${p ? reais(valor) : ""}`}
               </button>
               <p className="flex items-center justify-center gap-1.5 text-center text-xs text-zinc-500">
-                <Lock className="size-3.5" aria-hidden /> Os dados do cartão vão direto para a processadora (Cakto). O Caixaí não guarda o número do cartão.
+                <Lock className="size-3.5" aria-hidden /> Os dados do cartão vão direto para a processadora (Cakto). O Gesthor não guarda o número do cartão.
               </p>
             </form>
           )}

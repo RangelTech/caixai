@@ -40,7 +40,7 @@ function cortar(t: string, f: PDFFont, tam: number, larg: number): string {
 export async function gerarDocumentoComercialPdf(d: DocumentoComercial): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`${d.tipo} ${d.numero}`);
-  pdf.setProducer("Caixaí");
+  pdf.setProducer("Gesthor");
   const f = await pdf.embedFont(StandardFonts.Helvetica);
   const fb = await pdf.embedFont(StandardFonts.HelveticaBold);
   const cinza = rgb(0.42, 0.42, 0.45);

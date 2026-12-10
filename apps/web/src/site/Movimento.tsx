@@ -39,7 +39,7 @@ export function Revelar({ children, atraso = 0, className, como = "div", de = "b
 /** Faixa corrida infinita (marquee): duplica o conteúdo e desliza; para no hover; bordas somem no gradiente. */
 export function FaixaCorrida({ itens, segundos = 40, escuro = false, inverso = false }: { itens: ReactNode[]; segundos?: number; escuro?: boolean; inverso?: boolean }) {
   return (
-    <div className={cn("faixa group relative overflow-hidden", escuro ? "[--borda:#061A22]" : "[--borda:#ffffff]")} aria-hidden>
+    <div className={cn("faixa group relative overflow-hidden", escuro ? "[--borda:#0A0A0C]" : "[--borda:#ffffff]")} aria-hidden>
       <div className="faixa-trilho flex w-max gap-10 py-1 group-hover:[animation-play-state:paused]" style={{ animationDuration: `${segundos}s`, animationDirection: inverso ? "reverse" : "normal" }}>
         {[0, 1].map((k) => (
           <div key={k} className="flex shrink-0 items-center gap-10">
@@ -80,9 +80,9 @@ export function FundoParalaxe({ className }: { className?: string }) {
   }, []);
   return (
     <div className={cn("pointer-events-none absolute inset-0 overflow-hidden", className)} aria-hidden>
-      <div ref={a} className="absolute -right-32 -top-40 size-[640px] rounded-full bg-[#1d6f86]/35 blur-[110px] will-change-transform" />
-      <div ref={b} className="absolute -left-40 bottom-[-160px] size-[560px] rounded-full bg-[#FF6B1A]/14 blur-[100px] will-change-transform" />
-      <div ref={c} className="absolute left-1/3 top-1/4 size-[320px] rounded-full bg-[#8fd3e8]/10 blur-[90px] will-change-transform" />
+      <div ref={a} className="absolute -right-32 -top-40 size-[640px] rounded-full bg-[#1F8F66]/35 blur-[110px] will-change-transform" />
+      <div ref={b} className="absolute -left-40 bottom-[-160px] size-[560px] rounded-full bg-[#2ECF94]/14 blur-[100px] will-change-transform" />
+      <div ref={c} className="absolute left-1/3 top-1/4 size-[320px] rounded-full bg-[#8EEBC4]/10 blur-[90px] will-change-transform" />
       <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.035)_1px,transparent_1px)] bg-[size:64px_64px] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_30%,black,transparent)]" />
     </div>
   );
@@ -113,6 +113,6 @@ export const CSS_MOVIMENTO = `
 .vidro{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 20px 60px -30px rgba(0,0,0,.6)}
 .vidro-claro{background:rgba(255,255,255,.65);border:1px solid rgba(255,255,255,.8);backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);box-shadow:0 20px 50px -30px rgba(4,22,30,.35)}
 @keyframes brilho{from{background-position:200% 0}to{background-position:-200% 0}}
-.esqueleto{background:linear-gradient(90deg,#eef2f3 25%,#e2e8ea 37%,#eef2f3 63%);background-size:400% 100%;animation:brilho 1.4s ease infinite}
+.esqueleto{background:linear-gradient(90deg,#f4f4f5 25%,#e4e4e7 37%,#f4f4f5 63%);background-size:400% 100%;animation:brilho 1.4s ease infinite}
 @media (prefers-reduced-motion:reduce){.revelar{transition:none!important;opacity:1!important;transform:none!important;filter:none!important}.faixa-trilho{animation:none}}
 `;

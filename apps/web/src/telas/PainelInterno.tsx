@@ -1,5 +1,5 @@
 /**
- * Painel interno do Caixaí (spec 80) em caixai-painel.rangeltech.net: só os sócios. Visão do negócio (receita,
+ * Painel interno do Gesthor (spec 80) em caixai-painel.rangeltech.net: só os sócios. Visão do negócio (receita,
  * clientes, planos, segmentos, máquinas e custo) e o raio-x de cada cliente.
  */
 import { useQuery } from "@tanstack/react-query";
@@ -61,9 +61,9 @@ function Entrar({ aoEntrar }: { aoEntrar: (t: string) => void }) {
     }
   };
   return (
-    <div className="grid min-h-dvh place-items-center bg-[#061A22] p-4">
+    <div className="grid min-h-dvh place-items-center bg-[#0A0A0C] p-4">
       <div className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-2xl">
-        <div className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Caixaí · painel</div>
+        <div className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Gesthor · painel</div>
         <h1 className="mt-2 text-2xl font-bold">Entrar</h1>
         <p className="mb-6 text-sm text-zinc-500">Só para os sócios da Rangel Tech.</p>
         <div className="flex flex-col gap-3">
@@ -98,7 +98,7 @@ function Conteudo({ token, aoSair }: { token: string; aoSair: () => void }) {
       <header className="sticky top-0 z-20 border-b border-zinc-200 bg-white/80 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-[#FF6B1A]">Caixaí · painel interno</div>
+            <div className="text-xs font-bold uppercase tracking-wider text-[#2ECF94]">Gesthor · painel interno</div>
             <div className="text-sm text-zinc-500">Versão da nuvem: {r?.versao_central ?? "—"}</div>
           </div>
           <button type="button" onClick={aoSair} className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-100"><LogOut className="size-4" /> Sair</button>
@@ -203,7 +203,7 @@ function RaioX({ c, token, aoFechar, aoMudar }: { c: Cliente; token: string; aoF
     <div className="fixed inset-0 z-30 flex justify-end bg-zinc-950/30 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && aoFechar()}>
       <div className="entrar h-full w-full max-w-lg overflow-y-auto bg-white p-6 shadow-2xl">
         <div className="mb-4 flex items-start justify-between">
-          <div><div className="text-xs font-bold uppercase tracking-wider text-[#FF6B1A]">Raio-x do cliente</div><h2 className="text-2xl font-bold">{c.empresa}</h2></div>
+          <div><div className="text-xs font-bold uppercase tracking-wider text-[#2ECF94]">Raio-x do cliente</div><h2 className="text-2xl font-bold">{c.empresa}</h2></div>
           <button type="button" onClick={aoFechar} className="rounded-xl px-3 py-2 text-sm hover:bg-zinc-100">Fechar</button>
         </div>
         {(c.encerrada_em || c.cancelamento) && (
@@ -234,7 +234,7 @@ function RaioX({ c, token, aoFechar, aoMudar }: { c: Cliente; token: string; aoF
 
 function Numero({ icone: I, rotulo, valor, extra, destaque }: { icone: typeof Users; rotulo: string; valor: string; extra: string; destaque?: boolean }) {
   return (
-    <div className={cn("rounded-2xl border p-5", destaque ? "border-[#FF6B1A]/30 bg-[#FFF1E8]" : "border-zinc-200 bg-white")}>
+    <div className={cn("rounded-2xl border p-5", destaque ? "border-[#2ECF94]/30 bg-[#FFF1E8]" : "border-zinc-200 bg-white")}>
       <div className="flex items-center gap-2 text-sm text-zinc-500"><I className="size-4" /> {rotulo}</div>
       <div className={cn("mt-2 text-2xl font-bold tabular-nums", destaque && "text-[#C2410C]")}>{valor}</div>
       <div className="text-xs text-zinc-500">{extra}</div>

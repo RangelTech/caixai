@@ -1,6 +1,6 @@
 #!/bin/bash
-# Atualiza o servidor exclusivo (spec 74 e 80): baixa da central a pilha, o ambiente e as imagens novas (Caixaí,
-# gateway do WhatsApp, Shape), renderiza as configs e sobe. Avisa a central quando o Caixaí responde em HTTPS.
+# Atualiza o servidor exclusivo (spec 74 e 80): baixa da central a pilha, o ambiente e as imagens novas (Gesthor,
+# gateway do WhatsApp, Shape), renderiza as configs e sobe. Avisa a central quando o Gesthor responde em HTTPS.
 set -euo pipefail
 cd /opt/caixai
 C=$(cat central); T=$(cat token); E=$(cat endereco); HOST=${E#https://}; SHAPE_HOST=$(cat shape-host 2>/dev/null || true)

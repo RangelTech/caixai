@@ -44,7 +44,7 @@ interface DadosBrick {
 
 /**
  * Cartão digitado no caixa ou nas contas a receber. O cliente (ou o atendente) digita os dados no formulário do
- * Mercado Pago; o Caixaí recebe só o token e cobra na conta escolhida. Aprovado: aoPago com a forma (crédito/débito).
+ * Mercado Pago; o Gesthor recebe só o token e cobra na conta escolhida. Aprovado: aoPago com a forma (crédito/débito).
  */
 export function CartaoDigitado({ publicKey, pedido, aoPago, aoVoltar, url = "/v1/cobrancas/cartao" }: { publicKey: string; pedido: PedidoCartao; url?: string; aoPago: (forma: Forma, cobrancaId: string) => void; aoVoltar: () => void }) {
   const [estado, setEstado] = useState<"carregando" | "pronto" | "pago" | "erro">("carregando");
@@ -120,7 +120,7 @@ export function CartaoDigitado({ publicKey, pedido, aoPago, aoVoltar, url = "/v1
       <div id={id.current} />
       {msg && <Aviso>{msg}</Aviso>}
       <p className="flex items-center gap-2 text-xs text-zinc-400">
-        <ShieldCheck className="size-4" aria-hidden /> Os dados do cartão vão direto para o Mercado Pago. O Caixaí não vê nem guarda o número.
+        <ShieldCheck className="size-4" aria-hidden /> Os dados do cartão vão direto para o Mercado Pago. O Gesthor não vê nem guarda o número.
       </p>
       <Botao variante="fantasma" onClick={aoVoltar}>
         Voltar e escolher outra forma

@@ -1,6 +1,6 @@
 /**
- * Servidor exclusivo (spec 74): o cliente compra "plano + servidor exclusivo" na Cakto e a nuvem do Caixaí cria uma VPS
- * só dele na Contabo, instala Postgres + Caixaí + HTTPS e manda o link para ele criar a empresa. Mesmo molde das VMs
+ * Servidor exclusivo (spec 74): o cliente compra "plano + servidor exclusivo" na Cakto e a nuvem do Gesthor cria uma VPS
+ * só dele na Contabo, instala Postgres + Gesthor + HTTPS e manda o link para ele criar a empresa. Mesmo molde das VMs
  * do Segundo Cérebro (qwen-abliterated-api/access/app/vms.py).
  *
  * Travas (a automação NUNCA pode derrubar a infraestrutura própria):
@@ -8,7 +8,7 @@
  *  - a VPS de produção e as VMs de outros produtos são recusadas antes de qualquer chamada que altere algo;
  *  - criar custa dinheiro: só acontece com pagamento confirmado e CAIXAI_EXCLUSIVO_AUTO=1.
  *
- * O servidor do cliente usa uma chave de instalação (só o sha256 fica aqui) para baixar a imagem do Caixaí desta nuvem
+ * O servidor do cliente usa uma chave de instalação (só o sha256 fica aqui) para baixar a imagem do Gesthor desta nuvem
  * (o repositório é privado; a VPS guarda a imagem de cada versão em /opt/platform/data/artifacts) e para avisar que
  * ficou pronto. Atualiza sozinho de madrugada (timer caixai-atualizar).
  */
@@ -158,11 +158,11 @@ export class Contabo {
     return d[0];
   }
 
-  /** Trava: só mexe em máquina do Caixaí exclusivo, nunca na VPS de produção nem nas de outros produtos. */
+  /** Trava: só mexe em máquina do Gesthor exclusivo, nunca na VPS de produção nem nas de outros produtos. */
   private async nossa(id: string) {
     if (PROTEGIDAS.has(String(id))) throw new ErroContabo("Instância protegida: a automação não pode alterar a VPS de produção.");
     const i = await this.obter(id);
-    if (!String(i.displayName ?? "").startsWith(PREFIXO_VM)) throw new ErroContabo(`A instância ${id} não é de um servidor exclusivo do Caixaí.`);
+    if (!String(i.displayName ?? "").startsWith(PREFIXO_VM)) throw new ErroContabo(`A instância ${id} não é de um servidor exclusivo do Gesthor.`);
     return i;
   }
 
@@ -188,8 +188,8 @@ export function userData(urlPublica: string, token: string): string {
 }
 
 /**
- * Instalador do servidor exclusivo (bash): prepara Docker, endereço e segredos do Caixaí e agenda a atualização e o backup.
- * A pilha (Postgres, Caixaí, Caddy, WhatsApp, Shape) vem da central pelo caixai-atualizar (exclusivo-pilha/, spec 80).
+ * Instalador do servidor exclusivo (bash): prepara Docker, endereço e segredos do Gesthor e agenda a atualização e o backup.
+ * A pilha (Postgres, Gesthor, Caddy, WhatsApp, Shape) vem da central pelo caixai-atualizar (exclusivo-pilha/, spec 80).
  * Idempotente: rodar de novo não apaga dados nem troca segredos. Deixa o timer de atualização diária.
  */
 export function scriptInstalador(urlPublica: string, token: string): string {

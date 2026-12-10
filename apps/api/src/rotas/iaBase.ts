@@ -1,6 +1,6 @@
 /**
  * A IA da empresa aprende (spec 79 §4). Três camadas, da mais geral para a mais específica:
- *  1. Caixaí (global): habilidades padrão que valem para toda loja (boas práticas de atendimento e de uso do sistema).
+ *  1. Gesthor (global): habilidades padrão que valem para toda loja (boas práticas de atendimento e de uso do sistema).
  *  2. Empresa: habilidades (.md) escritas ou enviadas pelo dono, base de conhecimento (site, PDF, planilha, texto)
  *     e memórias confirmadas (o que a loja ensinou respondendo clientes ou dizendo "lembra que...").
  *  3. Usuário: memórias de cada pessoa da equipe para o assistente interno (preferências, jeito de trabalhar).
@@ -103,7 +103,7 @@ export async function contextoBase(tx: Tx, tenantId: string, alvo: Alvo, pergunt
   const globais = SKILLS_GLOBAIS.filter((s) => s.alvo === alvo || s.alvo === "ambos");
   const skills = await tx.selectFrom("ia_skill").select(["nome", "conteudo"]).where("tenant_id", "=", tenantId).where("ativa", "=", 1).where("alvo", "in", [alvo, "ambos"]).orderBy("criado_em").execute();
   let orcamento = LIMITE_SKILLS;
-  const blocos = [...globais.map((s) => ({ nome: `${s.nome} (padrão Caixaí)`, conteudo: s.conteudo })), ...skills];
+  const blocos = [...globais.map((s) => ({ nome: `${s.nome} (padrão Gesthor)`, conteudo: s.conteudo })), ...skills];
   const textoSkills: string[] = [];
   for (const s of blocos) {
     const c = s.conteudo.slice(0, Math.max(0, orcamento));

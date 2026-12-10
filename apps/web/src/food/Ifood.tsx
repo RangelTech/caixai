@@ -10,7 +10,7 @@ import { liberarSom, somLiberado, tocarCampainha } from "../ui/som";
 import { qtdTela } from "./sacola";
 
 /**
- * iFood no Caixaí (spec 88 §4): o aviso de pedido novo (sininho, em qualquer tela), o cancelamento com os motivos do iFood
+ * iFood no Gesthor (spec 88 §4): o aviso de pedido novo (sininho, em qualquer tela), o cancelamento com os motivos do iFood
  * e a configuração da loja (Delivery › Configurar).
  */
 
@@ -258,10 +258,10 @@ export function ConfigurarIfood() {
         <div className="flex flex-col gap-3">
           <ol className="list-decimal space-y-1 pl-5 text-[15px] text-zinc-700">
             <li>Entre no Portal do Parceiro do iFood.</li>
-            <li>Em Aplicativos, procure "Caixaí" e clique em Autorizar.</li>
+            <li>Em Aplicativos, procure "Gesthor" e clique em Autorizar.</li>
             <li>Volte aqui e escolha a sua loja abaixo.</li>
           </ol>
-          {lojas.data?.length === 0 && <p className="text-sm text-zinc-500">Nenhuma loja autorizou o Caixaí ainda.</p>}
+          {lojas.data?.length === 0 && <p className="text-sm text-zinc-500">Nenhuma loja autorizou o Gesthor ainda.</p>}
           <div className="grid gap-2">
             {(lojas.data ?? []).map((l) => (
               <button key={l.id} type="button" disabled={l.em_uso || salvar.isPending} onClick={() => salvar.mutate({ merchant_id: l.id, nome: l.nome })} className="flex items-center justify-between rounded-xl border border-zinc-200 px-4 py-3 text-left text-[15px] hover:border-zinc-300 disabled:opacity-50">
@@ -294,14 +294,14 @@ export function ConfigurarIfood() {
               ))}
             </div>
           </div>
-          {v.aceite === "manual" && <Interruptor rotulo="Aceitar no limite" ajuda="Se ninguém aceitar em 7 min e meio, o Caixaí aceita sozinho para o iFood não cancelar o pedido." marcado={v.aceitar_no_limite} aoMudar={(x) => salvar.mutate({ aceitar_no_limite: x })} />}
+          {v.aceite === "manual" && <Interruptor rotulo="Aceitar no limite" ajuda="Se ninguém aceitar em 7 min e meio, o Gesthor aceita sozinho para o iFood não cancelar o pedido." marcado={v.aceitar_no_limite} aoMudar={(x) => salvar.mutate({ aceitar_no_limite: x })} />}
           <Interruptor
             rotulo="Este computador toca o sininho"
             ajuda="Desligue nos aparelhos que não atendem pedido (ex.: o computador do escritório)."
             marcado={sininho}
             aoMudar={(x) => (localStorage.setItem(CHAVE_SININHO, x ? "1" : "0"), setSininho(x), x && void liberarSom())}
           />
-          <Interruptor rotulo="Receber pedidos do iFood" ajuda="Desligado, o Caixaí para de buscar os pedidos (a loja aparece fechada no iFood)." marcado={v.ativo} aoMudar={(x) => salvar.mutate({ ativo: x })} />
+          <Interruptor rotulo="Receber pedidos do iFood" ajuda="Desligado, o Gesthor para de buscar os pedidos (a loja aparece fechada no iFood)." marcado={v.ativo} aoMudar={(x) => salvar.mutate({ ativo: x })} />
           {v.erro && <Aviso>{v.erro}</Aviso>}
           <CardapioIfood />
           {cfg.data?.simulador && (

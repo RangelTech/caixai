@@ -76,11 +76,11 @@ export const TELAS = {
 
   empresa_lojas: { nome: "Empresa e lojas", grupo: "configuracao", descricao: "Dados da empresa e das lojas" },
   usuarios_perfis: { nome: "Usuários e perfis", grupo: "configuracao", descricao: "Usuários, perfis e telas de cada perfil" },
-  terminais: { nome: "Computadores", grupo: "configuracao", descricao: "Onde o Caixaí está instalado e o servidor da loja" },
+  terminais: { nome: "Computadores", grupo: "configuracao", descricao: "Onde o Gesthor está instalado e o servidor da loja" },
   config_fiscal: { nome: "Configuração fiscal", grupo: "configuracao", descricao: "Certificado, séries e ambiente" },
   config_pagamentos: { nome: "Pagamentos online", grupo: "configuracao", descricao: "Contas de Pix e link de pagamento" },
   perifericos: { nome: "Periféricos", grupo: "configuracao", descricao: "Impressoras, balanças e gaveta" },
-  assinatura: { nome: "Assinatura", grupo: "configuracao", descricao: "Plano e pagamento do Caixaí" },
+  assinatura: { nome: "Assinatura", grupo: "configuracao", descricao: "Plano e pagamento do Gesthor" },
   escola: { nome: "Secretaria escolar", grupo: "escola", descricao: "Ano letivo, cursos, séries, disciplinas, turmas, salas, professores, matrículas, mensalidades, boletim e configuração da avaliação" },
   escola_horario: { nome: "Horário de aula", grupo: "escola", descricao: "Gerar, ajustar e publicar o horário das turmas e dos professores" },
   escola_diario: { nome: "Diário de classe", grupo: "escola", descricao: "Minhas aulas, chamada, conteúdo, tarefa e notas" },

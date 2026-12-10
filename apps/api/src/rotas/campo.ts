@@ -539,7 +539,7 @@ export function registrarCampo({ a, rota, corpo, idDaRota, whatsapp }: Contexto,
 
   /**
    * Concluir: confere as evidências, colhe a assinatura e cobra como a OS manda. Pago (na hora ou depois) vira venda:
-   * Pix/cartão/link pela cobrança do Caixaí, dinheiro fica com o técnico (acerto), "depois" gera o boleto no receber.
+   * Pix/cartão/link pela cobrança do Gesthor, dinheiro fica com o técnico (acerto), "depois" gera o boleto no receber.
    */
   rota("POST", "/v1/campo/os/:id/concluir", { tela: "campo" }, async (c) => {
     const s = c.get("sessao");

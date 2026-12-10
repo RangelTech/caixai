@@ -110,7 +110,7 @@ function Conectar({ provedor, aoFechar }: { provedor: "whatsapp" | "instagram"; 
         {!canal && (
           <>
             <p className="text-left text-[15px] text-zinc-600">
-              O Caixaí conecta a conta {provedor === "whatsapp" ? "de WhatsApp da loja" : "do Instagram da loja"} pelo serviço de canais da Rangel Tech. As conversas ficam aqui, e a IA só responde quando você ligar. Use o número
+              O Gesthor conecta a conta {provedor === "whatsapp" ? "de WhatsApp da loja" : "do Instagram da loja"} pelo serviço de canais da Rangel Tech. As conversas ficam aqui, e a IA só responde quando você ligar. Use o número
               ou perfil da LOJA, não o pessoal.
             </p>
             {erro && <Aviso>{erro}</Aviso>}
@@ -155,7 +155,7 @@ function Conectar({ provedor, aoFechar }: { provedor: "whatsapp" | "instagram"; 
             <Botao tamanho="lg" carregando={enviar.isPending} onClick={() => (setErro(null), enviar.mutate())}>
               Continuar
             </Botao>
-            <p className="text-xs text-zinc-400">A senha vai direto para o login da rede social e não fica guardada no Caixaí.</p>
+            <p className="text-xs text-zinc-400">A senha vai direto para o login da rede social e não fica guardada no Gesthor.</p>
           </div>
         )}
         {canal && !conectado && passo?.kind === "await_approval" && <Aviso tipo="info">Abra o aplicativo no celular e aprove o acesso. Esta tela continua sozinha.</Aviso>}

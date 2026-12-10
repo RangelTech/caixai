@@ -1,6 +1,6 @@
 /**
  * Ferramentas de AÇÃO da IA: ela faz pelo usuário (lança conta, cadastra cliente e produto, muda preço, aplica a tributação
- * da reforma, marca horário, gera link de pagamento). Mesma regra das de leitura: cada uma chama a API do Caixaí com o
+ * da reforma, marca horário, gera link de pagamento). Mesma regra das de leitura: cada uma chama a API do Gesthor com o
  * token de quem pede, então a permissão por tela e o isolamento por empresa valem igual à tela.
  *
  * Confirmação em dois passos: sem `confirmado: true` a ferramenta NÃO grava, só devolve o resumo do que vai fazer para a IA

@@ -1,5 +1,5 @@
 /**
- * CPF/CNPJ é a identidade da empresa no Caixaí: um documento, uma empresa, e o teste de 7 dias só uma vez por documento.
+ * CPF/CNPJ é a identidade da empresa no Gesthor: um documento, uma empresa, e o teste de 7 dias só uma vez por documento.
  * CNPJ é conferido na Receita (BrasilAPI, grátis): precisa existir e estar ATIVO. CPF só pelos dígitos (não há consulta
  * pública grátis de CPF); o CPF de quem paga vem da Cakto e amarra o teste ao pagador.
  */

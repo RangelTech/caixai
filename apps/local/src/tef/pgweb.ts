@@ -23,7 +23,7 @@ import {
 } from "@caixai/core";
 import type { FabricaMotorTef, MotorTef, ParametrosTef } from "@caixai/api";
 
-/** As funções da PGWebLib que o Caixaí usa (assinaturas simplificadas: texto em vez de char*, número em vez de Int16*). */
+/** As funções da PGWebLib que o Gesthor usa (assinaturas simplificadas: texto em vez de char*, número em vez de Int16*). */
 export interface PgwebBinding {
   init(pastaTrabalho: string): number;
   setEnvironment?(homologacao: boolean): number;

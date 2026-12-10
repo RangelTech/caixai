@@ -186,7 +186,7 @@ export function Perifericos() {
     <>
       <Titulo
         titulo="Periféricos"
-        descricao="Impressora, gaveta, balança e leitor. Eles funcionam no aplicativo Caixaí instalado no computador (caixa, balcão, totem, cozinha...)."
+        descricao="Impressora, gaveta, balança e leitor. Eles funcionam no aplicativo Gesthor instalado no computador (caixa, balcão, totem, cozinha...)."
         acao={
           <Botao
             onClick={() => (
@@ -211,7 +211,7 @@ export function Perifericos() {
       {!instalado && (
         <div className="mb-6">
           <Aviso tipo="info">
-            Você está no navegador. Cadastre aqui; o teste, a impressão e a balança funcionam no aplicativo Caixaí instalado no computador.{" "}
+            Você está no navegador. Cadastre aqui; o teste, a impressão e a balança funcionam no aplicativo Gesthor instalado no computador.{" "}
             <a href="#/aparelhos" className="font-medium underline underline-offset-4">
               Baixar o aplicativo
             </a>
@@ -383,7 +383,7 @@ export function Perifericos() {
                   vazio={
                     disp.data?.instalado
                       ? "Nenhuma impressora instalada neste Windows. Instale o driver da impressora e volte aqui."
-                      : "A lista aparece no Caixaí instalado. Aqui, digite o nome exato da impressora no Windows."
+                      : "A lista aparece no Gesthor instalado. Aqui, digite o nome exato da impressora no Windows."
                   }
                 />
                 {!disp.data?.instalado && (
@@ -439,7 +439,7 @@ export function Perifericos() {
               vazio=""
             />
             {edicao.setor ? (
-              <p className="-mt-3 text-sm text-zinc-500">Os pedidos da área {nomeArea(areas.data, edicao.setor)} saem aqui sozinhos enquanto a tela de Produção estiver aberta no Caixaí instalado.</p>
+              <p className="-mt-3 text-sm text-zinc-500">Os pedidos da área {nomeArea(areas.data, edicao.setor)} saem aqui sozinhos enquanto a tela de Produção estiver aberta no Gesthor instalado.</p>
             ) : (
               <p className="-mt-3 text-sm text-zinc-500">As áreas (Cozinha, Bar, Cozinha 2...) se cadastram na tela de Produção, botão Áreas, ou na ficha do produto.</p>
             )}
@@ -568,7 +568,7 @@ const FABRICANTES: Record<string, { nome: string; modo: string; porta: number }>
   toletus: { nome: "Toletus LiteNet2", modo: "o computador do caixa responde", porta: 7878 },
 };
 
-/** Catracas (spec 75 §2.2): o Caixaí instalado manda quem pode passar e continua funcionando sem internet. */
+/** Catracas (spec 75 §2.2): o Gesthor instalado manda quem pode passar e continua funcionando sem internet. */
 function Catracas() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["catracas"], queryFn: () => api<{ id: string; nome: string; fabricante: string; endereco: string; porta: number | null; ativo: number; situacao: string | null; sincronizado_em: number | null }[]>("GET", "/v1/catracas") });
@@ -584,7 +584,7 @@ function Catracas() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Catracas</h2>
-          <p className="text-sm text-zinc-500">Liberam quem está com a mensalidade em dia. O Caixaí instalado fala com a catraca pela rede da loja e continua funcionando sem internet.</p>
+          <p className="text-sm text-zinc-500">Liberam quem está com a mensalidade em dia. O Gesthor instalado fala com a catraca pela rede da loja e continua funcionando sem internet.</p>
         </div>
         <Botao variante="secundario" onClick={() => (setErro(null), setNova({ nome: "Catraca da entrada", fabricante: "controlid", endereco: "", porta: "", usuario: "admin", senha: "" }))}>
           <Plus className="size-4" aria-hidden /> Nova catraca

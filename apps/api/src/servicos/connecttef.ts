@@ -1,5 +1,5 @@
 /**
- * ConnectTEF (Smart POS de várias adquirentes): o Caixaí manda o pagamento, o estorno ou a impressão para a maquininha
+ * ConnectTEF (Smart POS de várias adquirentes): o Gesthor manda o pagamento, o estorno ou a impressão para a maquininha
  * do cliente e recebe o resultado pelo webhook. Contrato: docs connecttef.com.br/docs/smartpos-erp-web-api e a coleção
  * Postman oficial. Autenticação pela x-api-key do parceiro (Rangel Tech); o "cliente" é o CPF/CNPJ da loja.
  */
@@ -107,7 +107,7 @@ export interface EventoConnectTef {
   };
 }
 
-/** Forma de pagamento do Caixaí a partir do retorno do Smart POS. */
+/** Forma de pagamento do Gesthor a partir do retorno do Smart POS. */
 export function formaDoSmartPos(e: EventoConnectTef["dados"]): "pix" | "cartao_credito" | "cartao_debito" | "outro" {
   const f = (e.autorizacao?.tipoPagamento || e.formaPagamento || "").toLowerCase();
   if (f.includes("debito") || f.includes("débito")) return "cartao_debito";
@@ -116,6 +116,6 @@ export function formaDoSmartPos(e: EventoConnectTef["dados"]): "pix" | "cartao_c
   return "outro";
 }
 
-/** Id da maquininha no Caixaí para um Smart POS da ConnectTEF (cabe na mesma lista das Point). */
+/** Id da maquininha no Gesthor para um Smart POS da ConnectTEF (cabe na mesma lista das Point). */
 export const idSmartPos = (smartposId: string) => `ctef_${smartposId}`;
 export const smartPosDoId = (pointId: string | null | undefined) => (pointId?.startsWith("ctef_") ? pointId.slice(5) : null);

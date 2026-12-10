@@ -56,7 +56,7 @@ export function quebrar(t: string, f: PDFFont, tam: number, larg: number): strin
 export async function gerarPdfTabela(d: TabelaPdf): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(textoPdf(d.titulo));
-  pdf.setCreator("Caixaí");
+  pdf.setCreator("Gesthor");
   const f = await pdf.embedFont(StandardFonts.Helvetica);
   const fb = await pdf.embedFont(StandardFonts.HelveticaBold);
   const L = 842;
@@ -122,7 +122,7 @@ export async function gerarPdfTabela(d: TabelaPdf): Promise<Uint8Array> {
   if (!textos.length) pagina.drawText("Nenhuma linha.", { x: M + 4, y: y - 14, size: 10, font: f, color: cinza });
   const paginas = pdf.getPages();
   paginas.forEach((p, i) => {
-    const r = `${d.rodape ? textoPdf(d.rodape) + " - " : ""}Caixai - pagina ${i + 1} de ${paginas.length}`;
+    const r = `${d.rodape ? textoPdf(d.rodape) + " - " : ""}Gesthor - pagina ${i + 1} de ${paginas.length}`;
     p.drawText(r, { x: M, y: 16, size: 8, font: f, color: cinza });
   });
   return pdf.save();

@@ -1,10 +1,10 @@
 /**
- * Agente de IA (spec 86 §8): o harness (Claude Code nesta 1ª versão) roda no contêiner `caixai-agente` e só mexe no Caixaí
- * pelo servidor MCP daqui. Quem garante o escopo é o Caixaí, não o agente:
+ * Agente de IA (spec 86 §8): o harness (Claude Code nesta 1ª versão) roda no contêiner `caixai-agente` e só mexe no Gesthor
+ * pelo servidor MCP daqui. Quem garante o escopo é o Gesthor, não o agente:
  *  - cada tarefa recebe um token curto (empresa + usuário + conversa, 30 min) guardado só na memória deste processo;
  *  - ler_banco: SELECT na transação da empresa com o papel caixai_ia_leitor (RLS: só a empresa; sem colunas de senha/token),
  *    só leitura, 15 s, 300 linhas. Só para o dono (outros perfis leem pela API, que respeita as telas);
- *  - chamar_api: a API do Caixaí com o login de quem pediu (permissão por tela, regra fiscal e auditoria valem igual);
+ *  - chamar_api: a API do Gesthor com o login de quem pediu (permissão por tela, regra fiscal e auditoria valem igual);
  *    gravação só com confirmado=true (depois do "sim"), e cada gravação fica registrada para conferir "disse que fez".
  */
 import { randomBytes } from "node:crypto";
@@ -103,7 +103,7 @@ function ferramentas(s: SessaoAgente, comBanco: boolean): FerramentaMcp[] {
   l.push({
     name: "chamar_api",
     description:
-      "Chama a API do Caixaí com a permissão do usuário. GET lê. POST/PUT/PATCH/DELETE GRAVAM: chame primeiro SEM confirmado para ver o que vai acontecer, mostre ao usuário em uma frase e pergunte se pode; só depois do 'sim' dele chame de novo com confirmado=true. Caminhos e campos: veja o guia (ROTAS.md). Dinheiro em centavos.",
+      "Chama a API do Gesthor com a permissão do usuário. GET lê. POST/PUT/PATCH/DELETE GRAVAM: chame primeiro SEM confirmado para ver o que vai acontecer, mostre ao usuário em uma frase e pergunte se pode; só depois do 'sim' dele chame de novo com confirmado=true. Caminhos e campos: veja o guia (ROTAS.md). Dinheiro em centavos.",
     inputSchema: {
       type: "object",
       properties: {
@@ -188,7 +188,7 @@ export interface OpcoesAgente {
   url: string;
   /** Token compartilhado com o executor. */
   token: string;
-  /** Endereço do MCP do Caixaí visto de dentro do executor, ex.: http://caixai:8080/v1/ia/mcp */
+  /** Endereço do MCP do Gesthor visto de dentro do executor, ex.: http://caixai:8080/v1/ia/mcp */
   mcpUrl: string;
   /** Endereço Anthropic-compatível do 9Router visto do executor, ex.: http://llm-gateway:20128 */
   modeloUrl: string;

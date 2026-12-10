@@ -50,20 +50,20 @@ function Vitrine({ itens, escuro }: { itens: ItemVitrine[]; escuro?: boolean }) 
             )}
           >
             <span className="flex items-center gap-3">
-              <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", k === i ? "bg-[#FF6B1A] text-white" : escuro ? "bg-white/10 text-zinc-300" : "bg-[#0B2A36]/10 text-[#0B2A36]")}>
+              <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", k === i ? "bg-[#2ECF94] text-[#0A0A0C]" : escuro ? "bg-white/10 text-zinc-300" : "bg-[#111113]/10 text-[#111113]")}>
                 <x.icone className="size-4" aria-hidden />
               </span>
-              <span className={cn("font-bold", escuro ? "text-white" : "text-[#0B2A36]")}>{x.titulo}</span>
+              <span className={cn("font-bold", escuro ? "text-white" : "text-[#111113]")}>{x.titulo}</span>
             </span>
             <span className={cn("mt-2 block text-sm leading-relaxed", k === i ? "lg:block" : "hidden lg:hidden", escuro ? "text-zinc-400" : "text-zinc-600")}>{x.texto}</span>
-            {k === i && !parado && <span key={`${i}-${ciclo}`} className="absolute inset-x-0 bottom-0 h-0.5 origin-left animate-[encher_7s_linear] bg-[#FF6B1A]" />}
+            {k === i && !parado && <span key={`${i}-${ciclo}`} className="absolute inset-x-0 bottom-0 h-0.5 origin-left animate-[encher_7s_linear] bg-[#2ECF94]" />}
           </button>
         ))}
       </div>
       <div>
         {at.fala && (
           <div className="mb-4 flex justify-end">
-            <span className="max-w-[85%] rounded-2xl rounded-br-md bg-[#FF6B1A] px-4 py-2.5 text-[15px] font-medium text-white shadow-lg">“{at.fala}”</span>
+            <span className="max-w-[85%] rounded-2xl rounded-br-md bg-[#2ECF94] px-4 py-2.5 text-[15px] font-medium text-[#0A0A0C] shadow-lg">“{at.fala}”</span>
           </div>
         )}
         <div key={at.img} className="animate-[surgir_.4s_ease-out]">
@@ -92,18 +92,18 @@ export function SecaoIa() {
   const [r, setR] = useState(0);
   const ramo = RAMOS[r]!;
   return (
-    <section id="ia" className="relative overflow-hidden bg-[#061A22] text-white">
-      <div className="pointer-events-none absolute -left-40 top-20 size-[520px] rounded-full bg-[#FF6B1A]/10 blur-3xl" />
+    <section id="ia" className="relative overflow-hidden bg-[#0A0A0C] text-white">
+      <div className="pointer-events-none absolute -left-40 top-20 size-[520px] rounded-full bg-[#2ECF94]/10 blur-3xl" />
       <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <div className="grid items-end gap-8 lg:grid-cols-[1.2fr_1fr]">
           <div>
-            <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
+            <span className="flex w-fit items-center gap-2 rounded-full bg-[#2ECF94]/15 px-3.5 py-1.5 text-xs font-semibold text-[#8EEBC4]">
               <Lightbulb className="size-3.5" aria-hidden /> O Sócio
             </span>
             <h2 className="mt-5 text-4xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl">
               Ele conhece o seu negócio.
               <br />
-              <span className="text-[#FF6B1A]">Quem melhor para te ajudar a decidir?</span>
+              <span className="text-[#2ECF94]">Quem melhor para te ajudar a decidir?</span>
             </h2>
           </div>
           <p className="text-lg leading-relaxed text-zinc-300">
@@ -117,12 +117,12 @@ export function SecaoIa() {
         {/* atendimento ao cliente, por ramo */}
         <div className="mt-24 grid items-center gap-12 lg:grid-cols-[1fr_1.15fr]">
           <div>
-            <span className="text-sm font-bold uppercase tracking-wider text-[#FFB184]">E no WhatsApp e no Instagram</span>
+            <span className="text-sm font-bold uppercase tracking-wider text-[#8EEBC4]">E no WhatsApp e no Instagram</span>
             <h3 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">Ela atende o seu cliente como você atenderia.</h3>
             <p className="mt-4 text-lg leading-relaxed text-zinc-300">Responde preço e estoque do seu cadastro, anota pedido, calcula entrega, marca horário e manda o link de pagamento. Quando não sabe, chama alguém da equipe. Escolha o ramo e veja a conversa real:</p>
             <div className="mt-6 flex flex-wrap gap-2">
               {RAMOS.map((x, k) => (
-                <button key={x.id} type="button" onClick={() => setR(k)} className={cn("flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition", k === r ? "bg-[#FF6B1A] text-white" : "bg-white/10 text-zinc-300 hover:bg-white/15")}>
+                <button key={x.id} type="button" onClick={() => setR(k)} className={cn("flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition", k === r ? "bg-[#2ECF94] text-[#0A0A0C]" : "bg-white/10 text-zinc-300 hover:bg-white/15")}>
                   <x.icone className="size-4" aria-hidden /> {x.curto}
                 </button>
               ))}
@@ -142,7 +142,7 @@ export function SecaoIa() {
             { icone: Plug, t: "Ou conecte a sua", d: "IA da casa inclusa, ou use o seu Claude, ChatGPT ou Gemini." },
           ].map((x) => (
             <div key={x.t} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-              <x.icone className="size-5 text-[#FF6B1A]" aria-hidden />
+              <x.icone className="size-5 text-[#2ECF94]" aria-hidden />
               <div className="mt-3 font-bold">{x.t}</div>
               <p className="mt-1 text-sm leading-relaxed text-zinc-400">{x.d}</p>
             </div>
@@ -184,11 +184,11 @@ const LOGOS: [string, string][] = [
 /** Bancos e Pix: os três jeitos de receber, as telas do financeiro e os bancos conectados. */
 export function SecaoBancos() {
   return (
-    <section id="bancos" className="bg-[#F3F6F7]">
+    <section id="bancos" className="bg-[#F4F4F5]">
       <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <div className="grid items-end gap-8 lg:grid-cols-[1.2fr_1fr]">
           <div>
-            <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Financeiro ligado ao seu banco</span>
+            <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Financeiro ligado ao seu banco</span>
             <h2 className="mt-3 text-4xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl">O dinheiro cai na sua conta. E se confere sozinho.</h2>
           </div>
           <p className="text-lg leading-relaxed text-zinc-600">Sem intermediário segurando o seu dinheiro e sem taxa nossa por transação. Pix pela sua chave é de graça; pela API do banco, a baixa é automática.</p>
@@ -203,10 +203,10 @@ export function SecaoBancos() {
           ].map((x) => (
             <div key={x.t} className="rounded-3xl border border-zinc-200 bg-white p-7">
               <div className="flex items-center justify-between">
-                <span className="grid size-12 place-items-center rounded-2xl bg-[#0B2A36]">
+                <span className="grid size-12 place-items-center rounded-2xl bg-[#111113]">
                   <x.icone className="size-5 text-white" aria-hidden />
                 </span>
-                <span className="rounded-full bg-[#FF6B1A]/10 px-3 py-1 text-xs font-bold text-[#FF6B1A]">{x.tag}</span>
+                <span className="rounded-full bg-[#2ECF94]/10 px-3 py-1 text-xs font-bold text-[#2ECF94]">{x.tag}</span>
               </div>
               <div className="mt-5 text-xl font-bold">{x.t}</div>
               <p className="mt-2 text-[15px] leading-relaxed text-zinc-600">{x.d}</p>
@@ -225,7 +225,7 @@ export function SecaoBancos() {
         <div className="mt-20 rounded-[28px] bg-white p-7 ring-1 ring-zinc-200 sm:p-10">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
-              <div className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Bancos e meios de pagamento</div>
+              <div className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Bancos e meios de pagamento</div>
               <div className="mt-1 text-xl font-extrabold">Trabalha com o banco que você já usa.</div>
             </div>
             <span className="text-sm text-zinc-500">e também Safra, Cresol e Ailos</span>
@@ -250,24 +250,24 @@ export function SecaoMaquininhas() {
   const passos = [
     { n: "1", t: "O caixa escolhe cartão", d: "No caixa, no faturamento do pedido ou no contas a receber. Escolhe a maquininha, crédito ou débito e as parcelas." },
     { n: "2", t: "O valor aparece na maquininha", d: "Ninguém digita nada. O cliente só aproxima ou insere o cartão." },
-    { n: "3", t: "Aprovou, a venda fecha", d: "O Caixaí recebe a resposta e conclui a venda, emite a nota e dá baixa. Recusou, o motivo aparece na tela." },
+    { n: "3", t: "Aprovou, a venda fecha", d: "O Gesthor recebe a resposta e conclui a venda, emite a nota e dá baixa. Recusou, o motivo aparece na tela." },
   ];
   return (
-    <section id="maquininhas" className="bg-[#061A22] text-white">
+    <section id="maquininhas" className="bg-[#0A0A0C] text-white">
       <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <div className="grid items-center gap-12 lg:grid-cols-[1fr_1.1fr]">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#FF6B1A]/30 bg-[#FF6B1A]/10 px-3 py-1 text-xs font-bold text-[#FF8240]">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#2ECF94]/30 bg-[#2ECF94]/10 px-3 py-1 text-xs font-bold text-[#3BE0A3]">
               <CreditCard className="size-3.5" aria-hidden /> Maquininha integrada
             </span>
             <h2 className="mt-4 text-4xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl">
-              Fique com a sua maquininha. <span className="text-[#FF6B1A]">O Caixaí conversa com ela.</span>
+              Fique com a sua maquininha. <span className="text-[#2ECF94]">O Gesthor conversa com ela.</span>
             </h2>
             <p className="mt-5 text-lg leading-relaxed text-zinc-300">Smart POS da Stone, Cielo, Rede, Getnet, PagBank, Mercado Pago e mais 14 adquirentes ligada direto ao sistema. Sem trocar de contrato: a taxa do cartão continua a que você já negociou e o dinheiro cai na sua conta, como hoje.</p>
             <ol className="mt-8 flex flex-col gap-5">
               {passos.map((p) => (
                 <li key={p.n} className="flex gap-4">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#FF6B1A] text-sm font-extrabold">{p.n}</span>
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#2ECF94] text-sm font-extrabold">{p.n}</span>
                   <span>
                     <span className="block font-bold">{p.t}</span>
                     <span className="mt-1 block text-[15px] leading-relaxed text-zinc-400">{p.d}</span>
@@ -283,14 +283,14 @@ export function SecaoMaquininhas() {
         <div className="mt-20 rounded-[28px] border border-white/10 bg-white/[0.03] p-7 sm:p-10">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
-              <div className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Maquininhas compatíveis</div>
+              <div className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Maquininhas compatíveis</div>
               <div className="mt-1 text-xl font-extrabold">Confira o modelo na etiqueta atrás da sua.</div>
             </div>
             <span className="text-sm text-zinc-400">Em breve: {ADQUIRENTES_EM_BREVE.join(", ")}</span>
           </div>
           <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {MAQUININHAS_COMPATIVEIS.map((a) => (
-              <div key={a.nome} className="rounded-2xl border border-white/10 bg-[#0B2A36]/60 p-4">
+              <div key={a.nome} className="rounded-2xl border border-white/10 bg-[#111113]/60 p-4">
                 <div className="flex items-center gap-2 font-bold">
                   <CircleCheck className="size-4 text-emerald-400" aria-hidden /> {a.nome}
                 </div>
@@ -317,7 +317,7 @@ export function SecaoSuporte() {
     <section id="suporte" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
       <div className="grid gap-12 lg:grid-cols-[1.05fr_1fr] lg:items-center">
         <div>
-          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Gente de verdade do seu lado</span>
+          <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Gente de verdade do seu lado</span>
           <h2 className="mt-3 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Suporte do tamanho da sua empresa.</h2>
           <p className="mt-4 text-lg text-zinc-600">Uma loja de bairro e uma rede de lojas não precisam do mesmo atendimento. O plano acompanha o seu porte, e a equipe que implanta é a mesma que desenvolve.</p>
           <div className="mt-10 grid gap-4 sm:grid-cols-2">
@@ -327,8 +327,8 @@ export function SecaoSuporte() {
               { icone: Wrench, t: "Implantação e treinamento", d: "Cadastro, impressora, balança e equipe treinada, com data marcada." },
               { icone: Building2, t: "Suporte presencial", d: "Para empresas grandes, a nossa equipe vai até você." },
             ].map((x) => (
-              <div key={x.t} className="rounded-3xl bg-[#F3F6F7] p-6">
-                <span className="grid size-11 place-items-center rounded-2xl bg-[#0B2A36]">
+              <div key={x.t} className="rounded-3xl bg-[#F4F4F5] p-6">
+                <span className="grid size-11 place-items-center rounded-2xl bg-[#111113]">
                   <x.icone className="size-5 text-white" aria-hidden />
                 </span>
                 <div className="mt-4 text-lg font-bold">{x.t}</div>
@@ -357,15 +357,15 @@ export function SecaoSuporte() {
 /** Onde a Rangel Tech fica: endereço, horário e mapa. */
 export function SecaoSobre() {
   return (
-    <section id="sobre" className="bg-[#F3F6F7]">
+    <section id="sobre" className="bg-[#F4F4F5]">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-20 sm:px-6 lg:grid-cols-[1fr_1.3fr] lg:items-center lg:py-24">
         <div>
-          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Onde estamos</span>
+          <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Onde estamos</span>
           <h2 className="mt-3 text-4xl font-extrabold tracking-tight sm:text-5xl">Uma empresa de verdade, com endereço.</h2>
-          <p className="mt-4 text-lg text-zinc-600">O Caixaí é feito pela Rangel Tech, em Goiânia. Atendemos o Brasil todo pelo WhatsApp e pelo acesso remoto, e vamos até você quando o plano inclui.</p>
+          <p className="mt-4 text-lg text-zinc-600">O Gesthor é feito pela Rangel Tech, em Goiânia. Atendemos o Brasil todo pelo WhatsApp e pelo acesso remoto, e vamos até você quando o plano inclui.</p>
           <ul className="mt-8 grid gap-4 text-[15px]">
             <li className="flex gap-3">
-              <MapPin className="mt-0.5 size-5 shrink-0 text-[#FF6B1A]" aria-hidden />
+              <MapPin className="mt-0.5 size-5 shrink-0 text-[#2ECF94]" aria-hidden />
               <span>
                 <strong>Rangel Tech</strong>
                 <br />
@@ -375,10 +375,10 @@ export function SecaoSobre() {
               </span>
             </li>
             <li className="flex gap-3">
-              <Clock className="mt-0.5 size-5 shrink-0 text-[#FF6B1A]" aria-hidden /> Segunda a sexta, das 8h às 18h · sábado, das 8h às 12h
+              <Clock className="mt-0.5 size-5 shrink-0 text-[#2ECF94]" aria-hidden /> Segunda a sexta, das 8h às 18h · sábado, das 8h às 12h
             </li>
             <li className="flex gap-3">
-              <CalendarCheck className="mt-0.5 size-5 shrink-0 text-[#FF6B1A]" aria-hidden /> Visita e demonstração com hora marcada
+              <CalendarCheck className="mt-0.5 size-5 shrink-0 text-[#2ECF94]" aria-hidden /> Visita e demonstração com hora marcada
             </li>
           </ul>
           <div className="mt-8 flex flex-wrap gap-3">

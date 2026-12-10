@@ -1,4 +1,4 @@
-// Service worker do Caixaí (PWA): guarda as telas para abrir sem sinal. Nunca guarda a API (/v1, /local).
+// Service worker do Gesthor (PWA): guarda as telas para abrir sem sinal. Nunca guarda a API (/v1, /local).
 const CACHE = "caixai-telas-v1";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));

@@ -1,5 +1,5 @@
 /**
- * Montador de relatórios (spec 79 §2): o "pergunta sem SQL" do Caixaí. O cliente escolhe a fonte, os filtros, por onde
+ * Montador de relatórios (spec 79 §2): o "pergunta sem SQL" do Gesthor. O cliente escolhe a fonte, os filtros, por onde
  * agrupar e o que somar/contar; o servidor carrega as linhas da fonte (lista branca de campos, sempre dentro da empresa
  * e das lojas do usuário) e calcula aqui, em memória. Nada de SQL vindo do cliente.
  */

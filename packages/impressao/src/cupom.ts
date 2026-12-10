@@ -113,7 +113,7 @@ export function paginaTeste(nomeImpressora: string, largura: 32 | 48 = 48): Uint
     .alinhar("centro")
     .negrito(true)
     .grande(true)
-    .linha("Caixaí")
+    .linha("Gesthor")
     .grande(false)
     .negrito(false)
     .linha("Teste de impressão")

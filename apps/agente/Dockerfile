@@ -1,4 +1,4 @@
-# Executor do agente de IA do Caixaí (spec 86 §8): Node + harness Claude Code (versão fixa) + Python com as bibliotecas de
+# Executor do agente de IA do Gesthor (spec 86 §8): Node + harness Claude Code (versão fixa) + Python com as bibliotecas de
 # dados mais usadas (planilha, PDF, gráfico, previsão). Tem internet: se faltar alguma, o agente instala (pip --user).
 # Roda como root só para criar um usuário Unix por empresa; cada tarefa roda com o uid da empresa.
 FROM node:22-slim

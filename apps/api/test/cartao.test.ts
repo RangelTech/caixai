@@ -27,7 +27,7 @@ function mpFalso() {
   return { f, pagamentos };
 }
 
-describe("cartão digitado (formulário do Mercado Pago; o Caixaí só recebe o token)", () => {
+describe("cartão digitado (formulário do Mercado Pago; o Gesthor só recebe o token)", () => {
   let a: Armazem;
   let app: AppCaixai;
   let tk: string;

@@ -1,5 +1,5 @@
 /**
- * Schema ÚNICO do Caixaí (spec 67 §4). Daqui saem:
+ * Schema ÚNICO do Gesthor (spec 67 §4). Daqui saem:
  *  - os tipos do Kysely (`Banco`), por inferência;
  *  - o DDL do Postgres (nuvem, com RLS) e do SQLite (instalado).
  *
@@ -727,7 +727,7 @@ export const ESQUEMA = {
     indices: [["tenant_id", "loja_id", "momento"]],
   },
   ia_roteador: {
-    // a empresa no 9Router multi-tenant: chave de consumo restrita ao combo do Caixaí, cifrada (só na nuvem)
+    // a empresa no 9Router multi-tenant: chave de consumo restrita ao combo do Gesthor, cifrada (só na nuvem)
     porTenant: true,
     controle: true,
     colunas: { id: c.uuid, tenant_id: c.uuid, chave_cifrada: c.texto, combo: c.texto, momento: c.momento },
@@ -1122,7 +1122,7 @@ export const ESQUEMA = {
     indices: [["tenant_id", "alvo_tipo", "alvo_id"]],
   },
   termos_aceite: {
-    // quem aceitou os termos de uso e a política de privacidade do Caixaí, qual versão, quando e de onde (spec 67 §27.6)
+    // quem aceitou os termos de uso e a política de privacidade do Gesthor, qual versão, quando e de onde (spec 67 §27.6)
     porTenant: true,
     controle: false,
     colunas: { id: c.uuid, tenant_id: c.uuid, usuario_id: c.uuid, email: c.texto, documento: c.texto, versao: c.texto, ip: c.textoNulo, momento: c.momento },
@@ -1313,7 +1313,7 @@ export const ESQUEMA = {
     indices: [["tenant_id", "loja_id", "status"], ["tenant_id", "venda_id"]],
   },
   ifood_loja: {
-    // vínculo de uma loja do Caixaí com a loja no iFood (spec 88 §4.4): aceite manual (sininho) ou automático
+    // vínculo de uma loja do Gesthor com a loja no iFood (spec 88 §4.4): aceite manual (sininho) ou automático
     porTenant: true,
     controle: false,
     colunas: {
@@ -1327,7 +1327,7 @@ export const ESQUEMA = {
     unicos: [["tenant_id", "loja_id"]],
   },
   ifood_catalogo: {
-    // produto do Caixaí enviado ao cardápio do iFood (Catalog v2): ids UUID v4 que o iFood exige, preço e situação enviados
+    // produto do Gesthor enviado ao cardápio do iFood (Catalog v2): ids UUID v4 que o iFood exige, preço e situação enviados
     porTenant: true,
     controle: false,
     colunas: {
@@ -1339,7 +1339,7 @@ export const ESQUEMA = {
     unicos: [["tenant_id", "loja_id", "produto_id"]],
   },
   ifood_categoria: {
-    // categoria do Caixaí (pelo nome) → categoria criada no catálogo do iFood
+    // categoria do Gesthor (pelo nome) → categoria criada no catálogo do iFood
     porTenant: true,
     controle: false,
     colunas: { id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, chave: c.texto, ifood_id: c.texto, criado_em: c.momento },
@@ -1361,7 +1361,7 @@ export const ESQUEMA = {
     indices: [["order_id"]],
   },
   ifood_pedido: {
-    // o pedido do iFood ligado ao pedido do Caixaí: situação lá, o que já mandamos, prazo para aceitar
+    // o pedido do iFood ligado ao pedido do Gesthor: situação lá, o que já mandamos, prazo para aceitar
     porTenant: true,
     controle: false,
     colunas: {
@@ -1374,7 +1374,7 @@ export const ESQUEMA = {
       pagamento_json: c.textoNulo, cliente_documento: c.textoNulo,
       /** prazo para confirmar (8 min) e quem aceitou: usuario | automatico | limite */
       prazo_aceite: c.momento, aceito_em: c.momentoNulo, aceito_por: c.textoNulo,
-      /** último status do Caixaí já enviado ao iFood (pronto, saiu, cancelado) e erro da última tentativa */
+      /** último status do Gesthor já enviado ao iFood (pronto, saiu, cancelado) e erro da última tentativa */
       enviado: c.textoNulo, erro: c.textoNulo, cancelar_motivo: c.textoNulo, momento: c.momento,
     },
     unicos: [["order_id"], ["pedido_id"]],
@@ -1484,7 +1484,7 @@ export const ESQUEMA = {
     controle: true,
     colunas: {
       id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, provedor: c.texto, token_cifrado: c.textoNulo, conta: c.textoNulo, ativo: c.sim, point_terminal: c.textoNulo,
-      /** "oauth" = conta conectada pelo botão do Caixaí (marketplace, com comissão); null = token colado à mão. */
+      /** "oauth" = conta conectada pelo botão do Gesthor (marketplace, com comissão); null = token colado à mão. */
       conexao: c.textoNulo, refresh_cifrado: c.textoNulo, expira_em: c.momentoNulo,
       /** user_id da conta Mercado Pago conectada (a dona do marketplace não paga comissão a si mesma). */
       conta_id: c.textoNulo,
@@ -1556,7 +1556,7 @@ export const ESQUEMA = {
     unicos: [["token"]],
   },
   assinatura: {
-    // sem RLS: assinatura do Caixaí comprada na Cakto, por e-mail do dono (vale quando a empresa existir)
+    // sem RLS: assinatura do Gesthor comprada na Cakto, por e-mail do dono (vale quando a empresa existir)
     porTenant: false,
     controle: false,
     colunas: {
@@ -1575,7 +1575,7 @@ export const ESQUEMA = {
     },
     indices: [["email"], ["tenant_id"], ["documento"]],
   },
-  // ================= Contratos e assinatura (spec 92, Fecha Aí dentro do Caixaí) =================
+  // ================= Contratos e assinatura (spec 92, Fecha Aí dentro do Gesthor) =================
   ctr_contrato: {
     // fonte: upload (caminho A), ia (caminho B) ou registro (matrícula, OS...); codigo = verificação pública
     porTenant: true,

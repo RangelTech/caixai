@@ -53,7 +53,7 @@ export async function criarPix(o: { token: string; valor: number; descricao: str
       payer: { email: o.email || "cliente@caixai.app" },
       // loja online: o Pix vence junto com a reserva do pedido (ninguém paga um pedido que já caiu)
       ...(o.expiraEm ? { date_of_expiration: dataMp(o.expiraEm) } : {}),
-      // conta conectada pelo Caixaí (marketplace): a comissão da Rangel Tech sai do pagamento
+      // conta conectada pelo Gesthor (marketplace): a comissão da Rangel Tech sai do pagamento
       ...(o.taxa ? { application_fee: o.taxa / 100 } : {}),
     },
     o.referencia,
@@ -147,7 +147,7 @@ export async function consultarPagamento(o: { token: string; id: string; fetch?:
   return { status: j.status, referencia: j.external_reference ?? null, valor: Math.round((j.transaction_amount ?? 0) * 100), forma: formaDoTipo(j.payment_type_id) };
 }
 
-/** Tipo de pagamento do Mercado Pago -> forma do Caixaí. */
+/** Tipo de pagamento do Mercado Pago -> forma do Gesthor. */
 export function formaDoTipo(t: string | undefined): "pix" | "cartao_credito" | "cartao_debito" | "outro" {
   if (t === "bank_transfer") return "pix";
   if (t === "credit_card") return "cartao_credito";
@@ -197,8 +197,8 @@ export async function cancelarOrdem(o: { token: string; id: string; fetch?: type
   await chamar<unknown>(o.fetch ?? fetch, o.token, "POST", `/v1/orders/${encodeURIComponent(o.id)}/cancel`, {});
 }
 
-// ---------------- conta do cliente conectada pelo Caixaí (OAuth do marketplace) ----------------
-/** Aplicação Marketplace do Caixaí no Mercado Pago (conta da Rangel Tech): recebe a comissão de cada pagamento. */
+// ---------------- conta do cliente conectada pelo Gesthor (OAuth do marketplace) ----------------
+/** Aplicação Marketplace do Gesthor no Mercado Pago (conta da Rangel Tech): recebe a comissão de cada pagamento. */
 export interface Marketplace {
   clientId: string;
   clientSecret: string;
@@ -225,7 +225,7 @@ export interface CredencialOAuth {
   public_key?: string;
 }
 
-/** Cartão digitado: o navegador manda só o token do cartão (o Caixaí nunca vê número nem código). */
+/** Cartão digitado: o navegador manda só o token do cartão (o Gesthor nunca vê número nem código). */
 export async function cobrarCartao(o: {
   token: string;
   valor: number;

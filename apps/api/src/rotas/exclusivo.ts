@@ -95,10 +95,10 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
       await evento(id, "comprado", `pagamento confirmado na Cakto (${d.pedido ?? "sem pedido"}), plano ${nomePlano(d.plano)}, endereço ${subdominio}.caixai.rangeltech.net`);
       enviarEmSegundoPlano(correio, {
         para: d.email,
-        loja: "Caixaí",
+        loja: "Gesthor",
         assunto: "Estamos preparando o seu servidor exclusivo",
-        titulo: "Pagamento recebido. O seu Caixaí está sendo instalado.",
-        linhas: [`Olá${d.nome ? `, ${d.nome.split(" ")[0]}` : ""}!`, `Obrigado por assinar o Caixaí ${nomePlano(d.plano)} com servidor exclusivo. Estamos criando um servidor só da sua empresa e instalando o sistema nele.`, `O endereço do seu Caixaí vai ser ${enderecoDoSubdominio(subdominio).replace("https://", "")}. Leva em média 20 minutos; assim que terminar, mandamos outro e-mail com o link para criar o acesso.`],
+        titulo: "Pagamento recebido. O seu Gesthor está sendo instalado.",
+        linhas: [`Olá${d.nome ? `, ${d.nome.split(" ")[0]}` : ""}!`, `Obrigado por assinar o Gesthor ${nomePlano(d.plano)} com servidor exclusivo. Estamos criando um servidor só da sua empresa e instalando o sistema nele.`, `O endereço do seu Gesthor vai ser ${enderecoDoSubdominio(subdominio).replace("https://", "")}. Leva em média 20 minutos; assim que terminar, mandamos outro e-mail com o link para criar o acesso.`],
       });
       return id;
     }
@@ -131,12 +131,12 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
     await evento(id, "pronto", `${s.endereco ?? "?"} respondendo${versao ? ` (${versao})` : ""}`);
     enviarEmSegundoPlano(correio, {
       para: s.email,
-      loja: "Caixaí",
-      assunto: "O seu Caixaí exclusivo está pronto",
+      loja: "Gesthor",
+      assunto: "O seu Gesthor exclusivo está pronto",
       titulo: "Servidor pronto. Crie o acesso da sua empresa.",
       linhas: [
         `Olá${s.nome ? `, ${s.nome.split(" ")[0]}` : ""}!`,
-        `O Caixaí da sua empresa já está no ar, num servidor só seu: ${s.endereco}`,
+        `O Gesthor da sua empresa já está no ar, num servidor só seu: ${s.endereco}`,
         "Clique no botão para criar a sua senha e cadastrar a empresa. Guarde esse endereço: é por ele que você e a sua equipe entram, e é nele que os computadores de caixa são ativados.",
         "Precisa de um ajuste no sistema? Fale com a gente pelo WhatsApp (62) 9967-1998.",
       ],
@@ -165,7 +165,7 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
           await mudar(s.id, { status: "criando", contabo_id: String(inst.instanceId), ultimo_erro: null });
           await evento(s.id, "criando", `máquina ${inst.instanceId} pedida na Contabo (${produto}, ${o.regiao})`);
           if (o.avisoDono)
-            enviarEmSegundoPlano(correio, { para: o.avisoDono, loja: "Caixaí", assunto: `Servidor exclusivo criado: ${s.email}`, titulo: "Máquina nova na Contabo", linhas: [`Cliente: ${s.nome ?? ""} <${s.email}>`, `Plano: ${nomePlano(s.plano)}`, `Máquina: ${s.nome_maquina} (${inst.instanceId}), ${produto}, ${o.regiao}`] });
+            enviarEmSegundoPlano(correio, { para: o.avisoDono, loja: "Gesthor", assunto: `Servidor exclusivo criado: ${s.email}`, titulo: "Máquina nova na Contabo", linhas: [`Cliente: ${s.nome ?? ""} <${s.email}>`, `Plano: ${nomePlano(s.plano)}`, `Máquina: ${s.nome_maquina} (${inst.instanceId}), ${produto}, ${o.regiao}`] });
           feito.criados++;
           continue;
         }

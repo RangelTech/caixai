@@ -1,5 +1,5 @@
 /**
- * Checkout transparente do Caixaí (pedido do Lucas 01/12, igual ao do Viralizaí/Fael): a assinatura é paga na nossa página,
+ * Checkout transparente do Gesthor (pedido do Lucas 01/12, igual ao do Viralizaí/Fael): a assinatura é paga na nossa página,
  * pela API pública da Cakto. O cartão é tokenizado no navegador pelo SDK da Cakto (número e CVV nunca passam aqui); o Pix
  * volta como copia-e-cola. A liberação do plano continua pelo webhook da Cakto (/v1/webhooks/cakto), como antes.
  * Docs: https://docs.cakto.com.br/api-reference/payments/create-pix e create-card.
@@ -116,7 +116,7 @@ export function registrarCheckout({ a, rota, corpo }: Contexto, o: OpcoesCheckou
     const servidor = e.servidor || e.periodo === "exclusivo";
     if (servidor) {
       const sub = subdominioDe(e.loja ?? "");
-      if (!sub) throw new ErroApi(422, "loja", "Escreva o nome da loja (vira o endereço do seu Caixaí).");
+      if (!sub) throw new ErroApi(422, "loja", "Escreva o nome da loja (vira o endereço do seu Gesthor).");
       await a.semTenant((tx) => tx.insertInto("servidor_exclusivo_reserva").values({ id: uuidv7(), email: e.cliente.email, nome_loja: e.loja!, subdominio: sub, criado_em: a.agora() }).execute());
     }
     const periodo = e.periodo === "exclusivo" ? "mensal" : e.periodo;

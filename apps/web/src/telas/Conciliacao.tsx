@@ -118,7 +118,7 @@ export function AtivarConciliacao({ contaId, nome, aoFechar, aoSalvar }: { conta
   return (
     <Modal titulo={`Conciliação · ${nome}`} aoFechar={aoFechar}>
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-zinc-500">O extrato da conta entra sozinho 3 vezes ao dia e o Caixaí confere com o que recebeu. Use a aplicação de extrato do banco (pode ser a mesma do Pix).</p>
+        <p className="text-sm text-zinc-500">O extrato da conta entra sozinho 3 vezes ao dia e o Gesthor confere com o que recebeu. Use a aplicação de extrato do banco (pode ser a mesma do Pix).</p>
         <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
           {campo("agencia", "Agência")}
           {campo("conta", "Conta (com dígito)")}

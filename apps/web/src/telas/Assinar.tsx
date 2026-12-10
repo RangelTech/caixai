@@ -95,7 +95,7 @@ function TesteComCartao({ aoTentarDeNovo }: { aoTentarDeNovo: () => void }) {
   if (!oferta.data) return null;
   return (
     <div className="mb-5 rounded-3xl border-2 border-zinc-900 p-5">
-      <p className="mb-1 text-xs font-bold uppercase tracking-wider text-[#FF6B1A]">Comece pelo teste</p>
+      <p className="mb-1 text-xs font-bold uppercase tracking-wider text-[#2ECF94]">Comece pelo teste</p>
       <p className="mb-3 text-lg font-bold">Testar 3 dias grátis com cartão</p>
       {esperando ? (
         <div className="flex flex-col gap-3 text-[15px] text-zinc-700">

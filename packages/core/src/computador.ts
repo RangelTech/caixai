@@ -1,5 +1,5 @@
 /**
- * Função do computador (spec 81 itens 12 a 14). Cada computador com o Caixaí instalado tem uma função: abre direto na
+ * Função do computador (spec 81 itens 12 a 14). Cada computador com o Gesthor instalado tem uma função: abre direto na
  * tela dela, no modo de janela dela, e pede o PIN de um gerente para sair dela. "Livre" é o computador do gerente
  * (abre no início, como sempre). Fonte única: API (validação), tela de Computadores, servidor local e janela do app.
  */

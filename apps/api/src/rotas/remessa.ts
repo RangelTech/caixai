@@ -1,7 +1,7 @@
 /**
  * Boleto por arquivo, o jeito tradicional (spec 72 §6.5): para quem não consegue a API do banco. O lojista configura o
- * convênio (qualquer banco da tabela CNAB), o Caixaí gera a REMESSA (arquivo .REM + PDF dos boletos) para ele baixar e
- * subir no internet banking, e depois ele sobe o RETORNO do banco: o Caixaí confirma a entrada, marca rejeições e dá baixa
+ * convênio (qualquer banco da tabela CNAB), o Gesthor gera a REMESSA (arquivo .REM + PDF dos boletos) para ele baixar e
+ * subir no internet banking, e depois ele sobe o RETORNO do banco: o Gesthor confirma a entrada, marca rejeições e dá baixa
  * nos pagos. Geração e leitura pela API NeXT (GerarRemessa, BoletoGerarPDF, LerRetorno).
  */
 import { BANCOS_CNAB, faltaParaBoleto, hojeEm, lerIni, montarIniBoleto, ocorrenciasDoRetorno, uuidv7, type SacadoBoleto } from "@caixai/core";

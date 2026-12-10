@@ -1,5 +1,5 @@
 #!/bin/bash
-# Backup diário do servidor exclusivo (spec 80): dump do banco do Caixaí, dos bancos do WhatsApp e os dados do Shape e
+# Backup diário do servidor exclusivo (spec 80): dump do banco do Gesthor, dos bancos do WhatsApp e os dados do Shape e
 # da ponte, num .tar.gz enviado para a central (que guarda 14 dias e entra no backup da VPS). Sem senha de nuvem aqui.
 set -euo pipefail
 cd /opt/caixai

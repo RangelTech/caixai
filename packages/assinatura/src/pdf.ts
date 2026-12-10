@@ -74,7 +74,7 @@ export async function montarDocumentoFinal(original: Uint8Array, d: DadosFinal):
     pag.drawImage(qr, { x: L - M - 110, y: A - M - 110, width: 110, height: 110 });
     linha(titulo, { f: neg, tam: 16, esp: 8 });
     linha(d.titulo, { tam: 11 });
-    linha(`Emitido por ${d.emissor} pela plataforma Caixaí (Rangel Tech)`, { tam: 9, cor: cinza });
+    linha(`Emitido por ${d.emissor} pela plataforma Gesthor (Rangel Tech)`, { tam: 9, cor: cinza });
     linha(`Código de verificação: ${d.codigo}`, { f: neg, tam: 10 });
     linha(d.url_verificar, { tam: 8, cor: cinza, esp: 14 });
   };
@@ -113,7 +113,7 @@ export function mascararDocumento(doc: string | null | undefined): string | null
 export async function textoParaPdf(titulo: string, texto: string, o: { emissor: string; codigo: string }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(limpar(titulo));
-  doc.setProducer("Caixaí (Rangel Tech)");
+  doc.setProducer("Gesthor (Rangel Tech)");
   const reg = await doc.embedFont(StandardFonts.Helvetica);
   const neg = await doc.embedFont(StandardFonts.HelveticaBold);
   const [L, A] = [595.28, 841.89];

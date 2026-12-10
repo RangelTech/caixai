@@ -1,4 +1,4 @@
-# Gerador de horário do Caixaí (spec 91 §4): serviço interno, só a API chama (rede internal).
+# Gerador de horário do Gesthor (spec 91 §4): serviço interno, só a API chama (rede internal).
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app

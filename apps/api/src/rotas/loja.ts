@@ -1,5 +1,5 @@
 /**
- * Loja online de cada cliente do Caixaí (spec 67 §29).
+ * Loja online de cada cliente do Gesthor (spec 67 §29).
  *
  *  - Painel do lojista (tela "loja_online"): endereço <apelido>.loja.rangeltech.net, aparência (rascunho -> publicar, com
  *    histórico e IA que só mexe nas peças do modelo fechado), frete (retirada, entrega própria, tabela por região) e textos.

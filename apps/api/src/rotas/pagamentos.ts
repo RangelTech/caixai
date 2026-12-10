@@ -30,7 +30,7 @@ export interface OpcoesPagamentos {
   /** Endereço público da API (para o aviso do Mercado Pago), ex.: https://api.caixai.app */
   urlPublica: string;
   fetch?: typeof fetch;
-  /** Aplicação Marketplace do Caixaí: o cliente conecta a conta dele com um clique e a comissão sai de cada pagamento. */
+  /** Aplicação Marketplace do Gesthor: o cliente conecta a conta dele com um clique e a comissão sai de cada pagamento. */
   marketplace?: Marketplace | null;
 }
 
@@ -121,7 +121,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const canais = (r.canais_json ? (typeof r.canais_json === "string" ? JSON.parse(r.canais_json) : r.canais_json) : {}) as Partial<Record<CanalPix, EscolhaCanal>>;
     return { chave: r.chave, chave_tipo: r.chave_tipo, nome: r.nome_recebedor, cidade: r.cidade, canais };
   };
-  /** Token da conta da loja e se ela foi conectada pelo Caixaí (aí entra a comissão). Renova o OAuth perto de vencer. */
+  /** Token da conta da loja e se ela foi conectada pelo Gesthor (aí entra a comissão). Renova o OAuth perto de vencer. */
   const contaDa = async (tx: Tx, tenantId: string, loja: string): Promise<{ token: string; conectada: boolean; contaPagamentoId: string | null; publicKey: string | null } | null> => {
     const cf = await tx
       .selectFrom("config_pagamento")
@@ -132,7 +132,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       .executeTakeFirst();
     if (!o || !cf?.token_cifrado || cf.ativo !== 1) return null;
     let token = decifrar(o.chave, cf.token_cifrado).toString("utf8");
-    // conectada pelo Caixaí e não é a própria conta dona do marketplace (o Mercado Pago recusa comissão para si mesma)
+    // conectada pelo Gesthor e não é a própria conta dona do marketplace (o Mercado Pago recusa comissão para si mesma)
     const conectada = cf.conexao === "oauth" && !!o.marketplace && !(o.marketplace.donoId && cf.conta_id === o.marketplace.donoId);
     // o token do OAuth vale 6 meses: renova faltando 15 dias (se falhar, segue com o atual até vencer)
     if (conectada && cf.refresh_cifrado && (cf.expira_em ?? 0) - a.agora() < 15 * 86_400_000) {
@@ -146,7 +146,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     }
     return { token, conectada, contaPagamentoId: cf.conta_pagamento_id, publicKey: cf.public_key ?? null };
   };
-  /** Comissão da Rangel Tech nesta cobrança (só na conta conectada pelo Caixaí). */
+  /** Comissão da Rangel Tech nesta cobrança (só na conta conectada pelo Gesthor). */
   const taxaDe = (conta: { conectada: boolean } | null, valor: number) => (conta?.conectada && o?.marketplace ? comissao(o.marketplace, valor) : 0);
   const f = o?.fetch;
   const erroMp = (err: unknown): never => {
@@ -1061,7 +1061,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     const loja = lojaPara(s, c.req.query("loja"));
     const usa = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("pix_config").select("conta_banco_id").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst());
     if (usa?.conta_banco_id !== contaId) throw new ErroApi(409, "outra_conta", "Esta loja usa outra conta de banco.");
-    const { id, modo, r } = await criarCobranca(s.tenantId, loja, s.usuarioId, { tipo: "pix", valor: 100, descricao: "Teste do Caixaí (Pix pelo banco)", origem_tipo: "avulsa", canal: "caixa", forcarBanco: true });
+    const { id, modo, r } = await criarCobranca(s.tenantId, loja, s.usuarioId, { tipo: "pix", valor: 100, descricao: "Teste do Gesthor (Pix pelo banco)", origem_tipo: "avulsa", canal: "caixa", forcarBanco: true });
     return c.json({ id, modo, tipo: "pix", valor: 100, status: "pendente", qr_code: r.qr_code, qr_base64: r.qr_base64, link: null }, 201);
   });
 
@@ -1290,7 +1290,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     if (correio)
       enviarEmSegundoPlano(correio, {
         para: process.env.CAIXAI_SUPORTE_EMAIL ?? "comercial@rangeltech.net",
-        loja: "Caixaí",
+        loja: "Gesthor",
         assunto: `Liberar Smart POS: ${emp.nome} (${e.adquirente})`,
         titulo: "Pedido de liberação de Smart POS",
         linhas: [`Empresa: ${emp.nome} · CNPJ ${emp.documento}`, `Loja: ${emp.loja}`, `Adquirente: ${e.adquirente}${e.modelo ? ` · modelo ${e.modelo}` : ""} · ${e.quantidade} maquininha(s)`, `Contato: ${e.contato || "-"}`, "Abrir o cliente no Portal ConnectTEF > Ativar SmartPOS e pedir a liberação do aplicativo."],

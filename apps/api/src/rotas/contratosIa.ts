@@ -88,7 +88,7 @@ export function registrarContratosIa(
     });
     const historico = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("ctr_mensagem").select(["papel", "conteudo"]).where("contrato_id", "=", atual.id).where("apagado_em", "is", null).orderBy("criado_em").limit(30).execute());
     const sistema = [
-      "Você é o Sócio, assistente do Caixaí, montando um contrato junto com o dono da empresa. Responda SÓ com um objeto JSON.",
+      "Você é o Sócio, assistente do Gesthor, montando um contrato junto com o dono da empresa. Responda SÓ com um objeto JSON.",
       'Formato: {"ficha":<FICHA>,"pergunta":"<UMA pergunta curta do que ainda falta, ou null se está completo>","resumo":"<uma frase do que você entendeu>"}',
       `FICHA (valores em centavos; tipo um de ${TIPOS_CONTRATO.join(", ")}): {"tipo","consumidor","partes":[{"papel","nome","documento","pj","representante","menor","casado","email","telefone"}],"objeto":{"descricao","valor_centavos","placa","renavam","chassi","imovel_matricula"},"pagamento":{"total_centavos","parcelas":[{"valor_centavos","vencimento"}],"forma"},"prazo","multa_pct","foro","testemunhas","pendencias":[]}`,
       "REGRAS: nunca invente nome, CPF, CNPJ, valor, placa, endereço ou data. O que não foi dito fica vazio e entra em pendencias. Mantenha o que já está na ficha atual, só acrescente ou corrija o que a pessoa disse agora. Pergunte uma coisa por vez, em português simples.",

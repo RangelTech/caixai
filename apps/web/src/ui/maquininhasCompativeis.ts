@@ -1,7 +1,7 @@
 /**
- * Maquininhas Smart POS que funcionam com o Caixaí pela ConnectTEF: tabela oficial da apresentação comercial para
+ * Maquininhas Smart POS que funcionam com o Gesthor pela ConnectTEF: tabela oficial da apresentação comercial para
  * revendas (ConnectTEF, 24/09/2026). Ao receber tabela nova, atualizar aqui. "passos" = componente a mais na instalação.
- * Mercado Pago também funciona pela integração própria do Caixaí (Point), sem a ConnectTEF.
+ * Mercado Pago também funciona pela integração própria do Gesthor (Point), sem a ConnectTEF.
  */
 export type AdquirenteCompativel = { nome: string; modelos: string[]; passos?: string };
 
@@ -29,7 +29,7 @@ export const MAQUININHAS_COMPATIVEIS: AdquirenteCompativel[] = [
 ];
 
 /**
- * Quanto custa no Caixaí (spec 80): Mercado Pago é integração nativa, sem custo; as outras Smart POS passam pela
+ * Quanto custa no Gesthor (spec 80): Mercado Pago é integração nativa, sem custo; as outras Smart POS passam pela
  * ConnectTEF e custam R$ 45 por maquininha que vendeu no mês (maquininha parada não paga).
  */
 export const PRECO_MAQUININHA_CENTAVOS = 4500;

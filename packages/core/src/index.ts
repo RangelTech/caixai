@@ -19,7 +19,7 @@ export * from "./pix.js";
 export * from "./bancos.js";
 export * from "./boleto.js";
 
-/** Versão dos termos de uso e da política de privacidade do Caixaí (mudou: o dono aceita de novo). */
+/** Versão dos termos de uso e da política de privacidade do Gesthor (mudou: o dono aceita de novo). */
 export const TERMOS_VERSAO = "2026-12-10";
 export * from "./planilha.js";
 export * from "./filtros.js";
@@ -38,3 +38,4 @@ export * from "./escola.js";
 export * from "./escolaLdb.js";
 export * from "./contratoFicha.js";
 export * from "./educacenso.js";
+export * from "./marca.js";

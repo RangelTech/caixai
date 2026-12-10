@@ -43,7 +43,7 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
           id: "ped",
           amount: o.valor ?? 129,
           product: { id: o.produto ?? ESSENCIAL },
-          offer: { name: o.oferta ?? "Caixaí Essencial - Mensal 7 dias grátis" },
+          offer: { name: o.oferta ?? "Gesthor Essencial - Mensal 7 dias grátis" },
           customer: { email, name: "Cliente", ...(o.doc ? { docNumber: o.doc } : {}) },
           ...(o.pagas !== undefined ? { subscription: { trial_days: 7, paid_payments_quantity: o.pagas, next_payment_date: iso(o.proxima ?? agora + 7 * DIA) } } : {}),
         },
@@ -116,7 +116,7 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
     await aviso("subscription_created", "teste@l.com", { pagas: 0, proxima: agora + 7 * DIA, valor: 0 });
     expect((await entrar("teste@l.com")).status).toBe(403);
     // pagou: libera tudo, inclusive IA
-    await aviso("purchase_approved", "teste@l.com", { pagas: 1, proxima: agora + 30 * DIA, oferta: "Caixaí Essencial - Mensal" });
+    await aviso("purchase_approved", "teste@l.com", { pagas: 1, proxima: agora + 30 * DIA, oferta: "Gesthor Essencial - Mensal" });
     const ok = await entrar("teste@l.com");
     expect(ok.status).toBe(201);
     expect((await app.request("/v1/ia/perguntar", { method: "POST", headers: com(ok.json.token), body: JSON.stringify({ mensagem: "oi" }) })).status).toBe(200);
@@ -148,7 +148,7 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
   });
 
   it("comprou antes de criar a empresa; reembolso trava; plano anual e limite do Essencial", async () => {
-    await aviso("purchase_approved", "ana@loja.com", { produto: NEGOCIO, oferta: "Caixaí Negócio - Anual", pagas: 1, proxima: agora + 365 * DIA });
+    await aviso("purchase_approved", "ana@loja.com", { produto: NEGOCIO, oferta: "Gesthor Negócio - Anual", pagas: 1, proxima: agora + 365 * DIA });
     await cadastrar("Loja da Ana", "ana@loja.com");
     const e = await entrar("ana@loja.com");
     expect(e.status).toBe(201);
@@ -166,7 +166,7 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
     expect((await terminal("Caixa 1")).status).toBe(201);
     expect((await terminal("Caixa 2")).status).toBe(403);
     expect((await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) })).status).toBe(403);
-    await aviso("purchase_approved", "cris@mei.com", { produto: EMPRESA, oferta: "Caixaí Empresa - Mensal", pagas: 1, proxima: agora + 30 * DIA });
+    await aviso("purchase_approved", "cris@mei.com", { produto: EMPRESA, oferta: "Gesthor Empresa - Mensal", pagas: 1, proxima: agora + 30 * DIA });
     expect((await terminal("Caixa 2")).status).toBe(201);
     expect((await app.request("/v1/lojas", { method: "POST", headers: h, body: JSON.stringify({ nome: "Filial" }) })).status).toBe(201);
   });

@@ -10,7 +10,7 @@ const eventos = (t: string) => t.split("\n").filter((l) => l.startsWith("data:")
 
 describe("porteiro", () => {
   it("saudação pura vai direto; com pedido junto, não", () => {
-    for (const s of ["oi", "Bom dia!", "boa noite, tudo bem?", "Obrigado!!", "valeu, até amanhã", "Olá Caixaí", "e aí"]) expect(ehConversaSimples(s), s).toBe(true);
+    for (const s of ["oi", "Bom dia!", "boa noite, tudo bem?", "Obrigado!!", "valeu, até amanhã", "Olá Gesthor", "Olá Caixaí", "oi sócio", "e aí"]) expect(ehConversaSimples(s), s).toBe(true);
     for (const s of ["bom dia, quanto vendi hoje?", "oi, cancela a venda 372", "obrigado, agora gera a planilha", "tudo bem com o estoque?", "sim"]) expect(ehConversaSimples(s), s).toBe(false);
   });
   it("continuação: conversa do agente segue no agente; 'ok' depois de prévia é confirmação", () => {
@@ -100,7 +100,7 @@ describe("IA: porteiro + agente de ponta a ponta (harness falso)", () => {
   const pedir = async (mensagem: string, conversa_id?: string) => eventos((await req("POST", "/v1/ia/perguntar", { mensagem, ...(conversa_id ? { conversa_id } : {}) })).txt);
   const textoDe = (ev: { tipo: string; t?: string }[]) => ev.filter((e) => e.tipo === "texto").map((e) => e.t).join("");
 
-  /** Executor falso: usa o MCP do Caixaí de verdade (com o token da tarefa) e responde em NDJSON. */
+  /** Executor falso: usa o MCP do Gesthor de verdade (com o token da tarefa) e responde em NDJSON. */
   const agenteFetch: typeof fetch = async (_url, init) => {
     const p = JSON.parse(String(init!.body));
     pedidosAgente.push(p);
@@ -180,7 +180,7 @@ describe("IA: porteiro + agente de ponta a ponta (harness falso)", () => {
     expect(typeof p.contextoEmpresa).toBe("string");
   });
 
-  it("agente que diz que fez sem gravar: o Caixaí avisa", async () => {
+  it("agente que diz que fez sem gravar: o Gesthor avisa", async () => {
     const ev = await pedir("mentiroso: cadastra o João");
     expect(textoDe(ev)).toMatch(/Atenção: nada foi gravado/);
   });

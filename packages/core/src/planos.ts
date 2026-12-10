@@ -1,5 +1,5 @@
 /**
- * Planos do Caixaí (spec 72 §2). Todo plano tem TODAS as funções; o plano limita porte e volume.
+ * Planos do Gesthor (spec 72 §2). Todo plano tem TODAS as funções; o plano limita porte e volume.
  * IA da casa: SEM limite em todos os planos (decisão do Lucas, 30/11).
  * A "verba do banco" (R$) é só repasse do custo da API NeXT (Pix, boleto, conciliação), sem lucro.
  * Fonte única: API (limites), landing (preços) e a tela "Meu plano e uso".

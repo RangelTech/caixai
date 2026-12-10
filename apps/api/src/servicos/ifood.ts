@@ -1,7 +1,7 @@
 /**
  * Cliente da API do iFood (merchant-api.ifood.com.br), app centralizado da Rangel Tech (spec 88 §4).
  * Token por client_credentials, reaproveitado até vencer (o iFood limita a 100 pedidos de token por minuto).
- * Só a nuvem do Caixaí tem a chave; a loja nunca vê o client_secret.
+ * Só a nuvem do Gesthor tem a chave; a loja nunca vê o client_secret.
  *
  * O CDN do iFood (Akamai) bloqueia o IP da VPS Contabo (Access Denied no token e nos pedidos, conferido em 09/12/2026);
  * do proxy de São Paulo (KingHost) passa. Por isso o cliente aceita `proxy` (CAIXAI_IFOOD_PROXY).

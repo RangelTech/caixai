@@ -77,7 +77,7 @@ import { buscarCclass, cclassExiste, fonteReforma, sugestaoReforma } from "../se
 import { transporteAdnDemo, transporteDemo, transporteNfseDemo } from "../servicos/sefazDemo.js";
 import { modeloDaChave, modelosDoRamo, nomeDaChave, RAMOS_CATALOGO, sugerirChave, type RamoCatalogo } from "../servicos/catalogoModelos.js";
 
-/** Responsável técnico (infRespTec): a Rangel Tech, que desenvolve o Caixaí. Vários estados recusam a NF-e sem ele. */
+/** Responsável técnico (infRespTec): a Rangel Tech, que desenvolve o Gesthor. Vários estados recusam a NF-e sem ele. */
 const RESP_TEC_PADRAO = { cnpj: "65505647000110", contato: "Rangel Tech", email: "comercial@rangeltech.net", fone: "6299671998" };
 
 

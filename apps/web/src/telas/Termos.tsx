@@ -1,5 +1,5 @@
 /**
- * Termos de Uso e Política de Privacidade do Caixaí (spec 67 §27.6). Páginas públicas (/#/termos e /#/privacidade),
+ * Termos de Uso e Política de Privacidade do Gesthor (spec 67 §27.6). Páginas públicas (/#/termos e /#/privacidade),
  * aceitas no cadastro; a versão aceita fica gravada. Texto-base para o advogado revisar antes do primeiro cliente grande.
  */
 import { TERMOS_VERSAO } from "@caixai/core";
@@ -12,8 +12,8 @@ function Pagina({ titulo, children }: { titulo: string; children: ReactNode }) {
     <div className="min-h-dvh bg-zinc-50">
       <header className="border-b border-zinc-200 bg-white">
         <div className="mx-auto flex h-16 max-w-3xl items-center gap-3 px-4">
-          <img src="./icone-256.png" alt="" className="size-8 rounded-lg" />
-          <span className="font-semibold">Caixaí</span>
+          <img src="./icone.svg" alt="" className="size-8" />
+          <img src="./marca/gesthor-nome.svg" alt="Gesthor" className="h-6 w-auto" />
           <a href="#/" className="ml-auto text-sm text-zinc-600 underline-offset-4 hover:underline">
             Voltar
           </a>
@@ -21,7 +21,7 @@ function Pagina({ titulo, children }: { titulo: string; children: ReactNode }) {
       </header>
       <main className="mx-auto max-w-3xl px-4 py-10">
         <h1 className="text-3xl font-bold tracking-tight">{titulo}</h1>
-        <p className="mt-2 text-sm text-zinc-500">Versão de {dataVersao}. Rangel Tech, fornecedora do Caixaí.</p>
+        <p className="mt-2 text-sm text-zinc-500">Versão de {dataVersao}. Rangel Tech, fornecedora do Gesthor.</p>
         <div className="mt-8 flex flex-col gap-6 text-[15px] leading-relaxed text-zinc-800 [&_h2]:mt-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:text-zinc-950 [&_li]:ml-5 [&_li]:list-disc [&_ul]:flex [&_ul]:flex-col [&_ul]:gap-1.5">{children}</div>
       </main>
     </div>
@@ -31,14 +31,14 @@ function Pagina({ titulo, children }: { titulo: string; children: ReactNode }) {
 export function TermosUso() {
   return (
     <Pagina titulo="Termos de Uso">
-      <p>Estes termos valem entre a Rangel Tech (a fornecedora) e a empresa que assina o Caixaí (o cliente). Ao criar a conta, quem cadastra declara que representa a empresa e que aceita estes termos em nome dela.</p>
+      <p>Estes termos valem entre a Rangel Tech (a fornecedora) e a empresa que assina o Gesthor (o cliente). Ao criar a conta, quem cadastra declara que representa a empresa e que aceita estes termos em nome dela.</p>
       <section>
-        <h2>1. O que é o Caixaí</h2>
+        <h2>1. O que é o Gesthor</h2>
         <p>Sistema de gestão para comércio e serviços: frente de caixa, estoque, pedidos, ordens de serviço, agenda, financeiro, notas fiscais, loja online, atendimento por WhatsApp e assistente de inteligência artificial. Funciona pela internet e, no computador do caixa, também sem internet, sincronizando quando a conexão volta.</p>
       </section>
       <section>
         <h2>2. Licença de uso</h2>
-        <p>O cliente recebe o direito de usar o Caixaí enquanto a assinatura estiver em dia. O software, as marcas e os conteúdos são da fornecedora. Não é permitido copiar, revender, fazer engenharia reversa ou tentar acessar o que não é da própria conta.</p>
+        <p>O cliente recebe o direito de usar o Gesthor enquanto a assinatura estiver em dia. O software, as marcas e os conteúdos são da fornecedora. Não é permitido copiar, revender, fazer engenharia reversa ou tentar acessar o que não é da própria conta.</p>
       </section>
       <section>
         <h2>3. Planos e cobrança</h2>
@@ -67,8 +67,8 @@ export function TermosUso() {
         <h2>5. Responsabilidades do cliente</h2>
         <ul>
           <li>Cadastrar dados verdadeiros e manter senhas e PINs em sigilo. O que é feito com o usuário e a senha é responsabilidade de quem os recebeu.</li>
-          <li>Nota fiscal: o Caixaí emite e transmite as notas, mas o conteúdo fiscal (tributação, NCM, CFOP, regime, alíquotas, inscrições) é responsabilidade do cliente e do contador dele. A fornecedora não presta consultoria contábil nem tributária.</li>
-          <li>O certificado digital e as credenciais da SEFAZ, do banco e do Mercado Pago são do cliente; o Caixaí só os usa para as funções pedidas.</li>
+          <li>Nota fiscal: o Gesthor emite e transmite as notas, mas o conteúdo fiscal (tributação, NCM, CFOP, regime, alíquotas, inscrições) é responsabilidade do cliente e do contador dele. A fornecedora não presta consultoria contábil nem tributária.</li>
+          <li>O certificado digital e as credenciais da SEFAZ, do banco e do Mercado Pago são do cliente; o Gesthor só os usa para as funções pedidas.</li>
           <li>Loja online: o cliente é o vendedor perante o consumidor, responde pela entrega, trocas, devoluções, estornos e pelo cumprimento do Código de Defesa do Consumidor e do Decreto 7.962/2013.</li>
           <li>WhatsApp e e-mail: o cliente só manda mensagem para quem autorizou ou já é cliente dele (base legal da LGPD), e segue as regras do WhatsApp.</li>
           <li>Usar o sistema dentro da lei: não usar para fraude, sonegação, envio de mensagens não autorizadas (spam) ou venda de produtos proibidos. Nesses casos a fornecedora pode suspender a conta, avisando o cliente.</li>
@@ -98,7 +98,7 @@ export function TermosUso() {
       <section>
         <h2>8. Suporte e prazo de atendimento</h2>
         <ul>
-          <li>Canais: WhatsApp (62) 98561-3482 e e-mail comercial@rangeltech.net. O primeiro atendimento pode ser feito pelo parceiro autorizado que vendeu o Caixaí ao cliente.</li>
+          <li>Canais: WhatsApp (62) 98561-3482 e e-mail comercial@rangeltech.net. O primeiro atendimento pode ser feito pelo parceiro autorizado que vendeu o Gesthor ao cliente.</li>
           <li>Horário: dias úteis, em horário comercial de Brasília.</li>
           <li>Começamos a tratar o pedido em até 24 horas úteis a partir do registro. O prazo de solução depende do caso e não é garantido; problemas que param a venda têm prioridade.</li>
           <li>O suporte não inclui consultoria contábil ou tributária, configuração de equipamentos de terceiros fora do combinado nem visita à loja (contratável à parte).</li>
@@ -107,7 +107,7 @@ export function TermosUso() {
       </section>
       <section>
         <h2>9. Parceiros autorizados</h2>
-        <p>O Caixaí pode ser vendido e implantado por parceiros autorizados, que acompanham o cliente no dia a dia. O parceiro só acessa os dados do cliente que atende, para dar suporte, e guarda sigilo.</p>
+        <p>O Gesthor pode ser vendido e implantado por parceiros autorizados, que acompanham o cliente no dia a dia. O parceiro só acessa os dados do cliente que atende, para dar suporte, e guarda sigilo.</p>
       </section>
       <section>
         <h2>10. Dados do cliente</h2>
@@ -132,15 +132,15 @@ export function TermosUso() {
 export function PoliticaPrivacidade() {
   return (
     <Pagina titulo="Política de Privacidade">
-      <p>Esta política explica como o Caixaí trata dados pessoais, de acordo com a Lei Geral de Proteção de Dados (Lei 13.709/2018).</p>
+      <p>Esta política explica como o Gesthor trata dados pessoais, de acordo com a Lei Geral de Proteção de Dados (Lei 13.709/2018).</p>
       <section>
         <h2>1. Dois papéis</h2>
         <ul>
           <li>
-            <strong>Dados de quem assina o Caixaí</strong> (nome, e-mail, telefone, CPF/CNPJ, dados de pagamento da assinatura): a Rangel Tech é a controladora.
+            <strong>Dados de quem assina o Gesthor</strong> (nome, e-mail, telefone, CPF/CNPJ, dados de pagamento da assinatura): a Rangel Tech é a controladora.
           </li>
           <li>
-            <strong>Dados dos clientes da loja</strong> (cadastro de clientes, vendas, pedidos, notas, conversas do WhatsApp, cadastro na loja online): a empresa que usa o Caixaí é a controladora, e a Rangel Tech é a operadora, tratando os dados só para prestar o serviço, conforme as instruções do cliente.
+            <strong>Dados dos clientes da loja</strong> (cadastro de clientes, vendas, pedidos, notas, conversas do WhatsApp, cadastro na loja online): a empresa que usa o Gesthor é a controladora, e a Rangel Tech é a operadora, tratando os dados só para prestar o serviço, conforme as instruções do cliente.
           </li>
         </ul>
       </section>

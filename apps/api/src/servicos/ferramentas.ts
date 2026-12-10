@@ -1,5 +1,5 @@
 /**
- * Ferramentas de LEITURA da IA (spec 67 §10.3 e §22.6 passo 2). Cada uma chama a própria API do Caixaí com o token de quem
+ * Ferramentas de LEITURA da IA (spec 67 §10.3 e §22.6 passo 2). Cada uma chama a própria API do Gesthor com o token de quem
  * pergunta: a permissão por tela e o isolamento por empresa valem do mesmo jeito que na tela. Nada aqui escreve.
  */
 import type { FerramentaModelo } from "./ia.js";
@@ -184,7 +184,7 @@ export async function executarLembrar(argumentosJson: string, chamar: ChamarApi)
 }
 
 /** Chamada interna à API (GET) com o token do usuário. */
-/** Chama a API do Caixaí como o usuário (GET por padrão; as ações usam POST/PATCH com corpo). */
+/** Chama a API do Gesthor como o usuário (GET por padrão; as ações usam POST/PATCH com corpo). */
 export type ChamarApi = (caminho: string, metodo?: "GET" | "POST" | "PATCH" | "PUT", corpo?: unknown) => Promise<{ status: number; json: unknown }>;
 
 /** Início e fim (ms) de um dia em Brasília (UTC−3). */

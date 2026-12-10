@@ -1,5 +1,5 @@
 /**
- * Cobrança do Caixaí (regra do Lucas, 28/11): NÃO existe teste grátis sem cartão.
+ * Cobrança do Gesthor (regra do Lucas, 28/11): NÃO existe teste grátis sem cartão.
  *  - sem assinatura: o sistema fica travado (só entra para assinar);
  *  - SEM teste grátis (regra do Lucas, 30/11/2026): compra, paga e usa. O status "teste" só existe para compras antigas
  *    feitas pela oferta com trial (tudo liberado MENOS IA e nota fiscal até a primeira cobrança);
@@ -56,7 +56,7 @@ export function bloqueio(s: SituacaoAssinatura) {
     : s.status === "teste"
       ? "Seu período de teste terminou e não conseguimos cobrar no cartão. Faça o pagamento de novo para voltar a usar."
       : s.status === "cancelada"
-        ? "Sua assinatura foi cancelada. Assine de novo para voltar a usar o Caixaí."
+        ? "Sua assinatura foi cancelada. Assine de novo para voltar a usar o Gesthor."
         : "Não conseguimos debitar o pagamento da assinatura. Faça o pagamento de novo com um cartão válido.";
   return { mensagem, plano: s.plano, checkout: primeira ? CHECKOUT.primeira : CHECKOUT.renovar, primeira };
 }
@@ -122,7 +122,7 @@ export function criarControleAssinatura(a: Armazem, ligado: boolean): ControleAs
       }
       const o = recurso === "ia" ? "O Sócio" : "A emissão de nota fiscal";
       if (s.situacao === "teste") throw new ErroApi(403, "assinatura_em_teste", `${o} libera quando a assinatura começar. O resto do sistema já está liberado no teste.`);
-      throw new ErroApi(403, "assinatura_necessaria", "Assinatura vencida ou não encontrada. Assine ou renove o Caixaí para continuar.");
+      throw new ErroApi(403, "assinatura_necessaria", "Assinatura vencida ou não encontrada. Assine ou renove o Gesthor para continuar.");
     },
     esquecer(tenantId) {
       if (tenantId) cache.delete(tenantId);
@@ -148,12 +148,12 @@ export async function avisarCobrancaTeste(a: Armazem, correio: import("./email.j
     const valor = p ? (p.mensal / 100).toFixed(2).replace(".", ",") : "";
     await correio.enviar({
       para: x.email,
-      loja: "Caixaí",
-      assunto: `Seu teste do Caixaí termina amanhã: o cartão é cobrado em ${cobra}`,
+      loja: "Gesthor",
+      assunto: `Seu teste do Gesthor termina amanhã: o cartão é cobrado em ${cobra}`,
       titulo: "Amanhã o seu teste vira assinatura",
       linhas: [
         `Olá${x.nome ? `, ${x.nome.split(" ")[0]}` : ""}!`,
-        `Em ${cobra} o cartão cadastrado será cobrado em R$ ${valor} por mês (plano ${p?.nome ?? x.plano}), e o Caixaí segue funcionando sem parar.`,
+        `Em ${cobra} o cartão cadastrado será cobrado em R$ ${valor} por mês (plano ${p?.nome ?? x.plano}), e o Gesthor segue funcionando sem parar.`,
         "Se não quiser continuar, cancele hoje em Empresa > Assinatura. Cancelando antes da cobrança, nada é cobrado.",
       ],
       botao: { texto: "Ver minha assinatura", url: `${urlPublica}/#/empresa/plano` },

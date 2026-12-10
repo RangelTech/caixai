@@ -672,7 +672,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     return c.req.header("x-caixai-app") === "1" && (!origem || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origem));
   };
   local.get("/certificados", async (c) => {
-    if (!doApp(c)) return c.json({ erro: "proibido", mensagem: "Só o app do Caixaí usa os certificados." }, 403);
+    if (!doApp(c)) return c.json({ erro: "proibido", mensagem: "Só o app do Gesthor usa os certificados." }, 403);
     try {
       return c.json(await (o.certificados ?? (await import("./certificadosWindows.js")).certificadosDoWindows).listar());
     } catch (e) {
@@ -680,7 +680,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     }
   });
   local.post("/assinar", async (c) => {
-    if (!doApp(c)) return c.json({ erro: "proibido", mensagem: "Só o app do Caixaí assina com o certificado." }, 403);
+    if (!doApp(c)) return c.json({ erro: "proibido", mensagem: "Só o app do Gesthor assina com o certificado." }, 403);
     const e = (await c.req.json().catch(() => ({}))) as { thumbprint?: string; dados_base64?: string };
     if (!e.thumbprint || !e.dados_base64) return c.json({ erro: "dados", mensagem: "Escolha o certificado." }, 422);
     try {

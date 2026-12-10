@@ -1,8 +1,8 @@
-# Servidor exclusivo do Caixaí (spec 74 e 80): tudo na máquina do cliente, só a IA fica na GPU da casa.
-#   base:    db (Postgres do Caixaí), web (Caixaí), caddy (HTTPS automático)
+# Servidor exclusivo do Gesthor (spec 74 e 80): tudo na máquina do cliente, só a IA fica na GPU da casa.
+#   base:    db (Postgres do Gesthor), web (Gesthor), caddy (HTTPS automático)
 #   canais:  matrix-postgres, synapse, mautrix-whatsapp, rt-gateway (WhatsApp da loja; sai pelo proxy SP)
 #   shape:   shape (app do aluno da academia), SQLite em ./shape
-# Gerado pela nuvem do Caixaí; o instalador baixa este arquivo e o pilha.sh renderiza as configs.
+# Gerado pela nuvem do Gesthor; o instalador baixa este arquivo e o pilha.sh renderiza as configs.
 name: caixai
 
 x-log: &log

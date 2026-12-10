@@ -1,5 +1,5 @@
 /**
- * Contratos (spec 92, o Fecha Aí dentro do Caixaí). Caminho A: sobe o PDF, escolhe quem assina e dispara. Caminho B: o
+ * Contratos (spec 92, o Fecha Aí dentro do Gesthor). Caminho A: sobe o PDF, escolhe quem assina e dispara. Caminho B: o
  * Sócio monta o texto (rotas em contratosIa.ts) e cai aqui como PDF. A empresa assina primeiro; cada pessoa recebe um
  * link pelo WhatsApp ou e-mail e um código de 6 números pelo OUTRO canal; confere nome e CPF, aceita o método e assina.
  * Tudo vira evento encadeado por hash. No fim: PDF final (original + página de assinaturas + evidências + QR), selo
@@ -164,7 +164,7 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
     return c.json(r, 201);
   });
 
-  /** Caminho B (ou modelo pronto): o texto vira PDF com o padrão do Caixaí. */
+  /** Caminho B (ou modelo pronto): o texto vira PDF com o padrão do Gesthor. */
   rota("POST", "/v1/contratos/texto", TELA, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, z.object({ titulo: z.string().trim().min(3).max(160), texto: z.string().trim().min(20).max(200_000), ficha: z.unknown().optional(), contrato_id: z.uuid().optional() }));
@@ -246,7 +246,7 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
         if (!pode) throw new ErroApi(403, "sem_permissao", "Você não tem permissão para assinar pela empresa. Peça a quem tem, ou envie sem a assinatura da empresa.");
         const u = await tx.selectFrom("usuario").select(["nome", "email"]).where("id", "=", s.usuarioId).executeTakeFirst();
         const sid = uuidv7();
-        await tx.insertInto("ctr_signatario").values({ id: sid, tenant_id: s.tenantId, contrato_id: id, ordem: 0, papel: "Pela empresa", nome: `${u?.nome ?? "Responsável"} (${emissor})`, documento: null, email: u?.email ?? null, telefone: null, cliente_id: null, usuario_id: s.usuarioId, tipo: "empresa", estado: "assinado", token_hash: null, codigo_hash: null, codigo_expira: null, codigo_canal: "login no Caixaí", tentativas: 0, assinado_em: a.agora(), desenho: null, ip: c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? null, aparelho: c.req.header("user-agent")?.slice(0, 120) ?? null, motivo: null, lembretes: 0, ultimo_lembrete: null, ...a.controle() }).execute();
+        await tx.insertInto("ctr_signatario").values({ id: sid, tenant_id: s.tenantId, contrato_id: id, ordem: 0, papel: "Pela empresa", nome: `${u?.nome ?? "Responsável"} (${emissor})`, documento: null, email: u?.email ?? null, telefone: null, cliente_id: null, usuario_id: s.usuarioId, tipo: "empresa", estado: "assinado", token_hash: null, codigo_hash: null, codigo_expira: null, codigo_canal: "login no Gesthor", tentativas: 0, assinado_em: a.agora(), desenho: null, ip: c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? null, aparelho: c.req.header("user-agent")?.slice(0, 120) ?? null, motivo: null, lembretes: 0, ultimo_lembrete: null, ...a.controle() }).execute();
         await evento(tx, s.tenantId, id, "empresa_assinou", sid, { nome: u?.nome ?? "Responsável", usuario_id: s.usuarioId });
       }
       const alvos = e.ordem === "sequencial" ? sigs.slice(0, 1) : sigs;
@@ -443,7 +443,7 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
       codigo: ct.codigo,
       url_verificar: url(`/verificar/${ct.codigo}`),
       hash_original: ct.hash_original ?? orig!.hash,
-      signatarios: sigs.map((g) => ({ nome: g.nome, papel: g.papel, documento: mascararDocumento(g.documento), tipo: g.tipo === "icp" ? "icp" : "avancada", assinado_em: g.assinado_em ?? a.agora(), canal: g.tipo === "empresa" ? "login no Caixaí" : `código por ${g.codigo_canal ?? "?"}` })),
+      signatarios: sigs.map((g) => ({ nome: g.nome, papel: g.papel, documento: mascararDocumento(g.documento), tipo: g.tipo === "icp" ? "icp" : "avancada", assinado_em: g.assinado_em ?? a.agora(), canal: g.tipo === "empresa" ? "login no Gesthor" : `código por ${g.codigo_canal ?? "?"}` })),
       eventos: textoEv,
     });
     const selo = await certificadoDoSelo(tx, tenantId);

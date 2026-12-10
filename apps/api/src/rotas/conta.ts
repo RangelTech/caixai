@@ -25,7 +25,7 @@ export function registrarConta({ a, rota, corpo, correio }: Contexto, o: OpcoesC
     if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono da empresa pode fazer isso.");
   };
   const avisarSuporte = (assunto: string, linhas: string[]) => {
-    if (correio) void correio.enviar({ para: o.suporte ?? process.env.CAIXAI_SUPORTE_EMAIL ?? "comercial@rangeltech.net", loja: "Caixaí", assunto, titulo: assunto, linhas }).catch(() => undefined);
+    if (correio) void correio.enviar({ para: o.suporte ?? process.env.CAIXAI_SUPORTE_EMAIL ?? "comercial@rangeltech.net", loja: "Gesthor", assunto, titulo: assunto, linhas }).catch(() => undefined);
   };
 
   /** Cancela na Cakto tudo que a empresa assina (plano, lojas adicionais, maquininhas). Devolve o que não deu para cancelar pela API. */
@@ -114,7 +114,7 @@ export function registrarConta({ a, rota, corpo, correio }: Contexto, o: OpcoesC
     const linhas = [`Empresa ${dados.empresa.nome} (${t})`, `Quem pede: ${dados.eu.nome} <${dados.eu.email}> (${quem === "dono" ? "dono" : "funcionário"})`, ...(e.detalhe ? [`Detalhe: ${e.detalhe}`] : []), "Prazo da LGPD: responder em até 15 dias."];
     avisarSuporte(`Pedido de exclusão de dados: ${dados.empresa.nome}`, linhas);
     if (quem === "funcionario" && dados.dono && correio)
-      void correio.enviar({ para: dados.dono.email, loja: "Caixaí", assunto: "Um funcionário pediu a exclusão dos dados dele", titulo: "Pedido de exclusão de dados", linhas: [`${dados.eu.nome} pediu a exclusão dos dados pessoais dele no Caixaí.`, "O suporte vai conferir o que a lei obriga a guardar e falar com vocês. Se a pessoa saiu da empresa, desative o usuário em Equipe."] }).catch(() => undefined);
+      void correio.enviar({ para: dados.dono.email, loja: "Gesthor", assunto: "Um funcionário pediu a exclusão dos dados dele", titulo: "Pedido de exclusão de dados", linhas: [`${dados.eu.nome} pediu a exclusão dos dados pessoais dele no Gesthor.`, "O suporte vai conferir o que a lei obriga a guardar e falar com vocês. Se a pessoa saiu da empresa, desative o usuário em Equipe."] }).catch(() => undefined);
     return c.json({ ok: true, repetido: false, quem });
   });
 

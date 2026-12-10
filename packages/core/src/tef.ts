@@ -29,7 +29,7 @@ export interface PedidoTef {
   forma?: FormaTef;
   parcelas?: number;
   financiamento?: FinanciamentoTef;
-  /** Referência do Caixaí (id da transação), vai como documento fiscal/referência para o TEF. */
+  /** Referência do Gesthor (id da transação), vai como documento fiscal/referência para o TEF. */
   referencia: string;
   /** Cancelamento: dados da transação original. */
   original?: { nsu: string; data: string; valor: number; autorizacao?: string | null; hora?: string | null; rede?: string | null };
@@ -283,7 +283,7 @@ function montarLayout() {
   return { pos, tamanho: Math.ceil(off / maiorAlin) * maiorAlin };
 }
 export const LAYOUT_GETDATA = montarLayout();
-/** Quantos PW_GetData o Caixaí reserva por chamada de PW_iExecTransac (a doc sugere 9). */
+/** Quantos PW_GetData o Gesthor reserva por chamada de PW_iExecTransac (a doc sugere 9). */
 export const PGWEB_MAX_PARAM = 9;
 
 export interface GetData {
@@ -512,7 +512,7 @@ export const CAMPOS_RESULTADO_PGWEB: (keyof typeof PWINFO)[] = [
 /** Formas do ControlPay (doc "Valores de status, IDs e tipos"). */
 export const CONTROLPAY_FORMA: Record<FormaTef, number> = { qualquer: 20, credito: 21, debito: 22, voucher: 23, pix: 25 };
 
-/** intencaoVendaStatus.id -> situação do Caixaí (doc "Transacional", enum das intenções de venda, lida em 09/12/2026). */
+/** intencaoVendaStatus.id -> situação do Gesthor (doc "Transacional", enum das intenções de venda, lida em 09/12/2026). */
 export function statusControlPay(id: number): StatusTef {
   switch (id) {
     case 10: // Creditado (pagamento aprovado)
@@ -539,7 +539,7 @@ export const valorControlPay = (centavos: number) => (centavos / 100).toFixed(2)
 /* ------------------------------------------------------------------------------------------------------------- */
 /* Fiserv CliSiTef: rotinas IniciaFuncaoSiTefInterativo / ContinuaFuncaoSiTefInterativo */
 
-/** Funções (Modalidade) do IniciaFuncaoSiTefInterativo usadas pelo Caixaí. */
+/** Funções (Modalidade) do IniciaFuncaoSiTefInterativo usadas pelo Gesthor. */
 export const SITEF_FUNCAO = { generica: 0, cheque: 1, debito: 2, credito: 3, pix: 122, administrativa: 110, cancelamento: 200, reimpressao: 112 } as const;
 
 export function funcaoSitef(p: PedidoTef): number {
@@ -554,7 +554,7 @@ export const valorSitef = (centavos: number) => (centavos / 100).toFixed(2).repl
 /** Retornos do ContinuaFuncaoSiTefInterativo. */
 export const SITEF_RET = { OK: 0, CONTINUA: 10000 } as const;
 
-/** TipoCampo (comando 0) que o Caixaí guarda. */
+/** TipoCampo (comando 0) que o Gesthor guarda. */
 export const SITEF_CAMPO = {
   comprovanteCliente: 121,
   comprovanteLoja: 122,
@@ -718,7 +718,7 @@ export function arquivoTefDial(comando: ComandoTefDial, id: string, extra: Recor
 }
 const FIM_LINHA = String.fromCharCode(13, 10);
 
-/** Pedido do Caixaí no arquivo do TEF discado. */
+/** Pedido do Gesthor no arquivo do TEF discado. */
 export function pedidoTefDial(p: PedidoTef, id: string): string {
   if (p.operacao === "administrativa") return arquivoTefDial("ADM", id);
   const extra: Record<string, string> = { [TEFDIAL_CAMPO.documento]: p.referencia.replace(/[^0-9A-Za-z]/g, "").slice(-12), [TEFDIAL_CAMPO.valor]: String(p.valor ?? 0), [TEFDIAL_CAMPO.moeda]: "0" };

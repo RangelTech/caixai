@@ -61,7 +61,7 @@ describe("servidor exclusivo: da compra ao link", () => {
     app.request("/v1/webhooks/cakto", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ secret: "seg", event, data: { id: "ped-ex", amount: o.valor ?? 599.9, product: { id: o.produto ?? PRO }, offer: { name: "Caixaí Pro + Servidor exclusivo - Mensal" }, customer: { email, name: "Maria Silva", phone: "62999990000" }, subscription: { paid_payments_quantity: 1, next_payment_date: new Date(o.proxima ?? agora + 30 * DIA).toISOString() } } }),
+      body: JSON.stringify({ secret: "seg", event, data: { id: "ped-ex", amount: o.valor ?? 599.9, product: { id: o.produto ?? PRO }, offer: { name: "Gesthor Pro + Servidor exclusivo - Mensal" }, customer: { email, name: "Maria Silva", phone: "62999990000" }, subscription: { paid_payments_quantity: 1, next_payment_date: new Date(o.proxima ?? agora + 30 * DIA).toISOString() } } }),
     });
   const servidor = (email: string) => a.semTenant((tx) => tx.selectFrom("servidor_exclusivo").selectAll().where("email", "=", email).executeTakeFirstOrThrow());
 
@@ -82,7 +82,7 @@ describe("servidor exclusivo: da compra ao link", () => {
   });
   afterAll(async () => a.fechar());
 
-  it("a imagem servida é a versão mais nova do Caixaí (número, não texto) e nunca a de outro produto", () => {
+  it("a imagem servida é a versão mais nova do Gesthor (número, não texto) e nunca a de outro produto", () => {
     expect(imagemMaisNova(artefatos)?.versao).toBe("v0.1.92");
     expect(imagemMaisNova(join(artefatos, "nao-existe"))).toBeNull();
   });
@@ -124,7 +124,7 @@ describe("servidor exclusivo: da compra ao link", () => {
     expect((await app.request("/v1/exclusivo/imagem", { headers: { authorization: `Bearer ${"f".repeat(64)}` } })).status).toBe(401);
   });
 
-  it("a Contabo liga a máquina: endereço pelo IP; quando o Caixaí responde, e-mail com o link de criar a empresa", async () => {
+  it("a Contabo liga a máquina: endereço pelo IP; quando o Gesthor responde, e-mail com o link de criar a empresa", async () => {
     const s0 = await servidor("maria@loja.test");
     Object.assign(maquinas.get(s0.contabo_id!)!, { status: "running", ip: "203.0.113.7" });
     await app.exclusivo.ciclo();
@@ -134,7 +134,7 @@ describe("servidor exclusivo: da compra ao link", () => {
     saudeOk = true;
     expect((await app.exclusivo.ciclo()).prontos).toBe(1);
     expect(await servidor("maria@loja.test")).toMatchObject({ status: "pronto" });
-    const pronto = emails.find((e) => e.assunto === "O seu Caixaí exclusivo está pronto");
+    const pronto = emails.find((e) => e.assunto === "O seu Gesthor exclusivo está pronto");
     expect(pronto?.botao?.url).toBe("https://maria-silva.caixai.rangeltech.net/#/criar-empresa");
     // o aviso do próprio servidor (com a versão) não manda o e-mail de novo
     const token = /t=([0-9a-f]{64})/.exec(maquinas.get(s0.contabo_id!)!.userData)![1]!;

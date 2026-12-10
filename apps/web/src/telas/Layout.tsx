@@ -49,8 +49,8 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
     <div className="flex min-h-full flex-col md:flex-row">
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 md:hidden">
         <div className="flex min-w-0 items-center gap-3">
-          <img src={eu.empresa.logo ? `${BASE}${eu.empresa.logo}` : "./icone-256.png"} alt={eu.empresa.nome || "Caixaí"} className="size-8 shrink-0 rounded-lg object-contain" />
-          <span className="truncate text-sm font-semibold">{eu.empresa.nome || "Caixaí"}</span>
+          <img src={eu.empresa.logo ? `${BASE}${eu.empresa.logo}` : "./icone-256.png"} alt={eu.empresa.nome || "Gesthor"} className="size-8 shrink-0 rounded-lg object-contain" />
+          <span className="truncate text-sm font-semibold">{eu.empresa.nome || "Gesthor"}</span>
         </div>
         <button aria-label="Abrir menu" onClick={() => setMenuAberto(true)} className="rounded-lg p-2 text-zinc-700 hover:bg-zinc-100">
           <Menu className="size-5" />
@@ -59,9 +59,9 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
       {menuAberto && <div className="fixed inset-0 z-40 bg-zinc-900/30 md:hidden" onClick={() => setMenuAberto(false)} aria-hidden />}
       <aside className={cn("fixed inset-y-0 left-0 z-50 flex h-screen w-[264px] shrink-0 flex-col border-r border-zinc-200 bg-white px-4 py-5 transition-transform duration-200 md:sticky md:top-0 md:z-auto md:w-[248px] md:translate-x-0", menuAberto ? "translate-x-0" : "-translate-x-full")}>
         <div className="mb-8 flex items-center gap-3 px-2">
-          <img src={eu.empresa.logo ? `${BASE}${eu.empresa.logo}` : "./icone-256.png"} alt={eu.empresa.nome || "Caixaí"} className="size-8 rounded-lg object-contain" />
+          <img src={eu.empresa.logo ? `${BASE}${eu.empresa.logo}` : "./icone-256.png"} alt={eu.empresa.nome || "Gesthor"} className="size-8 rounded-lg object-contain" />
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold">{eu.empresa.nome || "Caixaí"}</div>
+            <div className="truncate text-sm font-semibold">{eu.empresa.nome || "Gesthor"}</div>
             <div className="truncate text-xs text-zinc-500">{eu.usuario.nome}</div>
           </div>
         </div>
@@ -163,7 +163,7 @@ function AvisoAtualizacao() {
         <p className="font-semibold">Nova versão {n.data.nova} disponível</p>
         <p className="text-sm">
           {atualizar.isSuccess
-            ? "O instalador abriu. Siga os passos: o Caixaí fecha e volta atualizado, com todos os dados."
+            ? "O instalador abriu. Siga os passos: o Gesthor fecha e volta atualizado, com todos os dados."
             : atualizar.error
               ? atualizar.error instanceof ErroApi
                 ? atualizar.error.message

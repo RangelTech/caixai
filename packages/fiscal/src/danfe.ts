@@ -110,7 +110,7 @@ export async function gerarDanfePdf(xml: string): Promise<Uint8Array> {
   const d = dadosDanfe(xml);
   const pdf = await PDFDocument.create();
   pdf.setTitle(`DANFE ${d.numero}`);
-  pdf.setProducer("Caixaí");
+  pdf.setProducer("Gesthor");
   const f = await pdf.embedFont(StandardFonts.Helvetica);
   const fb = await pdf.embedFont(StandardFonts.HelveticaBold);
   const L = A4.w - 2 * MARGEM;

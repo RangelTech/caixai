@@ -1,14 +1,14 @@
 /**
  * E-mail automático para o cliente da loja, pela conta comercial@rangeltech.net (SMTP da Hostinger).
  * Só sai quando o cliente tem e-mail no cadastro. Nunca trava a operação: falhou, registra e segue.
- * Assunto e texto levam o nome da LOJA (quem vende), com o Caixaí só no rodapé.
+ * Assunto e texto levam o nome da LOJA (quem vende), com o Gesthor só no rodapé.
  */
 import nodemailer from "nodemailer";
 
 export interface Mensagem {
   para: string;
   assunto: string;
-  /** Nome da loja que aparece como remetente ("Padaria do Zé via Caixaí"). */
+  /** Nome da loja que aparece como remetente ("Padaria do Zé via Gesthor"). */
   loja: string;
   titulo: string;
   linhas: string[];
@@ -44,7 +44,7 @@ export function montarHtml(m: Mensagem): string {
 ${m.linhas.map((l) => `<p style="font-size:15px;line-height:1.6;margin:0 0 8px">${esc(l)}</p>`).join("")}
 ${botao}
 </div>
-<p style="font-size:12px;color:#a1a1aa;text-align:center;margin-top:16px">Mensagem automática enviada pelo Caixaí em nome de ${esc(m.loja)}. Não responda este e-mail; fale direto com a loja.</p>
+<p style="font-size:12px;color:#a1a1aa;text-align:center;margin-top:16px">Mensagem automática enviada pelo Gesthor em nome de ${esc(m.loja)}. Não responda este e-mail; fale direto com a loja.</p>
 </div></body></html>`;
 }
 
@@ -57,7 +57,7 @@ export function correioSmtp(o: OpcoesSmtp): Correio {
   return {
     async enviar(m) {
       await t.sendMail({
-        from: { name: `${m.loja.slice(0, 60)} via Caixaí`, address: o.usuario },
+        from: { name: `${m.loja.slice(0, 60)} via Gesthor`, address: o.usuario },
         to: m.para,
         subject: m.assunto,
         text: montarTexto(m),

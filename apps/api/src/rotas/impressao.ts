@@ -48,7 +48,7 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
   }
 
   const exigirImpressao = () => {
-    if (!imprimir) throw new ErroApi(409, "impressao_so_no_app", "A impressão sai pelo Caixaí instalado no computador do caixa.");
+    if (!imprimir) throw new ErroApi(409, "impressao_so_no_app", "A impressão sai pelo Gesthor instalado no computador do caixa.");
     return imprimir;
   };
 

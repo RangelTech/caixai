@@ -1,5 +1,5 @@
 /**
- * iFood (spec 88 §4): o pedido do iFood entra como pedido de delivery do Caixaí (via "ifood") e segue o mesmo caminho:
+ * iFood (spec 88 §4): o pedido do iFood entra como pedido de delivery do Gesthor (via "ifood") e segue o mesmo caminho:
  * quadro do Delivery, cozinha, entregador. O ciclo (a cada 30 s) faz o polling, guarda cada evento antes do ACK, cria o
  * pedido, aceita sozinho (modo automático ou no limite dos 8 min) e manda para o iFood o que mudou aqui (pronto, saiu,
  * cancelado). O aceite manual é na tela Delivery, com o sininho.
@@ -17,7 +17,7 @@ import { centavos, type ClienteIfood, type EventoIfood, type ItemCatalogoIfood, 
 export const PRAZO_ACEITE = 8 * 60_000;
 export const FOLGA_LIMITE = 30_000;
 
-/** Status do pedido no Caixaí → ação que o iFood precisa receber. */
+/** Status do pedido no Gesthor → ação que o iFood precisa receber. */
 const ACAO_DO_STATUS: Record<string, "startPreparation" | "readyToPickup" | "dispatch"> = { em_separacao: "startPreparation", pronto: "readyToPickup", em_rota: "dispatch" };
 const ORDEM_ENVIO = ["confirmado", "em_separacao", "pronto", "em_rota"];
 
@@ -64,7 +64,7 @@ export function registrarIfood({ a, rota, corpo, idDaRota }: Contexto, d: Depend
     return c.json({ ligado: !!cliente, simulador: !!cliente && "novoPedido" in cliente, vinculo: v ? { merchant_id: v.merchant_id, nome: v.nome, ativo: v.ativo === 1, aceite: v.aceite, aceitar_no_limite: v.aceitar_no_limite === 1, ultimo_polling: v.ultimo_polling, erro: v.erro } : null, status });
   });
 
-  /** Lojas do iFood que já autorizaram o app do Caixaí (para escolher qual ligar a esta loja). */
+  /** Lojas do iFood que já autorizaram o app do Gesthor (para escolher qual ligar a esta loja). */
   rota("GET", "/v1/ifood/lojas-autorizadas", { tela: "delivery" }, async (c) => {
     const cl = exigirCliente();
     const lojas = await cl.lojas();
@@ -78,7 +78,7 @@ export function registrarIfood({ a, rota, corpo, idDaRota }: Contexto, d: Depend
     const e = await corpo(c, z.object({ loja_id: z.uuid().optional(), merchant_id: z.string().trim().min(8).max(80), nome: z.string().trim().max(120).optional(), ativo: z.boolean().default(true), aceite: z.enum(["manual", "automatico"]).default("manual"), aceitar_no_limite: z.boolean().default(true) }));
     const l = lojaDe(s, e.loja_id);
     const outro = await a.semTenant((tx) => tx.selectFrom("ifood_merchant_indice").select(["tenant_id", "loja_id"]).where("merchant_id", "=", e.merchant_id).executeTakeFirst());
-    if (outro && (outro.tenant_id !== s.tenantId || outro.loja_id !== l)) throw new ErroApi(409, "merchant_em_uso", "Esta loja do iFood já está ligada a outra loja do Caixaí.");
+    if (outro && (outro.tenant_id !== s.tenantId || outro.loja_id !== l)) throw new ErroApi(409, "merchant_em_uso", "Esta loja do iFood já está ligada a outra loja do Gesthor.");
     const agora = a.agora();
     await a.emTenant(s.tenantId, async (tx) => {
       const ja = await tx.selectFrom("ifood_loja").select(["id", "merchant_id"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).executeTakeFirst();

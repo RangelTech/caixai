@@ -84,7 +84,7 @@ if grep -rn '\${' render/synapse render/registrations render/bridges >/dev/null 
   echo "SMTP_HOST=${CAIXAI_SMTP_HOST:-}"; echo "SMTP_PORT=${CAIXAI_SMTP_PORTA:-587}"; echo "SMTP_USER=${CAIXAI_SMTP_USUARIO:-}"; echo "SMTP_PASSWORD=${CAIXAI_SMTP_SENHA:-}"
 } > render/shape.env
 
-# Caixaí: liga canais e Shape locais e o que veio da central (troca só estas linhas)
+# Gesthor: liga canais e Shape locais e o que veio da central (troca só estas linhas)
 tira() { sed -i "/^$1=/d" caixai.env; }
 for k in CAIXAI_CANAIS_URL CAIXAI_CANAIS_TOKEN CAIXAI_SHAPE_URL CAIXAI_SHAPE_TOKEN CAIXAI_SMTP_HOST CAIXAI_SMTP_PORTA CAIXAI_SMTP_USUARIO CAIXAI_SMTP_SENHA CAIXAI_IA_CASA_URL CAIXAI_IA_CASA_CHAVE CAIXAI_IA_CASA_MODELO; do tira "$k"; done
 {
@@ -96,12 +96,12 @@ for k in CAIXAI_CANAIS_URL CAIXAI_CANAIS_TOKEN CAIXAI_SHAPE_URL CAIXAI_SHAPE_TOK
   done
 } >> caixai.env
 
-# HTTPS: Caixaí e, se houver, o Shape
+# HTTPS: Gesthor e, se houver, o Shape
 {
   printf '%s {\n\treverse_proxy web:8080\n}\n' "$HOST"
   [ -n "$SHAPE_HOST" ] && printf '%s {\n\treverse_proxy shape:8000\n}\n' "$SHAPE_HOST"
 } > Caddyfile.novo
-# o endereço de reserva (sslip) continua respondendo pelo Caixaí
+# o endereço de reserva (sslip) continua respondendo pelo Gesthor
 [ -n "${RESERVA:-}" ] && [ "$RESERVA" != "$HOST" ] && sed -i "1s#^$HOST #$HOST, $RESERVA #" Caddyfile.novo
 mv Caddyfile.novo Caddyfile
 

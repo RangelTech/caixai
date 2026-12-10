@@ -66,7 +66,7 @@ describe("Pix pelo banco do lojista via API NeXT (spec 72 §3-§4, §8)", () => 
     const cfg = nx.st.chamadas.find((c) => c.metodo === "pix/ConfigPSPInter")!;
     expect(cfg.cab).toMatchObject({ cli: "11222333000181", token: "NXT-LOJA-0001", amb: "1" });
     expect(cfg.corpo).toMatchObject({ ChavePix: "11222333000181", ClientId: "cid", ArqKey: "S0VZ", ArqCer: "Q0VS" });
-    // o segredo do banco não fica no Caixaí: só o token NeXT, cifrado
+    // o segredo do banco não fica no Gesthor: só o token NeXT, cifrado
     const ct = await a.emTenant(tenant, (tx) => tx.selectFrom("conta_pagamento").selectAll().where("provedor", "=", "next").executeTakeFirstOrThrow());
     expect(JSON.stringify(ct)).not.toMatch(/csec|NXT-LOJA-0001/);
     expect((await req("GET", "/v1/pix/config")).json).toMatchObject({ disponivel: { banco: true }, banco: { banco: "inter" } });

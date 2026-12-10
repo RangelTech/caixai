@@ -1,5 +1,5 @@
 /**
- * Pix no Caixaí (spec 72 §4 e §5): três modos (banco via API NeXT, Mercado Pago, chave do lojista), escolhidos por canal.
+ * Pix no Gesthor (spec 72 §4 e §5): três modos (banco via API NeXT, Mercado Pago, chave do lojista), escolhidos por canal.
  * Pix pela chave não tem confirmação automática (o operador confere e confirma), então é PROIBIDO em canal sem operador.
  * Também gera o BR Code (padrão EMV do Banco Central) do Pix pela chave, sem banco nem internet.
  */

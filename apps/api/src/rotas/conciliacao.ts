@@ -1,6 +1,6 @@
 /**
  * Conciliação pelo extrato do banco (spec 72 §7): importa os lançamentos da conta (API NeXT, extrato/ConsultarExtrato)
- * 3 vezes ao dia sem duplicar (Identificador do banco), casa sozinho com o que o Caixaí já recebeu (Pix pelo banco pelo
+ * 3 vezes ao dia sem duplicar (Identificador do banco), casa sozinho com o que o Gesthor já recebeu (Pix pelo banco pelo
  * EndToEndId/TxId, boleto pelo nosso número) e deixa o resto em "A identificar" (confirmar como conferido ou ignorar).
  * Bancos com extrato: BB, Inter, Sicoob, Sicredi, C6, Asaas. Nos que usam certificado, o arquivo é enviado ao suporte
  * da NeXT (a API não recebe o certificado do extrato).
@@ -81,7 +81,7 @@ export function registrarConciliacao({ a, rota, corpo, idDaRota }: Contexto, ban
   });
 
   /**
-   * Casa um lançamento do extrato com o que o Caixaí já sabe (spec 81 item 78): Pix pelo banco (EndToEndId/TxId), boleto
+   * Casa um lançamento do extrato com o que o Gesthor já sabe (spec 81 item 78): Pix pelo banco (EndToEndId/TxId), boleto
    * (nosso número), conta paga (saída de mesmo valor até 3 dias) e recebimento de parcela (entrada de mesmo valor até 3
    * dias). Só casa sozinho quando há exatamente um candidato que ainda não foi casado.
    */

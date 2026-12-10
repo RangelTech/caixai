@@ -1,5 +1,5 @@
 /**
- * Pagar fornecedores pelo banco (spec 72 §10, PagFor): o Caixaí monta a remessa CNAB 240 de pagamentos (boleto, Pix por
+ * Pagar fornecedores pelo banco (spec 72 §10, PagFor): o Gesthor monta a remessa CNAB 240 de pagamentos (boleto, Pix por
  * chave e TED) no layout INI da API NeXT (ACBrPagFor), o lojista sobe no internet banking e aprova; o retorno do banco
  * dá baixa nas contas pagas. Validado no gerador real da NeXT (Itaú, 01/12/2026): 3 lotes A+B / A+B Pix / J+J52.
  */

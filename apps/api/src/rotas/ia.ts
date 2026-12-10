@@ -76,7 +76,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
 
   /**
    * Servidor MCP do agente (spec 86 §8): JSON-RPC por HTTP, sem estado. Pública na rota, mas só responde com o token curto da
-   * tarefa (empresa + usuário + conversa), que o Caixaí entrega ao executor a cada pedido. Na internet o Traefik nem chega aqui
+   * tarefa (empresa + usuário + conversa), que o Gesthor entrega ao executor a cada pedido. Na internet o Traefik nem chega aqui
    * com token válido: o token só existe dentro da VM, durante a tarefa.
    */
   rota("POST", "/v1/ia/mcp", { publica: true }, async (c) => {
@@ -334,7 +334,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       try {
         if (prep.caminho !== "agente") {
           try {
-            // até 8 rodadas: o modelo pede consultas/ações, o Caixaí executa e devolve, o modelo responde. Na última ele
+            // até 8 rodadas: o modelo pede consultas/ações, o Gesthor executa e devolve, o modelo responde. Na última ele
             // responde com o que já tem (sem ferramenta), para nunca terminar em "agora preciso consultar…".
             const RODADAS = prep.caminho === "conversa" ? 1 : 8;
             for (let rodada = 0; rodada < RODADAS; rodada++) {

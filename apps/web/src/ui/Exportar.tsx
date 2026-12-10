@@ -49,7 +49,7 @@ export function htmlParaImprimir(d: DadosExportar): string {
   table{border-collapse:collapse;width:100%;font-size:11px}th{background:#0B2A36;color:#fff;text-align:left;padding:6px 8px}
   td{padding:5px 8px;border-bottom:1px solid #e5e7eb}tr:nth-child(even) td{background:#f6f8f9}.n{text-align:right;font-variant-numeric:tabular-nums}
   @page{size:A4 landscape;margin:12mm}
-  </style></head><body><h1>${esc(d.nome)}</h1><p>${esc(d.subtitulo ?? "")}${d.subtitulo ? " · " : ""}${d.linhas.length} linha(s) · gerado em ${new Date().toLocaleString("pt-BR")} · Caixaí</p>
+  </style></head><body><h1>${esc(d.nome)}</h1><p>${esc(d.subtitulo ?? "")}${d.subtitulo ? " · " : ""}${d.linhas.length} linha(s) · gerado em ${new Date().toLocaleString("pt-BR")} · Gesthor</p>
   <table><thead><tr>${d.colunas.map((c, j) => `<th${num[j] ? ' class="n"' : ""}>${esc(c)}</th>`).join("")}</tr></thead><tbody>${d.linhas
     .map((l) => `<tr>${d.colunas.map((_, j) => `<td${num[j] ? ' class="n"' : ""}>${esc(fmt(l[j]))}</td>`).join("")}</tr>`)
     .join("")}</tbody></table><script>window.onload=()=>{window.print()}</script></body></html>`;

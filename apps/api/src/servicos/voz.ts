@@ -4,7 +4,7 @@
  * nunca vai para ele: a primeira mensagem traz o token da sessão; a ponte confere a sessão e abre o relay com a chave certa:
  *  - empresa com conta Claude própria ligada (IA > Provedores) → chave de voz DA EMPRESA (o relay escolhe a conta dela);
  *  - sem conta própria (ou a dela falhou antes do 1º texto) → chave de voz DA CASA.
- * Nada muda no 9Router. Limite de vozes por empresa e no total (o gateway inteiro aceita 64; o Caixaí usa no máximo 40),
+ * Nada muda no 9Router. Limite de vozes por empresa e no total (o gateway inteiro aceita 64; o Gesthor usa no máximo 40),
  * segundos contados por dia (cota do teste). O áudio não é guardado em lugar nenhum.
  * Protocolo (igual ao relay): frames binários PCM16 mono 16 kHz; {"type":"KeepAlive"}; {"type":"CloseStream"}; volta
  * {"type":"TranscriptText","data":"<texto acumulado>"}, {"type":"TranscriptEndpoint"} e {"type":"Error","data":"..."}.

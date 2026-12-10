@@ -1,6 +1,6 @@
 /**
  * DANFSe (Documento Auxiliar da NFS-e Nacional) em PDF A4, a partir do XML da NFS-e devolvido pela Sefin.
- * O ambiente de teste da Sefin não entrega o DANFSe oficial (501), então o Caixaí gera o seu com os dados da NFS-e
+ * O ambiente de teste da Sefin não entrega o DANFSe oficial (501), então o Gesthor gera o seu com os dados da NFS-e
  * e o endereço de consulta pública pela chave.
  */
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
@@ -76,7 +76,7 @@ export async function gerarDanfsePdf(xml: string): Promise<Uint8Array> {
   const d = dadosDanfse(xml);
   const pdf = await PDFDocument.create();
   pdf.setTitle(`DANFSe ${d.numero}`);
-  pdf.setProducer("Caixaí");
+  pdf.setProducer("Gesthor");
   const f = await pdf.embedFont(StandardFonts.Helvetica);
   const fb = await pdf.embedFont(StandardFonts.HelveticaBold);
   const pg = pdf.addPage([210 * MM, 297 * MM]);
@@ -181,6 +181,6 @@ export async function gerarDanfsePdf(xml: string): Promise<Uint8Array> {
   const linha2: [string, string][] = [["ISS retido", v.issRetido ? "Sim" : "Não"], ["PIS / COFINS", v.pis || v.cofins ? `${moeda(v.pis)} / ${moeda(v.cofins)}` : "-"], ["Retenções IRRF/CSLL/CP", v.irrf || v.csll || v.cp ? moeda(v.irrf + v.csll + v.cp) : "-"], ["VALOR LÍQUIDO", moeda(v.liquido || v.servico)]];
   linha2.forEach(([r, x], i) => caixa(r, x, M + (i * L) / 4, L / 4));
   y -= 12 * MM;
-  texto(pg, "Gerado pelo Caixaí a partir do XML da NFS-e Nacional autorizada pela Sefin Nacional.", M, y, 7);
+  texto(pg, "Gerado pelo Gesthor a partir do XML da NFS-e Nacional autorizada pela Sefin Nacional.", M, y, 7);
   return pdf.save();
 }
