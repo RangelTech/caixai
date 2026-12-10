@@ -2,7 +2,7 @@
  * Food (spec 67 §21.3, §21.4 e §21.6): mesas com QR, comandas, lançamento pelo garçom ou pelo próprio cliente (QR da mesa),
  * produção por setor (cozinha, bar) e fechamento da conta, que vira venda pelas mesmas regras do caixa.
  */
-import { FORMAS, exigirTela, uuidv7, type Forma, type ItemEntrada } from "@caixai/core";
+import { FORMAS, exigirTela, podeAcessar, uuidv7, type Forma, type ItemEntrada } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { travarSequencia } from "../servicos/trava.js";
 import { randomBytes } from "node:crypto";
@@ -29,7 +29,13 @@ export function novoTokenQr(): string {
   return randomBytes(18).toString("base64url");
 }
 
-function lojaDe(s: Sessao, pedida: string | undefined, tela: "mesas_comandas" | "cozinha" = "mesas_comandas"): string {
+/** Spec 94 §3: o totem de qualquer ramo entra com a tela "totem"; o garçom/caixa do food com "mesas_comandas". */
+function telaDoTotem(s: Sessao, loja?: string): "totem" | "mesas_comandas" {
+  const l = loja ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
+  return l && podeAcessar(s.acesso, "totem", l) ? "totem" : "mesas_comandas";
+}
+
+function lojaDe(s: Sessao, pedida: string | undefined, tela: "mesas_comandas" | "cozinha" | "totem" = "mesas_comandas"): string {
   const l = pedida ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
   if (!l) throw new ErroApi(422, "escolher_loja", "Escolha a loja.");
   exigirTela(s.acesso, tela, l);
@@ -258,9 +264,9 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
     return c.json({ ok: true, ...(r.token ? { token_qr: r.token } : {}) });
   });
 
-  rota("GET", "/v1/cardapio", { tela: "mesas_comandas" }, async (c) => {
+  rota("GET", "/v1/cardapio", { telas: ["mesas_comandas", "totem"] }, async (c) => {
     const s = c.get("sessao");
-    lojaDe(s, c.req.query("loja"));
+    lojaDe(s, c.req.query("loja"), telaDoTotem(s, c.req.query("loja")));
     return c.json(await a.emTenant(s.tenantId, (tx) => cardapio(tx, s.tenantId)));
   });
 
@@ -351,7 +357,7 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
    * Totem de autoatendimento (spec 67 §21.4): o cliente monta o pedido na tela de toque; vira uma comanda sem mesa e o número dela
    * é a senha que aparece na tela e é chamada no balcão. Paga no caixa (Pix e maquininha integrada entram com o Mercado Pago).
    */
-  rota("POST", "/v1/totem/pedido", { tela: "mesas_comandas" }, async (c) => {
+  rota("POST", "/v1/totem/pedido", { telas: ["totem", "mesas_comandas"] }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(
       c,
@@ -362,25 +368,35 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
         viagem: z.boolean().default(false),
         // pago no próprio totem (Pix ou maquininha): a cobrança é conferida aqui, não na tela
         pagamento: z.object({ cobranca_id: z.uuid(), forma: z.enum(["pix", "cartao_debito", "cartao_credito"]) }).optional(),
+        // spec 94 §3: pago no pinpad do totem (TEF). A transação tem de estar aprovada; o totem confirma depois de gravar.
+        tef: z.object({ id: z.uuid(), forma: z.enum(["cartao_debito", "cartao_credito", "vale_alimentacao"]) }).optional(),
       }),
     );
-    const loja = lojaDe(s, e.loja);
+    const loja = lojaDe(s, e.loja, telaDoTotem(s, e.loja));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const cob = e.pagamento ? await tx.selectFrom("cobranca").select(["status", "valor", "origem_id", "loja_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.pagamento.cobranca_id).executeTakeFirst() : null;
       if (e.pagamento && (!cob || cob.status !== "pago" || cob.loja_id !== loja)) throw new ErroApi(409, "nao_pago", "O pagamento ainda não foi confirmado.");
       if (cob?.origem_id) throw new ErroApi(409, "pagamento_usado", "Este pagamento já foi usado em outro pedido.");
+      const tef = e.tef ? await tx.selectFrom("tef_transacao").select(["status", "valor", "loja_id", "venda_id", "operacao"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.tef.id).executeTakeFirst() : null;
+      if (e.tef && (!tef || tef.operacao !== "venda" || tef.status !== "aprovada" || tef.loja_id !== loja)) throw new ErroApi(409, "nao_pago", "O pagamento no cartão não foi aprovado.");
+      if (tef?.venda_id) throw new ErroApi(409, "pagamento_usado", "Este pagamento já foi usado em outro pedido.");
       const l = await lancar(tx, a, { tenantId: s.tenantId, loja, mesaId: null, origem: "totem", usuarioId: s.usuarioId, itens: e.itens, clienteNome: e.viagem ? `${e.nome} (viagem)` : e.nome });
       const d = await detalheComanda(tx, s.tenantId, l.comandaId);
       // senha e chamada (spec 85) ligada no modelo food: o pedido vira senha com o mesmo número
       if (d) await senhaDoPedidoFood(tx, a, { tenantId: s.tenantId, loja, comandaId: l.comandaId, numero: d.numero, nome: e.nome });
       if (e.pagamento && cob && d) {
         if (cob.valor < d.subtotal) throw new ErroApi(409, "valor_diferente", "O valor pago é menor que o pedido.");
-        await fecharComanda(tx, s, l.comandaId, { pagamentos: [{ forma: e.pagamento.forma, valor: d.subtotal }], taxa_servico: false });
+        await fecharComanda(tx, s, l.comandaId, { pagamentos: [{ forma: e.pagamento.forma, valor: d.subtotal }], taxa_servico: false }, telaDoTotem(s, loja));
         await tx.updateTable("cobranca").set({ origem_tipo: "comanda", origem_id: l.comandaId, atualizado_em: a.agora() }).where("id", "=", e.pagamento.cobranca_id).execute();
+      }
+      if (e.tef && tef && d) {
+        if ((tef.valor ?? 0) < d.subtotal) throw new ErroApi(409, "valor_diferente", "O valor pago é menor que o pedido.");
+        const f = await fecharComanda(tx, s, l.comandaId, { pagamentos: [{ forma: e.tef.forma, valor: d.subtotal }], taxa_servico: false }, telaDoTotem(s, loja));
+        await tx.updateTable("tef_transacao").set({ venda_id: f.venda.id, atualizado_em: a.agora() }).where("id", "=", e.tef.id).execute();
       }
       return d;
     });
-    return c.json({ senha: r!.numero, comanda_id: r!.id, total: r!.subtotal, nome: e.nome, pago: !!e.pagamento }, 201);
+    return c.json({ senha: r!.numero, comanda_id: r!.id, total: r!.subtotal, nome: e.nome, pago: !!e.pagamento || !!e.tef }, 201);
   });
 
   rota("POST", "/v1/comandas/:id/itens/:item/cancelar", { tela: "mesas_comandas" }, async (c) => {
@@ -479,11 +495,11 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
 
   /** Fechar a conta: vira venda (mesmas regras do caixa) com taxa de serviço opcional. */
   /** Fecha a comanda: vira venda (com a taxa de serviço quando pedida). Usado pelo garçom, pelo caixa e pelo totem já pago. */
-  async function fecharComanda(tx: Tx, s: Sessao, id: string, e: { pagamentos: { forma: Forma; valor: number; detalhe?: string | undefined }[]; taxa_servico: boolean; cpf_nota?: string | undefined; cliente_id?: string | undefined }) {
+  async function fecharComanda(tx: Tx, s: Sessao, id: string, e: { pagamentos: { forma: Forma; valor: number; detalhe?: string | undefined }[]; taxa_servico: boolean; cpf_nota?: string | undefined; cliente_id?: string | undefined }, tela: "mesas_comandas" | "totem" = "mesas_comandas") {
     const d = await detalheComanda(tx, s.tenantId, id);
     if (!d) throw naoEncontrado("Comanda");
     const cm = await tx.selectFrom("comanda").select("loja_id").where("id", "=", id).executeTakeFirstOrThrow();
-    exigirTela(s.acesso, "mesas_comandas", cm.loja_id);
+    exigirTela(s.acesso, tela, cm.loja_id);
     if (d.status !== "aberta" && d.status !== "conta") throw new ErroApi(409, "comanda_fechada", "Esta comanda já foi fechada.");
     const validos = d.itens.filter((i) => i.status !== "cancelado");
     if (!validos.length) throw new ErroApi(422, "comanda_vazia", "A comanda não tem itens.");

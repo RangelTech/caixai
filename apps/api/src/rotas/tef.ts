@@ -72,7 +72,7 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
   }
 
   // ---------------- configuração (Configurações > Pagamentos > Pinpad) ----------------
-  rota("GET", "/v1/tef/config", { tela: "pdv" }, async (c) => {
+  rota("GET", "/v1/tef/config", { telas: ["pdv", "totem"] }, async (c) => {
     const s = c.get("sessao");
     const l = lojaDe(s, c.req.query("loja"));
     const cfg = await configDe(s.tenantId, l, terminalLocal() ?? c.req.query("terminal") ?? null);
@@ -139,7 +139,7 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     await a.emTenant(tenantId, (tx) => tx.updateTable("tef_transacao").set({ ...(v as object), atualizado_em: ctl.atualizado_em, versao: ctl.versao, sinc: ctl.sinc }).where("tenant_id", "=", tenantId).where("id", "=", id).execute());
   }
 
-  rota("POST", "/v1/tef/transacoes", { tela: "pdv" }, async (c) => {
+  rota("POST", "/v1/tef/transacoes", { telas: ["pdv", "totem"] }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(
       c,
@@ -239,13 +239,13 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     return t;
   }
 
-  rota("GET", "/v1/tef/transacoes/:id", { tela: "pdv" }, async (c) => {
+  rota("GET", "/v1/tef/transacoes/:id", { telas: ["pdv", "totem"] }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
     return c.json(visao(id, await linhaDa(s.tenantId, id)));
   });
 
-  rota("POST", "/v1/tef/transacoes/:id/responder", { tela: "pdv" }, async (c) => {
+  rota("POST", "/v1/tef/transacoes/:id/responder", { telas: ["pdv", "totem"] }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ pergunta_id: z.string().max(20), resposta: z.string().max(300).nullable() }));
@@ -256,7 +256,7 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     return c.json({ ok: true });
   });
 
-  rota("POST", "/v1/tef/transacoes/:id/cancelar", { tela: "pdv" }, async (c) => {
+  rota("POST", "/v1/tef/transacoes/:id/cancelar", { telas: ["pdv", "totem"] }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
     await linhaDa(s.tenantId, id);
@@ -269,7 +269,7 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
   });
 
   /** Confirmar: depois de gravar a venda e emitir a nota. */
-  rota("POST", "/v1/tef/transacoes/:id/confirmar", { tela: "pdv" }, async (c) => {
+  rota("POST", "/v1/tef/transacoes/:id/confirmar", { telas: ["pdv", "totem"] }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ venda_id: z.uuid().optional(), nota_id: z.uuid().optional() }));
@@ -286,7 +286,7 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
   });
 
   /** Desfazer uma aprovada (nota rejeitada, impressão falhou, o operador desistiu). */
-  rota("POST", "/v1/tef/transacoes/:id/desfazer", { tela: "pdv" }, async (c) => {
+  rota("POST", "/v1/tef/transacoes/:id/desfazer", { telas: ["pdv", "totem"] }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ motivo: z.enum(["operador", "nota", "impressao", "comunicacao", "energia", "abortada", "outro"]).default("operador") }));
@@ -304,7 +304,7 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
   });
 
   /** Aprovadas e não confirmadas deste caixa (a tela abre e resolve antes de vender). */
-  rota("GET", "/v1/tef/pendentes", { tela: "pdv" }, async (c) => {
+  rota("GET", "/v1/tef/pendentes", { telas: ["pdv", "totem"] }, async (c) => {
     const s = c.get("sessao");
     const l = lojaDe(s, c.req.query("loja"));
     const terminal = terminalLocal() ?? s.terminalId ?? null;

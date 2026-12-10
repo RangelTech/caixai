@@ -19,6 +19,12 @@ describe("módulos por ramo (spec 94 §6)", () => {
     expect(u.delivery).toBe("nao");
     expect(u.whatsapp).toBe("dia_a_dia");
     expect(u.estoque).toBe("experimentar");
+    expect(u.totem).toBe("nao");
+  });
+  it("totem existe para qualquer ramo de balcão e liga a tela própria", () => {
+    for (const r of ["food", "mercado", "moda", "farmacia", "eletronicos"] as const) expect(MODULOS_RAMO[r].map((m) => m.id), r).toContain("totem");
+    const v = aplicarModulos(telasVisiveisDoOnboarding("mercado", {}, "empresa"), "mercado", { totem: "dia_a_dia" });
+    expect(v).toContain("totem");
   });
   it("'agora não' tira as telas do menu, mas não a que outro módulo usa", () => {
     const base = telasVisiveisDoOnboarding("moda", { loja_online: true }, "empresa");

@@ -9,6 +9,7 @@ import { CobrancaNaTela, formaParaMaquininha, type Cobranca } from "../ui/Pix";
 import { ListaCardapio, RevisaoSacola } from "./Cardapio";
 import { contarItens, itensParaApi, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
 import { CobrarNaPoint } from "../ui/Maquininha";
+import { DialogoTef, useTefConfig, type TransacaoTef } from "../ui/Tef";
 
 const LINHAS = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
 
@@ -44,10 +45,19 @@ function TecladoTela({ valor, aoMudar }: { valor: string; aoMudar: (v: string) =
   );
 }
 
-/** Totem de autoatendimento (spec 67 §21.4): toque para pedir, digite o nome, pague no Pix ou na maquininha (ou no caixa) e receba a senha. */
+/**
+ * Totem de autoatendimento (spec 67 §21.4, spec 94 §3): toque para pedir, digite o nome, pague no Pix, no pinpad ao lado (TEF),
+ * na maquininha ou no caixa, e receba a senha. No TEF: aprovou → grava o pedido → confirma; se gravar falhar, desfaz.
+ */
 export function Totem({ loja }: { loja: string }) {
   const cardapio = useQuery({ queryKey: ["cardapio"], queryFn: () => api<GrupoCardapio[]>("GET", "/v1/cardapio"), refetchInterval: 60_000 });
-  const [etapa, setEtapa] = useState<"inicio" | "cardapio" | "revisar" | "nome" | "pagar" | "cobrando" | "cartao" | "senha">("inicio");
+  const [etapa, setEtapa] = useState<"inicio" | "cardapio" | "revisar" | "nome" | "pagar" | "cobrando" | "cartao" | "tef" | "senha">("inicio");
+  const tefCfg = useTefConfig();
+  const temTef = !!tefCfg.data?.config?.ativo;
+  const [formaTef, setFormaTef] = useState<"debito" | "credito" | "voucher">("debito");
+  // vale-refeição/alimentação só faz sentido onde se vende comida
+  const ramo = useQuery({ queryKey: ["onboarding"], queryFn: () => api<{ ramo: string | null }>("GET", "/v1/onboarding"), staleTime: 300_000, retry: false });
+  const aceitaVale = ["food", "mercado", null, undefined].includes(ramo.data?.ramo);
   const [meio, setMeio] = useState<"pix" | "cartao_debito" | "cartao_credito">("pix");
   const pagamentos = useQuery({ queryKey: ["pagamentos-status"], queryFn: () => api<{ modo: string; point: boolean; cartao: { public_key: string } | null }>("GET", "/v1/pagamentos/status"), staleTime: 60_000, retry: false });
   const [sacola, setSacola] = useState<Sacola>([]);
@@ -55,17 +65,39 @@ export function Totem({ loja }: { loja: string }) {
   const [viagem, setViagem] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [senha, setSenha] = useState<{ senha: number; total: number; pago?: boolean } | null>(null);
+  // spec 94 §3: sem operador no totem, pagamento aprovado e não confirmado se resolve sozinho:
+  // ligado a um pedido → confirma; solto (cliente cancelou na hora em que aprovou, queda de energia) → desfaz
+  const resolverPendentes = async () => {
+    if (!temTef) return;
+    const ps = await api<{ id: string; venda_id: string | null }[]>("GET", "/v1/tef/pendentes").catch(() => []);
+    for (const p of ps) await api("POST", `/v1/tef/transacoes/${p.id}/${p.venda_id ? "confirmar" : "desfazer"}`, p.venda_id ? {} : { motivo: "abortada" }).catch(() => undefined);
+  };
+  useEffect(() => {
+    void resolverPendentes();
+  }, [temTef]);
   const recomecar = () => (setSacola([]), setNome(""), setViagem(false), setErro(null), setSenha(null), setEtapa("inicio"));
   const enviar = useMutation({
-    mutationFn: (pago: { cobranca_id: string; forma: string } | null) =>
-      api<{ senha: number; total: number; pago: boolean }>("POST", "/v1/totem/pedido", { itens: itensParaApi(sacola), nome: nome.trim(), viagem, ...(pago ? { pagamento: pago } : {}) }),
+    mutationFn: async (pago: { cobranca_id: string; forma: string } | { tef: TransacaoTef; forma: string } | null) => {
+      if (pago && "tef" in pago) {
+        try {
+          const r = await api<{ senha: number; total: number; pago: boolean }>("POST", "/v1/totem/pedido", { itens: itensParaApi(sacola), nome: nome.trim(), viagem, tef: { id: pago.tef.id, forma: pago.forma } });
+          await api("POST", `/v1/tef/transacoes/${pago.tef.id}/confirmar`, {}).catch(() => undefined); // fica pendente e o TEF resolve na próxima
+          return r;
+        } catch (e) {
+          // pedido não gravou: desfaz no cartão para o cliente não pagar sem levar
+          await api("POST", `/v1/tef/transacoes/${pago.tef.id}/desfazer`, { motivo: "outro" }).catch(() => undefined);
+          throw e;
+        }
+      }
+      return api<{ senha: number; total: number; pago: boolean }>("POST", "/v1/totem/pedido", { itens: itensParaApi(sacola), nome: nome.trim(), viagem, ...(pago ? { pagamento: pago } : {}) });
+    },
     onSuccess: (r) => (setSenha(r), setEtapa("senha")),
-    onError: (e) => setErro(e instanceof ErroApi ? e.message : "Não deu certo. Tente de novo ou chame um atendente."),
+    onError: (e) => (setErro(e instanceof ErroApi ? e.message : "Não deu certo. Tente de novo ou chame um atendente."), setEtapa((x) => (x === "tef" ? "pagar" : x))),
   });
   // a tela da senha volta sozinha ao início; abandono no meio do pedido também (2 min parado)
   useEffect(() => {
     // pagando: nunca recomeça sozinho (o dinheiro pode estar caindo)
-    if (etapa === "inicio" || etapa === "cobrando" || etapa === "cartao") return;
+    if (etapa === "inicio" || etapa === "cobrando" || etapa === "cartao" || etapa === "tef") return;
     const t = setTimeout(recomecar, etapa === "senha" ? 15_000 : 120_000);
     return () => clearTimeout(t);
   }, [etapa, sacola, nome]);
@@ -141,6 +173,19 @@ export function Totem({ loja }: { loja: string }) {
                   <span className="text-lg font-normal text-zinc-500">{d}</span>
                 </button>
               ))}
+            {temTef &&
+              (
+                [
+                  ["debito", "Débito", "No pinpad ao lado"],
+                  ["credito", "Crédito", "No pinpad ao lado"],
+                  ["voucher", "Vale-refeição", "No pinpad ao lado"],
+                ] as const
+              ).filter(([v]) => v !== "voucher" || aceitaVale).map(([v, n, d]) => (
+                <button key={v} type="button" data-tef={v} onClick={() => (setErro(null), setFormaTef(v), void resolverPendentes().then(() => setEtapa("tef")))} className="flex h-36 flex-col items-center justify-center gap-2 rounded-3xl border-2 border-zinc-200 bg-white text-3xl font-bold shadow-sm active:scale-[.98]">
+                  <CreditCard className="size-10" aria-hidden /> {n}
+                  <span className="text-lg font-normal text-zinc-500">{d}</span>
+                </button>
+              ))}
             {pagamentos.data?.cartao && (
               <button type="button" onClick={() => (setErro(null), setEtapa("cartao"))} className="flex h-36 flex-col items-center justify-center gap-2 rounded-3xl border-2 border-zinc-200 bg-white text-3xl font-bold shadow-sm active:scale-[.98]">
                 <CreditCard className="size-10" aria-hidden /> Cartão
@@ -162,6 +207,13 @@ export function Totem({ loja }: { loja: string }) {
               aoPago={(f, id) => enviar.mutate({ cobranca_id: id, forma: f === "cartao_debito" ? "cartao_debito" : "cartao_credito" })}
             />
           </div>
+        )}
+        {etapa === "tef" && (
+          <DialogoTef
+            pedido={{ operacao: "venda", valor: totalSacola(sacola), forma: formaTef, parcelas: 1 }}
+            aoAprovada={(t) => enviar.mutate({ tef: t, forma: formaTef === "debito" ? "cartao_debito" : formaTef === "credito" ? "cartao_credito" : "vale_alimentacao" })}
+            aoFechar={() => void resolverPendentes().then(() => setEtapa("pagar"))}
+          />
         )}
         {etapa === "cobrando" && (
           <div className="mx-auto max-w-md rounded-3xl bg-white p-8 shadow-sm">

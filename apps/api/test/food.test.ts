@@ -227,6 +227,52 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("POST", "/v1/totem/pedido", { itens, nome: "Rui", pagamento: { cobranca_id: cob.id, forma: "pix" } })).json.erro).toBe("pagamento_usado");
     });
 
+    it("totem pago no pinpad (TEF, spec 94 §3): aprovada vira venda; reusar ou negada não grava; login só de totem funciona", async () => {
+      expect((await req("PUT", "/v1/tef/config", { provedor: "simulador", ambiente: "homologacao" })).status).toBe(200);
+      const passar = async (t: string | null, valor: number, forma = "debito") => {
+        const { id } = (await req("POST", "/v1/tef/transacoes", { operacao: "venda", valor, forma, parcelas: 1 }, t)).json;
+        for (let i = 0; i < 400; i++) {
+          const x = (await req("GET", `/v1/tef/transacoes/${id}`, undefined, t)).json;
+          if (x.status !== "andamento" && x.status !== "pergunta") return x;
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        throw new Error("TEF não terminou");
+      };
+      const itens = [{ produto_id: burger }];
+      const x = await passar(tk, 3200);
+      expect(x.status).toBe("aprovada");
+      const t = await req("POST", "/v1/totem/pedido", { itens, nome: "Lia", tef: { id: x.id, forma: "cartao_debito" } });
+      expect(t.status, JSON.stringify(t.json)).toBe(201);
+      expect(t.json).toMatchObject({ pago: true, total: 3200 });
+      expect((await req("GET", `/v1/comandas/${t.json.comanda_id}`)).json.status).toBe("fechada");
+      expect((await req("POST", `/v1/tef/transacoes/${x.id}/confirmar`, {})).json.status).toBe("confirmada");
+      // a mesma transação não paga outro pedido
+      expect((await req("POST", "/v1/totem/pedido", { itens, nome: "Lia", tef: { id: x.id, forma: "cartao_debito" } })).json.erro).toBe("nao_pago");
+      // valor menor que o pedido: recusa e o totem desfaz
+      const menor = await passar(tk, 100);
+      expect((await req("POST", "/v1/totem/pedido", { itens, nome: "Lia", tef: { id: menor.id, forma: "cartao_debito" } })).json.erro).toBe("valor_diferente");
+      expect((await req("POST", `/v1/tef/transacoes/${menor.id}/desfazer`, { motivo: "outro" })).json.status).toBe("desfeita");
+      // negada no roteiro do simulador (R$ 1.000,01) não vira pedido
+      const negada = await passar(tk, 100001);
+      expect(negada.status).toBe("negada");
+      expect((await req("POST", "/v1/totem/pedido", { itens, nome: "Lia", tef: { id: negada.id, forma: "cartao_debito" } })).json.erro).toBe("nao_pago");
+      // perfil só com a tela "totem": cardápio, TEF e pedido funcionam; o PDV não
+      const perfil = (await req("POST", "/v1/perfis", { nome: "Totem", telas: ["totem"] })).json;
+      const eu = (await req("GET", "/v1/eu")).json;
+      const loja = eu.lojas[0];
+      const u = await req("POST", "/v1/usuarios", { nome: "Totem da loja", email: "totem@bar.com", senha: "senha-forte-1", perfis: [perfil.id], lojas: [loja] });
+      expect(u.status, JSON.stringify({ u: u.json, perfil, loja })).toBe(201);
+      const tkTotem = (await req("POST", "/v1/sessoes", { email: "totem@bar.com", senha: "senha-forte-1" }, null)).json.token as string;
+      expect(tkTotem).toBeTruthy();
+      expect((await req("GET", "/v1/cardapio", undefined, tkTotem)).status).toBe(200);
+      const y = await passar(tkTotem, 3200, "credito");
+      expect(y.status).toBe("aprovada");
+      const t2 = await req("POST", "/v1/totem/pedido", { itens, nome: "Caio", tef: { id: y.id, forma: "cartao_credito" } }, tkTotem);
+      expect(t2.status, JSON.stringify(t2.json)).toBe(201);
+      expect((await req("POST", `/v1/tef/transacoes/${y.id}/confirmar`, {}, tkTotem)).json.status).toBe("confirmada");
+      expect((await req("GET", "/v1/vendas", undefined, tkTotem)).status).toBe(403);
+    });
+
     it("segurança do QR: token inválido, QR trocado, mesa desativada e outra empresa", async () => {
       expect((await req("GET", "/v1/publico/mesas/nao-existe-esse-token-aqui", undefined, null)).status).toBe(404);
       const antigo = mesas[1]!.token_qr;

@@ -31,6 +31,7 @@ const M = {
   loja_online: { id: "loja_online", nome: "Loja online", resolve: "Vender pela internet com a sua marca, enquanto você dorme.", telas: ["loja_online"] },
   delivery: { id: "delivery", nome: "Delivery", resolve: "Pedido pelo seu link, sem marketplace ficando com parte.", telas: ["delivery", "pedidos"] },
   mesas: { id: "mesas", nome: "Mesas e comandas", resolve: "Garçom no celular, pedido certo na cozinha.", telas: ["mesas_comandas", "cozinha"] },
+  totem: { id: "totem", nome: "Totem de autoatendimento", resolve: "O cliente escolhe e paga sozinho, no Pix ou no cartão, sem fila no caixa.", telas: ["totem"] },
   senhas: { id: "senhas", nome: "Senha e chamada", resolve: "Fila organizada no balcão, com painel na TV.", telas: ["senhas", "senhas_config"] },
   agenda: { id: "agenda", nome: "Agenda", resolve: "O cliente marca sozinho pelo link e recebe o lembrete.", telas: ["agenda", "agenda_equipe"] },
   os: { id: "os", nome: "Ordem de serviço", resolve: "Orçamento aprovado pelo WhatsApp e serviço sob controle.", telas: ["ordens_servico", "reparador"] },
@@ -49,16 +50,16 @@ const ess = (m: Modulo): Modulo => ({ ...m, essencial: true });
 
 /** Módulos que cada ramo pode usar, na ordem em que aparecem. */
 export const MODULOS_RAMO: Record<RamoOnboarding, Modulo[]> = {
-  food: [ess(M.caixa), M.mesas, M.delivery, M.senhas, M.whatsapp, M.nota, M.estoque, M.financeiro, M.equipe],
-  mercado: [ess(M.caixa), M.estoque, M.nota, M.financeiro, M.whatsapp, M.delivery, M.loja_online, M.equipe],
+  food: [ess(M.caixa), M.mesas, M.delivery, M.senhas, M.totem, M.whatsapp, M.nota, M.estoque, M.financeiro, M.equipe],
+  mercado: [ess(M.caixa), M.estoque, M.nota, M.financeiro, M.whatsapp, M.delivery, M.loja_online, M.totem, M.equipe],
   atacado: [ess(M.caixa), M.vendedores, M.estoque, M.nota, M.financeiro, M.whatsapp, M.loja_online],
-  moda: [ess(M.caixa), M.estoque, M.loja_online, M.whatsapp, M.nota, M.financeiro, M.equipe],
-  farmacia: [ess(M.caixa), M.estoque, M.nota, M.delivery, M.whatsapp, M.financeiro],
+  moda: [ess(M.caixa), M.estoque, M.loja_online, M.whatsapp, M.nota, M.financeiro, M.totem, M.equipe],
+  farmacia: [ess(M.caixa), M.estoque, M.nota, M.delivery, M.whatsapp, M.financeiro, M.totem],
   auto: [ess(M.os), M.caixa, M.estoque, M.veiculos, M.whatsapp, M.nota, M.financeiro, M.contratos],
   clinica: [ess(M.agenda), M.clinica, M.whatsapp, M.financeiro, M.nota, M.senhas, M.contratos],
   beleza: [ess(M.agenda), M.caixa, M.ficha, M.equipe, M.whatsapp, M.financeiro, M.nota],
   academia: [ess(M.financeiro), M.agenda, M.whatsapp, M.equipe, M.caixa, M.nota, M.contratos],
-  eletronicos: [ess(M.os), M.caixa, M.estoque, M.loja_online, M.whatsapp, M.nota, M.financeiro],
+  eletronicos: [ess(M.os), M.caixa, M.estoque, M.loja_online, M.whatsapp, M.nota, M.financeiro, M.totem],
   campo: [ess(M.campo), M.agenda, M.whatsapp, M.financeiro, M.nota, M.contratos],
   escola: [ess(M.escola), M.diario, M.financeiro, M.whatsapp, M.agenda, M.contratos, M.loja_online],
   outro: [ess(M.caixa), M.estoque, M.financeiro, M.whatsapp, M.nota, M.loja_online, M.agenda, M.os, M.contratos],
@@ -74,6 +75,7 @@ export function usoSugerido(ramo: RamoOnboarding, respostas: Record<string, bool
     if (m.essencial || ligadosPelaResposta.has(m.id)) r[m.id] = "dia_a_dia";
     else if (perguntados.has(m.id)) r[m.id] = "nao";
     else if (["nota", "financeiro", "whatsapp"].includes(m.id)) r[m.id] = "dia_a_dia";
+    else if (m.id === "totem") r[m.id] = "nao"; // equipamento à parte: só liga quem tem
     else r[m.id] = "experimentar";
   }
   return r;
@@ -90,8 +92,11 @@ export function aplicarModulos(visiveis: readonly Tela[], ramo: RamoOnboarding, 
   for (const m of mods) if ((m.essencial ? "dia_a_dia" : usos[m.id] ?? "experimentar") !== "nao") for (const t of m.telas) usados.add(t);
   for (const m of mods) {
     const uso = m.essencial ? "dia_a_dia" : usos[m.id] ?? "experimentar";
-    if (uso === "nao") for (const t of m.telas) if (!usados.has(t)) v.delete(t);
-    else for (const t of m.telas) v.add(t);
+    if (uso === "nao") {
+      for (const t of m.telas) if (!usados.has(t)) v.delete(t);
+    } else {
+      for (const t of m.telas) v.add(t);
+    }
   }
   return [...v];
 }

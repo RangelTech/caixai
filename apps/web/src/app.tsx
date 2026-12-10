@@ -289,7 +289,7 @@ function Raiz() {
   );
 
   // totem de autoatendimento: tela inteira, modo quiosque (o dono entra uma vez com um usuário da loja)
-  if (caminho.startsWith("/totem") && ctx.eu.telas.includes("mesas_comandas")) {
+  if (caminho.startsWith("/totem") && (ctx.eu.telas.includes("totem") || ctx.eu.telas.includes("mesas_comandas"))) {
     return (
       <Sessao.Provider value={ctx}>
         <Totem loja={ctx.eu.empresa.nome} />
