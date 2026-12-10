@@ -10,6 +10,7 @@ import { ListaCardapio, RevisaoSacola } from "./Cardapio";
 import { contarItens, itensParaApi, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
 import { CobrarNaPoint } from "../ui/Maquininha";
 import { DialogoTef, useTefConfig, type TransacaoTef } from "../ui/Tef";
+import { TotemConta } from "./TotemConta";
 
 const LINHAS = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
 
@@ -55,6 +56,7 @@ export function Totem({ loja }: { loja: string }) {
   const tefCfg = useTefConfig();
   const temTef = !!tefCfg.data?.config?.ativo;
   const [formaTef, setFormaTef] = useState<"debito" | "credito" | "voucher">("debito");
+  const [pagandoConta, setPagandoConta] = useState(false);
   // vale-refeição/alimentação só faz sentido onde se vende comida
   const ramo = useQuery({ queryKey: ["onboarding"], queryFn: () => api<{ ramo: string | null }>("GET", "/v1/onboarding"), staleTime: 300_000, retry: false });
   const aceitaVale = ["food", "mercado", null, undefined].includes(ramo.data?.ramo);
@@ -103,15 +105,45 @@ export function Totem({ loja }: { loja: string }) {
   }, [etapa, sacola, nome]);
   const qtd = contarItens(sacola);
 
-  if (etapa === "inicio")
+  if (pagandoConta) return <TotemConta temTef={temTef} temPix={pagamentos.data?.modo === "mercadopago"} aoSair={() => (setPagandoConta(false), void resolverPendentes())} />;
+
+  if (etapa === "inicio") {
+    const temCardapio = (cardapio.data ?? []).some((g) => g.produtos.length > 0);
+    const servico = ["academia", "escola", "clinica", "beleza", "auto", "campo", "eletronicos"].includes(ramo.data?.ramo ?? "");
+    if (!temCardapio || !servico)
+      return (
+        <div className="flex min-h-dvh w-full flex-col items-center justify-center gap-6 bg-[#111113] px-8 text-white">
+          <Store className="size-16 text-zinc-500" aria-hidden />
+          <div className="text-center text-5xl font-bold tracking-tight">{loja}</div>
+          {temCardapio ? (
+            <>
+              <div className="text-2xl text-zinc-300">Faça o seu pedido aqui</div>
+              <button type="button" onClick={() => setEtapa("cardapio")} className="mt-6 rounded-3xl bg-white px-12 py-6 text-3xl font-bold text-zinc-900 shadow-lg active:scale-[.98]">
+                Toque para começar
+              </button>
+            </>
+          ) : (
+            <div className="text-2xl text-zinc-300">Pague a sua conta sem fila</div>
+          )}
+          <button type="button" data-pagar-conta onClick={() => setPagandoConta(true)} className={temCardapio ? "mt-2 text-xl font-medium text-zinc-300 underline underline-offset-8" : "mt-6 rounded-3xl bg-[#2ECF94] px-12 py-6 text-3xl font-bold text-[#0A0A0C] shadow-lg active:scale-[.98]"}>
+            Pagar minha conta
+          </button>
+        </div>
+      );
     return (
-      <button type="button" onClick={() => setEtapa("cardapio")} className="flex min-h-dvh w-full flex-col items-center justify-center gap-6 bg-zinc-900 px-8 text-white">
-        <Store className="size-16 text-zinc-400" aria-hidden />
+      <div className="flex min-h-dvh w-full flex-col items-center justify-center gap-6 bg-[#111113] px-8 text-white">
         <div className="text-center text-5xl font-bold tracking-tight">{loja}</div>
-        <div className="text-2xl text-zinc-300">Faça o seu pedido aqui</div>
-        <div className="mt-6 rounded-3xl bg-white px-12 py-6 text-3xl font-bold text-zinc-900 shadow-lg">Toque para começar</div>
-      </button>
+        <div className="mt-6 grid w-full max-w-3xl gap-5 sm:grid-cols-2">
+          <button type="button" data-pagar-conta onClick={() => setPagandoConta(true)} className="rounded-3xl bg-[#2ECF94] px-8 py-10 text-3xl font-bold text-[#0A0A0C] active:scale-[.98]">
+            Pagar minha conta
+          </button>
+          <button type="button" onClick={() => setEtapa("cardapio")} className="rounded-3xl bg-white px-8 py-10 text-3xl font-bold text-zinc-900 active:scale-[.98]">
+            Comprar
+          </button>
+        </div>
+      </div>
     );
+  }
 
   if (etapa === "senha" && senha)
     return (

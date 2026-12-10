@@ -15,6 +15,7 @@ interface TituloSaldo {
   loja_id: string;
   cliente_id: string;
   origem_id: string;
+  origem_tipo: string;
   parcela: number;
   parcelas: number;
   vencimento: string;
@@ -30,7 +31,7 @@ interface TituloSaldo {
 async function titulosComSaldo(tx: Tx, tenantId: string, filtro: { clienteId?: string; ids?: string[] }): Promise<TituloSaldo[]> {
   let q = tx
     .selectFrom("titulo_receber")
-    .select(["id", "loja_id", "cliente_id", "origem_id", "parcela", "parcelas", "vencimento", "valor", "status", "forma", "boleto_status", "boleto_linha"])
+    .select(["id", "loja_id", "cliente_id", "origem_id", "origem_tipo", "parcela", "parcelas", "vencimento", "valor", "status", "forma", "boleto_status", "boleto_linha"])
     .where("tenant_id", "=", tenantId)
     .where("apagado_em", "is", null);
   if (filtro.clienteId) q = q.where("cliente_id", "=", filtro.clienteId);
@@ -379,6 +380,69 @@ export function registrarReceber({ a, rota, corpo, terminalLocal }: Contexto) {
   });
 
   /** Resumo das vendas no período: o que o dono quer ver primeiro. */
+  // ---------------- totem "pagar minha conta" (spec 94 §3): mensalidade, crediário, OS faturada ----------------
+  // o totem é público: CPF + 4 últimos dígitos do celular; mostra só o primeiro nome e as contas em aberto
+  const clienteDoTotem = async (tx: Tx, tenantId: string, cpf: string, final: string) => {
+    const d = cpf.replace(/\D/g, "");
+    const fmt = d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : d;
+    const cs = await tx.selectFrom("cliente").select(["id", "nome", "telefone"]).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).where("documento", "in", [d, fmt]).execute();
+    const c = cs.find((x) => (x.telefone ?? "").replace(/\D/g, "").endsWith(final));
+    if (!c) throw new ErroApi(404, "conta_nao_encontrada", "Não achamos contas com esse CPF e celular. Confira ou fale com o atendente.");
+    return c;
+  };
+  const identificacao = z.object({ cpf: z.string().regex(/^[\d.\-\s]{11,14}$/, "CPF inválido."), final_celular: z.string().regex(/^\d{4}$/, "Digite os 4 últimos números do celular.") });
+  rota("POST", "/v1/totem/contas", { telas: ["totem"] }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, identificacao);
+    const h = hoje();
+    return c.json(
+      await a.emTenant(s.tenantId, async (tx) => {
+        const cl = await clienteDoTotem(tx, s.tenantId, e.cpf, e.final_celular);
+        const abertos = (await titulosComSaldo(tx, s.tenantId, { clienteId: cl.id })).filter((t) => t.saldo > 0 && s.acesso.lojas.includes(t.loja_id));
+        return {
+          primeiro_nome: cl.nome.split(" ")[0],
+          contas: abertos.map((t) => {
+            const enc = encargos(t.saldo, t.vencimento, h);
+            return { id: t.id, vencimento: t.vencimento, parcela: t.parcela, parcelas: t.parcelas, origem: t.origem_tipo, valor: t.saldo + enc.multa + enc.juros, vencida: t.vencimento < h };
+          }),
+        };
+      }),
+    );
+  });
+  rota("POST", "/v1/totem/contas/pagar", { telas: ["totem"] }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, identificacao.extend({ titulos: z.array(z.uuid()).min(1).max(24), tef: z.object({ id: z.uuid(), forma: z.enum(["cartao_debito", "cartao_credito"]) }).optional(), pix: z.object({ cobranca_id: z.uuid() }).optional() }).refine((x) => !!x.tef !== !!x.pix, "Escolha uma forma de pagamento."));
+    const h = hoje();
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const cl = await clienteDoTotem(tx, s.tenantId, e.cpf, e.final_celular);
+      const abertos = (await titulosComSaldo(tx, s.tenantId, { clienteId: cl.id, ids: e.titulos })).filter((t) => t.saldo > 0);
+      if (abertos.length !== e.titulos.length) throw new ErroApi(409, "conta_mudou", "Alguma conta já foi paga. Comece de novo.");
+      const devido = abertos.reduce((x, t) => { const en = encargos(t.saldo, t.vencimento, h); return x + t.saldo + en.multa + en.juros; }, 0);
+      let pago = 0;
+      let forma: Forma = "pix";
+      if (e.tef) {
+        const t = await tx.selectFrom("tef_transacao").select(["status", "valor", "venda_id", "operacao", "loja_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.tef.id).executeTakeFirst();
+        if (!t || t.operacao !== "venda" || t.status !== "aprovada" || !s.acesso.lojas.includes(t.loja_id)) throw new ErroApi(409, "nao_pago", "O pagamento no cartão não foi aprovado.");
+        if (t.venda_id) throw new ErroApi(409, "pagamento_usado", "Este pagamento já foi usado.");
+        pago = t.valor ?? 0;
+        forma = e.tef.forma;
+      } else if (e.pix) {
+        const cob = await tx.selectFrom("cobranca").select(["status", "valor", "origem_id"]).where("tenant_id", "=", s.tenantId).where("id", "=", e.pix.cobranca_id).executeTakeFirst();
+        if (!cob || cob.status !== "pago") throw new ErroApi(409, "nao_pago", "O pagamento ainda não foi confirmado.");
+        if (cob.origem_id) throw new ErroApi(409, "pagamento_usado", "Este pagamento já foi usado.");
+        pago = cob.valor;
+      }
+      if (pago < devido) throw new ErroApi(409, "valor_diferente", "O valor pago é menor que as contas escolhidas.");
+      const { feitas } = await baixarTitulos(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, clienteId: cl.id, abertos, valor: devido, forma, cobrarEncargos: true, sessaoId: null, hoje: h });
+      // a transação do TEF fica marcada como usada (venda_id = primeiro título pago); o Pix fica preso ao cliente
+      if (e.tef) await tx.updateTable("tef_transacao").set({ venda_id: abertos[0]!.id, atualizado_em: a.agora() }).where("id", "=", e.tef.id).execute();
+      if (e.pix) await tx.updateTable("cobranca").set({ origem_tipo: "titulo", origem_id: abertos[0]!.id, atualizado_em: a.agora() }).where("id", "=", e.pix.cobranca_id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: abertos[0]!.loja_id, tela: "totem", acao: "receber_no_totem", entidade: "cliente", entidadeId: cl.id, depois: { valor: devido, forma, parcelas: feitas.length } });
+      return { recebido: devido, parcelas: feitas.length, primeiro_nome: cl.nome.split(" ")[0] };
+    });
+    return c.json(r, 201);
+  });
+
   rota("GET", "/v1/vendas/resumo", { tela: "vendas" }, async (c) => {
     const s = c.get("sessao");
     const loja = c.req.query("loja") ?? (s.acesso.lojas.length === 1 ? s.acesso.lojas[0] : undefined);
