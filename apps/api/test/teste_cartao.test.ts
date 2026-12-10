@@ -44,11 +44,12 @@ describe("teste grátis com cartão (spec 89 §2.1)", () => {
     tk = r.json.token;
   });
   afterAll(async () => {
-    OFERTAS_TESTE_CARTAO.pro = null;
+    OFERTAS_TESTE_CARTAO.pro = "6cthk3k";
     await a.fechar();
   });
 
   it("sem a oferta criada na Cakto, o botão avisa que não está disponível", async () => {
+    OFERTAS_TESTE_CARTAO.pro = null;
     expect((await req("GET", "/v1/assinatura/teste-cartao?plano=pro")).json.erro).toBe("teste_cartao_indisponivel");
   });
 

@@ -225,7 +225,8 @@ export function pacoteDoProduto(produtoCakto: string | null | undefined): Pacote
  * Teste grátis com cartão (spec 89 §2.1): oferta mensal com 3 dias de teste na Cakto; no 4º dia o cartão é cobrado.
  * Vazio = ainda não criada (o botão "testar com cartão" não aparece).
  */
-export const OFERTAS_TESTE_CARTAO: Record<PlanoId, string | null> = { essencial: null, pro: null, avancado: null, empresa: null };
+/** Criadas na Cakto em 09/12/2026 (oferta mensal com trial_days = 3, não padrão; checkout conferido). */
+export const OFERTAS_TESTE_CARTAO: Record<PlanoId, string | null> = { essencial: "6fk89bo", pro: "6cthk3k", avancado: "33qwjia", empresa: "nzyxyxj" };
 
 export const OFERTAS_PLANO: Record<PlanoId, { mensal: string; anual: string }> = {
   essencial: { mensal: "copquj9", anual: "is27evt" },
