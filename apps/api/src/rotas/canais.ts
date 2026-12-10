@@ -27,6 +27,8 @@ export interface OpcoesCanais {
 
 export interface DependenciasCanais {
   modeloDa: (tenantId: string) => Promise<ModeloIa | null>;
+  /** Áudio do cliente vira texto na chegada (spec 88 §5.3, caminho de gravação da spec 89 §9). */
+  transcrever?: (tenantId: string, url: string, mime: string | null, nome: string | null) => Promise<string>;
   /** IA que aprende (spec 79 §4): resposta de uma pessoa da loja vira memória sugerida. */
   aprender?: (tenantId: string, conversaId: string, pergunta: string, resposta: string) => Promise<void>;
   criarPedidoCanal: (
@@ -675,7 +677,13 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
   // ---------------- aviso do gateway ----------------
   async function aoChegarMensagem(tenantId: string, canalId: string, ev: EventoCanal) {
     if (!ev.conversation || !ev.message || ev.message.direction !== "incoming") return;
-    const texto = (ev.message.text ?? "").trim() || (ev.message.attachments?.length ? `[${ev.message.attachments.map((x) => x.kind).join(", ")}]` : "");
+    let texto = (ev.message.text ?? "").trim() || (ev.message.attachments?.length ? `[${ev.message.attachments.map((x) => x.kind).join(", ")}]` : "");
+    // áudio do cliente: baixa na hora (a URL do gateway expira) e guarda só o texto; falhou, fica "[audio]" para uma pessoa ouvir no celular
+    const audio = ev.message.attachments?.find((x) => x.kind === "audio" && x.url);
+    if (audio && d.transcrever) {
+      const t = await d.transcrever(tenantId, audio.url!, audio.mime ?? null, audio.name ?? null).catch(() => "");
+      if (t) texto = [(ev.message.text ?? "").trim(), `🎤 ${t}`].filter(Boolean).join("\n");
+    }
     if (!texto) return;
     const contato = ev.conversation.contact ?? {};
     const { conversa, canal, historico } = await a.emTenant(tenantId, async (tx) => {

@@ -105,6 +105,18 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     const txt = await r.text();
     return { status: r.status, json: txt ? JSON.parse(txt) : null };
   };
+  const transcritos: string[] = [];
+  /** Gateway (URL assinada do anexo) e Whisper falsos no mesmo fetch. */
+  const sttFalso = (async (url: string, init?: RequestInit) => {
+    if (url.startsWith("https://gw.test/anexo/ok")) return new Response(new Uint8Array(9000), { headers: { "content-type": "audio/ogg; codecs=opus" } });
+    if (url.startsWith("https://gw.test/anexo/")) return new Response("expirou", { status: 403 });
+    if (url.endsWith("/audio/transcriptions")) {
+      const f = (init!.body as FormData).get("file") as File;
+      transcritos.push(f.name);
+      return new Response(JSON.stringify({ text: " me vê dois quilos de banana " }));
+    }
+    return new Response("{}", { status: 404 });
+  }) as unknown as typeof fetch;
   let seq = 0;
   const aviso = async (ev: Record<string, unknown>, o: { segredo?: string; ts?: number } = {}) => {
     const corpo = JSON.stringify({ event_id: `ev-${++seq}`, connection_id: "cx-1", channel: "whatsapp", ...ev });
@@ -116,7 +128,7 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
 
   beforeAll(async () => {
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => AGORA });
-    app = criarApp(a, { permiteCadastro: true, ia: m.ia, canais: { gateway: gw.gateway, chave: new Uint8Array(32).fill(3), urlPublica: "https://api.caixai.test", esperarAtendente: true } });
+    app = criarApp(a, { permiteCadastro: true, ia: m.ia, canais: { gateway: gw.gateway, chave: new Uint8Array(32).fill(3), urlPublica: "https://api.caixai.test", esperarAtendente: true }, voz: { stt: { url: "https://stt.test/v1", chave: "k", fetch: sttFalso } } });
     tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Hortifruti da Maria", nome: "Maria", email: "m@h.com", senha: "senha-forte-1" }) })).json()).token;
     banana = (await req("POST", "/v1/produtos", { descricao: "Banana prata", preco: 699, por_peso: true, unidade: "KG", controla_estoque: false })).json.id;
     const cli = (await req("POST", "/v1/clientes", { nome: "Maria Souza", telefone: "(62) 99999-0000", limite_credito: 50000 })).json.id;
@@ -253,6 +265,17 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     expect(c.canais[0].erro).toContain("aprove o acesso");
     expect((await req("POST", `/v1/canais/${canal}/desconectar`)).status).toBe(204);
     expect((await req("GET", "/v1/canais")).json.canais).toHaveLength(0);
+  });
+
+  it("áudio do cliente vira texto na chegada (baixa na hora, o áudio não fica); link expirado fica [audio]", async () => {
+    const audio = (url: string, de: string) => ({ type: "message.created", conversation: { external_id: `conv-${de}`, contact: { external_id: de, name: "João" } }, message: { external_id: `m-${++seq}`, direction: "incoming", text: null, attachments: [{ kind: "audio", mime: "audio/ogg; codecs=opus", name: null, url }] } });
+    expect((await aviso(audio("https://gw.test/anexo/ok/1", "5562977770000@s.whatsapp.net"))).status).toBe(200);
+    expect(transcritos).toEqual(["audio.ogg"]);
+    let l = (await req("GET", "/v1/conversas")).json as { contato_nome: string; ultimo_texto: string }[];
+    expect(l.find((c) => c.contato_nome === "João")!.ultimo_texto).toBe("🎤 me vê dois quilos de banana");
+    expect((await aviso(audio("https://gw.test/anexo/velho/2", "5562977770000@s.whatsapp.net"))).status).toBe(200);
+    l = (await req("GET", "/v1/conversas")).json;
+    expect(l.find((c) => c.contato_nome === "João")!.ultimo_texto).toBe("[audio]");
   });
 
   it("ligar IA exige perfil revisado (empresa nova)", async () => {

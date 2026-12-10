@@ -192,3 +192,49 @@ export function criarPonteVoz(a: Armazem, o: OpcoesVoz, conferir: ConferirSessao
 }
 
 export const limiteVozTeste = () => COTA_TESTE.vozMinutosDia * 60;
+
+/** Endpoint de transcrição de arquivo (llm-access /v1, Whisper; gravação inteira). */
+export interface SttVoz {
+  url: string;
+  chave: string;
+  fetch?: typeof fetch;
+}
+
+export class ErroTranscricao extends Error {}
+
+/** Áudio inteiro → texto (pt). O áudio não é guardado em lugar nenhum. */
+export async function transcreverAudio(stt: SttVoz, arquivo: Blob, nome: string): Promise<string> {
+  const fd = new FormData();
+  fd.append("file", arquivo, nome || "audio.webm");
+  fd.append("model", "whisper-1");
+  fd.append("language", "pt");
+  const r = await (stt.fetch ?? fetch)(`${stt.url.replace(/\/$/, "")}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${stt.chave}` }, body: fd, signal: AbortSignal.timeout(120_000) });
+  if (!r.ok) throw new ErroTranscricao(`transcrição recusou (${r.status})`);
+  const j = (await r.json().catch(() => ({}))) as { text?: string };
+  return (j.text ?? "").trim();
+}
+
+/** Extensão pelo tipo (o Whisper reconhece o formato pelo nome do arquivo). WhatsApp manda ogg/opus. */
+export function nomeDoAudio(mime: string | null | undefined, nome?: string | null): string {
+  if (nome && /\.[a-z0-9]{2,4}$/i.test(nome)) return nome;
+  const m = (mime ?? "").toLowerCase();
+  if (m.includes("ogg") || m.includes("opus")) return "audio.ogg";
+  if (m.includes("mp4") || m.includes("aac") || m.includes("m4a")) return "audio.m4a";
+  if (m.includes("mpeg") || m.includes("mp3")) return "audio.mp3";
+  if (m.includes("wav")) return "audio.wav";
+  return "audio.webm";
+}
+
+/** Áudio que chegou por URL (anexo do WhatsApp/Instagram; a URL do gateway expira): baixa na hora, até 25 MB. */
+export async function transcreverAudioDaUrl(stt: SttVoz, url: string, mime: string | null | undefined, nome?: string | null, baixar: typeof fetch = fetch): Promise<{ texto: string; segundos: number }> {
+  const r = await baixar(url, { signal: AbortSignal.timeout(30_000) });
+  if (!r.ok) throw new ErroTranscricao(`download do áudio falhou (${r.status})`);
+  const tamanho = Number(r.headers.get("content-length") ?? 0);
+  if (tamanho > 25 * 1024 * 1024) throw new ErroTranscricao("áudio grande demais");
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (buf.byteLength > 25 * 1024 * 1024) throw new ErroTranscricao("áudio grande demais");
+  const tipo = mime || r.headers.get("content-type") || "audio/ogg";
+  const texto = await transcreverAudio(stt, new Blob([buf], { type: tipo }), nomeDoAudio(tipo, nome));
+  // ogg/opus do WhatsApp ~16 kbps
+  return { texto, segundos: Math.max(1, Math.ceil(buf.byteLength / 2000)) };
+}

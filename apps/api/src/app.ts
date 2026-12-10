@@ -5,7 +5,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { carregarAcesso } from "./acesso.js";
 import { avisarCobrancaTeste, avisoPagamento, bloqueio, criarControleAssinatura } from "./servicos/assinatura.js";
-import { limiteVozTeste, segundosDeVozHoje, somarSegundosDeVoz } from "./servicos/voz.js";
+import { limiteVozTeste, segundosDeVozHoje, somarSegundosDeVoz, transcreverAudio, transcreverAudioDaUrl } from "./servicos/voz.js";
 import { conferirDocumento, type ConsultaCnpj } from "./servicos/documento.js";
 import { ErroApi, naoEncontrado, tratarErro } from "./erros.js";
 import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/empresa.js";
@@ -1120,15 +1120,14 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     if (sit && !sit.liberado) throw new ErroApi(403, "assinatura_necessaria", "O ditado libera com a assinatura.");
     const estimado = Math.max(1, Math.ceil(arq.size / 4000)); // opus/aac ~32 kbps
     if (sit?.situacao === "teste" && (await segundosDeVozHoje(a, s.tenantId)) + estimado > limiteVozTeste()) throw new ErroApi(429, "voz_cota", "Os minutos de voz do teste acabaram por hoje. Com o plano, a voz é à vontade.");
-    const fd = new FormData();
-    fd.append("file", arq, arq.name || "audio.webm");
-    fd.append("model", "whisper-1");
-    fd.append("language", "pt");
-    const r = await (stt.fetch ?? fetch)(`${stt.url.replace(/\/$/, "")}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${stt.chave}` }, body: fd });
-    if (!r.ok) throw new ErroApi(503, "voz_falhou", "O ditado está indisponível agora. Escreva ou tente em instantes.");
-    const j = (await r.json().catch(() => ({}))) as { text?: string };
+    let texto: string;
+    try {
+      texto = await transcreverAudio(stt, arq, arq.name || "audio.webm");
+    } catch {
+      throw new ErroApi(503, "voz_falhou", "O ditado está indisponível agora. Escreva ou tente em instantes.");
+    }
     await somarSegundosDeVoz(a, s.tenantId, estimado);
-    return c.json({ texto: (j.text ?? "").trim() });
+    return c.json({ texto });
   });
 
   // ---------------- teste grátis com cartão (spec 89 §2.1) ----------------
@@ -1204,7 +1203,11 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarConsultorio(ctx, { modeloDa: ia.modeloDa });
   registrarReparador(ctx, { modeloDa: ia.modeloDa });
   const iaBase = registrarIaBase(ctx, { modeloDa: ia.modeloDa, ...(o.buscarLink ? { buscarLink: o.buscarLink } : {}) });
-  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, campo, agenda });
+  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, campo, agenda, ...(o.voz?.stt ? { transcrever: async (tenantId: string, url: string, mime: string | null, nome: string | null) => {
+    const r = await transcreverAudioDaUrl(o.voz!.stt!, url, mime, nome, o.voz!.stt!.fetch ?? fetch);
+    await somarSegundosDeVoz(a, tenantId, r.segundos);
+    return r.texto;
+  } } : {}) });
   ctx.whatsapp.avisar = canais.avisar;
   ctx.whatsapp.conectado = canais.conectado;
   const regua = registrarRegua(ctx, (t, l, u, v, d, or, cl) => pagamentos.linkPagamento(t, l, u, v, d, or, cl, true));

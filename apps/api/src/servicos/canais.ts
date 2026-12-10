@@ -125,6 +125,6 @@ export interface EventoCanal {
   connection_id: string;
   channel: string;
   conversation?: { external_id: string; contact?: { external_id?: string; name?: string | null; username?: string | null } };
-  message?: { external_id: string; direction: "incoming" | "outgoing_echo"; text?: string | null; attachments?: { kind: string }[] };
+  message?: { external_id: string; direction: "incoming" | "outgoing_echo"; text?: string | null; attachments?: { kind: string; mime?: string | null; name?: string | null; url?: string | null }[] };
   state?: { state: string; error_code?: string | null };
 }
