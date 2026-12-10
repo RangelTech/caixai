@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import type { FabricaMotorTef } from "@caixai/api";
 import { criarFabricaTefDial } from "./tef/tefDial.js";
-import { criarFabricaPgweb } from "./tef/pgweb.js";
-import { criarFabricaClisitef } from "./tef/clisitef.js";
-import { carregarClisitef, carregarPgweb, noBun } from "./tef/ffi.js";
+import { fabricaEmThread } from "./tef/emThread.js";
+import { noBun } from "./tef/ffi.js";
 import { spawn } from "node:child_process";
 import { sql } from "kysely";
 import { ErroApi, conferirSenha, criarApp, hashSenha, type AppCaixai, type PerifericosLocais, type ProvedorLogin } from "@caixai/api";
@@ -134,6 +133,14 @@ export function scriptAtualizacaoWindows(instalador: string, app: string | null)
   ].join("\r\n");
 }
 
+/**
+ * Onde está a thread do TEF: no executável compilado (bun build --compile com src/main.ts e src/tef/worker.ts) o caminho
+ * é relativo à raiz das entradas; rodando do código-fonte, relativo a este arquivo. Conferido num executável de verdade.
+ */
+export function caminhoThreadTef(url = import.meta.url): string | URL {
+  return url.includes("%7EBUN") || url.includes("~BUN") ? "./tef/worker.ts" : new URL("./tef/worker.ts", url);
+}
+
 export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   const a = o.armazem;
   const f = o.fetch ?? fetch;
@@ -244,10 +251,12 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     tef: {
       fabricas: {
         tef_dial: criarFabricaTefDial(),
+        // DLL numa thread só dela: a chamada trava enquanto o cliente digita a senha e o servidor não pode parar
         ...(noBun()
           ? {
-              paygo_dll: criarFabricaPgweb((p) => carregarPgweb(p.parametros.dll || "C:/ProgramData/PayGo/PGWebLib/PGWebLib.dll"), { nome: "Caixai", versao: o.versaoApp ?? "dev", empresa: "Rangel Tech" }),
-              sitef_dll: criarFabricaClisitef((p) => carregarClisitef(p.parametros.dll || "C:/CliSiTef/CliSiTef64I.dll")),
+              // no Bun o servidor roda do código-fonte (e o bun build --compile leva tef/worker.ts como entrada extra)
+              paygo_dll: fabricaEmThread({ worker: caminhoThreadTef() }),
+              sitef_dll: fabricaEmThread({ worker: caminhoThreadTef() }),
             }
           : {}),
         ...o.tefFabricas,

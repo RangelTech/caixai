@@ -44,7 +44,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   mkdirSync(dirname(saida), { recursive: true });
   const bun = process.env.BUN ?? "bun";
   const versao = JSON.parse(readFileSync(join(raiz, "apps", "desktop", "src-tauri", "tauri.conf.json"), "utf8")).version;
-  execFileSync(bun, ["build", join(raiz, "apps", "local", "src", "main.ts"), "--compile", "--minify", `--target=${ALVOS[alvo]}`, ...metadadosWindows(alvo, versao, join(raiz, "apps", "desktop", "src-tauri", "icons", "icon.ico")), "--outfile", saida], { stdio: "inherit" });
+  // a thread do TEF (DLL da PayGo e do SiTef) entra como segunda entrada do executável
+  execFileSync(bun, ["build", join(raiz, "apps", "local", "src", "main.ts"), join(raiz, "apps", "local", "src", "tef", "worker.ts"), "--compile", "--minify", `--target=${ALVOS[alvo]}`, ...metadadosWindows(alvo, versao, join(raiz, "apps", "desktop", "src-tauri", "icons", "icon.ico")), "--outfile", saida], { stdio: "inherit" });
   console.log(`sidecar: ${saida} (${Math.round(statSync(saida).size / 1e6)} MB)`);
   // Windows: assina já aqui (o Tauri empacota o sidecar como está); sem a chave, segue sem assinar
   if (alvo.includes("windows")) execFileSync("node", [join(raiz, "apps", "desktop", "scripts", "assinar.mjs"), saida], { stdio: "inherit" });

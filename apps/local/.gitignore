@@ -1,0 +1,3 @@
+test/dll/*.dll
+test/dll/*.pdb
+test/dll/*.lib
