@@ -31,7 +31,23 @@ describe("contratos (spec 92)", () => {
 
   beforeAll(async () => {
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem" });
-    app = criarApp(a, { permiteCadastro: true, canais: { gateway: null, chave: new Uint8Array(32).fill(5), urlPublica: "https://caixai.test" }, contratos: { selo: gerarCertificadoDeTeste("PLATAFORMA TESTE"), aoEnviarCodigo: (destino, codigo) => codigos.push({ destino, codigo }) } });
+    // Sócio falso: conversa devolve a ficha com as parcelas somando errado; redação devolve um texto com as parcelas da ficha
+    const ia = {
+      async *responder(msgs: { role: string; content: unknown }[]) {
+        const sis = String(msgs[0]!.content);
+        const usr = String(msgs.at(-1)!.content);
+        if (sis.includes("FICHA ATUAL")) {
+          if (usr.includes("Carla")) return void (yield JSON.stringify({ ficha: { tipo: "prestacao_servico", consumidor: true, partes: [{ papel: "Contratante", nome: "Carla Mendes", documento: "529.982.247-25" }, { papel: "Contratada", nome: "Imobiliária Lar", documento: "11.222.333/0001-81", representante: "Paula Dona" }], objeto: { descricao: "Administração do aluguel" }, pagamento: { total_centavos: 100000, parcelas: [{ valor_centavos: 30000 }, { valor_centavos: 30000 }, { valor_centavos: 30000 }] }, multa_pct: 10, foro: "Goiânia/GO", testemunhas: 0 }, pergunta: "Qual o prazo do contrato?", resumo: "Contrato de administração para a Carla, 3 parcelas." }));
+          return void (yield '{"ficha":null,"pergunta":"Quem é o cliente?","resumo":""}');
+        }
+        const f = JSON.parse(usr.replace("FICHA: ", ""));
+        yield `Aqui está: ${JSON.stringify({ titulo: "Contrato de administração", texto: `CLÁUSULA 1 - OBJETO
+${f.objeto.descricao}.
+CLÁUSULA 2 - PAGAMENTO
+Parcelas: ${f.pagamento.parcelas.map((p: { valor_centavos: number }) => p.valor_centavos / 100).join(", ")}. Multa de ${f.multa_pct}%.` })}`;
+      },
+    };
+    app = criarApp(a, { permiteCadastro: true, ia: ia as never, canais: { gateway: null, chave: new Uint8Array(32).fill(5), urlPublica: "https://caixai.test" }, contratos: { selo: gerarCertificadoDeTeste("PLATAFORMA TESTE"), aoEnviarCodigo: (destino, codigo) => codigos.push({ destino, codigo }) } });
     tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Imobiliária Lar", nome: "Paula Dona", email: "paula@lar.com", senha: "senha-forte-1" }) })).json()).token;
   }, 60_000);
   afterAll(async () => {
@@ -119,5 +135,30 @@ describe("contratos (spec 92)", () => {
     const d = (await req("GET", `/v1/contratos/${r.json.id}`)).json;
     expect(d.hash_original).not.toBe(v1);
     expect(d.fonte).toBe("ia");
+  });
+
+  it("caminho B com o Sócio: conversa preenche a ficha, o código acusa, 'Ajustar sozinho' corrige e reescreve", async () => {
+    const c1 = await req("POST", "/v1/contratos/ia/conversa", { mensagem: "Contrato de administração do aluguel para a Carla Mendes, CPF 529.982.247-25, 3 vezes, total mil reais, multa de 10%" });
+    expect(c1.status, JSON.stringify(c1.json)).toBe(200);
+    expect(c1.json.pergunta).toBe("Qual o prazo do contrato?");
+    const cods = c1.json.alertas.map((x: { codigo: string }) => x.codigo);
+    expect(cods).toEqual(expect.arrayContaining(["soma_parcelas", "multa_cdc", "testemunhas"]));
+    const id = c1.json.contrato_id;
+    const g = await req("POST", `/v1/contratos/ia/${id}/gerar`);
+    expect(g.status, JSON.stringify(g.json)).toBe(200);
+    expect(g.json.texto).toContain("Parcelas: 300, 300, 300");
+    expect(g.json.parecer).toContain("não é aconselhamento jurídico");
+    const aj = await req("POST", `/v1/contratos/ia/${id}/ajustar`, { codigo: "soma_parcelas" });
+    expect(aj.status, JSON.stringify(aj.json)).toBe(200);
+    expect(aj.json.mudou).toContain("3 de R$");
+    expect(aj.json.antes).toContain("300, 300, 300");
+    expect(aj.json.texto).toContain("333.33, 333.33, 333.34");
+    expect(aj.json.alertas.map((x: { codigo: string }) => x.codigo)).not.toContain("soma_parcelas");
+    expect((await req("POST", `/v1/contratos/ia/${id}/ajustar`, { codigo: "testemunhas" })).json.erro).toBe("nao_ajustavel");
+    const m = await req("POST", `/v1/contratos/ia/${id}/ajustar`, { codigo: "multa_cdc" });
+    expect(m.json.texto).toContain("Multa de 2%");
+    // o "Eu ajusto": edição manual vira nova versão
+    expect((await req("PUT", `/v1/contratos/ia/${id}/texto`, { titulo: "Contrato de administração", texto: "CLÁUSULA 1 - OBJETO\nAdministração do aluguel, editado à mão pela dona." })).status).toBe(200);
+    expect((await req("GET", `/v1/contratos/${id}`)).json.texto).toContain("editado à mão");
   });
 });

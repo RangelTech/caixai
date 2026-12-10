@@ -36,3 +36,4 @@ export * from "./onboarding.js";
 export * from "./tef.js";
 export * from "./escola.js";
 export * from "./escolaLdb.js";
+export * from "./contratoFicha.js";

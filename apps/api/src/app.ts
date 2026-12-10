@@ -38,6 +38,7 @@ import { registrarEscolaPais } from "./rotas/escolaPais.js";
 import { registrarEscolaConferencias } from "./rotas/escolaConferencias.js";
 import { registrarEscolaMural } from "./rotas/escolaMural.js";
 import { registrarContratos, type OpcoesContratos } from "./rotas/contratos.js";
+import { registrarContratosIa } from "./rotas/contratosIa.js";
 import { registrarReparador } from "./rotas/reparador.js";
 import { registrarCampo } from "./rotas/campo.js";
 import { registrarConsultorio } from "./rotas/consultorio.js";
@@ -1186,7 +1187,6 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const areaCliente = registrarAreaCliente(ctx, { urlPublica });
   // Contratos (spec 92): o Fecha Aí dentro do Caixaí; a escola usa na rematrícula e no diploma
   const contratos = registrarContratos(ctx, { urlPublica, chaveFiscal: o.fiscal?.chave ?? null, ...o.contratos });
-  void contratos;
   // Escolas (spec 91): secretaria, horário, diário e área do aluno
   const escola = registrarEscola(ctx, { darAcesso: areaCliente.darAcesso });
   registrarEscolaDiario(ctx);
@@ -1225,6 +1225,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarConsultorio(ctx, { modeloDa: ia.modeloDa });
   registrarReparador(ctx, { modeloDa: ia.modeloDa });
   registrarEscolaHorario(ctx, { horario: o.horario ?? null, modeloDa: ia.modeloDa });
+  registrarContratosIa(ctx, { modeloDa: ia.modeloDa, salvarTexto: contratos.salvarTexto, nomeDaEmpresa: contratos.nomeDaEmpresa });
   const iaBase = registrarIaBase(ctx, { modeloDa: ia.modeloDa, ...(o.buscarLink ? { buscarLink: o.buscarLink } : {}) });
   const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, campo, agenda, ...(o.voz?.stt ? { transcrever: async (tenantId: string, url: string, mime: string | null, nome: string | null) => {
     const r = await transcreverAudioDaUrl(o.voz!.stt!, url, mime, nome, o.voz!.stt!.fetch ?? fetch);

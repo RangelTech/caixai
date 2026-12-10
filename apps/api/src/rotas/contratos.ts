@@ -95,6 +95,28 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
     return { id, codigo };
   }
 
+  /** Texto → PDF padrão (rodapé com o código). Com contrato_id: nova versão do rascunho (enviado nunca muda). */
+  async function salvarTexto(tx: Tx, s: Pick<Sessao, "tenantId" | "usuarioId">, e: { contrato_id: string | null; titulo: string; texto: string; ficha?: unknown }) {
+    const emissor = await nomeDaEmpresa(tx, s.tenantId);
+    if (e.contrato_id) {
+      const ct = await contratoDa(tx, s.tenantId, e.contrato_id);
+      if (ct.estado !== "rascunho") throw new ErroApi(409, "ja_enviado", "Contrato enviado não muda: cancele e faça uma nova versão.");
+      const final = await textoParaPdf(e.titulo, e.texto, { emissor, codigo: ct.codigo });
+      const hash = sha256(final);
+      await tx.updateTable("ctr_contrato").set({ titulo: e.titulo, texto: e.texto, ficha: e.ficha ? JSON.stringify(e.ficha) : ct.ficha, hash_original: hash, atualizado_em: a.agora() }).where("id", "=", ct.id).execute();
+      await tx.updateTable("ctr_arquivo").set({ conteudo: Buffer.from(final).toString("base64"), hash, atualizado_em: a.agora() }).where("contrato_id", "=", ct.id).where("tipo", "=", "original").execute();
+      return { id: ct.id, codigo: ct.codigo };
+    }
+    const pdf = await textoParaPdf(e.titulo, e.texto, { emissor, codigo: "rascunho" });
+    const novo = await criarContrato(tx, s, { titulo: e.titulo, pdf, origem: "ia", texto: e.texto, ficha: e.ficha });
+    // o rodapé leva o código de verificação: regera com ele
+    const comCodigo = await textoParaPdf(e.titulo, e.texto, { emissor, codigo: novo.codigo });
+    const hash = sha256(comCodigo);
+    await tx.updateTable("ctr_contrato").set({ hash_original: hash }).where("id", "=", novo.id).execute();
+    await tx.updateTable("ctr_arquivo").set({ conteudo: Buffer.from(comCodigo).toString("base64"), hash }).where("contrato_id", "=", novo.id).where("tipo", "=", "original").execute();
+    return novo;
+  }
+
   const Signatario = z.object({
     papel: z.string().trim().min(2).max(60),
     nome: z.string().trim().min(3, "Nome completo de quem assina.").max(120),
@@ -146,27 +168,7 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
   rota("POST", "/v1/contratos/texto", TELA, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, z.object({ titulo: z.string().trim().min(3).max(160), texto: z.string().trim().min(20).max(200_000), ficha: z.unknown().optional(), contrato_id: z.uuid().optional() }));
-    const r = await a.emTenant(s.tenantId, async (tx) => {
-      const emissor = await nomeDaEmpresa(tx, s.tenantId);
-      const pdf = await textoParaPdf(e.titulo, e.texto, { emissor, codigo: "rascunho" });
-      if (e.contrato_id) {
-        // rascunho do caminho B: troca o PDF e o texto (nova versão); enviado não muda nunca
-        const ct = await contratoDa(tx, s.tenantId, e.contrato_id);
-        if (ct.estado !== "rascunho") throw new ErroApi(409, "ja_enviado", "Contrato enviado não muda: cancele e faça uma nova versão.");
-        const final = await textoParaPdf(e.titulo, e.texto, { emissor, codigo: ct.codigo });
-        const hash = sha256(final);
-        await tx.updateTable("ctr_contrato").set({ titulo: e.titulo, texto: e.texto, ficha: e.ficha ? JSON.stringify(e.ficha) : ct.ficha, hash_original: hash, atualizado_em: a.agora() }).where("id", "=", ct.id).execute();
-        await tx.updateTable("ctr_arquivo").set({ conteudo: Buffer.from(final).toString("base64"), hash, atualizado_em: a.agora() }).where("contrato_id", "=", ct.id).where("tipo", "=", "original").execute();
-        return { id: ct.id, codigo: ct.codigo };
-      }
-      const novo = await criarContrato(tx, s, { titulo: e.titulo, pdf, origem: "ia", texto: e.texto, ficha: e.ficha });
-      // o rodapé leva o código de verificação: regera com ele
-      const comCodigo = await textoParaPdf(e.titulo, e.texto, { emissor, codigo: novo.codigo });
-      const hash = sha256(comCodigo);
-      await tx.updateTable("ctr_contrato").set({ hash_original: hash }).where("id", "=", novo.id).execute();
-      await tx.updateTable("ctr_arquivo").set({ conteudo: Buffer.from(comCodigo).toString("base64"), hash }).where("contrato_id", "=", novo.id).where("tipo", "=", "original").execute();
-      return novo;
-    });
+    const r = await a.emTenant(s.tenantId, (tx) => salvarTexto(tx, s, { contrato_id: e.contrato_id ?? null, titulo: e.titulo, texto: e.texto, ficha: e.ficha }));
     return c.json(r, 201);
   });
 
@@ -462,5 +464,5 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
     return c.json({ confere, selo_valido: sel.length > 0 && sel.every((x) => x.valida), mensagem: confere ? "É o documento original, sem nenhuma alteração." : "Este arquivo NÃO é o documento assinado (foi alterado ou é outro)." });
   });
 
-  return { criarContrato, contratoDa, mandarLink };
+  return { criarContrato, contratoDa, mandarLink, salvarTexto, nomeDaEmpresa };
 }
