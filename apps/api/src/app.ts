@@ -1,5 +1,5 @@
 import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verificarAssinatura } from "node:crypto";
-import { DIAS_TESTE_GRATIS, OFERTAS_TESTE_CARTAO, PLANOS, type PlanoId, FUNCOES_COMPUTADOR, RAMOS_ONBOARDING, primeirosPassosDoRamo, ramoDoCnae, telasOcultasDoOnboarding, PERFIS_PADRAO, emailCanonico, emailDescartavel, telefoneCanonico, podeAcessar, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, funcaoDe, situacaoPinSaida, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
+import { DIAS_TESTE_GRATIS, OFERTAS_TESTE_CARTAO, PLANOS, type PlanoId, FUNCOES_COMPUTADOR, RAMOS_ONBOARDING, USOS_MODULO, aplicarModulos, telasVisiveisDoOnboarding, primeirosPassosDoRamo, ramoDoCnae, telasOcultasDoOnboarding, PERFIS_PADRAO, emailCanonico, emailDescartavel, telefoneCanonico, podeAcessar, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, funcaoDe, situacaoPinSaida, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -501,16 +501,21 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json({
       ramo: t?.ramo ?? null,
       perfil: t?.perfil_negocio ?? (t?.documento && t.documento.replace(/\D/g, "").length === 14 ? "empresa" : t?.documento ? "pessoa" : null),
-      respostas: t?.respostas_onboarding ? JSON.parse(t.respostas_onboarding) : {},
+      ...(() => {
+        const r = (t?.respostas_onboarding ? JSON.parse(t.respostas_onboarding) : {}) as Record<string, unknown>;
+        const { modulos, ...respostas } = r;
+        return { respostas, modulos: (modulos as Record<string, string> | undefined) ?? null };
+      })(),
       concluido_em: t?.onboarding_concluido_em ?? null,
     });
   });
   rota("PUT", "/v1/onboarding", { tela: "empresa_lojas" }, async (c) => {
     const s = c.get("sessao");
-    const e = await corpo(c, z.object({ ramo: z.enum(RAMOS_ONBOARDING), perfil: z.enum(["pessoa", "empresa"]), respostas: z.record(z.string().max(40), z.boolean()).default({}), telas_ocultas: z.array(z.enum(TODAS_TELAS as [Tela, ...Tela[]])).max(100).optional(), concluir: z.boolean().default(true) }));
-    const ocultas = e.telas_ocultas ?? telasOcultasDoOnboarding(e.ramo, e.respostas, e.perfil);
+    const e = await corpo(c, z.object({ ramo: z.enum(RAMOS_ONBOARDING), perfil: z.enum(["pessoa", "empresa"]), respostas: z.record(z.string().max(40), z.boolean()).default({}), modulos: z.record(z.string().max(40), z.enum(USOS_MODULO)).optional(), telas_ocultas: z.array(z.enum(TODAS_TELAS as [Tela, ...Tela[]])).max(100).optional(), concluir: z.boolean().default(true) }));
+    // spec 94 §6: os módulos "agora não" saem do menu (o acesso pelo perfil continua)
+    const ocultas = e.telas_ocultas ?? (e.modulos ? (() => { const v = new Set(aplicarModulos(telasVisiveisDoOnboarding(e.ramo, e.respostas, e.perfil), e.ramo, e.modulos)); return TODAS_TELAS.filter((t) => !v.has(t)); })() : telasOcultasDoOnboarding(e.ramo, e.respostas, e.perfil));
     await a.emTenant(s.tenantId, async (tx) => {
-      await tx.updateTable("tenant").set({ ramo: e.ramo, perfil_negocio: e.perfil, respostas_onboarding: JSON.stringify(e.respostas), telas_ocultas: JSON.stringify(ocultas), ...(e.concluir ? { onboarding_concluido_em: a.agora() } : {}) }).where("id", "=", s.tenantId).execute();
+      await tx.updateTable("tenant").set({ ramo: e.ramo, perfil_negocio: e.perfil, respostas_onboarding: JSON.stringify(e.modulos ? { ...e.respostas, modulos: e.modulos } : e.respostas), telas_ocultas: JSON.stringify(ocultas), ...(e.concluir ? { onboarding_concluido_em: a.agora() } : {}) }).where("id", "=", s.tenantId).execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "empresa_lojas", acao: "onboarding", entidade: "tenant", entidadeId: s.tenantId, depois: { ramo: e.ramo, perfil: e.perfil, respostas: e.respostas } });
     });
     return c.json({ ok: true, telas_ocultas: ocultas, passos: primeirosPassosDoRamo(e.ramo, e.respostas) });

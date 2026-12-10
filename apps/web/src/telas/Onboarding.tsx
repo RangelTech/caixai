@@ -1,7 +1,7 @@
 import { PorCartao, useOfertaTesteCartao } from "../ui/TesteCartao";
 import { Building2, Car, Check, ChevronLeft, Dumbbell, GraduationCap, Pill, Scissors, Shirt, ShoppingCart, Smartphone, Sparkles, Stethoscope, Store, Truck, User, Utensils, Wrench, type LucideIcon } from "lucide-react";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { NOME_RAMO, PERGUNTAS_RAMO, RAMOS_ONBOARDING, TELAS, telasVisiveisDoOnboarding, type RamoOnboarding, type Tela } from "@caixai/core";
+import { MODULOS_RAMO, NOME_RAMO, PERGUNTAS_RAMO, RAMOS_ONBOARDING, usoSugerido, type RamoOnboarding, type UsoModulo } from "@caixai/core";
 import { api, ErroApi, token } from "../api";
 import { cn } from "../ui/base";
 
@@ -15,11 +15,11 @@ const ICONE_RAMO: Record<RamoOnboarding, LucideIcon> = {
   clinica: Stethoscope, beleza: Scissors, academia: Dumbbell, eletronicos: Smartphone, campo: Wrench, escola: GraduationCap, outro: Store,
 };
 
-/** Telas que aparecem para ligar/desligar na prévia (as principais; o resto fica em Configurações > Menu). */
-const PRINCIPAIS: Tela[] = ["pdv", "mesas_comandas", "cozinha", "delivery", "loja_online", "pedidos", "agenda", "consultorio", "ordens_servico", "campo", "veiculos", "senhas", "estoque", "contas_receber", "contas_pagar", "notas", "ponto", "forca_vendas"];
+/** Spec 94 §6: cada módulo com o problema que resolve; o dono diz como vai usar. O ajuste fino fica em Configurações > Menu. */
+const USOS: [UsoModulo, string][] = [["dia_a_dia", "No dia a dia"], ["experimentar", "Experimentar"], ["nao", "Agora não"]];
 
-type Etapa = "boas_vindas" | "para_quem" | "documento" | "dados" | "codigo" | "ramo" | "perguntas" | "tela_inicial" | "socio" | "pronto";
-const ORDEM: Etapa[] = ["boas_vindas", "para_quem", "documento", "dados", "codigo", "ramo", "perguntas", "tela_inicial", "socio", "pronto"];
+type Etapa = "boas_vindas" | "para_quem" | "documento" | "dados" | "codigo" | "ramo" | "perguntas" | "modulos" | "socio" | "pronto";
+const ORDEM: Etapa[] = ["boas_vindas", "para_quem", "documento", "dados", "codigo", "ramo", "perguntas", "modulos", "socio", "pronto"];
 
 interface DadosCnpj {
   razao: string | null;
@@ -41,7 +41,7 @@ export function Onboarding({ aoTerminar }: { aoTerminar: () => void }) {
   const [destino, setDestino] = useState("");
   const [ramo, setRamo] = useState<RamoOnboarding | null>(null);
   const [respostas, setRespostas] = useState<Record<string, boolean>>({});
-  const [ocultasManuais, setOcultasManuais] = useState<Set<Tela> | null>(null);
+  const [modulos, setModulos] = useState<Record<string, UsoModulo> | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
   const passo = ORDEM.indexOf(etapa);
@@ -61,12 +61,7 @@ export function Onboarding({ aoTerminar }: { aoTerminar: () => void }) {
     }
   }
 
-  const visiveis = useMemo(() => {
-    if (!ramo || !perfil) return new Set<Tela>();
-    const base = new Set(telasVisiveisDoOnboarding(ramo, respostas, perfil));
-    if (ocultasManuais) for (const t of PRINCIPAIS) (ocultasManuais.has(t) ? base.delete(t) : base.add(t));
-    return base;
-  }, [ramo, respostas, perfil, ocultasManuais]);
+  const usos = useMemo(() => (ramo ? { ...usoSugerido(ramo, respostas), ...(modulos ?? {}) } : {}), [ramo, respostas, modulos]);
 
   const doc = documento.replace(/\D/g, "");
   const nomeEmpresa = cnpj?.fantasia || cnpj?.razao || negocio;
@@ -231,7 +226,7 @@ export function Onboarding({ aoTerminar }: { aoTerminar: () => void }) {
                     <button
                       key={r}
                       type="button"
-                      onClick={() => (setRamo(r), setRespostas({}), setOcultasManuais(null))}
+                      onClick={() => (setRamo(r), setRespostas({}), setModulos(null))}
                       aria-pressed={ramo === r}
                       className={cn("flex min-h-28 flex-col items-start justify-between gap-3 rounded-2xl border p-4 text-left transition duration-200 hover:-translate-y-0.5", ramo === r ? "border-zinc-900 bg-zinc-900 text-white shadow-md" : "border-zinc-200 bg-white hover:border-zinc-300")}
                     >
@@ -241,7 +236,7 @@ export function Onboarding({ aoTerminar }: { aoTerminar: () => void }) {
                   );
                 })}
               </div>
-              <Grande className="mt-6" disabled={!ramo} onClick={() => ir(PERGUNTAS_RAMO[ramo!].length ? "perguntas" : "tela_inicial")}>
+              <Grande className="mt-6" disabled={!ramo} onClick={() => ir(PERGUNTAS_RAMO[ramo!].length ? "perguntas" : "modulos")}>
                 Continuar
               </Grande>
             </Tela>
@@ -263,32 +258,36 @@ export function Onboarding({ aoTerminar }: { aoTerminar: () => void }) {
                   </div>
                 ))}
               </div>
-              <Grande className="mt-6" onClick={() => ir("tela_inicial")}>
+              <Grande className="mt-6" onClick={() => ir("modulos")}>
                 Continuar
               </Grande>
             </Tela>
           )}
 
-          {etapa === "tela_inicial" && ramo && perfil && (
-            <Tela titulo="Sua tela inicial" texto="Toque para tirar ou pôr. Dá para mudar depois em Configurações.">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {PRINCIPAIS.filter((t) => TELAS[t]).map((t) => {
-                  const ligado = visiveis.has(t);
+          {etapa === "modulos" && ramo && perfil && (
+            <Tela titulo="O que você vai usar?" texto="Ligamos só o que faz sentido para você. O resto fica guardado e dá para ligar quando quiser.">
+              <div className="grid gap-3" data-modulos>
+                {MODULOS_RAMO[ramo].map((m) => {
+                  const uso = m.essencial ? "dia_a_dia" : usos[m.id] ?? "experimentar";
                   return (
-                    <button
-                      key={t}
-                      type="button"
-                      aria-pressed={ligado}
-                      onClick={() => {
-                        const atual = new Set(PRINCIPAIS.filter((x) => !visiveis.has(x)));
-                        ligado ? atual.add(t) : atual.delete(t);
-                        setOcultasManuais(atual);
-                      }}
-                      className={cn("relative flex min-h-20 items-end rounded-2xl border p-4 text-left text-[15px] font-medium transition duration-200", ligado ? "border-zinc-900 bg-white shadow-sm" : "border-dashed border-zinc-300 bg-transparent text-zinc-400")}
-                    >
-                      {ligado && <Check className="absolute right-3 top-3 size-4 text-zinc-900" aria-hidden />}
-                      {TELAS[t].nome}
-                    </button>
+                    <div key={m.id} data-modulo={m.id} className={cn("rounded-2xl border bg-white p-4 text-left transition", uso === "nao" ? "border-dashed border-zinc-300" : "border-zinc-200")}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className={cn("text-[17px] font-semibold", uso === "nao" && "text-zinc-400")}>{m.nome}</p>
+                          <p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{m.resolve}</p>
+                        </div>
+                        {m.essencial && <span className="shrink-0 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white">Essencial</span>}
+                      </div>
+                      {!m.essencial && (
+                        <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-zinc-100 p-1">
+                          {USOS.map(([v, rot]) => (
+                            <button key={v} type="button" aria-pressed={uso === v} onClick={() => setModulos((x) => ({ ...(x ?? {}), [m.id]: v }))} className={cn("h-10 rounded-lg px-1 text-[13px] font-medium transition", uso === v ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800")}>
+                              {rot}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -298,8 +297,7 @@ export function Onboarding({ aoTerminar }: { aoTerminar: () => void }) {
                 carregando={carregando}
                 onClick={() =>
                   void acao(async () => {
-                    const todasVisiveis = [...visiveis];
-                    await api("PUT", "/v1/onboarding", { ramo, perfil, respostas, ...(ocultasManuais ? { telas_ocultas: Object.keys(TELAS).filter((t) => !todasVisiveis.includes(t as Tela)) } : {}) });
+                    await api("PUT", "/v1/onboarding", { ramo, perfil, respostas, modulos: usos });
                     ir("socio");
                   })
                 }
@@ -310,7 +308,7 @@ export function Onboarding({ aoTerminar }: { aoTerminar: () => void }) {
           )}
 
           {etapa === "socio" && ramo && (
-            <Tela titulo="Conheça o seu Sócio" texto="Ele resolve as coisas para você. É só pedir, por escrito ou por voz.">
+            <Tela titulo="Conheça o seu Sócio" texto="Você decide, ele faz. No primeiro acesso ele monta o básico junto com você: produtos, Pix, loja online e WhatsApp.">
               <div className="grid gap-3">
                 {(ramo === "food" ? ["Cadastre meu cardápio pela foto", "Quanto vendi hoje?", "Monte uma promoção para sexta"] : ramo === "clinica" ? ["Quem falta confirmar amanhã?", "Lance a conta de luz de 230 reais", "Quanto recebi este mês?"] : ["Cadastre meus produtos pela planilha", "Quanto vendi hoje?", "O que está acabando no estoque?"]).map((s) => (
                   <div key={s} className="flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-4 text-[17px]">

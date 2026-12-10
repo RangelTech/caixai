@@ -5,6 +5,7 @@ import { useSessao } from "../app";
 import { montarMenu } from "../menu";
 import { Cartao, Titulo, cn } from "../ui/base";
 import { reais } from "../ui/numeros";
+import { CartaoMontar } from "./Montar";
 
 interface Passo {
   id: string;
@@ -25,6 +26,7 @@ export function Inicio() {
   return (
     <>
       <Titulo titulo={`Olá, ${primeiro}`} descricao={eu.empresa.nome} />
+      {eu.usuario.dono !== false && <CartaoMontar />}
       {hoje && (
         <div className="mb-8 grid gap-4 sm:grid-cols-3">
           <Cartao>

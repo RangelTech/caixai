@@ -19,6 +19,8 @@ import { INFO_FUNCAO, caminhoPermitidoNaFuncao, type FuncaoComputador } from "@c
 import { CriarEmpresa } from "./telas/CriarEmpresa";
 import { MeuPlano } from "./telas/MeuPlano";
 import { Entrar } from "./telas/Entrar";
+import { Montar } from "./telas/Montar";
+import { Aprender } from "./telas/Aprender";
 import { Inicio } from "./telas/Inicio";
 import { Layout } from "./telas/Layout";
 import { Pdv } from "./pdv/Pdv";
@@ -346,6 +348,8 @@ function GarcomComPin() {
 function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[]; empresa: string }) {
   const exigida = telaDoCaminho(caminho);
   if (exigida && !telas.includes(exigida)) return <Aviso>Seu perfil não tem acesso a esta tela. Peça ao responsável da empresa.</Aviso>;
+  if (caminho.startsWith("/montar")) return <Montar />;
+  if (caminho.startsWith("/aprender")) return <Aprender />;
   if (caminho.startsWith("/ajuda")) return <Ajuda caminho={caminho} />;
   if (caminho.startsWith("/ia/provedores")) return <ProvedoresIa />;
   if (caminho.startsWith("/ia/ensinar")) return <div className="max-w-4xl"><EnsinarIa alvoPadrao="assistente" /></div>;

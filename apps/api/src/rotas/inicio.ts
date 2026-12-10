@@ -2,7 +2,7 @@
  * Tela Início: o resumo de hoje e, para o dono, os primeiros passos (o que já está pronto e o que falta configurar).
  * Cada passo é uma consulta barata; o que o perfil da pessoa não vê não aparece.
  */
-import { hojeEm, podeAcessar, type Tela } from "@caixai/core";
+import { checklistMontagem, hojeEm, MODULOS_RAMO, podeAcessar, RAMOS_ONBOARDING, tutoriaisDoRamo, usoSugerido, type RamoOnboarding, type Tela, type UsoModulo } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import type { Contexto } from "../contexto.js";
 
@@ -54,5 +54,24 @@ export function registrarInicio({ a, rota }: Contexto) {
       return { hoje, passos };
     });
     return c.json(r);
+  });
+
+  // spec 94 §6: "Montar com o Sócio" (checklist do básico, feito/não feito lido dos dados) e os tutoriais do ramo
+  rota("GET", "/v1/montagem", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const t = await a.semTenant((tx) => tx.selectFrom("tenant").select(["ramo", "respostas_onboarding", "logo_id"]).where("id", "=", s.tenantId).executeTakeFirst());
+    const ramo: RamoOnboarding = (RAMOS_ONBOARDING as readonly string[]).includes(t?.ramo ?? "") ? (t!.ramo as RamoOnboarding) : "outro";
+    const respostas = (t?.respostas_onboarding ? JSON.parse(t.respostas_onboarding) : {}) as Record<string, unknown>;
+    const usos = { ...usoSugerido(ramo, Object.fromEntries(Object.entries(respostas).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>), ...((respostas.modulos as Record<string, UsoModulo> | undefined) ?? {}) };
+    const sinais = await a.emTenant(s.tenantId, async (tx: Tx) => {
+      const n = (tb: "produto" | "venda" | "mesa" | "ordem_servico" | "esc_turma" | "agenda_profissional") =>
+        conta(tx.selectFrom(tb).select((eb) => eb.fn.countAll<number>().as("n")).where("tenant_id", "=", s.tenantId).where("apagado_em", "is", null).executeTakeFirst());
+      const pix = await tx.selectFrom("pix_config").select("chave").where("tenant_id", "=", s.tenantId).where("chave", "is not", null).executeTakeFirst();
+      const loja = await tx.selectFrom("loja_online").select("publicada_em").where("tenant_id", "=", s.tenantId).where("ativa", "=", 1).executeTakeFirst();
+      const wa = await tx.selectFrom("canal").select("id").where("tenant_id", "=", s.tenantId).where("provedor", "=", "whatsapp").where("estado", "=", "connected").where("apagado_em", "is", null).executeTakeFirst();
+      return { produtos: await n("produto"), pix: !!pix?.chave, logo: !!t?.logo_id, loja_online: !!loja, whatsapp: !!wa, mesas: await n("mesa"), agenda: (await n("agenda_profissional")) > 0, turmas: await n("esc_turma"), vendas: await n("venda"), os: await n("ordem_servico") };
+    });
+    const itens = checklistMontagem(ramo, usos, sinais);
+    return c.json({ ramo, modulos: MODULOS_RAMO[ramo].map((m) => ({ ...m, uso: m.essencial ? "dia_a_dia" : usos[m.id] ?? "experimentar" })), itens, feitos: itens.filter((i) => i.feito).length, tutoriais: tutoriaisDoRamo(ramo) });
   });
 }

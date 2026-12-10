@@ -39,3 +39,4 @@ export * from "./escolaLdb.js";
 export * from "./contratoFicha.js";
 export * from "./educacenso.js";
 export * from "./marca.js";
+export * from "./montagem.js";
