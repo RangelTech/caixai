@@ -181,3 +181,21 @@ export function gerarCertificadoDeTeste(cn: string): CertificadoSelo {
   c.sign(k.privateKey, forge.md.sha256.create());
   return { chavePem: forge.pki.privateKeyToPem(k.privateKey), certPem: forge.pki.certificateToPem(c) };
 }
+
+/** Lê um PFX (A1) para selar: chave, certificado do titular e a cadeia (intermediárias) que vem junto. */
+export function seloDoPfx(pfx: Uint8Array, senha: string): CertificadoSelo & { titular: string; validoAte: Date } {
+  const p12 = forge.pkcs12.pkcs12FromAsn1(asn1.fromDer(Buffer.from(pfx).toString("binary")), false, senha);
+  const chave = (p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag! })[forge.pki.oids.pkcs8ShroudedKeyBag!] ?? [])[0]?.key as forge.pki.rsa.PrivateKey | undefined;
+  if (!chave) throw new Error("certificado sem chave privada");
+  const certs = (p12.getBags({ bagType: forge.pki.oids.certBag! })[forge.pki.oids.certBag!] ?? []).map((b) => b.cert!).filter(Boolean);
+  const pub = forge.pki.publicKeyToPem(forge.pki.setRsaPublicKey(chave.n, chave.e));
+  const titular = certs.find((c) => forge.pki.publicKeyToPem(c.publicKey) === pub);
+  if (!titular) throw new Error("certificado do titular não encontrado");
+  return {
+    chavePem: forge.pki.privateKeyToPem(chave),
+    certPem: forge.pki.certificateToPem(titular),
+    cadeiaPem: certs.filter((c) => c !== titular).map((c) => forge.pki.certificateToPem(c)),
+    titular: String(titular.subject.getField("CN")?.value ?? ""),
+    validoAte: titular.validity.notAfter,
+  };
+}

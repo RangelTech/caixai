@@ -15,7 +15,7 @@ import { clienteGateway } from "./servicos/canais.js";
 import { serve } from "@hono/node-server";
 import { criarArmazem, gerarDdl, kyselyPglite, kyselyPostgres, migrarPostgres, type Armazem } from "@caixai/db";
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { lerPfx } from "@caixai/fiscal";
+import { seloDoPfx } from "@caixai/assinatura";
 import { Readable } from "node:stream";
 import { join, resolve } from "node:path";
 import { atualizarPerfisPadrao } from "./servicos/empresa.js";
@@ -233,17 +233,19 @@ for (const par of (process.env.CAIXAI_OFERTAS_TESTE_CARTAO ?? "").split(",")) {
   const [plano, oferta] = par.split(":").map((x) => x.trim());
   if (plano && oferta && plano in OFERTAS_TESTE_CARTAO) OFERTAS_TESTE_CARTAO[plano as keyof typeof OFERTAS_TESTE_CARTAO] = oferta;
 }
-// selo dos contratos quando a empresa não tem A1 (spec 92 §4.3): A1 da plataforma, opcional
+// selo dos contratos quando a empresa não tem A1 (spec 92 §4.3): A1 da plataforma (com a cadeia), opcional.
+// Produção: CAIXAI_SELO_PFX_B64 + CAIXAI_SELO_SENHA (Infisical rt-produtos/caixai-selo); local: os _FILE.
 const seloContratos = (() => {
+  const b64 = process.env.CAIXAI_SELO_PFX_B64;
   const arq = process.env.CAIXAI_SELO_PFX_FILE;
-  const senhaArq = process.env.CAIXAI_SELO_SENHA_FILE;
-  if (!arq || !senhaArq) return null;
+  const senha = process.env.CAIXAI_SELO_SENHA ?? (process.env.CAIXAI_SELO_SENHA_FILE ? readFileSync(process.env.CAIXAI_SELO_SENHA_FILE, "utf8").trim() : undefined);
+  if ((!b64 && !arq) || !senha) return null;
   try {
-    const c = lerPfx(readFileSync(arq), readFileSync(senhaArq, "utf8").trim());
-    console.log(`contratos: selo da plataforma ${c.titular}, válido até ${c.validoAte.toISOString().slice(0, 10)}`);
-    return { chavePem: c.chavePem, certPem: c.certPem };
-  } catch (e) {
-    console.warn(`contratos: selo da plataforma não abriu (${(e as Error).message}); contratos saem sem selo`);
+    const c = seloDoPfx(b64 ? Buffer.from(b64, "base64") : readFileSync(arq!), senha);
+    console.log(`contratos: selo da plataforma ${c.titular}, válido até ${c.validoAte.toISOString().slice(0, 10)}, cadeia ${c.cadeiaPem?.length ?? 0}`);
+    return { chavePem: c.chavePem, certPem: c.certPem, cadeiaPem: c.cadeiaPem ?? [] };
+  } catch {
+    console.warn("contratos: selo da plataforma não abriu (senha ou arquivo); contratos saem sem selo");
     return null;
   }
 })();
