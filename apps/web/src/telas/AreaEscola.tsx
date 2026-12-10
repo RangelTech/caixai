@@ -2,6 +2,7 @@ import { BookOpen, CalendarDays, Check, GraduationCap, Mail, Receipt } from "luc
 import { useEffect, useState } from "react";
 import { cn } from "../ui/base";
 import { reais } from "../ui/numeros";
+import { MuralFamilia } from "./EscolaMural";
 
 /** Área do aluno (spec 91 §3.4): horário, notas, recados com "li", tarefas, financeiro, reuniões e, na faculdade, a grade. */
 
@@ -28,15 +29,16 @@ const DIAS = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const SIT: Record<string, string> = { cursando: "Cursando", aprovado: "Aprovado", recuperacao: "Recuperação", reprovado_nota: "Reprovado", reprovado_falta: "Reprovado por falta", parecer: "Parecer" };
 const fmt = (x: number | null) => (x == null ? "–" : x.toLocaleString("pt-BR", { maximumFractionDigits: 1 }));
 
-export function AreaEscola({ dados, chamar, aoMudar, aoTrocarFilho }: { dados: DadosEscola; chamar: Chamar; aoMudar: () => void; aoTrocarFilho?: (id: string) => void }) {
+export function AreaEscola({ dados, chamar, aoMudar, aoTrocarFilho, base = "", sessao = "" }: { dados: DadosEscola; chamar: Chamar; aoMudar: () => void; aoTrocarFilho?: (id: string) => void; base?: string; sessao?: string }) {
   const q = dados.papel === "responsavel" ? `?aluno=${dados.aluno.id}` : "";
-  const [aba, setAba] = useState<"horario" | "notas" | "recados" | "tarefas" | "financeiro" | "grade">(dados.nao_lidos ? "recados" : "horario");
+  const [aba, setAba] = useState<"horario" | "notas" | "recados" | "tarefas" | "financeiro" | "grade" | "mural">(dados.nao_lidos ? "recados" : "horario");
   // trocou de filho: volta para a primeira aba (a outra pode não existir para este responsável)
   useEffect(() => {
     setAba(dados.nao_lidos && dados.ve_pedagogico ? "recados" : "horario");
   }, [dados.aluno.id]);
   const abas = [
     ["horario", "Horário", null],
+    ["mural", "Mural", null],
     ...(dados.ve_pedagogico ? [["notas", "Notas", null], ["recados", "Recados", dados.nao_lidos || null], ["tarefas", "Tarefas", dados.tarefas.length || null]] : []),
     ...(dados.ve_financeiro ? [["financeiro", "Financeiro", dados.financeiro.filter((t) => t.atrasado).length || null]] : []),
     ...(dados.faculdade ? [["grade", "Montar grade", null]] : []),
@@ -155,6 +157,7 @@ export function AreaEscola({ dados, chamar, aoMudar, aoTrocarFilho }: { dados: D
       )}
 
       {aba === "grade" && <MontarGrade chamar={chamar} aoMudar={aoMudar} />}
+      {aba === "mural" && <MuralFamilia chamar={chamar} base={base} sessao={sessao} alunoQ={q} />}
 
       {dados.reunioes && (
         <a href={dados.reunioes} className="mt-4 flex items-center gap-2 rounded-2xl border border-zinc-200 bg-white p-4 text-[15px] font-medium hover:bg-zinc-50">

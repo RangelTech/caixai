@@ -137,4 +137,58 @@ describe("escolas fase 2 (spec 91 §9)", () => {
       expect((await req("POST", "/v1/escola/matriculas", { turma_id: t, aluno: { nome: "Caio Teste" }, dar_acesso: false })).status).toBe(201);
     });
   });
+
+  describe("mural da turma (§9.3)", () => {
+    const FOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    it("aluno marcado sem autorização de imagem TRAVA o post; com autorização, publica", async () => {
+      const sem = await req("POST", "/v1/escola/mural", { turma_id: ids.t3a, legenda: "Feira de ciências", fotos: [FOTO], marcados: [ids.ana] });
+      expect(sem.status).toBe(422);
+      expect(sem.json.erro).toBe("sem_autorizacao_imagem");
+      expect(sem.json.mensagem).toContain("Ana Clara Souza");
+      expect((await req("PUT", `/v1/escola/alunos/${ids.ana}/imagem`, { autorizado: true })).status).toBe(200);
+      const ok = await req("POST", "/v1/escola/mural", { turma_id: ids.t3a, legenda: "Feira de ciências", fotos: [FOTO, FOTO], marcados: [ids.ana] });
+      expect(ok.status, JSON.stringify(ok.json)).toBe(201);
+      expect(ok.json.estado).toBe("publicado");
+      ids.post = ok.json.id;
+      expect((await req("POST", "/v1/escola/mural", { turma_id: ids.t3b, fotos: [FOTO], marcados: [ids.ana] })).status).toBe(422); // Ana não é do 3º B
+      expect((await req("POST", "/v1/escola/mural", { turma_id: ids.t3b, fotos: ["data:text/html;base64,PGgxPg=="] })).status).toBe(422);
+    });
+
+    it("a mãe vê o post da turma da Ana, curte, comenta e baixa; a família de outra turma não vê nem pela URL", async () => {
+      const { area, h } = await entrar(JSON.parse(ids.acessoMarta!));
+      const feed = (await req("GET", `/v1/publico/area/${area}/escola/mural?aluno=${ids.ana}`, undefined, null, h)).json;
+      expect(feed).toHaveLength(1);
+      expect(feed[0]).toMatchObject({ legenda: "Feira de ciências", turma: "3º A", curtidas: 0, eu_curti: false });
+      expect(feed[0].fotos).toHaveLength(2);
+      ids.foto = feed[0].fotos[0];
+      expect((await req("GET", `/v1/publico/area/${area}/escola/mural?aluno=${ids.leo}`, undefined, null, h)).json).toEqual([]);
+      expect((await req("POST", `/v1/publico/area/${area}/escola/mural/${ids.post}/curtir?aluno=${ids.ana}`, {}, null, h)).json.curti).toBe(true);
+      expect((await req("POST", `/v1/publico/area/${area}/escola/mural/${ids.post}/comentarios?aluno=${ids.ana}`, { texto: "Que lindo!" }, null, h)).status).toBe(201);
+      const depois = (await req("GET", `/v1/publico/area/${area}/escola/mural?aluno=${ids.ana}`, undefined, null, h)).json[0];
+      expect(depois).toMatchObject({ curtidas: 1, eu_curti: true });
+      expect(depois.comentarios[0]).toMatchObject({ nome: "Marta", texto: "Que lindo!", meu: true });
+      ids.comentario = depois.comentarios[0].id;
+      // a foto: com a sessão no ?s= (o <img> não manda cabeçalho) e para baixar
+      const img = await app.request(`/v1/publico/area/${area}/escola/mural/midia/${ids.foto}?aluno=${ids.ana}&s=${h["x-area-sessao"]}&baixar=1`);
+      expect(img.status).toBe(200);
+      expect(img.headers.get("content-type")).toBe("image/png");
+      expect(img.headers.get("content-disposition")).toContain("attachment");
+      expect((await app.request(`/v1/publico/area/${area}/escola/mural/midia/${ids.foto}`)).status).toBe(401);
+      // família da Bia (3º B)
+      const rb = await req("POST", `/v1/escola/alunos/${ids.bia}/responsaveis`, { nome: "Carla Martins", telefone: "(62) 96666-3333", parentesco: "mae" });
+      const b = await entrar(rb.json.acesso);
+      expect((await req("GET", `/v1/publico/area/${b.area}/escola/mural`, undefined, null, b.h)).json).toEqual([]);
+      expect((await app.request(`/v1/publico/area/${b.area}/escola/mural/midia/${ids.foto}?s=${b.h["x-area-sessao"]}`)).status).toBe(403);
+      expect((await req("POST", `/v1/publico/area/${b.area}/escola/mural/${ids.post}/curtir`, {}, null, b.h)).status).toBe(404);
+    });
+
+    it("a escola apaga comentário; com 'aprovação' ligada a coordenação ainda publica direto", async () => {
+      expect((await req("DELETE", `/v1/escola/mural/comentarios/${ids.comentario}`)).status).toBe(200);
+      expect((await req("GET", "/v1/escola/mural")).json[0].comentarios).toEqual([]);
+      const cfg = (await req("GET", "/v1/escola/config")).json;
+      await req("PUT", "/v1/escola/config", { avaliacao: cfg.avaliacao, aviso_falta: true, recado_whatsapp: true, sabado: false, mural_aprovacao: true });
+      expect((await req("POST", "/v1/escola/mural", { turma_id: ids.t3b, fotos: [FOTO] })).json.estado).toBe("publicado");
+      await req("PUT", "/v1/escola/config", { avaliacao: cfg.avaliacao, aviso_falta: true, recado_whatsapp: true, sabado: false, mural_aprovacao: false });
+    });
+  });
 });

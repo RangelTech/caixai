@@ -17,6 +17,7 @@ export const ABAS_ESCOLA = [
   { caminho: "/escola/horario", nome: "Horário" },
   { caminho: "/escola/diario", nome: "Diário" },
   { caminho: "/escola/recados", nome: "Recados" },
+  { caminho: "/escola/diario/mural", nome: "Mural" },
   { caminho: "/escola/conferencias", nome: "Conferências" },
 ];
 

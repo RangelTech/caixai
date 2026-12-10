@@ -199,7 +199,7 @@ export function AreaCliente({ token }: { token: string }) {
         {modo === "dentro" && itens && (
           <>
             <p className="mb-6 text-[17px]">Olá, {itens.cliente.split(" ")[0]}.</p>
-            {escola && <AreaEscola dados={escola} chamar={chamar} aoMudar={() => setVersao((v) => v + 1)} aoTrocarFilho={setFilho} />}
+            {escola && <AreaEscola dados={escola} chamar={chamar} aoMudar={() => setVersao((v) => v + 1)} aoTrocarFilho={setFilho} base={`/v1/publico/area/${token}`} sessao={sessao ?? ""} />}
             {abas.length === 0 ? (
               escola ? null : 
               <p className="rounded-2xl border border-zinc-200 bg-white p-6 text-[15px] text-zinc-500">Ainda não há nada por aqui. Quando a loja publicar, aparece nesta página.</p>
