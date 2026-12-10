@@ -1,3 +1,4 @@
+import { OFERTAS_TESTE_CARTAO } from "@caixai/core";
 import { createHash } from "node:crypto";
 import { criarCakto } from "./rotas/checkout.js";
 import { fileURLToPath } from "node:url";
@@ -221,6 +222,11 @@ const ifood =
     : process.env.CAIXAI_IFOOD_CLIENT_ID && process.env.CAIXAI_IFOOD_CLIENT_SECRET
       ? (await import("./servicos/ifood.js")).criarClienteIfood({ clientId: process.env.CAIXAI_IFOOD_CLIENT_ID, clientSecret: process.env.CAIXAI_IFOOD_CLIENT_SECRET, proxy: process.env.CAIXAI_IFOOD_PROXY || null })
       : null;
+// teste grátis com cartão (spec 89 §2.1): ofertas da Cakto com 3 dias de teste, "essencial:abc123,pro:def456"
+for (const par of (process.env.CAIXAI_OFERTAS_TESTE_CARTAO ?? "").split(",")) {
+  const [plano, oferta] = par.split(":").map((x) => x.trim());
+  if (plano && oferta && plano in OFERTAS_TESTE_CARTAO) OFERTAS_TESTE_CARTAO[plano as keyof typeof OFERTAS_TESTE_CARTAO] = oferta;
+}
 const app = criarApp(armazem, { painel, exclusivo, connecttef, shape, ifood, tef: { fabricas: { paygo_api: (await import("./servicos/tefControlPay.js")).criarFabricaControlPay() } }, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, ...(process.env.CAIXAI_TRAVA_SEGREDO || process.env.CAIXAI_LOG_CODIGO === "1" ? { testeGratis: { segredo: process.env.CAIXAI_TRAVA_SEGREDO ?? "caixai-trava-desenvolvimento", ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (email: string, codigo: string) => console.log(`[teste grátis] código ${codigo} para ${email}`) } : {}) } } : {}), cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), agente, ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
 // perfis prontos de empresas antigas ganham as telas e perfis novos (só acrescenta)
 void atualizarPerfisPadrao(armazem).then((r) => console.log(`perfis prontos: ${r.perfis} criados, ${r.telas} telas novas em ${r.empresas} empresas`)).catch((e) => console.error("perfis prontos:", e));
@@ -272,6 +278,8 @@ if (ifood)
       .catch((e) => console.error("ifood:", e instanceof Error ? e.message : e))
       .finally(() => (ifoodRodando = false));
   }, 30_000);
+// teste com cartão: aviso 24 h antes da cobrança automática (spec 89 §2.1)
+setInterval(() => void app.avisarCobrancaTeste().catch((e) => console.error("aviso teste:", e instanceof Error ? e.message : e)), 30 * 60_000);
 setInterval(() => void app.delivery.expirarPagamentos().catch((e) => console.error("delivery:", e instanceof Error ? e.message : e)), 5 * 60_000);
 
 const pastaWeb = resolve(process.env.CAIXAI_WEB ?? "../web/dist");

@@ -9,7 +9,7 @@
  * A nota em contingência já emitida continua podendo ser transmitida (obrigação legal).
  */
 import type { Armazem } from "@caixai/db";
-import { COTA_TESTE, DIAS_TESTE_GRATIS } from "@caixai/core";
+import { COTA_TESTE, DIAS_TESTE_GRATIS, PLANOS } from "@caixai/core";
 import { uuidv7 } from "@caixai/core";
 import { ErroApi } from "../erros.js";
 
@@ -116,7 +116,7 @@ export function criarControleAssinatura(a: Armazem, ligado: boolean): ControleAs
       const s = await this.situacao(tenantId);
       if (s.completo) return;
       // teste grátis sem cartão (spec 89): o Sócio funciona com cota diária; nota fiscal só com a assinatura
-      if (s.situacao === "teste" && s.origem === "teste_gratis" && recurso === "ia") {
+      if (s.situacao === "teste" && (s.origem === "teste_gratis" || s.origem === "teste_cartao" || s.origem === "teste_cancelado") && recurso === "ia") {
         await consumirCotaSocio(tenantId);
         return;
       }
@@ -129,4 +129,37 @@ export function criarControleAssinatura(a: Armazem, ligado: boolean): ControleAs
       else cache.clear();
     },
   };
+}
+
+/**
+ * Teste com cartão (spec 89 §2.1): 24 h antes da cobrança automática, um e-mail avisa o valor, a data e onde cancelar
+ * (transparência do CDC; derruba chargeback). Uma vez por assinatura. A cobrança da Cakto cai 12 h antes do valido_ate.
+ */
+export async function avisarCobrancaTeste(a: Armazem, correio: import("./email.js").Correio | null, urlPublica: string): Promise<number> {
+  if (!correio) return 0;
+  const agora = a.agora();
+  const lista = await a.semTenant((tx) =>
+    tx.selectFrom("assinatura").select(["id", "email", "nome", "plano", "valido_ate"]).where("status", "=", "teste").where("origem", "=", "teste_cartao").where("aviso_cobranca_em", "is", null).where("valido_ate", "<=", agora + 36 * 3_600_000).where("valido_ate", ">", agora).execute(),
+  );
+  let n = 0;
+  for (const x of lista) {
+    const p = PLANOS.find((y) => y.id === x.plano);
+    const cobra = new Date((x.valido_ate ?? agora) - 12 * 3_600_000).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    const valor = p ? (p.mensal / 100).toFixed(2).replace(".", ",") : "";
+    await correio.enviar({
+      para: x.email,
+      loja: "Caixaí",
+      assunto: `Seu teste do Caixaí termina amanhã: o cartão é cobrado em ${cobra}`,
+      titulo: "Amanhã o seu teste vira assinatura",
+      linhas: [
+        `Olá${x.nome ? `, ${x.nome.split(" ")[0]}` : ""}!`,
+        `Em ${cobra} o cartão cadastrado será cobrado em R$ ${valor} por mês (plano ${p?.nome ?? x.plano}), e o Caixaí segue funcionando sem parar.`,
+        "Se não quiser continuar, cancele hoje em Empresa > Assinatura. Cancelando antes da cobrança, nada é cobrado.",
+      ],
+      botao: { texto: "Ver minha assinatura", url: `${urlPublica}/#/empresa/plano` },
+    });
+    await a.semTenant((tx) => tx.updateTable("assinatura").set({ aviso_cobranca_em: agora }).where("id", "=", x.id).execute());
+    n++;
+  }
+  return n;
 }

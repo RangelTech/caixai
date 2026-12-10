@@ -1,10 +1,10 @@
 import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verificarAssinatura } from "node:crypto";
-import { DIAS_TESTE_GRATIS, FUNCOES_COMPUTADOR, RAMOS_ONBOARDING, primeirosPassosDoRamo, ramoDoCnae, telasOcultasDoOnboarding, PERFIS_PADRAO, emailCanonico, emailDescartavel, telefoneCanonico, podeAcessar, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, funcaoDe, situacaoPinSaida, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
+import { DIAS_TESTE_GRATIS, OFERTAS_TESTE_CARTAO, PLANOS, type PlanoId, FUNCOES_COMPUTADOR, RAMOS_ONBOARDING, primeirosPassosDoRamo, ramoDoCnae, telasOcultasDoOnboarding, PERFIS_PADRAO, emailCanonico, emailDescartavel, telefoneCanonico, podeAcessar, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, funcaoDe, situacaoPinSaida, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { carregarAcesso } from "./acesso.js";
-import { avisoPagamento, bloqueio, criarControleAssinatura } from "./servicos/assinatura.js";
+import { avisarCobrancaTeste, avisoPagamento, bloqueio, criarControleAssinatura } from "./servicos/assinatura.js";
 import { conferirDocumento, type ConsultaCnpj } from "./servicos/documento.js";
 import { ErroApi, naoEncontrado, tratarErro } from "./erros.js";
 import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/empresa.js";
@@ -1099,6 +1099,25 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const exclusivo = registrarExclusivo(ctx, o.exclusivo ?? null);
   const cobrancaSmartPosW = criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a));
   const assinaturas = registrarAssinaturas(ctx, o.caktoSegredo ?? null, cobranca, linkConvite, exclusivo.registrarCompra, cobrancaSmartPosW);
+
+  // ---------------- teste grátis com cartão (spec 89 §2.1) ----------------
+  /** Link do checkout da oferta com 3 dias de teste, com o e-mail e o nome do dono preenchidos. */
+  rota("GET", "/v1/assinatura/teste-cartao", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono da empresa pode fazer isso.");
+    const plano = (c.req.query("plano") ?? "essencial") as PlanoId;
+    const oferta = OFERTAS_TESTE_CARTAO[plano];
+    const p = PLANOS.find((x) => x.id === plano);
+    if (!p) throw new ErroApi(422, "plano", "Plano inválido.");
+    if (!oferta) throw new ErroApi(503, "teste_cartao_indisponivel", "O teste com cartão ainda não está disponível. Use o teste sem cartão ou assine.");
+    const sit = cobranca.ligado ? await cobranca.situacao(s.tenantId) : null;
+    if (sit && sit.situacao === "teste" && sit.origem !== "teste_gratis") throw new ErroApi(409, "ja_tem_cartao", "O seu teste já está com cartão.");
+    if (sit && (sit.situacao === "ativa" || sit.situacao === "pagamento_pendente")) throw new ErroApi(409, "ja_assinante", "Você já é assinante.");
+    const u = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("usuario").select(["nome", "email"]).where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).executeTakeFirstOrThrow());
+    const q = new URLSearchParams({ email: u.email, name: u.nome });
+    const cobraEm = a.agora() + DIAS_TESTE_GRATIS * 86_400_000;
+    return c.json({ link: `https://pay.cakto.com.br/${oferta}?${q.toString()}`, plano: p.nome, valor: p.mensal, cobra_em: cobraEm });
+  });
   registrarCadastros(ctx);
   registrarVeiculos(ctx);
   registrarEstoque(ctx);
@@ -1182,7 +1201,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarPainel(ctx, o.painel ?? null, criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a)));
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, ifood: { ciclo: ifood.ciclo }, recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas }, notasSefaz: { buscarTodas: fiscalApi.buscarTodasNotasSefaz } });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, ifood: { ciclo: ifood.ciclo }, avisarCobrancaTeste: () => avisarCobrancaTeste(a, o.correio ?? null, urlPublica), recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas }, notasSefaz: { buscarTodas: fiscalApi.buscarTodasNotasSefaz } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

@@ -1562,6 +1562,8 @@ export const ESQUEMA = {
       evento: c.textoNulo, tenant_id: c.uuidNulo, criado_em: c.momento, atualizado_em: c.momento,
       /** id da assinatura na Cakto (para cancelar pela API, spec 81 item 26) */
       cakto_assinatura: c.textoNulo,
+      /** Teste com cartão (spec 89 §2.1): quando foi o aviso "amanhã o cartão é cobrado" (uma vez só). */
+      aviso_cobranca_em: c.momentoNulo,
       /** Até quando vale (fim do teste ou do período pago + folga). status: teste | ativa | recusada | cancelada. */
       valido_ate: c.momentoNulo,
       /** CPF/CNPJ de quem pagou (Cakto customer.docNumber): o teste vale uma vez por documento. */

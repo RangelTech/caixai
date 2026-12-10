@@ -1,3 +1,4 @@
+import { PorCartao, useOfertaTesteCartao } from "../ui/TesteCartao";
 import { Building2, Car, Check, ChevronLeft, Dumbbell, Pill, Scissors, Shirt, ShoppingCart, Smartphone, Sparkles, Stethoscope, Store, Truck, User, Utensils, Wrench, type LucideIcon } from "lucide-react";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { NOME_RAMO, PERGUNTAS_RAMO, RAMOS_ONBOARDING, TELAS, telasVisiveisDoOnboarding, type RamoOnboarding, type Tela } from "@caixai/core";
@@ -324,14 +325,7 @@ export function Onboarding({ aoTerminar }: { aoTerminar: () => void }) {
             </Tela>
           )}
 
-          {etapa === "pronto" && (
-            <Tela titulo="Tudo pronto!" texto={`${nomeEmpresa || "Seu negócio"} já está no ar. Seu teste vai até daqui a 3 dias.`}>
-              <div className="mb-6 grid size-20 place-items-center rounded-full bg-emerald-100 text-emerald-700">
-                <Check className="size-10" aria-hidden />
-              </div>
-              <Grande onClick={aoTerminar}>Ir para o início</Grande>
-            </Tela>
-          )}
+          {etapa === "pronto" && <ComoComecar nomeEmpresa={nomeEmpresa} aoTerminar={aoTerminar} />}
         </main>
       </div>
       <style>{`@keyframes entrar{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}`}</style>
@@ -386,5 +380,34 @@ function Erro({ children }: { children: ReactNode }) {
     <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-[15px] text-red-700">
       {children}
     </p>
+  );
+}
+
+/** Última tela (spec 89 §2.1): com cartão (destaque), sem cartão ou assinar agora. Sem a oferta na Cakto, só segue. */
+function ComoComecar({ nomeEmpresa, aoTerminar }: { nomeEmpresa: string; aoTerminar: () => void }) {
+  const oferta = useOfertaTesteCartao("essencial");
+  return (
+    <Tela titulo="Tudo pronto!" texto={`${nomeEmpresa || "Seu negócio"} já está no ar. Como quer começar?`}>
+      <div className="mb-6 grid size-20 place-items-center rounded-full bg-emerald-100 text-emerald-700">
+        <Check className="size-10" aria-hidden />
+      </div>
+      {oferta.data ? (
+        <div className="flex w-full flex-col gap-4 text-left">
+          <div className="rounded-3xl border-2 border-zinc-900 p-5">
+            <p className="mb-1 text-xs font-bold uppercase tracking-wider text-[#FF6B1A]">Recomendado</p>
+            <p className="mb-3 text-lg font-bold">Testar 3 dias com cartão</p>
+            <PorCartao oferta={oferta.data} aoAbrir={aoTerminar} />
+          </div>
+          <Grande onClick={aoTerminar} className="bg-white text-zinc-900 ring-1 ring-zinc-200">
+            Testar sem cartão
+          </Grande>
+          <a href="#/empresa/plano" onClick={aoTerminar} className="text-center text-[15px] font-medium text-zinc-600 underline underline-offset-4">
+            Assinar agora
+          </a>
+        </div>
+      ) : (
+        <Grande onClick={aoTerminar}>Ir para o início</Grande>
+      )}
+    </Tela>
   );
 }

@@ -109,6 +109,8 @@ export interface Eu {
     bloqueio: import("./telas/Assinar").Bloqueio | null;
     /** Cobrança não identificada (ainda na folga): faixa em todas as telas (spec 67 §27.3). */
     aviso?: { mensagem: string; pagar: string; dias_para_travar: number } | null;
+    /** teste_gratis (sem cartão) | teste_cartao | teste_cancelado (spec 89 §2.1) */
+    origem?: string | null;
   } | null;  /** Versão nova dos termos que o dono ainda não aceitou (spec 89 §7). */
   termos_pendente?: string | null;
 }

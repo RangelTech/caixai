@@ -6,6 +6,7 @@ import { useCaminho, useSessao } from "../app";
 import { montarMenu, ocultasDoJeito } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
+import { PorCartao, useOfertaTesteCartao } from "../ui/TesteCartao";
 import { AvisoPedidosIfood } from "../food/Ifood";
 import { PedirExclusao } from "../ui/PedirExclusao";
 
@@ -133,11 +134,40 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
 function AvisoAssinatura() {
   const { eu } = useSessao();
   const a = eu.assinatura;
+  const semCartao = a?.situacao === "teste" && a.origem === "teste_gratis";
+  const oferta = useOfertaTesteCartao("essencial", semCartao && eu.usuario.dono);
+  const [aberto, setAberto] = useState(false);
   if (!a || a.situacao !== "teste") return null;
   const dia = new Date(a.ate).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  const faltam = a.dias_restantes === 1 ? "falta 1 dia" : `faltam ${a.dias_restantes} dias`;
+  if (a.origem === "teste_cancelado")
+    return <div className="mb-6 rounded-2xl border border-zinc-200 bg-zinc-50 px-5 py-4 text-[15px] text-zinc-700">Teste cancelado: você usa até {dia} e nada será cobrado. Mudou de ideia? Assine em Empresa &gt; Assinatura.</div>;
+  if (a.origem === "teste_cartao")
+    return <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-[15px] text-amber-900">Teste grátis com cartão: {faltam}. A cobrança automática começa no fim do teste; cancele quando quiser em Empresa &gt; Assinatura.</div>;
+  if (semCartao)
+    return (
+      <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-[15px] text-amber-950">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span>
+            Teste grátis: {faltam} (até {dia}). Ponha o cartão e não perca nada no 4º dia.
+          </span>
+          <span className="flex gap-2">
+            {oferta.data && !aberto && (
+              <button type="button" onClick={() => setAberto(true)} className="rounded-xl bg-amber-900 px-4 py-2 text-sm font-semibold text-white">
+                Pôr o cartão
+              </button>
+            )}
+            <a href="#/empresa/plano" className="rounded-xl border border-amber-300 px-4 py-2 text-sm font-semibold">
+              Assinar agora
+            </a>
+          </span>
+        </div>
+        {aberto && oferta.data && <PorCartao oferta={oferta.data} compacto aoAbrir={() => setAberto(false)} />}
+      </div>
+    );
   return (
     <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-[15px] text-amber-900">
-      Período de teste: {a.dias_restantes === 1 ? "falta 1 dia" : `faltam ${a.dias_restantes} dias`}. Nota fiscal e inteligência artificial liberam depois da primeira cobrança no cartão, em {dia}.
+      Período de teste: {faltam}. Nota fiscal e inteligência artificial liberam depois da primeira cobrança no cartão, em {dia}.
     </div>
   );
 }

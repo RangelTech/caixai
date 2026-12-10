@@ -3,10 +3,12 @@
  * contas bancárias), com aviso a 80%/100% e os caminhos: pacote extra ou mudar de plano. IA sem limite.
  */
 import { PACOTES, PLANOS, type PlanoId } from "@caixai/core";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useSessao } from "../app";
 import { ArrowUpRight, Sparkles } from "lucide-react";
 import { api, ErroApi } from "../api";
-import { Aviso, Cartao, Titulo, cn } from "../ui/base";
+import { Aviso, Botao, Cartao, Titulo, cn } from "../ui/base";
 import { PLANOS as PLANOS_SITE } from "./Landing";
 
 interface Medidor {
@@ -65,6 +67,7 @@ export function MeuPlano() {
               </a>
             </Cartao>
           )}
+          <TesteComCartao />
           <Cartao className="flex flex-wrap items-center justify-between gap-4 [&>*]:min-w-0">
             <div>
               <div className="text-sm text-zinc-500">Seu plano</div>
@@ -148,5 +151,36 @@ export function MeuPlano() {
         </div>
       )}
     </>
+  );
+}
+
+/** Teste com cartão (spec 89 §2.1): quando cobra e o botão de cancelar (antes da cobrança, nada é cobrado). */
+function TesteComCartao() {
+  const { eu } = useSessao();
+  const qc = useQueryClient();
+  const a = eu.assinatura;
+  const [feito, setFeito] = useState(false);
+  const cancelar = useMutation({
+    mutationFn: () => api("POST", "/v1/assinatura/cancelar", { motivo: "outro", detalhe: "Cancelou durante o teste com cartão" }),
+    onSuccess: () => (setFeito(true), void qc.invalidateQueries({ queryKey: ["eu"] })),
+  });
+  if (!a || a.situacao !== "teste" || a.origem !== "teste_cartao" || !eu.usuario.dono) return null;
+  const cobra = new Date(a.ate - 12 * 3_600_000).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return (
+    <Cartao className="flex flex-wrap items-center justify-between gap-4 [&>*]:min-w-0">
+      <div>
+        <div className="text-sm text-zinc-500">Teste grátis com cartão</div>
+        <div className="text-lg font-semibold">Cobrança automática em {cobra}</div>
+        <div className="text-sm text-zinc-500">Cancelando antes, nada é cobrado e você usa até o fim do teste.</div>
+      </div>
+      {feito ? (
+        <span className="text-sm font-medium text-emerald-700">Teste cancelado. Nada será cobrado.</span>
+      ) : (
+        <Botao variante="secundario" carregando={cancelar.isPending} onClick={() => cancelar.mutate()}>
+          Cancelar teste
+        </Botao>
+      )}
+      {cancelar.error && <Aviso>{cancelar.error instanceof ErroApi ? cancelar.error.message : "Não deu para cancelar agora."}</Aviso>}
+    </Cartao>
   );
 }

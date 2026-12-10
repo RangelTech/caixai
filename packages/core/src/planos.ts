@@ -221,6 +221,12 @@ export function pacoteDoProduto(produtoCakto: string | null | undefined): Pacote
 }
 
 /** Ofertas da Cakto de cada plano (o código do link pay.cakto.com.br/<oferta>); usadas pelo checkout transparente e pela landing. */
+/**
+ * Teste grátis com cartão (spec 89 §2.1): oferta mensal com 3 dias de teste na Cakto; no 4º dia o cartão é cobrado.
+ * Vazio = ainda não criada (o botão "testar com cartão" não aparece).
+ */
+export const OFERTAS_TESTE_CARTAO: Record<PlanoId, string | null> = { essencial: null, pro: null, avancado: null, empresa: null };
+
 export const OFERTAS_PLANO: Record<PlanoId, { mensal: string; anual: string }> = {
   essencial: { mensal: "copquj9", anual: "is27evt" },
   pro: { mensal: "32xg2tb", anual: "hatkgov" },
