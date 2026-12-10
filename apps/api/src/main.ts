@@ -113,7 +113,8 @@ const marketplace =
     ? {
         clientId: process.env.CAIXAI_MP_CLIENT_ID,
         clientSecret: process.env.CAIXAI_MP_CLIENT_SECRET,
-        retorno: `${process.env.CAIXAI_URL_PUBLICA.replace(/\/$/, "")}/v1/pagamentos/mp/retorno`,
+        // o endereço de retorno é o cadastrado no app do Mercado Pago (caixai.rangeltech.net); o usuário volta para a URL pública
+        retorno: `${(process.env.CAIXAI_MP_RETORNO_BASE ?? process.env.CAIXAI_URL_PUBLICA).replace(/\/$/, "")}/v1/pagamentos/mp/retorno`,
         comissaoCentavos: Number(process.env.CAIXAI_MP_COMISSAO_CENTAVOS ?? 2),
         comissaoBp: Number(process.env.CAIXAI_MP_COMISSAO_BP ?? 0),
         donoId: process.env.CAIXAI_MP_DONO_ID ?? null,
