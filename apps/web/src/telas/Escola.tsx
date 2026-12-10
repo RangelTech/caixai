@@ -5,6 +5,7 @@ import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { reais } from "../ui/numeros";
 import { Abas } from "../ui/painel";
+import { ResponsaveisDoAluno } from "./EscolaPais";
 
 /** Secretaria escolar (spec 91 §3.1): turmas e matrículas, cadastros, configuração da avaliação. */
 
@@ -79,6 +80,7 @@ function DetalheTurma({ turma }: { turma: Turma }) {
   const qc = useQueryClient();
   const mats = useQuery({ queryKey: ["escola", "matriculas", turma.id], queryFn: () => api<Matricula[]>("GET", `/v1/escola/matriculas?turma_id=${turma.id}`) });
   const [nova, setNova] = useState(false);
+  const [resp, setResp] = useState<string | null>(null);
   const situacao = useMutation({ mutationFn: (v: { id: string; situacao: string }) => api("PATCH", `/v1/escola/matriculas/${v.id}`, { situacao: v.situacao }), onSuccess: () => qc.invalidateQueries({ queryKey: ["escola", "matriculas", turma.id] }) });
   const ativas = mats.data?.filter((m) => m.situacao === "ativa") ?? [];
   return (
@@ -93,12 +95,14 @@ function DetalheTurma({ turma }: { turma: Turma }) {
       {nova && <NovaMatricula turma={turma} aoFechar={() => setNova(false)} />}
       <ul className="divide-y divide-zinc-100">
         {mats.data?.map((m) => (
-          <li key={m.id} className="flex items-center justify-between gap-3 py-3">
+          <li key={m.id} className="py-3">
+            <div className="flex items-center justify-between gap-3">
             <span>
               <span className="block text-[15px] font-medium">{m.aluno}</span>
               <span className="text-sm text-zinc-500">Nº {m.numero}{m.desconto_pct ? ` · desconto ${m.desconto_pct}%` : ""}{m.bolsa_pct ? ` · bolsa ${m.bolsa_pct}%` : ""}</span>
             </span>
             <span className="flex items-center gap-2">
+              <button type="button" onClick={() => setResp(resp === m.aluno_id ? null : m.aluno_id)} className="text-sm font-medium text-zinc-700 underline">Responsáveis</button>
               <a href={`#/escola/boletim/${m.aluno_id}`} className="text-sm font-medium text-zinc-700 underline">Boletim</a>
               <a href={`#/escola/declaracao/${m.id}`} className="text-sm font-medium text-zinc-700 underline">Declaração</a>
               {m.situacao === "ativa" ? (
@@ -113,6 +117,8 @@ function DetalheTurma({ turma }: { turma: Turma }) {
                 <Selo tom="alerta">{m.situacao}</Selo>
               )}
             </span>
+            </div>
+            {resp === m.aluno_id && <ResponsaveisDoAluno alunoId={m.aluno_id} aluno={m.aluno} />}
           </li>
         ))}
       </ul>

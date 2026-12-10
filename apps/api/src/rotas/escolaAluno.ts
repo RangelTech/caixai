@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { Contexto } from "../contexto.js";
 import { ErroApi } from "../erros.js";
 import { aulasPublicadas } from "./escolaHorario.js";
+import { alunosDaArea } from "./escolaPais.js";
 
 type Area = { id: string; tenant_id: string; cliente_id: string };
 const json = <T>(t: string | null | undefined, p: T): T => {
@@ -29,11 +30,11 @@ export function registrarEscolaAluno(
   const hoje = () => hojeEm("America/Sao_Paulo", a.agora());
   const sessao = (c: { req: { param(n: string): string | undefined; header(n: string): string | undefined } }) => o.exigirSessao(c.req.param("token") ?? "", c.req.header("x-area-sessao"));
 
-  async function recadosDoAluno(tx: Tx, ar: Area, turmas: string[]) {
+  async function recadosDoAluno(tx: Tx, ar: Area, turmas: string[], alunoId: string = ar.cliente_id) {
     const rs = await tx.selectFrom("esc_recado").select(["id", "titulo", "texto", "alvo", "alvo_id", "criado_em"]).where("tenant_id", "=", ar.tenant_id).where("apagado_em", "is", null)
-      .where((eb) => eb.or([eb("alvo", "=", "escola"), eb.and([eb("alvo", "=", "aluno"), eb("alvo_id", "=", ar.cliente_id)]), ...(turmas.length ? [eb.and([eb("alvo", "=", "turma"), eb("alvo_id", "in", turmas)])] : [])]))
+      .where((eb) => eb.or([eb("alvo", "=", "escola"), eb.and([eb("alvo", "=", "aluno"), eb("alvo_id", "=", alunoId)]), ...(turmas.length ? [eb.and([eb("alvo", "=", "turma"), eb("alvo_id", "in", turmas)])] : [])]))
       .orderBy("criado_em", "desc").limit(100).execute();
-    const lidos = new Set((await tx.selectFrom("esc_recado_leitura").select("recado_id").where("tenant_id", "=", ar.tenant_id).where("aluno_id", "=", ar.cliente_id).execute()).map((x) => x.recado_id));
+    const lidos = new Set((await tx.selectFrom("esc_recado_leitura").select("recado_id").where("tenant_id", "=", ar.tenant_id).where("aluno_id", "=", alunoId).execute()).map((x) => x.recado_id));
     return rs.map((r) => ({ id: r.id, titulo: r.titulo, texto: r.texto, data: r.criado_em, lido: lidos.has(r.id) }));
   }
 
@@ -41,12 +42,17 @@ export function registrarEscolaAluno(
   rota("GET", "/v1/publico/area/:token/escola", { publica: true }, async (c) => {
     const ar = await sessao(c);
     const r = await a.emTenant(ar.tenant_id, async (tx) => {
-      const mats = await tx.selectFrom("esc_matricula as m").innerJoin("esc_turma as t", "t.id", "m.turma_id").select(["m.id", "m.turma_id", "m.numero", "t.nome as turma", "t.turno", "t.oferta", "t.curso_id"]).where("m.tenant_id", "=", ar.tenant_id).where("m.aluno_id", "=", ar.cliente_id).where("m.situacao", "=", "ativa").where("m.apagado_em", "is", null).execute();
+      // aluno vê o dele; responsável escolhe o filho (?aluno=); spec 91 §9.2
+      const lista = await alunosDaArea(tx, ar.tenant_id, ar.cliente_id);
+      if (!lista.length) return null;
+      const alvo = lista.find((x) => x.aluno_id === c.req.query("aluno")) ?? lista[0]!;
+      const alunoId = alvo.aluno_id;
+      const mats = await tx.selectFrom("esc_matricula as m").innerJoin("esc_turma as t", "t.id", "m.turma_id").select(["m.id", "m.turma_id", "m.numero", "t.nome as turma", "t.turno", "t.oferta", "t.curso_id"]).where("m.tenant_id", "=", ar.tenant_id).where("m.aluno_id", "=", alunoId).where("m.situacao", "=", "ativa").where("m.apagado_em", "is", null).execute();
       if (!mats.length) return null;
       const turmas = mats.map((m) => m.turma_id);
       const horario = (await aulasPublicadas(tx, ar.tenant_id, { turmaIds: turmas })).map((x) => ({ dia: x.dia, ordem: x.ordem, inicio: x.inicio, fim: x.fim, disciplina: x.disciplina, professor: x.professor, sala: x.sala, turma: x.turma }));
-      const recados = await recadosDoAluno(tx, ar, turmas);
-      const titulos = await tx.selectFrom("titulo_receber").select(["id", "valor", "vencimento", "status", "forma", "boleto_linha"]).where("tenant_id", "=", ar.tenant_id).where("cliente_id", "=", ar.cliente_id).where("status", "in", ["aberto", "pago", "baixado"]).orderBy("vencimento", "desc").limit(24).execute();
+      const recados = alvo.pedagogico ? await recadosDoAluno(tx, ar, turmas, alunoId) : [];
+      const titulos = await tx.selectFrom("titulo_receber").select(["id", "valor", "vencimento", "status", "forma", "boleto_linha"]).where("tenant_id", "=", ar.tenant_id).where("cliente_id", "=", alunoId).where("status", "in", ["aberto", "pago", "baixado"]).orderBy("vencimento", "desc").limit(24).execute();
       const tarefas = await tx.selectFrom("esc_aula_dada as ad").innerJoin("esc_turma_disciplina as td", "td.id", "ad.td_id").innerJoin("esc_disciplina as d", "d.id", "td.disciplina_id").select(["ad.data", "ad.tarefa", "d.nome as disciplina"]).where("ad.tenant_id", "=", ar.tenant_id).where("td.turma_id", "in", turmas).where("ad.tarefa", "is not", null).where("ad.data", ">=", (() => {
         const d = new Date(`${hoje()}T12:00:00Z`);
         d.setUTCDate(d.getUTCDate() - 14);
@@ -57,32 +63,40 @@ export function registrarEscolaAluno(
       const ag = loja ? await tx.selectFrom("agenda_link").select("token").where("tenant_id", "=", ar.tenant_id).where("loja_id", "=", loja.id).where("ativo", "=", 1).executeTakeFirst() : null;
       const temts = await tx.selectFrom("esc_tempo").select(["turno", "ordem", "inicio", "fim"]).where("tenant_id", "=", ar.tenant_id).where("apagado_em", "is", null).orderBy("ordem").execute();
       return {
+        aluno: { id: alunoId, nome: alvo.nome },
+        papel: alvo.papel,
+        filhos: lista.map((x) => ({ id: x.aluno_id, nome: x.nome, papel: x.papel })),
+        ve_financeiro: alvo.financeiro,
+        ve_pedagogico: alvo.pedagogico,
         matriculas: mats.map((m) => ({ id: m.id, turma: m.turma, turno: m.turno, numero: m.numero })),
-        faculdade: mats.some((m) => m.oferta === 1),
+        faculdade: alvo.papel === "aluno" && mats.some((m) => m.oferta === 1),
         horario,
         tempos: temts,
         recados,
         nao_lidos: recados.filter((x) => !x.lido).length,
-        tarefas,
-        ocorrencias: ocorr,
-        financeiro: titulos.map((t) => ({ ...t, atrasado: t.status === "aberto" && t.vencimento < hoje() })),
+        tarefas: alvo.pedagogico ? tarefas : [],
+        ocorrencias: alvo.pedagogico ? ocorr : [],
+        financeiro: alvo.financeiro ? titulos.map((t) => ({ ...t, atrasado: t.status === "aberto" && t.vencimento < hoje() })) : [],
         reunioes: ag ? `/#/ag/${ag.token}` : null,
       };
     });
     if (!r) throw new ErroApi(404, "sem_matricula", "Você não tem matrícula ativa nesta escola.");
-    const boletim = await o.boletimDoAluno(ar.tenant_id, ar.cliente_id, null);
-    return c.json({ ...r, boletim, aviso_menor: "Aluno menor de idade usa esta área sob a responsabilidade do responsável." });
+    const boletim = r.ve_pedagogico ? await o.boletimDoAluno(ar.tenant_id, r.aluno.id, null) : [];
+    return c.json({ ...r, boletim, aviso_menor: r.papel === "aluno" ? "Aluno menor de idade usa esta área sob a responsabilidade do responsável." : null });
   });
 
   rota("POST", "/v1/publico/area/:token/escola/recados/:id/lido", { publica: true }, async (c) => {
     const ar = await sessao(c);
     const id = z.uuid().parse(c.req.param("id"));
     await a.emTenant(ar.tenant_id, async (tx) => {
-      const mats = (await tx.selectFrom("esc_matricula").select("turma_id").where("tenant_id", "=", ar.tenant_id).where("aluno_id", "=", ar.cliente_id).where("situacao", "=", "ativa").execute()).map((x) => x.turma_id);
-      const meus = await recadosDoAluno(tx, ar, mats);
+      const lista = await alunosDaArea(tx, ar.tenant_id, ar.cliente_id);
+      const alvo = lista.find((x) => x.aluno_id === c.req.query("aluno")) ?? lista[0];
+      if (!alvo?.pedagogico) throw new ErroApi(404, "recado", "Recado não encontrado.");
+      const mats = (await tx.selectFrom("esc_matricula").select("turma_id").where("tenant_id", "=", ar.tenant_id).where("aluno_id", "=", alvo.aluno_id).where("situacao", "=", "ativa").execute()).map((x) => x.turma_id);
+      const meus = await recadosDoAluno(tx, ar, mats, alvo.aluno_id);
       if (!meus.some((x) => x.id === id)) throw new ErroApi(404, "recado", "Recado não encontrado.");
-      const ja = await tx.selectFrom("esc_recado_leitura").select("id").where("recado_id", "=", id).where("aluno_id", "=", ar.cliente_id).executeTakeFirst();
-      if (!ja) await tx.insertInto("esc_recado_leitura").values({ id: uuidv7(), tenant_id: ar.tenant_id, recado_id: id, aluno_id: ar.cliente_id, lido_em: a.agora() }).execute();
+      const ja = await tx.selectFrom("esc_recado_leitura").select("id").where("recado_id", "=", id).where("aluno_id", "=", alvo.aluno_id).executeTakeFirst();
+      if (!ja) await tx.insertInto("esc_recado_leitura").values({ id: uuidv7(), tenant_id: ar.tenant_id, recado_id: id, aluno_id: alvo.aluno_id, leitor_id: ar.cliente_id, lido_em: a.agora() }).execute();
     });
     return c.json({ ok: true });
   });

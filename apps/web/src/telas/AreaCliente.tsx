@@ -31,6 +31,8 @@ export function AreaCliente({ token }: { token: string }) {
   const [itens, setItens] = useState<Itens | null>(null);
   const [escola, setEscola] = useState<DadosEscola | null>(null);
   const [versao, setVersao] = useState(0);
+  // responsável com mais de um filho escolhe de quem ver (spec 91 §9.2)
+  const [filho, setFilho] = useState<string | null>(null);
   const [aba, setAba] = useState<"proximos" | "orcamentos" | "documentos">("documentos");
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -57,8 +59,8 @@ export function AreaCliente({ token }: { token: string }) {
       })
       .catch((e) => (e instanceof Falha && e.status === 401 ? sair() : setErro(e.message)));
     // escola (spec 91): só quem tem matrícula ativa; os outros clientes não veem nada a mais
-    chamar<DadosEscola>("GET", "/escola").then(setEscola).catch(() => setEscola(null));
-  }, [modo, sessao, versao]);
+    chamar<DadosEscola>("GET", filho ? `/escola?aluno=${filho}` : "/escola").then(setEscola).catch(() => setEscola(null));
+  }, [modo, sessao, versao, filho]);
 
   async function acao(fn: () => Promise<void>) {
     setErro(null);
@@ -197,7 +199,7 @@ export function AreaCliente({ token }: { token: string }) {
         {modo === "dentro" && itens && (
           <>
             <p className="mb-6 text-[17px]">Olá, {itens.cliente.split(" ")[0]}.</p>
-            {escola && <AreaEscola dados={escola} chamar={chamar} aoMudar={() => setVersao((v) => v + 1)} />}
+            {escola && <AreaEscola dados={escola} chamar={chamar} aoMudar={() => setVersao((v) => v + 1)} aoTrocarFilho={setFilho} />}
             {abas.length === 0 ? (
               escola ? null : 
               <p className="rounded-2xl border border-zinc-200 bg-white p-6 text-[15px] text-zinc-500">Ainda não há nada por aqui. Quando a loja publicar, aparece nesta página.</p>

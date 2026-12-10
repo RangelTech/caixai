@@ -34,6 +34,7 @@ import { registrarEscola } from "./rotas/escola.js";
 import { registrarEscolaAluno } from "./rotas/escolaAluno.js";
 import { registrarEscolaDiario } from "./rotas/escolaDiario.js";
 import { registrarEscolaHorario } from "./rotas/escolaHorario.js";
+import { registrarEscolaPais } from "./rotas/escolaPais.js";
 import { registrarReparador } from "./rotas/reparador.js";
 import { registrarCampo } from "./rotas/campo.js";
 import { registrarConsultorio } from "./rotas/consultorio.js";
@@ -1182,6 +1183,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const escola = registrarEscola(ctx, { darAcesso: areaCliente.darAcesso });
   registrarEscolaDiario(ctx);
   registrarEscolaAluno(ctx, { exigirSessao: areaCliente.exigirSessao, boletimDoAluno: escola.boletimDoAluno });
+  registrarEscolaPais(ctx, { darAcesso: areaCliente.darAcesso });
   const campo = registrarCampo(ctx, { urlPublica, abrirOs: ordens.abrirOs });
   const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);

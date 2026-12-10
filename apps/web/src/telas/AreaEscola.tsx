@@ -6,6 +6,11 @@ import { reais } from "../ui/numeros";
 /** Área do aluno (spec 91 §3.4): horário, notas, recados com "li", tarefas, financeiro, reuniões e, na faculdade, a grade. */
 
 export interface DadosEscola {
+  aluno: { id: string; nome: string };
+  papel: "aluno" | "responsavel";
+  filhos: { id: string; nome: string; papel: "aluno" | "responsavel" }[];
+  ve_financeiro: boolean;
+  ve_pedagogico: boolean;
   matriculas: { id: string; turma: string; turno: string; numero: number }[];
   faculdade: boolean;
   horario: { dia: number; ordem: number; inicio: string | null; fim: string | null; disciplina: string; professor: string | null; sala: string | null; turma: string }[];
@@ -15,7 +20,7 @@ export interface DadosEscola {
   financeiro: { id: string; valor: number; vencimento: string; status: string; atrasado: boolean; boleto_linha: string | null }[];
   reunioes: string | null;
   boletim: { matricula_id: string; turma: string; tipo: string; disciplinas: { td_id: string; disciplina: string; medias: (number | null)[]; media: number | null; conceito: string | null; frequencia: number; situacao: string }[] }[];
-  aviso_menor: string;
+  aviso_menor: string | null;
 }
 type Chamar = <T>(metodo: string, caminho: string, corpo?: unknown) => Promise<T>;
 
@@ -23,19 +28,33 @@ const DIAS = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const SIT: Record<string, string> = { cursando: "Cursando", aprovado: "Aprovado", recuperacao: "Recuperação", reprovado_nota: "Reprovado", reprovado_falta: "Reprovado por falta", parecer: "Parecer" };
 const fmt = (x: number | null) => (x == null ? "–" : x.toLocaleString("pt-BR", { maximumFractionDigits: 1 }));
 
-export function AreaEscola({ dados, chamar, aoMudar }: { dados: DadosEscola; chamar: Chamar; aoMudar: () => void }) {
+export function AreaEscola({ dados, chamar, aoMudar, aoTrocarFilho }: { dados: DadosEscola; chamar: Chamar; aoMudar: () => void; aoTrocarFilho?: (id: string) => void }) {
+  const q = dados.papel === "responsavel" ? `?aluno=${dados.aluno.id}` : "";
   const [aba, setAba] = useState<"horario" | "notas" | "recados" | "tarefas" | "financeiro" | "grade">(dados.nao_lidos ? "recados" : "horario");
+  // trocou de filho: volta para a primeira aba (a outra pode não existir para este responsável)
+  useEffect(() => {
+    setAba(dados.nao_lidos && dados.ve_pedagogico ? "recados" : "horario");
+  }, [dados.aluno.id]);
   const abas = [
     ["horario", "Horário", null],
-    ["notas", "Notas", null],
-    ["recados", "Recados", dados.nao_lidos || null],
-    ["tarefas", "Tarefas", dados.tarefas.length || null],
-    ["financeiro", "Financeiro", dados.financeiro.filter((t) => t.atrasado).length || null],
+    ...(dados.ve_pedagogico ? [["notas", "Notas", null], ["recados", "Recados", dados.nao_lidos || null], ["tarefas", "Tarefas", dados.tarefas.length || null]] : []),
+    ...(dados.ve_financeiro ? [["financeiro", "Financeiro", dados.financeiro.filter((t) => t.atrasado).length || null]] : []),
     ...(dados.faculdade ? [["grade", "Montar grade", null]] : []),
   ] as [typeof aba, string, number | null][];
   const hojeDia = (new Date().getDay() + 6) % 7;
   return (
     <section className="mb-8">
+      {dados.filhos.length > 1 && (
+        <div role="tablist" aria-label="De quem ver" className="mb-4 flex flex-wrap gap-2">
+          {dados.filhos.map((f) => (
+            <button key={f.id} type="button" role="tab" aria-selected={f.id === dados.aluno.id} onClick={() => aoTrocarFilho?.(f.id)} className={cn("flex h-11 items-center gap-2 rounded-xl border px-4 text-[15px] font-medium transition", f.id === dados.aluno.id ? "border-zinc-900 bg-white" : "border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-white")}>
+              <span className="grid size-7 place-items-center rounded-full bg-zinc-900 text-xs font-semibold text-white">{f.nome.slice(0, 1)}</span>
+              {f.nome.split(" ")[0]}{f.papel === "aluno" ? " (você)" : ""}
+            </button>
+          ))}
+        </div>
+      )}
+      {dados.papel === "responsavel" && <p className="mb-2 text-[15px] font-semibold">{dados.aluno.nome}</p>}
       <div className="mb-4 flex items-center gap-2 text-[15px] text-zinc-600">
         <GraduationCap className="size-5" aria-hidden /> {dados.matriculas.map((m) => m.turma).join(" · ")}
       </div>
@@ -99,7 +118,7 @@ export function AreaEscola({ dados, chamar, aoMudar }: { dados: DadosEscola; cha
                 {r.lido ? (
                   <span className="flex items-center gap-1 text-sm text-emerald-700"><Check className="size-4" aria-hidden /> Lido</span>
                 ) : (
-                  <button type="button" onClick={() => void chamar("POST", `/escola/recados/${r.id}/lido`, {}).then(aoMudar)} className="h-10 rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white">Li o recado</button>
+                  <button type="button" onClick={() => void chamar("POST", `/escola/recados/${r.id}/lido${q}`, {}).then(aoMudar)} className="h-10 rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white">Li o recado</button>
                 )}
               </div>
             </div>
@@ -142,7 +161,8 @@ export function AreaEscola({ dados, chamar, aoMudar }: { dados: DadosEscola; cha
           <CalendarDays className="size-5" aria-hidden /> Marcar reunião com a escola
         </a>
       )}
-      <p className="mt-4 text-sm text-zinc-500">{dados.aviso_menor}</p>
+      {dados.aviso_menor && <p className="mt-4 text-sm text-zinc-500">{dados.aviso_menor}</p>}
+      {dados.reunioes && <p className="mt-2 text-sm text-zinc-500">Para falar com um professor, marque uma reunião no horário livre dele.</p>}
     </section>
   );
 }

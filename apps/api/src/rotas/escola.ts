@@ -50,7 +50,11 @@ export async function configDaEscola(tx: Tx, tenantId: string, cursoId?: string 
     const cu = await tx.selectFrom("esc_curso").select("avaliacao").where("tenant_id", "=", tenantId).where("id", "=", cursoId).executeTakeFirst();
     if (cu?.avaliacao) av = { ...av, ...json<Partial<ConfigAvaliacao>>(cu.avaliacao, {}) };
   }
-  return { avaliacao: av, aviso_falta: c ? c.aviso_falta === 1 : true, recado_whatsapp: c ? c.recado_whatsapp === 1 : true, sabado: c?.sabado === 1 };
+  return {
+    avaliacao: av, aviso_falta: c ? c.aviso_falta === 1 : true, recado_whatsapp: c ? c.recado_whatsapp === 1 : true, sabado: c?.sabado === 1,
+    // fase 2 (spec 91 §9): padrões = rematrícula com débito só avisa; mural sai direto; resumo diário ligado
+    rematricula_bloqueia: c?.rematricula_bloqueia === 1, mural_aprovacao: c?.mural_aprovacao === 1, mural_resumo: c ? c.mural_resumo === 1 : true, inep_codigo: c?.inep_codigo ?? null,
+  };
 }
 
 export function registrarEscola({ a, rota, corpo, idDaRota }: Contexto, o: { darAcesso: (s: Sessao, clienteId: string) => Promise<{ link: string; login: string; senha_provisoria: string; mensagem: string }> }) {
@@ -111,14 +115,27 @@ export function registrarEscola({ a, rota, corpo, idDaRota }: Contexto, o: { dar
   });
   rota("PUT", "/v1/escola/config", TELA, async (c) => {
     const s = c.get("sessao");
-    const e = await corpo(c, z.object({ avaliacao: EsquemaConfig, aviso_falta: z.boolean(), recado_whatsapp: z.boolean(), sabado: z.boolean() }));
+    const e = await corpo(c, z.object({
+      avaliacao: EsquemaConfig, aviso_falta: z.boolean(), recado_whatsapp: z.boolean(), sabado: z.boolean(),
+      // opcionais: tela antiga que não manda o campo não apaga o que já está gravado
+      rematricula_bloqueia: z.boolean().optional(), mural_aprovacao: z.boolean().optional(), mural_resumo: z.boolean().optional(),
+      inep_codigo: z.string().regex(/^\d{8}$/, "Código INEP tem 8 dígitos").nullable().optional(),
+    }));
     const problemas = validarConfigAvaliacao(e.avaliacao);
     if (problemas.length) throw new ErroApi(422, "avaliacao", problemas.join(" "));
     await a.emTenant(s.tenantId, async (tx) => {
       const ja = await tx.selectFrom("esc_config").select("id").where("tenant_id", "=", s.tenantId).executeTakeFirst();
-      const v = { avaliacao: JSON.stringify(e.avaliacao), aviso_falta: e.aviso_falta ? 1 : 0, recado_whatsapp: e.recado_whatsapp ? 1 : 0, sabado: e.sabado ? 1 : 0 };
-      if (ja) await tx.updateTable("esc_config").set({ ...v, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
-      else await tx.insertInto("esc_config").values({ id: uuidv7(), tenant_id: s.tenantId, ...v, ...a.controle() }).execute();
+      const v = {
+        avaliacao: JSON.stringify(e.avaliacao), aviso_falta: e.aviso_falta ? 1 : 0, recado_whatsapp: e.recado_whatsapp ? 1 : 0, sabado: e.sabado ? 1 : 0,
+        };
+      const extra = {
+        ...(e.rematricula_bloqueia !== undefined ? { rematricula_bloqueia: e.rematricula_bloqueia ? 1 : 0 } : {}),
+        ...(e.mural_aprovacao !== undefined ? { mural_aprovacao: e.mural_aprovacao ? 1 : 0 } : {}),
+        ...(e.mural_resumo !== undefined ? { mural_resumo: e.mural_resumo ? 1 : 0 } : {}),
+        ...(e.inep_codigo !== undefined ? { inep_codigo: e.inep_codigo } : {}),
+      };
+      if (ja) await tx.updateTable("esc_config").set({ ...v, ...extra, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+      else await tx.insertInto("esc_config").values({ id: uuidv7(), tenant_id: s.tenantId, ...v, rematricula_bloqueia: 0, mural_aprovacao: 0, mural_resumo: 1, inep_codigo: null, ...extra, ...a.controle() }).execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "escola", acao: "config_avaliacao", entidade: "esc_config", entidadeId: s.tenantId, depois: e });
     });
     return c.json({ ok: true });

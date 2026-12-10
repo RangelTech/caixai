@@ -1580,7 +1580,11 @@ export const ESQUEMA = {
     // configuração da escola: avaliação (nota ou conceito, períodos, médias) e avisos
     porTenant: true,
     controle: true,
-    colunas: { id: c.uuid, tenant_id: c.uuid, avaliacao: c.texto, aviso_falta: c.sim, recado_whatsapp: c.sim, sabado: c.nao },
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, avaliacao: c.texto, aviso_falta: c.sim, recado_whatsapp: c.sim, sabado: c.nao,
+      // fase 2 (spec 91 §9): rematrícula com débito bloqueia? mural com aprovação da coordenação? resumo diário do mural no WhatsApp; link público de matrícula nova; código INEP da escola
+      rematricula_bloqueia: c.nao, mural_aprovacao: c.nao, mural_resumo: c.sim, link_matricula: c.textoNulo, inep_codigo: c.textoNulo,
+    },
     unicos: [["tenant_id"]],
   },
   esc_ano: {
@@ -1723,8 +1727,91 @@ export const ESQUEMA = {
   esc_recado_leitura: {
     porTenant: true,
     controle: false,
-    colunas: { id: c.uuid, tenant_id: c.uuid, recado_id: c.uuid, aluno_id: c.uuid, lido_em: c.momento },
+    colunas: { id: c.uuid, tenant_id: c.uuid, recado_id: c.uuid, aluno_id: c.uuid, lido_em: c.momento, leitor_id: c.uuidNulo },
     unicos: [["recado_id", "aluno_id"]],
+  },
+  // ---------------- fase 2 (spec 91 §9) ----------------
+  esc_responsavel: {
+    // responsável (cliente) ligado ao aluno (cliente); financeiro vê mensalidades, pedagógico vê notas/recados e recebe avisos
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, aluno_id: c.uuid, responsavel_id: c.uuid, parentesco: c.texto, financeiro: c.sim, pedagogico: c.sim, pode_buscar: c.nao, ativo: c.sim },
+    unicos: [["aluno_id", "responsavel_id"]],
+    indices: [["tenant_id", "responsavel_id"]],
+  },
+  esc_autorizacao_imagem: {
+    // uso de imagem interno (mural da turma): uma linha por aluno, a última decisão vale (histórico na auditoria)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, aluno_id: c.uuid, autorizado: c.nao, autorizado_por: c.uuidNulo, termo_versao: c.texto, em: c.momento },
+    unicos: [["aluno_id"]],
+  },
+  esc_post: {
+    // mural da turma: fotos do professor para os responsáveis e alunos daquela turma
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, turma_id: c.uuid, autor_id: c.uuid, legenda: c.textoNulo, estado: c.texto, publicado_em: c.momentoNulo },
+    indices: [["tenant_id", "turma_id"]],
+  },
+  esc_post_midia: {
+    // foto reduzida no navegador (WebP, data URL, até ~400 KB)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, post_id: c.uuid, ordem: c.inteiro, mime: c.texto, conteudo: c.texto },
+    indices: [["tenant_id", "post_id"]],
+  },
+  esc_post_marcacao: {
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, post_id: c.uuid, aluno_id: c.uuid },
+    unicos: [["post_id", "aluno_id"]],
+  },
+  esc_curtida: {
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, post_id: c.uuid, leitor_id: c.uuid, em: c.momento },
+    unicos: [["post_id", "leitor_id"]],
+  },
+  esc_comentario: {
+    // leitor_id = cliente (pai/aluno) ou usuario_id = equipe da escola
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, post_id: c.uuid, leitor_id: c.uuidNulo, usuario_id: c.uuidNulo, nome: c.texto, texto: c.texto, denunciado: c.nao },
+    indices: [["tenant_id", "post_id"]],
+  },
+  esc_campanha: {
+    // rematrícula do ano: prazo, taxa, ano de destino; a mensalidade do ano novo vem da série/turma de destino
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, ano_origem_id: c.uuid, ano_destino_id: c.uuid, prazo: c.texto, taxa: c.inteiro, situacao: c.texto, contrato: c.textoNulo },
+    indices: [["tenant_id"]],
+  },
+  esc_rematricula: {
+    // um aluno na campanha: série/turma propostas, estado do fluxo e o link de uso único
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, campanha_id: c.uuid, matricula_id: c.uuidNulo, aluno_id: c.uuid, serie_destino_id: c.uuidNulo, turma_destino_id: c.uuidNulo,
+      estado: c.texto, token: c.texto, debito: c.inteiro, contrato_id: c.uuidNulo, titulo_taxa_id: c.uuidNulo, nova_matricula_id: c.uuidNulo, confirmada_em: c.momentoNulo,
+      dados: c.textoNulo, lembretes: c.inteiro, ultimo_lembrete: c.momentoNulo,
+    },
+    unicos: [["token"]],
+    indices: [["tenant_id", "campanha_id"], ["tenant_id", "aluno_id"]],
+  },
+  esc_prematricula: {
+    // matrícula nova pelo link público da escola; a secretaria confirma (vira cliente + matrícula)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, serie_id: c.uuidNulo, turma_id: c.uuidNulo, dados: c.texto, estado: c.texto, contrato_id: c.uuidNulo, aluno_id: c.uuidNulo, matricula_id: c.uuidNulo },
+    indices: [["tenant_id", "estado"]],
+  },
+  esc_censo: {
+    // dados extras do Educacenso por pessoa/turma (JSON) e o ID que o Inep devolve; alvo = aluno | professor | turma
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, alvo: c.texto, alvo_id: c.uuid, dados: c.texto, inep_id: c.textoNulo },
+    unicos: [["alvo", "alvo_id"]],
+    indices: [["tenant_id", "alvo"]],
   },
   esc_ocorrencia: {
     // disciplinar ou saúde: restrita = só secretaria/coordenação; nunca vai para o Sócio com nome

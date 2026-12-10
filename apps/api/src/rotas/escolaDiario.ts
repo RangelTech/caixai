@@ -9,6 +9,7 @@ import type { Tx } from "@caixai/db";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
+import { destinatariosDoAluno } from "./escolaPais.js";
 import { auditar } from "../servicos/empresa.js";
 import { configDaEscola } from "./escola.js";
 import { aulasPublicadas } from "./escolaHorario.js";
@@ -84,7 +85,7 @@ export function registrarEscolaDiario({ a, rota, corpo, idDaRota, whatsapp }: Co
     const s = c.get("sessao");
     const e = await corpo(c, z.object({ td_id: z.uuid(), data: Data, tempo: z.number().int().min(1).max(16), conteudo: z.string().max(4000).default(""), tarefa: z.string().max(4000).default(""), presencas: z.array(z.object({ matricula_id: z.uuid(), presenca: z.enum(["P", "F", "A"]), justificada: z.boolean().default(false) })).max(200) }));
     if (e.data > hoje()) throw new ErroApi(422, "futuro", "Não dá para fazer a chamada de uma aula que ainda não aconteceu.");
-    const avisar: { aluno_id: string; telefone: string | null; aluno: string; disciplina: string }[] = [];
+    const avisar: { cliente_id: string; telefone: string | null; aluno: string; disciplina: string }[] = [];
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const td = await tdPermitida(tx, s, e.td_id);
       const prof = await professorDa(tx, s);
@@ -105,14 +106,15 @@ export function registrarEscolaDiario({ a, rota, corpo, idDaRota, whatsapp }: Co
         else await tx.insertInto("esc_frequencia").values({ id: uuidv7(), tenant_id: s.tenantId, aula_id: aula.id, matricula_id: p.matricula_id, presenca: p.presenca, justificada: p.justificada ? 1 : 0, avisado: precisaAvisar ? 1 : 0, ...a.controle() }).execute();
         if (precisaAvisar) {
           const al = matriculas.get(p.matricula_id)!;
-          avisar.push({ aluno_id: al.aluno_id, telefone: al.telefone, aluno: al.aluno, disciplina: td.disciplina });
+          // vai para os responsáveis pedagógicos (spec 91 §9.2); sem responsável, para o telefone do aluno
+          for (const d of await destinatariosDoAluno(tx, s.tenantId, al.aluno_id)) avisar.push({ cliente_id: d.cliente_id, telefone: d.telefone, aluno: al.aluno, disciplina: td.disciplina });
         }
       }
       return { aula_id: aula.id, faltas: e.presencas.filter((p) => p.presenca === "F").length };
     });
     // aviso de falta pelo WhatsApp da escola (fora da transação; sem WhatsApp conectado, não sai)
     let avisados = 0;
-    for (const x of avisar) if (await whatsapp.avisar(s.tenantId, x.aluno_id, x.telefone, `Aviso da escola: ${x.aluno.split(" ")[0]} faltou na aula de ${x.disciplina} hoje (${ddmm(e.data)}).`).catch(() => false)) avisados++;
+    for (const x of avisar) if (await whatsapp.avisar(s.tenantId, x.cliente_id, x.telefone, `Aviso da escola: ${x.aluno.split(" ")[0]} faltou na aula de ${x.disciplina} hoje (${ddmm(e.data)}).`).catch(() => false)) avisados++;
     return c.json({ ...r, avisados });
   });
 
@@ -216,6 +218,12 @@ export function registrarEscolaDiario({ a, rota, corpo, idDaRota, whatsapp }: Co
     const rs = await q.execute();
     return [...new Map(rs.map((r) => [r.aluno_id, r])).values()];
   }
+  /** Cada aluno → responsáveis pedagógicos (ou o próprio aluno); quem é responsável de dois irmãos recebe uma vez só. */
+  async function enviosDe(tx: Tx, tenantId: string, alunos: { aluno_id: string }[]) {
+    const porCliente = new Map<string, { aluno_id: string; telefone: string | null }>();
+    for (const al of alunos) for (const d of await destinatariosDoAluno(tx, tenantId, al.aluno_id)) if (!porCliente.has(d.cliente_id)) porCliente.set(d.cliente_id, { aluno_id: d.cliente_id, telefone: d.telefone });
+    return [...porCliente.values()];
+  }
   rota("POST", "/v1/escola/recados", RECADOS, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, z.object({ titulo: z.string().trim().min(1).max(120), texto: z.string().trim().min(1).max(4000), alvo: z.enum(["escola", "turma", "aluno"]), alvo_id: z.uuid().nullable().default(null), whatsapp: z.boolean().default(true) }));
@@ -230,17 +238,18 @@ export function registrarEscolaDiario({ a, rota, corpo, idDaRota, whatsapp }: Co
         const turmaAlvo = e.alvo === "turma" ? e.alvo_id! : (await tx.selectFrom("esc_matricula").select("turma_id").where("tenant_id", "=", s.tenantId).where("aluno_id", "=", e.alvo_id!).where("situacao", "=", "ativa").execute()).map((x) => x.turma_id).find((t) => minhas.includes(t));
         if (!turmaAlvo || !minhas.includes(turmaAlvo)) throw new ErroApi(403, "nao_e_sua", "Você só manda recado para as suas turmas.");
       }
-      const dest = await destinatarios(tx, s.tenantId, e.alvo, e.alvo_id);
+      const alunosDest = await destinatarios(tx, s.tenantId, e.alvo, e.alvo_id);
+      const dest = { alunos: alunosDest.length, envios: await enviosDe(tx, s.tenantId, alunosDest) };
       const cfg = await configDaEscola(tx, s.tenantId);
       await tx.insertInto("esc_recado").values({ id, tenant_id: s.tenantId, autor_id: s.usuarioId, titulo: e.titulo, texto: e.texto, alvo: e.alvo, alvo_id: e.alvo_id, whatsapp: e.whatsapp && cfg.recado_whatsapp ? 1 : 0, enviados: 0, ...a.controle() }).execute();
       return { dest, cfg };
     });
     let enviados = 0;
     if (e.whatsapp && cfg.recado_whatsapp) {
-      for (const d of dest) if (await whatsapp.avisar(s.tenantId, d.aluno_id, d.telefone, `*${e.titulo}*\n${e.texto}\n\n(recado da escola; confirme a leitura na área do aluno)`).catch(() => false)) enviados++;
+      for (const d of dest.envios) if (await whatsapp.avisar(s.tenantId, d.aluno_id, d.telefone, `*${e.titulo}*\n${e.texto}\n\n(recado da escola; confirme a leitura na área da escola)`).catch(() => false)) enviados++;
       await a.emTenant(s.tenantId, (tx) => tx.updateTable("esc_recado").set({ enviados }).where("id", "=", id).execute());
     }
-    return c.json({ id, destinatarios: dest.length, enviados_whatsapp: enviados }, 201);
+    return c.json({ id, destinatarios: dest.alunos, enviados_whatsapp: enviados }, 201);
   });
   rota("GET", "/v1/escola/recados", RECADOS, async (c) => {
     const s = c.get("sessao");
