@@ -1,3 +1,4 @@
+import { anoEmCurso } from "./escolaAno";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GraduationCap, Plus, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
@@ -51,7 +52,7 @@ export function TelaEscola({ caminho }: { caminho: string }) {
 function TurmasMatriculas() {
   const anos = useLista<Ano>("/v1/escola/anos");
   const [ano, setAno] = useState<string>("");
-  const anoAtual = ano || anos.data?.at(-1)?.id || "";
+  const anoAtual = ano || anoEmCurso(anos.data)?.id || "";
   const turmas = useQuery({ queryKey: ["escola", "turmas", anoAtual], queryFn: () => api<Turma[]>("GET", `/v1/escola/turmas?ano_id=${anoAtual}`), enabled: !!anoAtual });
   const [turma, setTurma] = useState<string | null>(null);
   if (anos.data && !anos.data.length)

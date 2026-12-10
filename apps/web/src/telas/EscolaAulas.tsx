@@ -1,3 +1,4 @@
+import { anoEmCurso } from "./escolaAno";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Lock, Send, Sparkles } from "lucide-react";
 import { useState } from "react";
@@ -33,7 +34,7 @@ export function HorarioTela() {
   const anos = useLista<Ano>("/v1/escola/anos");
   const [ano, setAno] = useState("");
   const [turno, setTurno] = useState("manha");
-  const anoAtual = ano || anos.data?.at(-1)?.id || "";
+  const anoAtual = ano || anoEmCurso(anos.data)?.id || "";
   const versoes = useQuery({ queryKey: ["escola", "versoes", anoAtual], queryFn: () => api<{ id: string; nome: string; situacao: string; turno: string; custo: { janelas: number; segundos?: number } | null }[]>("GET", `/v1/escola/horario/versoes?ano_id=${anoAtual}`), enabled: !!anoAtual });
   const [versao, setVersao] = useState<string | null>(null);
   const daTurno = versoes.data?.filter((v) => v.turno === turno) ?? [];
