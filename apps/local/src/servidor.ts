@@ -38,6 +38,8 @@ export interface OpcoesServidorLocal {
   bloqueio?: GuardaBloqueio;
   /** Fraude: guarda uma cópia do banco antes de limpar. Devolve onde guardou. */
   copiarBanco?: () => Promise<string | null>;
+  /** Certificados do Windows para assinar (diploma digital com A3); troca nos testes. */
+  certificados?: import("./certificadosWindows.js").CertificadosLocais;
 }
 
 /** Renova o kit (certificado pode ter sido trocado na nuvem) a cada 12 h. */
@@ -664,6 +666,30 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     if (j.estado === "ok") guardaBloqueio.gravar(null);
     return "ok";
   }
+  // certificado do computador (diploma digital com A3): só para o próprio app (mesma origem + cabeçalho próprio)
+  const doApp = (c: { req: { header(n: string): string | undefined } }) => {
+    const origem = c.req.header("origin");
+    return c.req.header("x-caixai-app") === "1" && (!origem || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origem));
+  };
+  local.get("/certificados", async (c) => {
+    if (!doApp(c)) return c.json({ erro: "proibido", mensagem: "Só o app do Caixaí usa os certificados." }, 403);
+    try {
+      return c.json(await (o.certificados ?? (await import("./certificadosWindows.js")).certificadosDoWindows).listar());
+    } catch (e) {
+      return c.json({ erro: "certificados", mensagem: (e as Error).message }, 503);
+    }
+  });
+  local.post("/assinar", async (c) => {
+    if (!doApp(c)) return c.json({ erro: "proibido", mensagem: "Só o app do Caixaí assina com o certificado." }, 403);
+    const e = (await c.req.json().catch(() => ({}))) as { thumbprint?: string; dados_base64?: string };
+    if (!e.thumbprint || !e.dados_base64) return c.json({ erro: "dados", mensagem: "Escolha o certificado." }, 422);
+    try {
+      return c.json({ assinatura_base64: await (o.certificados ?? (await import("./certificadosWindows.js")).certificadosDoWindows).assinar(e.thumbprint, e.dados_base64) });
+    } catch (x) {
+      return c.json({ erro: "assinar", mensagem: (x as Error).message }, 422);
+    }
+  });
+
   local.post("/licenca", async (c) => c.json({ resultado: await verificarLicenca(), bloqueio: guardaBloqueio.ler() }));
 
   // ---------- função do computador (spec 81 item 12): lida do terminal sincronizado, funciona sem internet ----------

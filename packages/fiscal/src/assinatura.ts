@@ -26,7 +26,7 @@ export function assinaturaConfere(xml: string): boolean {
   const m = /<(?:\w+:)?Signature[\s\S]*?<\/(?:\w+:)?Signature>/.exec(xml);
   const cert = /<X509Certificate>([^<]+)<\/X509Certificate>/.exec(xml);
   if (!m || !cert) return false;
-  const pem = `-----BEGIN CERTIFICATE-----\n${cert[1]!.replace(/\s+/g, "").replace(/(.{64})/g, "$1\n")}\n-----END CERTIFICATE-----\n`;
+  const pem = `-----BEGIN CERTIFICATE-----\n${(cert[1]!.replace(/\s+/g, "").match(/.{1,64}/g) ?? []).join("\n")}\n-----END CERTIFICATE-----\n`;
   const v = new SignedXml({ publicCert: pem });
   v.loadSignature(m[0]);
   try {

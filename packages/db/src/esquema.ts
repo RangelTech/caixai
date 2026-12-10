@@ -1852,6 +1852,16 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, tenant_id: c.uuid, serie_id: c.uuidNulo, turma_id: c.uuidNulo, dados: c.texto, estado: c.texto, contrato_id: c.uuidNulo, aluno_id: c.uuidNulo, matricula_id: c.uuidNulo },
     indices: [["tenant_id", "estado"]],
   },
+  esc_diploma: {
+    // diploma digital (spec 91 §9.7): documentação acadêmica v1.05 do MEC, assinaturas A3 (pelo app) e e-CNPJ da IES
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, aluno_id: c.uuid, curso_id: c.uuid, estado: c.texto, xml: c.texto, id_diploma: c.texto, id_requisicao: c.texto,
+      pendente: c.textoNulo, assinantes: c.texto, codigo_validacao: c.textoNulo, dados: c.texto,
+    },
+    indices: [["tenant_id", "aluno_id"]],
+  },
   esc_censo: {
     // dados extras do Educacenso por pessoa/turma (JSON) e o ID que o Inep devolve; alvo = aluno | professor | turma
     porTenant: true,

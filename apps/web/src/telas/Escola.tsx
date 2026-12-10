@@ -8,6 +8,7 @@ import { Abas } from "../ui/painel";
 import { ConferenciasLdb } from "./EscolaConferencias";
 import { RematriculaTela } from "./EscolaRematricula";
 import { EducacensoTela } from "./EscolaEducacenso";
+import { DiplomaTela } from "./EscolaDiploma";
 import { ResponsaveisDoAluno } from "./EscolaPais";
 
 /** Secretaria escolar (spec 91 §3.1): turmas e matrículas, cadastros, configuração da avaliação. */
@@ -23,6 +24,7 @@ export const ABAS_ESCOLA = [
   { caminho: "/escola/rematricula", nome: "Rematrícula" },
   { caminho: "/escola/conferencias", nome: "Conferências" },
   { caminho: "/escola/educacenso", nome: "Educacenso" },
+  { caminho: "/escola/diploma", nome: "Diploma" },
 ];
 
 const msg = (e: unknown) => (e instanceof ErroApi ? e.message : e ? "Algo deu errado. Tente de novo." : null);
@@ -40,7 +42,7 @@ export function TelaEscola({ caminho }: { caminho: string }) {
     <div className="max-w-6xl">
       <Titulo titulo="Escola" descricao="Turmas, matrículas, mensalidades, horário, diário e recados num lugar só." />
       <Abas abas={ABAS_ESCOLA} atual={caminho.split("?")[0]!} />
-      {caminho.startsWith("/escola/cadastros") ? <Cadastros /> : caminho.startsWith("/escola/avaliacao") ? <ConfigAvaliacao /> : caminho.startsWith("/escola/conferencias") ? <ConferenciasLdb /> : caminho.startsWith("/escola/rematricula") ? <RematriculaTela /> : caminho.startsWith("/escola/educacenso") ? <EducacensoTela /> : <TurmasMatriculas />}
+      {caminho.startsWith("/escola/cadastros") ? <Cadastros /> : caminho.startsWith("/escola/avaliacao") ? <ConfigAvaliacao /> : caminho.startsWith("/escola/conferencias") ? <ConferenciasLdb /> : caminho.startsWith("/escola/rematricula") ? <RematriculaTela /> : caminho.startsWith("/escola/educacenso") ? <EducacensoTela /> : caminho.startsWith("/escola/diploma") ? <DiplomaTela /> : <TurmasMatriculas />}
     </div>
   );
 }

@@ -41,6 +41,7 @@ import { registrarContratos, type OpcoesContratos } from "./rotas/contratos.js";
 import { registrarContratosIa } from "./rotas/contratosIa.js";
 import { registrarEscolaRematricula } from "./rotas/escolaRematricula.js";
 import { registrarEscolaEducacenso } from "./rotas/escolaEducacenso.js";
+import { registrarEscolaDiploma } from "./rotas/escolaDiploma.js";
 import { registrarReparador } from "./rotas/reparador.js";
 import { registrarCampo } from "./rotas/campo.js";
 import { registrarConsultorio } from "./rotas/consultorio.js";
@@ -118,6 +119,8 @@ export interface OpcoesApp {
   fiscal?: OpcoesFiscal;
   /** Contratos e assinatura (spec 92): selo da plataforma e o gancho do código nos testes. */
   contratos?: Omit<OpcoesContratos, "urlPublica" | "chaveFiscal">;
+  /** Diploma digital: certificado da IES nos testes (em produção vem da configuração fiscal). */
+  diploma?: { certificadoIes?: import("@caixai/assinatura").CertificadoSelo | null };
   /** SNGPC (ANVISA): endereço e fetch injetáveis (testes). */
   sngpc?: OpcoesSngpc;
   /** Liga a cobrança (produção): sem assinatura o sistema trava; no teste da Cakto, sem IA e sem nota. */
@@ -1197,6 +1200,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarEscolaPais(ctx, { darAcesso: areaCliente.darAcesso });
   registrarEscolaConferencias(ctx);
   registrarEscolaEducacenso(ctx);
+  registrarEscolaDiploma(ctx, { chaveFiscal: o.fiscal?.chave ?? null, certificadoIes: o.diploma?.certificadoIes ?? null });
   registrarEscolaMural(ctx, { exigirSessao: areaCliente.exigirSessao });
   const campo = registrarCampo(ctx, { urlPublica, abrirOs: ordens.abrirOs });
   const agenda = registrarAgenda(ctx, ordens);
