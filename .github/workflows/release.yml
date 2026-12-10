@@ -27,6 +27,13 @@ jobs:
           docker save "caixai-agente:${V}" | gzip -9 > agente-image.tar.gz
           echo "AG_IMAGE_ID=sha256:$(gunzip -c agente-image.tar.gz | tar -xO manifest.json | python3 -c "import sys,json,re;print(re.sub(r'^.*/','',json.load(sys.stdin)[0]['Config']).replace('.json',''))")" >> "$GITHUB_ENV"
           echo "AG_ARCHIVE_SHA=$(sha256sum agente-image.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      - name: Build do gerador de horário (apps/horario, spec 91)
+        run: |
+          V="${{ inputs.version }}"
+          docker build -t "caixai-horario:${V}" apps/horario
+          docker save "caixai-horario:${V}" | gzip -9 > horario-image.tar.gz
+          echo "HO_IMAGE_ID=sha256:$(gunzip -c horario-image.tar.gz | tar -xO manifest.json | python3 -c "import sys,json,re;print(re.sub(r'^.*/','',json.load(sys.stdin)[0]['Config']).replace('.json',''))")" >> "$GITHUB_ENV"
+          echo "HO_ARCHIVE_SHA=$(sha256sum horario-image.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - name: Manifesto
         run: |
           python3 - <<'PY'
@@ -43,10 +50,15 @@ jobs:
                 "built_at": m["built_at"], "healthcheck": {"path": "/saude", "expect": 200, "timeout_s": 60, "port": 8095},
                 "env": {"required": ["AGENTE_TOKEN"]}, "resources": {"memory": "4g", "cpus": "3"}}
           json.dump(ag, open("release-manifest.agente.json", "w"), indent=2)
+          ho = {"schema": 1, "service": "caixai-horario", "repo": "RangelTech/caixai", "commit": os.environ["GITHUB_SHA"][:7], "version": v,
+                "artifact": {"type": "docker-archive", "asset": "horario-image.tar.gz", "sha256": os.environ["HO_ARCHIVE_SHA"], "image_id": os.environ["HO_IMAGE_ID"], "tag": "caixai-horario:" + v},
+                "built_at": m["built_at"], "healthcheck": {"path": "/saude", "expect": 200, "timeout_s": 60, "port": 8090},
+                "env": {"required": ["HORARIO_TOKEN"]}, "resources": {"memory": "2g", "cpus": "4"}}
+          json.dump(ho, open("release-manifest.horario.json", "w"), indent=2)
           PY
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ inputs.version }}"
-          gh release create "$V" release-manifest.json image.tar.gz release-manifest.agente.json agente-image.tar.gz --title "$V" --notes "Artefatos docker-archive (caixai e caixai-agente). Deploy: somente caixai_infra." --target "${GITHUB_SHA}" || gh release upload "$V" release-manifest.json image.tar.gz release-manifest.agente.json agente-image.tar.gz --clobber
+          gh release create "$V" release-manifest.json image.tar.gz release-manifest.agente.json agente-image.tar.gz release-manifest.horario.json horario-image.tar.gz --title "$V" --notes "Artefatos docker-archive (caixai, caixai-agente e caixai-horario). Deploy: somente caixai_infra." --target "${GITHUB_SHA}" || gh release upload "$V" release-manifest.json image.tar.gz release-manifest.agente.json agente-image.tar.gz release-manifest.horario.json horario-image.tar.gz --clobber
