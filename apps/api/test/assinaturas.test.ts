@@ -92,7 +92,7 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
     expect(e.json.detalhe.checkout.essencial).toBe("https://pay.cakto.com.br/copquj9");
   });
 
-  it("teste de 7 dias com cartão: tudo menos IA e nota; no 7º dia sem cobrança, nem entra", async () => {
+  it("teste com cartão: tudo menos nota real (o Sócio com cota); sem a cobrança, nem entra", async () => {
     await cadastrar("Loja Teste", "teste@l.com");
     await aviso("subscription_created", "teste@l.com", { pagas: 0, proxima: agora + 7 * DIA, valor: 0 });
     const e = await entrar("teste@l.com");
@@ -101,8 +101,8 @@ describe("assinatura pela Cakto (sem teste grátis sem cartão)", () => {
     expect((await (await app.request("/v1/eu", { headers: h })).json()).assinatura).toMatchObject({ situacao: "teste", liberado: true, completo: false });
     expect((await app.request("/v1/produtos", { method: "POST", headers: h, body: JSON.stringify({ descricao: "Bala", preco: 50 }) })).status).toBe(201);
     const ia1 = await app.request("/v1/ia/perguntar", { method: "POST", headers: h, body: JSON.stringify({ mensagem: "oi" }) });
-    expect(ia1.status).toBe(403);
-    expect((await ia1.json()).erro).toBe("assinatura_em_teste");
+    // teste com cartão (spec 89 §2.1): o Sócio funciona com a cota do teste (nota fiscal real continua só com a assinatura)
+    expect((await ia1.json()).erro).not.toBe("assinatura_em_teste");
     const nota = await app.request("/v1/vendas/00000000-0000-7000-8000-000000000000/nfce", { method: "POST", headers: h });
     expect((await nota.json()).erro).toBe("assinatura_em_teste");
     // a Cakto não conseguiu cobrar: no 7º dia (+12 h) trava
