@@ -2,7 +2,7 @@
  * Conteúdo das páginas por ramo (spec 73 §7): cada ramo conta o dia de cada pessoa do negócio, passo a passo, com print real
  * do sistema (cases de demonstração em produção). Prints em /site/c/<ramo>/<print>.webp; fotos de ambiente em /site/amb/<ramo>.webp, geradas por IA (sem crédito a dar).
  */
-import { Bike, Car, ChefHat, Dumbbell, GraduationCap, HardHat, Laptop, Pill, Scissors, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
+import { Bike, Car, ChefHat, Dumbbell, FileSignature, GraduationCap, HardHat, Laptop, Pill, Scissors, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
 
 export interface Passo {
   titulo: string;
@@ -27,6 +27,8 @@ export interface Ramo {
   pessoas: Pessoa[];
   ia: { atendimento: string; chat?: string; frase: string };
   destaques: string[];
+  /** solução que serve a todo ramo (ex.: contratos): não entra no carrossel de negócios */
+  solucao?: boolean;
 }
 
 const c = (ramo: string, n: string) => `/site/c/${ramo}/${n}.webp`;
@@ -478,13 +480,16 @@ export const RAMOS: Ramo[] = [
         frase: "Ela matricula, e a mensalidade já sai com o desconto do irmão.",
         passos: [
           { titulo: "Matrícula", texto: "Aluno, turma, mensalidade, desconto de irmão e bolsa. Os boletos saem sozinhos e o aluno ganha o login dele na hora.", img: c("escola", "matricula") },
+          { titulo: "Responsáveis e imagem", texto: "Liga mãe, pai ou avó ao aluno, escolhe quem vê a mensalidade e quem recebe os avisos, e registra a autorização de uso de imagem.", img: c("escola", "responsaveis") },
+          { titulo: "Rematrícula online", texto: "Abre a campanha e o sistema já propõe a série de cada aluno. A família confirma pelo celular e assina o contrato; a matrícula do ano novo nasce sozinha. Débito: avisa ou bloqueia, você escolhe.", img: c("escola", "rematricula") },
+          { titulo: "Educacenso", texto: "Mostra o que falta de cada aluno, professor e turma, gera o arquivo do Censo Escolar e lê de volta os códigos do Inep.", img: c("escola", "educacenso") },
           { titulo: "Nota ou conceito", texto: "A escola escolhe: nota de 0 a 10, conceito ou parecer no infantil, bimestre ou trimestre, média e frequência mínima.", img: c("escola", "avaliacao") },
         ],
       },
       {
         quem: "A coordenação",
         frase: "O horário de aula fecha em segundos, sem professor em duas salas.",
-        passos: [{ titulo: "Gerador de horário", texto: "Turmas, professores, disponibilidade, laboratório e quadra: o gerador monta o horário respeitando todas as regras, você ajusta, trava o que quiser e publica.", img: c("escola", "horario") }],
+        passos: [{ titulo: "Gerador de horário", texto: "Turmas, professores, disponibilidade, laboratório e quadra: o gerador monta o horário respeitando todas as regras, você ajusta, trava o que quiser e publica.", img: c("escola", "horario") }, { titulo: "Conferências da LDB", texto: "Dias letivos, carga horária, frequência mínima, idade de corte e formação do professor: o sistema avisa o que não fecha com a lei, sem travar nada.", img: c("escola", "conferencias") }],
       },
       {
         quem: "O professor",
@@ -492,6 +497,15 @@ export const RAMOS: Ramo[] = [
         passos: [
           { titulo: "Diário de classe", texto: "Minhas aulas do dia, chamada em um toque e o aviso de falta no WhatsApp do aluno. O conteúdo e a tarefa vão por voz.", img: c("escola", "chamada") },
           { titulo: "Notas", texto: "Lança as notas da prova e o sistema calcula a média do período e a situação de cada aluno.", img: c("escola", "notas") },
+        ],
+      },
+      {
+        quem: "Os pais",
+        frase: "Eles acompanham cada filho e veem as fotos da turma.",
+        passos: [
+          { titulo: "Área dos pais", texto: "Um login para a família, com todos os filhos: horário, notas, faltas, recados e mensalidade de cada um. Falar com o professor é marcar reunião.", img: c("escola", "pais_filhos"), cel: true },
+          { titulo: "Mural da turma", texto: "O professor posta as fotos da turma e só os pais daquela turma veem, curtem, comentam e salvam. Aluno sem autorização de imagem não sai na foto.", img: c("escola", "pais_mural"), cel: true },
+          { titulo: "Rematrícula pelo celular", texto: "A família escolhe a turma, autoriza (ou não) a imagem e assina o contrato de serviços educacionais no celular.", img: c("escola", "rematricula_familia"), cel: true },
         ],
       },
       {
@@ -504,7 +518,7 @@ export const RAMOS: Ramo[] = [
       },
     ],
     ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O Sócio responde sobre matrícula e mensalidade no WhatsApp e manda a segunda via do boleto." },
-    destaques: ["Gerador de horário sem conflito", "Chamada pelo celular com aviso de falta", "Nota ou conceito, você escolhe", "Área do aluno com recados lidos", "Faculdade: o aluno monta a grade", "Mensalidade com desconto de irmão e bolsa"],
+    destaques: ["Área dos pais e mural da turma", "Rematrícula online com contrato assinado", "Educacenso", "Gerador de horário sem conflito", "Chamada pelo celular com aviso de falta", "Nota ou conceito, você escolhe", "Área do aluno com recados lidos", "Faculdade: o aluno monta a grade", "Mensalidade com desconto de irmão e bolsa"],
   },
   {
     id: "eletronicos",
@@ -537,6 +551,44 @@ export const RAMOS: Ramo[] = [
     ],
     ia: { atendimento: c("eletronicos", "ia_atendimento"), frase: "O Sócio calcula o parcelamento e oferece o acessório certo." },
     destaques: ["Crédito parcelado", "NFC-e em toda venda", "Assistência técnica com OS", "Loja online", "Garantia e IMEI na OS", "Estoque mínimo"],
+  },
+  {
+    id: "contratos",
+    nome: "Contratos com assinatura",
+    curto: "Contratos",
+    icone: FileSignature,
+    solucao: true,
+    fotos: [c("contratos", "concluido")],
+    titulo: "Contrato pronto, conferido e assinado pelo celular, sem pagar por assinatura.",
+    chamada: "Suba o seu documento ou monte com o Sócio: ele pergunta o que falta, o sistema confere os riscos, você manda e cada pessoa assina pelo celular. Documento final selado com certificado ICP-Brasil e verificação pública.",
+    pessoas: [
+      {
+        quem: "Você, o dono",
+        frase: "Você fala o contrato e o Sócio redige.",
+        passos: [
+          { titulo: "Dois caminhos", texto: "Já tem o documento? Suba o PDF. Não tem? O Sócio monta com você, por texto ou pela voz.", img: c("contratos", "inicio") },
+          { titulo: "O sistema confere", texto: "Parcela que não soma, multa acima do permitido, imóvel que precisa de escritura, menor sem representante: o sistema acusa antes de enviar.", img: c("contratos", "socio_alerta") },
+          { titulo: "Ajustar sozinho", texto: "Um toque e o Sócio corrige o ponto e reescreve a cláusula; a linha que mudou fica marcada.", img: c("contratos", "socio_ajustado") },
+        ],
+      },
+      {
+        quem: "Quem assina",
+        frase: "Assina no celular em um minuto.",
+        passos: [
+          { titulo: "Link e código", texto: "O link chega no WhatsApp ou no e-mail e o código de confirmação pelo outro canal. Confere o nome e o CPF, aceita e assina com o dedo.", img: c("contratos", "assinar_celular"), cel: true },
+        ],
+      },
+      {
+        quem: "Qualquer pessoa",
+        frase: "Confere se o documento é o mesmo que foi assinado.",
+        passos: [
+          { titulo: "Documento final", texto: "Página de assinaturas, página de evidências (data, hora, IP, aparelho) e selo digital ICP-Brasil.", img: c("contratos", "concluido") },
+          { titulo: "Verificação pública", texto: "O QR do documento abre a página de verificação; quem recebeu o PDF confere se ele não foi alterado.", img: c("contratos", "verificar") },
+        ],
+      },
+    ],
+    ia: { atendimento: c("contratos", "socio_ajustado"), frase: "O Sócio pergunta uma coisa de cada vez, nunca inventa nome, CPF ou valor e explica o que o sistema achou de risco." },
+    destaques: ["Sobe o PDF ou monta com o Sócio", "Conferência jurídica automática", "Assinatura pelo celular", "Selo ICP-Brasil", "Verificação pública", "Sem custo por assinatura"],
   },
 ];
 

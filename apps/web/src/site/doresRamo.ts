@@ -62,12 +62,17 @@ export const DORES_RAMO: Record<string, [Dor, Dor, Dor]> = {
   escola: [
     { dor: "Mensalidade atrasada no fim do mês.", como: "Os boletos saem sozinhos na matrícula, com desconto de irmão e bolsa, e a rematrícula avisa quem está devendo.", fim: "Caixa da escola previsível." },
     { dor: "Horário de aula que nunca fecha.", como: "O gerador monta o horário respeitando a disponibilidade de cada professor, o laboratório e a quadra, sem ninguém em duas salas.", fim: "Horário pronto em segundos." },
-    { dor: "Recado que ninguém lê.", como: "O recado chega na área do aluno e no WhatsApp, e a escola vê quem leu.", fim: "Família sabendo de tudo." },
+    { dor: "Família que só aparece na reunião.", como: "A área dos pais mostra notas, faltas, recados e o mural com as fotos da turma de cada filho, e a escola vê quem leu.", fim: "Família perto da escola." },
   ],
   eletronicos: [
     { dor: "Venda de valor alto com medo de dar errado.", como: "Cartão parcelado direto na maquininha ou no pinpad e a nota fiscal saindo em toda venda.", fim: "Venda segura, sem dor de cabeça fiscal." },
     { dor: "Garantia que ninguém acha.", como: "A garantia fica registrada na venda e a assistência abre a ordem de serviço já com o histórico.", fim: "Cliente atendido sem discussão." },
     { dor: "Aparelho esquecido na assistência.", como: "A ordem de serviço tem prazo, laudo e o aviso ao cliente quando fica pronto.", fim: "Bancada vazia, cliente satisfeito." },
+  ],
+  contratos: [
+    { dor: "Contrato feito no improviso.", como: "O Sócio monta com você e o sistema confere os riscos antes de enviar: parcela que não fecha, multa acima da lei, imóvel que pede escritura.", fim: "Contrato que segura na hora da cobrança." },
+    { dor: "Cliente que some para assinar.", como: "O link vai no WhatsApp, o código pelo outro canal e a pessoa assina no celular; o sistema lembra quem falta.", fim: "Assinado no mesmo dia." },
+    { dor: "Pagar por cada assinatura.", como: "A assinatura vem no plano, com página de evidências e selo ICP-Brasil no documento final.", fim: "Quantos contratos precisar." },
   ],
 };
 

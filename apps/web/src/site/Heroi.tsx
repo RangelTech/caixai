@@ -9,6 +9,7 @@ import { cn } from "../ui/base";
 import { CONTEUDO } from "./conteudoRamo";
 import { irPara, LARANJA, Tela, WHATS_ORCAMENTO } from "./Moldura";
 import { RAMOS } from "./ramos";
+import { PLANOS } from "@caixai/core";
 
 /** Como o ramo aparece no título: "o sistema que o seu ___ precisava". */
 const NO_TITULO: Record<string, string> = {
@@ -23,10 +24,11 @@ const NO_TITULO: Record<string, string> = {
   beleza: "salão",
   campo: "provedor",
   eletronicos: "comércio",
+  escola: "escola",
 };
-const ORDEM = ["mercado", "food", "atacado", "auto", "farmacia", "moda", "academia", "clinica", "beleza", "campo", "eletronicos"];
+const ORDEM = ["mercado", "food", "atacado", "auto", "farmacia", "moda", "academia", "clinica", "beleza", "escola", "campo", "eletronicos"];
 /** Gênero do artigo: "o seu mercado" / "a sua farmácia". */
-const FEMININO = new Set(["oficina", "farmácia", "loja", "academia", "clínica"]);
+const FEMININO = new Set(["oficina", "farmácia", "loja", "academia", "clínica", "escola"]);
 
 /** Primeira tela, antes do carrossel: título genérico ("o seu negócio") e um painel que serve a qualquer ramo. */
 const GERAL = { palavra: "negócio", tela: "/site/c/supermercado/16_relatorios.webp", legenda: "Relatórios de vendas por dia, produto, pagamento e vendedor." };
@@ -51,8 +53,13 @@ export function Heroi() {
       <FundoParalaxe />
       <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:pb-24 lg:pt-20">
         <div className="flex flex-col gap-7 animate-[entra_.6s_ease-out]">
-          <span className="flex w-fit items-center gap-2 rounded-full border border-[#FF6B1A]/40 bg-[#FF6B1A]/10 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-            <Sparkles className="size-3.5" aria-hidden /> O Sócio: a inteligência artificial que trabalha junto com você
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="flex w-fit items-center gap-2 rounded-full border border-[#FF6B1A]/40 bg-[#FF6B1A]/10 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
+              <Sparkles className="size-3.5" aria-hidden /> O Sócio: a inteligência artificial que trabalha junto com você
+            </span>
+            <span className="w-fit rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-zinc-200" data-selo-preco>
+              Planos a partir de {(PLANOS[0]!.mensal / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/mês
+            </span>
           </span>
           <h1 className="text-[34px] font-extrabold leading-[1.06] tracking-tight sm:text-[52px] xl:text-[60px]">
             <span className="block">Você não precisa de mais um sistema.</span>
@@ -77,7 +84,7 @@ export function Heroi() {
             </a>
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-zinc-400">
-            {["Todas as funções em todo plano", "Implantação com especialista", "Do MEI ao Lucro Real"].map((t) => (
+            {["3 dias grátis", "Sem fidelidade", "Todas as funções em todo plano", "Implantação com especialista"].map((t) => (
               <span key={t} className="flex items-center gap-1.5">
                 <Check className="size-4 text-[#FF6B1A]" aria-hidden /> {t}
               </span>

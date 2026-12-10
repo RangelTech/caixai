@@ -2,7 +2,7 @@
  * O que cada página de ramo mostra "de cara" (spec 73 §7b): o print do topo (tela grande + celular por cima), três números
  * e a grade de tudo que o sistema já faz naquele negócio. A jornada passo a passo continua em ramos.ts.
  */
-import { Banknote, Bot, Boxes, CalendarClock, ChefHat, ClipboardList, Clock, DoorOpen, Dumbbell, FileText, Globe, Landmark, Pill, ReceiptText, Store, Truck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Banknote, Bot, Boxes, FileSignature, ShieldCheck, CalendarClock, ChefHat, ClipboardList, Clock, DoorOpen, Dumbbell, FileText, Globe, Landmark, Pill, ReceiptText, Store, Truck, Users, Wrench, type LucideIcon } from "lucide-react";
 
 export interface Recurso {
   grupo: string;
@@ -206,12 +206,13 @@ export const CONTEUDO: Record<string, Conteudo> = {
   escola: {
     capa: { tela: c("escola", "horario"), cel: c("escola", "aluno_horario"), legenda: "O horário gerado sem conflito e a área do aluno no celular." },
     numeros: [
-      ["Segundos", "para gerar o horário de uma escola inteira, sem conflito"],
-      ["1 toque", "por aluno na chamada, com aviso de falta no WhatsApp"],
-      ["Quem leu", "cada recado mostra quem já leu"],
+      ["5 s", "para gerar o horário de 12 turmas e 25 professores, sem conflito (medido)"],
+      ["1 login", "para a família ver todos os filhos, com o mural da turma"],
+      ["Celular", "rematrícula com contrato assinado, sem papel"],
     ],
     recursos: [
-      { grupo: "Secretaria", icone: Users, itens: ["Matrícula e rematrícula", "Mensalidade com desconto de irmão e bolsa", "Aviso de mensalidade atrasada na rematrícula", "Boletim para imprimir"] },
+      { grupo: "Secretaria", icone: Users, itens: ["Matrícula e rematrícula online com contrato", "Mensalidade com desconto de irmão e bolsa", "Matrícula nova pelo link da escola", "Educacenso e conferências da LDB", "Boletim e declaração para imprimir"] },
+      { grupo: "Pais", icone: ShieldCheck, itens: ["Área dos pais com todos os filhos", "Mural da turma com fotos", "Autorização de uso de imagem", "Reunião com o professor pela agenda"] },
       { grupo: "Horário e diário", icone: CalendarClock, itens: ["Gerador de horário com regras da escola", "Ajuste e trava com conferência na hora", "Chamada, conteúdo e tarefa pelo celular", "Nota, conceito ou parecer"] },
       { grupo: "Área do aluno", icone: Globe, itens: ["Horário, notas e frequência", "Recados com confirmação de leitura", "Boletos e mensalidades", "Faculdade: grade montada pelo aluno"] },
       DINHEIRO,
@@ -234,6 +235,20 @@ export const CONTEUDO: Record<string, Conteudo> = {
       FISCAL,
       DINHEIRO,
       EQUIPE,
+      IA,
+    ],
+  },
+  contratos: {
+    capa: { tela: c("contratos", "concluido"), cel: c("contratos", "assinar_celular"), legenda: "O contrato assinado por todos e a assinatura pelo celular." },
+    numeros: [
+      ["1 minuto", "para assinar pelo celular, com código pelo outro canal"],
+      ["ICP-Brasil", "selo digital no documento final, conferível por qualquer um"],
+      ["R$ 0", "por assinatura: vem no plano"],
+    ],
+    recursos: [
+      { grupo: "Montar o contrato", icone: FileSignature, itens: ["Sobe o PDF pronto", "Ou monta com o Sócio, por texto ou voz", "Conferência jurídica automática", "Ajustar sozinho com o que mudou marcado"] },
+      { grupo: "Assinar", icone: ShieldCheck, itens: ["Link no WhatsApp ou e-mail", "Código pelo outro canal, nome e CPF", "Ordem: todos juntos ou um depois do outro", "Lembrete, recusa e prazo"] },
+      { grupo: "Guardar e provar", icone: FileText, itens: ["Página de assinaturas e de evidências", "Selo PAdES com certificado ICP-Brasil", "Verificação pública pelo QR", "Histórico que acusa alteração"] },
       IA,
     ],
   },

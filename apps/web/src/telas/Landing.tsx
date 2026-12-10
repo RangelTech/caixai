@@ -194,6 +194,8 @@ const COMPARATIVO = [
   ["IA que executa tarefas", "Não existe ou só tira dúvida", "Lança, cadastra, marca e confere por você"],
   ["Pix", "Pelo intermediador, com taxa", "Na sua chave sem taxa, ou pela API do seu banco"],
   ["Suporte", "Só por ticket", "WhatsApp, acesso remoto e presencial, conforme o porte"],
+  ["Contratos com assinatura", "Outra plataforma, paga por envelope", "Vem no plano: o Sócio redige, o sistema confere e o documento sai com selo ICP-Brasil"],
+  ["Escola", "Sistema separado só para a escola", "Pais, mural da turma, rematrícula online, horário e Educacenso no mesmo sistema"],
 ] as const;
 
 const FAQ = [
@@ -211,6 +213,10 @@ const FAQ = [
   ["E se eu tiver mais lojas ou caixas que o plano?", "Essencial e Pro atendem 1 loja. Avançado e Empresa atendem 2 lojas, com até 5 e 10 caixas somados. Passou disso, cada loja a mais custa 80% do plano que você assina e já traz os caixas dela; no anual, os 80% saem do preço anual (desconto em cima do desconto). Da 10ª loja em diante, a loja a mais sai com 60% de desconto na mensalidade. Você contrata em Meu plano e uso, sem trocar de sistema."],
   ["Posso ter o Caixaí num servidor só da minha empresa?", "Pode. Com o adicional Servidor exclusivo, o Caixaí roda numa instalação só sua, com acesso ao seu banco de dados e à API, backup diário e horas de ajuste no mês para adaptar o sistema ao seu processo, entregues em até 7 dias depois de uma análise rápida. Vale para qualquer plano. Para academia, o app Shape dos alunos vai junto no servidor, com a marca da academia."],
   ["Preciso de algo que o sistema não tem. E agora?", "Somos uma software house. No Caixaí Sob Medida desenvolvemos o que a sua empresa precisa, integrado ao Caixaí ou fora dele, com orçamento à parte."],
+  ["Contrato assinado pelo Caixaí vale?", "Vale. As partes aceitam a assinatura eletrônica (MP 2.200-2/2001, art. 10, §2º); cada assinatura tem código pelo outro canal, CPF conferido, data, hora, IP e aparelho, e o documento final leva selo digital ICP-Brasil e verificação pública. Imóvel acima de 30 salários mínimos a lei pede escritura em cartório, e o sistema avisa."],
+  ["Meus dados têm backup?", "Têm. Backup automático todo dia, cifrado e guardado fora do servidor, além do caixa instalado que guarda o dia da loja no computador."],
+  ["Como saio do meu sistema atual?", "Na implantação a gente traz clientes, produtos e estoque, inclusive pelos XML das suas notas de compra, e treina a equipe."],
+  ["Serve para escola e faculdade?", "Serve. Matrícula com mensalidade, área dos pais com mural da turma, rematrícula online com contrato assinado, horário de aula gerado sem conflito, diário pelo celular, Educacenso e, na faculdade, o aluno monta a própria grade."],
   ["Posso cancelar quando quiser?", "Sim. Sem fidelidade: a assinatura mensal pode ser cancelada a qualquer momento. A anual sai com 2 meses de desconto."],
 ] as const;
 
@@ -240,6 +246,14 @@ function JornadaHome() {
     </div>
   );
 }
+
+/** Spec 93: o jeito do Bling (número específico + print + link), com números MEDIDOS nos nossos testes de 10/12/2026. */
+const CASES_MEDIDOS = [
+  { ramo: "escola", numero: "5 s", titulo: "Horário de aula sem conflito", texto: "12 turmas e 25 professores, ninguém em duas salas, disponibilidade respeitada.", img: "/site/c/escola/horario.webp", cel: false },
+  { ramo: "escola", numero: "1 login", titulo: "A família vê todos os filhos", texto: "Notas, faltas, recados, mensalidade e o mural com as fotos da turma, filho por filho.", img: "/site/c/escola/pais_mural.webp", cel: true },
+  { ramo: "contratos", numero: "1 minuto", titulo: "Contrato assinado no celular", texto: "Link no WhatsApp, código pelo outro canal, CPF conferido e selo ICP-Brasil no documento final.", img: "/site/c/contratos/assinar_celular.webp", cel: true },
+  { ramo: "contratos", numero: "1 toque", titulo: "Parcela que não fecha, pega antes", texto: "O sistema confere o contrato e o Sócio ajusta sozinho, mostrando a linha que mudou.", img: "/site/c/contratos/socio_ajustado.webp", cel: false },
+] as const;
 
 /** Página de venda do Caixaí (quem não está logado cai aqui). */
 const FAIXA = ["Fila andando no caixa", "Cliente respondido na hora", "Lucro do mês em reais", "Nota que sai sozinha", "Estoque que avisa antes de faltar", "Fiado cobrado por você", "Vende até sem internet", "Do MEI ao Lucro Real"];
@@ -312,6 +326,30 @@ export function Landing() {
       </section>
 
       {/* RAMOS: o cliente se encontra */}
+      {/* NOVO E MEDIDO (spec 93): cases com número, print real e o caminho para ver mais */}
+      <section id="novidades" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+        <div className="mx-auto max-w-3xl text-center">
+          <p className="text-sm font-bold uppercase tracking-widest text-[#FF6B1A]">Novo no Caixaí</p>
+          <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Medido na tela, não prometido.</h2>
+          <p className="mt-4 text-lg text-zinc-600">Os números abaixo saíram dos nossos testes nas telas de verdade. Clique e veja o passo a passo.</p>
+        </div>
+        <div className="mt-12 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+          {CASES_MEDIDOS.map((x) => (
+            <a key={x.titulo} href={`#/solucoes/${x.ramo}`} className="group flex flex-col overflow-hidden rounded-3xl border border-zinc-200 bg-white transition hover:-translate-y-0.5 hover:shadow-lg" data-case-medido={x.ramo}>
+              <div className="aspect-[4/3] overflow-hidden bg-zinc-100">
+                <img src={x.img} alt={x.titulo} loading="lazy" className={cn("h-full w-full transition group-hover:scale-[1.02]", x.cel ? "object-contain p-3" : "object-cover object-top")} />
+              </div>
+              <div className="flex flex-1 flex-col gap-2 p-6">
+                <p className="text-3xl font-extrabold tracking-tight text-[#0B2A36]">{x.numero}</p>
+                <p className="text-[15px] font-semibold">{x.titulo}</p>
+                <p className="text-sm text-zinc-600">{x.texto}</p>
+                <span className="mt-auto inline-flex items-center gap-1 pt-2 text-sm font-bold text-[#FF6B1A]">Ver como funciona <ArrowRight className="size-4" aria-hidden /></span>
+              </div>
+            </a>
+          ))}
+        </div>
+      </section>
+
       <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <Revelar className="mx-auto max-w-3xl text-center">
           <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Feito para o seu negócio</span>
