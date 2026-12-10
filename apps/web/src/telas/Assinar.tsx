@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { cartaoAbertoHaPouco, PorCartao, useOfertaTesteCartao } from "../ui/TesteCartao";
 import { Check, ShieldAlert } from "lucide-react";
 import { Botao } from "../ui/base";
 import { cn } from "../ui/base";
@@ -34,6 +36,7 @@ export function TelaAssinatura({ bloqueio, aoTentarDeNovo, aoSair }: { bloqueio:
   const checkout = bloqueio.checkout ?? {};
   return (
     <Entrada titulo={bloqueio.primeira ? "Escolha seu plano" : "Assinatura pendente"} descricao={bloqueio.mensagem}>
+      {bloqueio.primeira && <TesteComCartao aoTentarDeNovo={aoTentarDeNovo} />}
       <div className="flex flex-col gap-3">
         {PLANOS.map((p) => {
           const atual = bloqueio.plano === p.id || (bloqueio.plano === "negocio" && p.id === "pro");
@@ -74,5 +77,36 @@ export function TelaAssinatura({ bloqueio, aoTentarDeNovo, aoSair }: { bloqueio:
         )}
       </div>
     </Entrada>
+  );
+}
+
+/**
+ * Teste grátis só com cartão (decisão do Lucas, 09/12): a conta nasce travada e libera quando a Cakto confirma o cartão.
+ * Depois de abrir o pagamento, a tela confere sozinha a cada 8 s.
+ */
+function TesteComCartao({ aoTentarDeNovo }: { aoTentarDeNovo: () => void }) {
+  const oferta = useOfertaTesteCartao("essencial");
+  const [esperando, setEsperando] = useState(cartaoAbertoHaPouco);
+  useEffect(() => {
+    if (!esperando) return;
+    const t = setInterval(aoTentarDeNovo, 8000);
+    return () => clearInterval(t);
+  }, [esperando, aoTentarDeNovo]);
+  if (!oferta.data) return null;
+  return (
+    <div className="mb-5 rounded-3xl border-2 border-zinc-900 p-5">
+      <p className="mb-1 text-xs font-bold uppercase tracking-wider text-[#FF6B1A]">Comece pelo teste</p>
+      <p className="mb-3 text-lg font-bold">Testar 3 dias grátis com cartão</p>
+      {esperando ? (
+        <div className="flex flex-col gap-3 text-[15px] text-zinc-700">
+          <p>Assim que o cartão for confirmado, o sistema libera sozinho. Isso leva poucos segundos depois do pagamento.</p>
+          <Botao variante="secundario" onClick={aoTentarDeNovo}>
+            Já pus o cartão
+          </Botao>
+        </div>
+      ) : (
+        <PorCartao oferta={oferta.data} aoAbrir={() => setEsperando(true)} />
+      )}
+    </div>
   );
 }

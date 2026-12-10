@@ -92,7 +92,7 @@ export function Onboarding({ aoTerminar }: { aoTerminar: () => void }) {
 
         <main key={etapa} className="flex flex-1 animate-[entrar_300ms_ease-out] flex-col pt-8">
           {etapa === "boas_vindas" && (
-            <Tela titulo="Vamos deixar tudo pronto para você vender" texto="Leva uns 2 minutos. São 3 dias grátis, sem cartão.">
+            <Tela titulo="Vamos deixar tudo pronto para você vender" texto="Leva uns 2 minutos. No fim, você põe o cartão e testa 3 dias grátis: cancele quando quiser.">
               <Grande onClick={() => ir("para_quem")}>Começar</Grande>
             </Tela>
           )}
@@ -383,30 +383,26 @@ function Erro({ children }: { children: ReactNode }) {
   );
 }
 
-/** Última tela (spec 89 §2.1): com cartão (destaque), sem cartão ou assinar agora. Sem a oferta na Cakto, só segue. */
+/** Última tela (spec 89 §2.1): o teste só existe com cartão (decisão do Lucas, 09/12); ou assinar agora. */
 function ComoComecar({ nomeEmpresa, aoTerminar }: { nomeEmpresa: string; aoTerminar: () => void }) {
   const oferta = useOfertaTesteCartao("essencial");
   return (
-    <Tela titulo="Tudo pronto!" texto={`${nomeEmpresa || "Seu negócio"} já está no ar. Como quer começar?`}>
+    <Tela titulo="Tudo pronto!" texto={`${nomeEmpresa || "Seu negócio"} está configurado. Falta só o cartão para liberar o teste.`}>
       <div className="mb-6 grid size-20 place-items-center rounded-full bg-emerald-100 text-emerald-700">
         <Check className="size-10" aria-hidden />
       </div>
       {oferta.data ? (
         <div className="flex w-full flex-col gap-4 text-left">
           <div className="rounded-3xl border-2 border-zinc-900 p-5">
-            <p className="mb-1 text-xs font-bold uppercase tracking-wider text-[#FF6B1A]">Recomendado</p>
-            <p className="mb-3 text-lg font-bold">Testar 3 dias com cartão</p>
+            <p className="mb-3 text-lg font-bold">Testar 3 dias grátis com cartão</p>
             <PorCartao oferta={oferta.data} aoAbrir={aoTerminar} />
           </div>
-          <Grande onClick={aoTerminar} className="bg-white text-zinc-900 ring-1 ring-zinc-200">
-            Testar sem cartão
-          </Grande>
           <a href="#/empresa/plano" onClick={aoTerminar} className="text-center text-[15px] font-medium text-zinc-600 underline underline-offset-4">
             Assinar agora
           </a>
         </div>
       ) : (
-        <Grande onClick={aoTerminar}>Ir para o início</Grande>
+        <Grande onClick={aoTerminar}>Escolher o plano</Grande>
       )}
     </Tela>
   );

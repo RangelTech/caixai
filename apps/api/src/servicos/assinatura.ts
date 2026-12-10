@@ -116,7 +116,7 @@ export function criarControleAssinatura(a: Armazem, ligado: boolean): ControleAs
       const s = await this.situacao(tenantId);
       if (s.completo) return;
       // teste grátis sem cartão (spec 89): o Sócio funciona com cota diária; nota fiscal só com a assinatura
-      if (s.situacao === "teste" && (s.origem === "teste_gratis" || s.origem === "teste_cartao" || s.origem === "teste_cancelado") && recurso === "ia") {
+      if (s.situacao === "teste" && (s.origem === "teste_cartao" || s.origem === "teste_cancelado") && recurso === "ia") {
         await consumirCotaSocio(tenantId);
         return;
       }

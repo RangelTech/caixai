@@ -169,21 +169,12 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
       const proxima = sub?.next_payment_date ? Date.parse(sub.next_payment_date) : NaN;
       const valor = Number(d.amount ?? 0);
       const pagou = sub && typeof sub.paid_payments_quantity === "number" ? sub.paid_payments_quantity > 0 && !RECUSA.has(evento) : PAGO.has(evento) && (evento !== "purchase_approved" || valor > 0);
-      let ja = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", email).where("plano", "=", plano).executeTakeFirst());
-      // teste sem cartão em andamento (spec 89 §2.1): pôr o cartão em qualquer plano continua o mesmo teste (não é um 2º teste)
-      let virouCartao = false;
-      if (!ja) {
-        const semCartao = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", email).where("origem", "=", "teste_gratis").where("status", "=", "teste").where("cakto_assinatura", "is", null).executeTakeFirst());
-        if (semCartao) {
-          ja = semCartao;
-          virouCartao = true;
-        }
-      } else if (ja.origem === "teste_gratis" && ja.status === "teste" && !ja.cakto_assinatura) virouCartao = true;
+      const ja = await a.semTenant((tx) => tx.selectFrom("assinatura").selectAll().where("email", "=", email).where("plano", "=", plano).executeTakeFirst());
       const documento = (d.customer?.docNumber ?? "").replace(/\D/g, "") || null;
       let status: string;
       let validoAte: number;
       // cancelou durante o teste com cartão: nada é cobrado e o teste vale até o fim dos 3 dias (spec 89 §2.1)
-      const cancelouNoTeste = DESLIGA.has(evento) && !!ja && ja.status === "teste" && (ja.origem === "teste_cartao" || virouCartao);
+      const cancelouNoTeste = DESLIGA.has(evento) && !!ja && ja.status === "teste" && ja.origem === "teste_cartao";
       if (cancelouNoTeste) [status, validoAte] = ["teste", Math.min(ja!.valido_ate ?? agora, ja!.criado_em + DIAS_TESTE * DIA)];
       else if (DESLIGA.has(evento)) [status, validoAte] = ["cancelada", agora];
       else if (RECUSA.has(evento)) [status, validoAte] = ["recusada", ja?.valido_ate ?? agora];
@@ -197,13 +188,12 @@ export function registrarAssinaturas({ a, rota, correio }: Contexto, segredo: st
           if (outroEmail || mesmoDoc) continue;
         }
         const fim = Number.isFinite(proxima) && proxima > agora ? proxima : agora + DIAS_TESTE * DIA;
-        // trava no dia da cobrança se ela não passar (12 h para o aviso da Cakto chegar); quem pôs o cartão no meio do
-        // teste segue até a cobrança da Cakto
-        [status, validoAte] = ["teste", virouCartao ? Math.max(ja!.valido_ate ?? 0, fim + 12 * 3_600_000) : (ja?.valido_ate ?? fim + 12 * 3_600_000)];
+        // trava no dia da cobrança se ela não passar (12 h para o aviso da Cakto chegar)
+        [status, validoAte] = ["teste", ja?.valido_ate ?? fim + 12 * 3_600_000];
       }
       await a.semTenant(async (tx) => {
-        if (ja) await tx.updateTable("assinatura").set({ status, periodo, plano, valido_ate: validoAte, pedido: d.id ?? ja.pedido, evento, documento: documento ?? ja.documento, cakto_assinatura: d.subscription?.id ?? ja.cakto_assinatura, ...(cancelouNoTeste ? { origem: "teste_cancelado" } : virouCartao ? { origem: "teste_cartao" } : {}), atualizado_em: agora }).where("id", "=", ja.id).execute();
-        else await tx.insertInto("assinatura").values({ id: uuidv7(), email, nome: d.customer?.name ?? null, telefone: d.customer?.phone ?? null, plano, periodo, status, pedido: d.id ?? null, evento, tenant_id: null, valido_ate: validoAte, documento, criado_em: agora, atualizado_em: agora , cakto_assinatura: d.subscription?.id ?? null }).execute();
+        if (ja) await tx.updateTable("assinatura").set({ status, periodo, plano, valido_ate: validoAte, pedido: d.id ?? ja.pedido, evento, documento: documento ?? ja.documento, cakto_assinatura: d.subscription?.id ?? ja.cakto_assinatura, ...(cancelouNoTeste ? { origem: "teste_cancelado" } : {}), atualizado_em: agora }).where("id", "=", ja.id).execute();
+        else await tx.insertInto("assinatura").values({ id: uuidv7(), email, nome: d.customer?.name ?? null, telefone: d.customer?.phone ?? null, plano, periodo, status, pedido: d.id ?? null, evento, tenant_id: null, valido_ate: validoAte, documento, criado_em: agora, atualizado_em: agora , cakto_assinatura: d.subscription?.id ?? null, ...(status === "teste" ? { origem: "teste_cartao" } : {}) }).execute();
       });
       await aplicar(email);
       // primeira compra e ainda sem conta: manda o link pessoal de criar o acesso (primeiro paga, depois cadastra)

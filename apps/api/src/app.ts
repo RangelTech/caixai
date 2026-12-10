@@ -242,7 +242,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   const cobranca = criarControleAssinatura(a, o.cobranca === true);
   /** Abertas mesmo com a assinatura travada: quem sou eu, sair, licença do caixa, downloads, sincronização e a nota de contingência já emitida. */
-  const SEM_TRAVA = new Set(["/v1/eu", "/v1/termos/aceite", "/v1/conta/pedir-exclusao", "/v1/sessoes/atual", "/v1/licenca", "/v1/downloads", "/v1/sync/linhas", "/v1/sync/mudancas", "/v1/fiscal/contingencia/transmitir"]);
+  const SEM_TRAVA = new Set(["/v1/eu", "/v1/onboarding", "/v1/assinatura/teste-cartao", "/v1/termos/aceite", "/v1/conta/pedir-exclusao", "/v1/sessoes/atual", "/v1/licenca", "/v1/downloads", "/v1/sync/linhas", "/v1/sync/mudancas", "/v1/fiscal/contingencia/transmitir"]);
 
   /** Sem assinatura (ou vencida): nem entra. Devolve o motivo e o checkout para a tela mostrar. */
   async function exigirLiberado(tenantId: string) {
@@ -458,8 +458,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const email = e.email.trim().toLowerCase();
     await a.semTenant(async (tx) => {
       await tx.updateTable("codigo_verificacao").set({ usado_em: agora }).where("id", "=", cod.id).execute();
+      // teste SÓ com cartão (decisão do Lucas, 09/12): a conta nasce travada; o teste de 3 dias começa quando a Cakto
+      // confirmar o cartão (webhook subscription_created). Não existe liberação sem cartão.
       await tx.updateTable("tenant").set({ plano: "essencial" }).where("id", "=", r.tenantId).execute();
-      await tx.insertInto("assinatura").values({ id: uuidv7(), email, nome: e.nome, telefone: telefoneCanonico(e.telefone), plano: "essencial", periodo: "mensal", status: "teste", pedido: null, evento: "teste_gratis", tenant_id: r.tenantId, criado_em: agora, atualizado_em: agora, cakto_assinatura: null, valido_ate: agora + DIAS_TESTE_GRATIS * 86_400_000, documento, origem: "teste_gratis" }).execute();
       for (const h of hashes) await tx.insertInto("teste_gratis_trava").values({ id: uuidv7(), tipo: h.tipo, hash: h.hash, tenant_id: r.tenantId, criado_em: agora }).execute();
     });
     const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]!.trim() || null;
@@ -469,7 +470,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     });
     cobranca.esquecer(r.tenantId);
     const token = await abrirSessao(r.tenantId, r.usuarioId, null);
-    return c.json({ ...r, token, teste_ate: agora + DIAS_TESTE_GRATIS * 86_400_000 }, 201);
+    return c.json({ ...r, token, precisa_cartao: true }, 201);
   });
 
   // ---------------- onboarding (spec 89 §3): ramo e respostas montam o menu ----------------
@@ -1111,7 +1112,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     if (!p) throw new ErroApi(422, "plano", "Plano inválido.");
     if (!oferta) throw new ErroApi(503, "teste_cartao_indisponivel", "O teste com cartão ainda não está disponível. Use o teste sem cartão ou assine.");
     const sit = cobranca.ligado ? await cobranca.situacao(s.tenantId) : null;
-    if (sit && sit.situacao === "teste" && sit.origem !== "teste_gratis") throw new ErroApi(409, "ja_tem_cartao", "O seu teste já está com cartão.");
+    if (sit && sit.situacao === "teste") throw new ErroApi(409, "ja_tem_cartao", "O seu teste já está com cartão.");
     if (sit && (sit.situacao === "ativa" || sit.situacao === "pagamento_pendente")) throw new ErroApi(409, "ja_assinante", "Você já é assinante.");
     const u = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("usuario").select(["nome", "email"]).where("tenant_id", "=", s.tenantId).where("id", "=", s.usuarioId).executeTakeFirstOrThrow());
     const q = new URLSearchParams({ email: u.email, name: u.nome });

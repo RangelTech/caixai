@@ -28,7 +28,7 @@ beforeAll(async () => {
   const pgl = new PGlite();
   for (const s of gerarDdl("postgres")) await pgl.exec(s);
   nuvem = criarArmazem("postgres", kyselyPglite(pgl), { no: "nuvem", agora: () => agora });
-  app = criarApp(nuvem, { permiteCadastro: true, cobranca: true, testeGratis: { segredo: "segredo-de-teste", aoEnviarCodigo: (email, codigo) => codigos.set(email, codigo) } });
+  app = criarApp(nuvem, { permiteCadastro: true, cobranca: true, caktoSegredo: "seg", testeGratis: { segredo: "segredo-de-teste", aoEnviarCodigo: (email, codigo) => codigos.set(email, codigo) } });
 });
 afterAll(async () => {
   await nuvem.fechar();
@@ -49,13 +49,18 @@ describe("teste grátis de 3 dias sem cartão (spec 89 §2)", () => {
     expect((await req("POST", "/v1/teste-gratis", { ...base, aceite_termos: false, codigo: codigos.get(base.email) })).json.erro).toBe("aceite_termos");
   });
 
-  it("código certo cria a empresa em teste de 3 dias, plano Essencial", async () => {
+  it("código certo cria a empresa TRAVADA: o teste só começa com o cartão (decisão do Lucas, 09/12)", async () => {
     const r = await req("POST", "/v1/teste-gratis", { ...base, codigo: codigos.get(base.email) });
     expect(r.status, JSON.stringify(r.json)).toBe(201);
     token = r.json.token;
-    expect(r.json.teste_ate).toBe(agora + 3 * 86_400_000);
+    expect(r.json.precisa_cartao).toBe(true);
     const eu = await req("GET", "/v1/eu", undefined, token);
-    expect(eu.json.assinatura).toMatchObject({ situacao: "teste", liberado: true });
+    expect(eu.json.assinatura).toMatchObject({ situacao: "sem_assinatura", liberado: false });
+    expect((await req("GET", "/v1/produtos", undefined, token)).status).toBe(403);
+    // o onboarding segue funcionando com a conta travada
+    expect((await req("PUT", "/v1/onboarding", { ramo: "food", perfil: "empresa", respostas: {} }, token)).status).toBe(200);
+    const ass = await nuvem.semTenant((tx) => tx.selectFrom("assinatura").select("id").where("email", "=", base.email).execute());
+    expect(ass).toHaveLength(0);
     const t = await nuvem.semTenant((tx) => tx.selectFrom("tenant").select("plano").where("id", "=", r.json.tenantId).executeTakeFirst());
     expect(t?.plano).toBe("essencial");
   });
@@ -98,6 +103,13 @@ describe("teste grátis de 3 dias sem cartão (spec 89 §2)", () => {
     let ultimo = 0;
     for (let i = 0; i < 7; i++) ultimo = (await req("POST", "/v1/teste-gratis/codigo", { email: `p${i}@mailinator.com`, telefone: "62999990010", documento: CPF }, undefined, "10.9.9.9")).status;
     expect(ultimo).toBe(429);
+  });
+
+  it("o cartão confirmado na Cakto começa o teste de 3 dias", async () => {
+    const r = await app.request("/v1/webhooks/cakto", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret: "seg", event: "subscription_created", data: { id: "p1", amount: 0, product: { id: "80a4af66-d213-41e9-89c8-abe58fa59fb1" }, offer: { name: "Essencial 3 dias" }, customer: { email: base.email, name: "Ana" }, subscription: { id: "s1", trial_days: 3, paid_payments_quantity: 0, next_payment_date: new Date(agora + 3 * 86_400_000).toISOString() } } }) });
+    expect((await r.json()).aplicados).toBe(1);
+    const eu = await req("GET", "/v1/eu", undefined, token);
+    expect(eu.json.assinatura).toMatchObject({ situacao: "teste", liberado: true, origem: "teste_cartao" });
   });
 
   it("o Sócio funciona no teste até 30 pedidos no dia; o 31º descansa até amanhã", async () => {

@@ -59,13 +59,13 @@ describe("teste grátis com cartão (spec 89 §2.1)", () => {
     expect(r).toMatchObject({ plano: "Pro", valor: 34990, cobra_em: agora + 3 * DIA });
   });
 
-  it("pôs o cartão no Pro: o mesmo teste continua (não é um 2º teste), agora com cartão", async () => {
-    agora += DIA; // pôs o cartão no 2º dia
+  it("sem cartão a conta fica travada; com o cartão confirmado na Cakto começa o teste", async () => {
+    expect((await req("GET", "/v1/eu")).json.assinatura).toMatchObject({ situacao: "sem_assinatura", liberado: false });
     expect((await cakto("subscription_created", { pagas: 0, proxima: agora + 3 * DIA })).status).toBe(200);
     const s = await assinatura();
     expect(s).toHaveLength(1);
     expect(s[0]).toMatchObject({ plano: "pro", status: "teste", origem: "teste_cartao", cakto_assinatura: "sub-1" });
-    // segue até a cobrança da Cakto (3 dias depois do cartão) + 12 h
+    // vale até a cobrança da Cakto + 12 h
     expect(s[0]!.valido_ate).toBe(agora + 3 * DIA + 12 * 3_600_000);
     const eu = (await req("GET", "/v1/eu")).json;
     expect(eu.assinatura).toMatchObject({ situacao: "teste", liberado: true });

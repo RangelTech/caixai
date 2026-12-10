@@ -21,6 +21,9 @@ export function useOfertaTesteCartao(plano = "essencial", ativo = true) {
   return useQuery({ queryKey: ["teste-cartao", plano], queryFn: () => api<OfertaTesteCartao>("GET", `/v1/assinatura/teste-cartao?plano=${plano}`), enabled: ativo, retry: false, staleTime: 5 * 60_000 });
 }
 
+export const CHAVE_CARTAO_ABERTO = "caixai.cartao_aberto";
+export const cartaoAbertoHaPouco = () => Date.now() - Number(localStorage.getItem(CHAVE_CARTAO_ABERTO) ?? 0) < 60 * 60_000;
+
 const dia = (ms: number) => new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 
 /** Bloco com o texto, o aceite e o botão que abre o checkout da Cakto (com e-mail e nome preenchidos). */
@@ -40,6 +43,8 @@ export function PorCartao({ oferta, aoAbrir, compacto = false }: { oferta: Ofert
         disabled={!aceite}
         onClick={() => {
           window.open(oferta.link, "_blank", "noopener");
+          // a tela de assinatura sabe que o cartão está sendo posto e confere sozinha (por 1 h)
+          localStorage.setItem(CHAVE_CARTAO_ABERTO, String(Date.now()));
           aoAbrir?.();
         }}
       >
