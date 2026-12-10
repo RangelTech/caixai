@@ -41,10 +41,12 @@ async function perguntar(modelo: ModeloIa, sistema: string, usuario: string): Pr
 }
 
 /** Parecer de 4 a 6 linhas, montado pelo código a partir dos alertas (o que está certo, o que decidir). */
+const NOME_TIPO: Record<string, string> = { prestacao_servico: "prestação de serviço", locacao_imovel: "locação de imóvel", locacao_bem: "locação de bem", compra_venda_bem: "compra e venda", compra_venda_veiculo: "compra e venda de veículo", compra_venda_imovel: "compra e venda de imóvel", confissao_divida: "confissão de dívida", servicos_educacionais: "prestação de serviços educacionais", confidencialidade: "confidencialidade", outro: "contrato" };
+
 export function parecer(f: FichaContrato, alertas: ReturnType<typeof validarFicha>) {
   const b = alertas.filter((x) => x.nivel === "bloqueante");
   const linhas = [
-    `Contrato de ${f.tipo.replace(/_/g, " ")} entre ${f.partes.map((p) => p.nome || p.papel).join(" e ") || "partes a definir"}.`,
+    `Contrato de ${NOME_TIPO[f.tipo] ?? "contrato"} entre ${f.partes.map((p) => p.nome || p.papel).join(" e ") || "partes a definir"}.`,
     b.length ? `${b.length} ponto(s) impedem enviar: ${b.map((x) => x.mensagem).join(" ")}` : "Nada impede o envio.",
     alertas.length - b.length ? `${alertas.length - b.length} aviso(s) para decidir.` : "Sem avisos.",
     "Isto não é aconselhamento jurídico: em caso de dúvida, consulte um advogado.",

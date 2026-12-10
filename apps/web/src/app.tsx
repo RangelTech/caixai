@@ -54,6 +54,8 @@ import { TelaIa } from "./ia/TelaIa";
 import { BoletimTela, DeclaracaoTela, TelaEscola } from "./telas/Escola";
 import { DiarioTela, HorarioTela, RecadosTela } from "./telas/EscolaAulas";
 import { MuralTela } from "./telas/EscolaMural";
+import { ContratosTela } from "./telas/Contratos";
+import { AssinarPublico, VerificarPublico } from "./telas/AssinarPublico";
 import { ProvedoresIa } from "./ia/Provedores";
 import { PainelInterno } from "./telas/PainelInterno";
 import { EnsinarIa } from "./ia/EnsinarIa";
@@ -226,6 +228,9 @@ function Raiz() {
   if (caminho.startsWith("/s/")) return <SenhaAcompanhar token={caminho.slice(3).split(/[/?]/)[0] ?? ""} />;
   // área do cliente (spec 90): login e senha próprios, sem a conta da loja
   if (caminho.startsWith("/cliente/")) return <AreaCliente token={caminho.slice(9).split(/[/?]/)[0] ?? ""} />;
+  // contratos (spec 92): quem assina e a verificação pública, sem login
+  if (caminho.startsWith("/assinar/")) return <AssinarPublico token={caminho.slice(9).split(/[/?]/)[0] ?? ""} />;
+  if (caminho.startsWith("/verificar/")) return <VerificarPublico codigo={caminho.slice(11).split(/[/?]/)[0] ?? ""} />;
   // teste grátis de 3 dias com onboarding (spec 89): público, só na nuvem
   if (caminho.startsWith("/comecar") && !instalado && !local.isLoading)
     return (
@@ -370,6 +375,7 @@ function Pagina({ caminho, telas, empresa }: { caminho: string; telas: string[];
   if (caminho.startsWith("/fichas")) return <FichasTela />;
   if (caminho.startsWith("/senhas")) return <Senhas caminho={caminho} />;
   if (caminho.startsWith("/escola/horario")) return <HorarioTela />;
+  if (caminho.startsWith("/contratos")) return <ContratosTela caminho={caminho} />;
   if (caminho.startsWith("/escola/diario/mural")) return <MuralTela />;
   if (caminho.startsWith("/escola/diario")) return <DiarioTela />;
   if (caminho.startsWith("/escola/recados")) return <RecadosTela />;

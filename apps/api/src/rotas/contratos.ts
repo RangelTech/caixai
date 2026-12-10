@@ -50,7 +50,7 @@ const TEXTO_EVENTO: Record<string, (d: Record<string, unknown>) => string> = {
   aberto: (d) => `${d.nome} abriu o documento (IP ${d.ip ?? "?"})`,
   codigo_enviado: (d) => `Código de confirmação enviado a ${d.nome} por ${d.canal}`,
   codigo_errado: (d) => `${d.nome} digitou um código errado`,
-  assinado: (d) => `${d.nome} assinou (código conferido, CPF conferido, aceite do método; IP ${d.ip ?? "?"}, ${d.aparelho ?? "aparelho ?"})`,
+  assinado: (d) => `${d.nome} assinou (código conferido${d.cpf_conferido ? ", CPF conferido" : ""}, aceite do método; IP ${d.ip ?? "?"}, ${d.aparelho ?? "aparelho ?"})`,
   recusado: (d) => `${d.nome} recusou: ${d.motivo ?? "sem motivo"}`,
   lembrete: (d) => `Lembrete enviado a ${d.nome}`,
   cancelado: (d) => `Cancelado: ${d.motivo ?? ""}`,
@@ -364,7 +364,7 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
       const norm = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
       if (norm(e.nome) !== norm(g.nome)) throw new ErroApi(422, "nome", "Digite o seu nome completo como está no documento.");
       await tx.updateTable("ctr_signatario").set({ estado: "assinado", assinado_em: a.agora(), desenho: e.desenho, ip: ipDe(c), aparelho: c.req.header("user-agent")?.slice(0, 160) ?? null, codigo_hash: null, atualizado_em: a.agora() }).where("id", "=", g.id).execute();
-      await evento(tx, ref.tenant_id, ct.id, "assinado", g.id, { nome: g.nome, ip: ipDe(c), aparelho: c.req.header("user-agent")?.slice(0, 80) ?? null, canal_codigo: g.codigo_canal, hash_documento: ct.hash_original, aceite: true });
+      await evento(tx, ref.tenant_id, ct.id, "assinado", g.id, { nome: g.nome, ip: ipDe(c), aparelho: c.req.header("user-agent")?.slice(0, 80) ?? null, canal_codigo: g.codigo_canal, hash_documento: ct.hash_original, aceite: true, cpf_conferido: !!g.documento });
       return proximoOuConcluir(tx, ref.tenant_id, ct.id);
     });
     if (concluiu === "codigo_errado") throw new ErroApi(422, "codigo", "Código errado. Confira e tente de novo.");
