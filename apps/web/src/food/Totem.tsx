@@ -7,7 +7,7 @@ import { reais } from "../ui/numeros";
 import { CartaoDigitado } from "../ui/Cartao";
 import { CobrancaNaTela, formaParaMaquininha, type Cobranca } from "../ui/Pix";
 import { ListaCardapio, RevisaoSacola } from "./Cardapio";
-import { contarItens, itensParaApi, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
+import { contarItens, itensParaApi, somar, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
 import { CobrarNaPoint } from "../ui/Maquininha";
 import { DialogoTef, useTefConfig, type TransacaoTef } from "../ui/Tef";
 import { TotemConta } from "./TotemConta";
@@ -103,6 +103,33 @@ export function Totem({ loja }: { loja: string }) {
     const t = setTimeout(recomecar, etapa === "senha" ? 15_000 : 120_000);
     return () => clearTimeout(t);
   }, [etapa, sacola, nome]);
+  // modo vitrine (spec 94 §3): leitor de código de barras no totem. O leitor "digita" rápido e termina com Enter.
+  const [lido, setLido] = useState<string | null>(null);
+  useEffect(() => {
+    if (etapa !== "cardapio") return;
+    let buf = "";
+    let ultimo = 0;
+    const tecla = (e: KeyboardEvent) => {
+      const agora = Date.now();
+      if (agora - ultimo > 80) buf = "";
+      ultimo = agora;
+      if (e.key === "Enter") {
+        if (buf.length >= 4) {
+          const p = (cardapio.data ?? []).flatMap((g) => g.produtos).find((x) => x.codigo === buf);
+          setLido(p ? p.descricao : `Código ${buf} não encontrado`);
+          if (p) setSacola((s) => somar(s, p));
+        }
+        buf = "";
+      } else if (e.key.length === 1) buf += e.key;
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [etapa, cardapio.data]);
+  useEffect(() => {
+    if (!lido) return;
+    const t = setTimeout(() => setLido(null), 2500);
+    return () => clearTimeout(t);
+  }, [lido]);
   const qtd = contarItens(sacola);
 
   if (pagandoConta) return <TotemConta temTef={temTef} temPix={pagamentos.data?.modo === "mercadopago"} aoSair={() => (setPagandoConta(false), void resolverPendentes())} />;
@@ -169,7 +196,16 @@ export function Totem({ loja }: { loja: string }) {
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-8 py-6 pb-40">
         {erro && <div role="alert" className="mb-4 rounded-2xl bg-red-50 px-5 py-4 text-xl font-medium text-red-800">{erro}</div>}
-        {etapa === "cardapio" && <ListaCardapio grupos={cardapio.data ?? []} sacola={sacola} aoMudar={setSacola} grande />}
+        {etapa === "cardapio" && (
+          <>
+            {lido && (
+              <div role="status" data-lido className="fixed left-1/2 top-24 z-50 -translate-x-1/2 rounded-2xl bg-[#111113] px-6 py-4 text-xl font-semibold text-white shadow-lg">
+                {lido}
+              </div>
+            )}
+            <ListaCardapio grupos={cardapio.data ?? []} sacola={sacola} aoMudar={setSacola} grande />
+          </>
+        )}
         {etapa === "revisar" && <RevisaoSacola sacola={sacola} aoMudar={setSacola} />}
         {etapa === "nome" && (
           <div className="flex flex-col items-center gap-6">

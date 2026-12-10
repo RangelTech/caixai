@@ -49,7 +49,7 @@ export async function cardapio(tx: Tx, tenantId: string) {
   const cats = await tx.selectFrom("categoria").select(["id", "nome", "ordem"]).where("tenant_id", "=", tenantId).where("apagado_em", "is", null).orderBy("ordem").orderBy("nome").execute();
   const prods = await tx
     .selectFrom("produto")
-    .select(["id", "descricao", "preco", "unidade", "por_peso", "categoria_id", "setor"])
+    .select(["id", "codigo", "descricao", "preco", "unidade", "por_peso", "categoria_id", "setor"])
     .where("tenant_id", "=", tenantId)
     .where("apagado_em", "is", null)
     .where("ativo", "=", 1)
@@ -64,7 +64,7 @@ export async function cardapio(tx: Tx, tenantId: string) {
   const grupos = cats.map((c) => ({ id: c.id, nome: c.nome, produtos: prods.filter((p) => p.categoria_id === c.id) })).filter((g) => g.produtos.length);
   const sem = prods.filter((p) => !p.categoria_id || !cats.some((c) => c.id === p.categoria_id));
   if (sem.length) grupos.push({ id: "outros", nome: "Outros", produtos: sem });
-  return grupos.map((g) => ({ ...g, produtos: g.produtos.map((p) => ({ id: p.id, descricao: p.descricao, preco: p.preco, unidade: p.unidade, por_peso: p.por_peso === 1, foto: fotos.get(p.id) ?? null, adicionais: adics.filter((x) => x.produto_id === p.id).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco, grupo: x.grupo, grupo_min: x.grupo_min, grupo_max: x.grupo_max })) })) }));
+  return grupos.map((g) => ({ ...g, produtos: g.produtos.map((p) => ({ id: p.id, codigo: p.codigo, descricao: p.descricao, preco: p.preco, unidade: p.unidade, por_peso: p.por_peso === 1, foto: fotos.get(p.id) ?? null, adicionais: adics.filter((x) => x.produto_id === p.id).map((x) => ({ id: x.id, nome: x.nome, preco: x.preco, grupo: x.grupo, grupo_min: x.grupo_min, grupo_max: x.grupo_max })) })) }));
 }
 
 /** Comanda aberta (ou pedindo conta) da mesa, com os itens e o total. */

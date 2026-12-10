@@ -2,6 +2,8 @@
 
 export interface ProdutoCardapio {
   id: string;
+  /** código de barras/interno: o totem de varejo lê pelo leitor (spec 94 §3) */
+  codigo?: string;
   descricao: string;
   preco: number;
   unidade: string;
