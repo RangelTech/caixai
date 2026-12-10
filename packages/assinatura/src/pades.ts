@@ -1,0 +1,169 @@
+import { createHash, createVerify, X509Certificate } from "node:crypto";
+import forge from "node-forge";
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from "pdf-lib";
+
+/**
+ * Selo PAdES (baseline B-B) com certificado A1 (spec 92 §4.3 e §6.4): CMS destacado (ETSI.CAdES.detached), SHA-256,
+ * atributos assinados contentType, messageDigest e signingCertificateV2 (sem signingTime, como pede o PAdES; a hora vai
+ * no /M). Sem carimbo de tempo e sem LTV nesta versão: se o validador do ITI pedir mais, liga-se um selo externo.
+ */
+
+const OID = {
+  data: "1.2.840.113549.1.7.1",
+  signedData: "1.2.840.113549.1.7.2",
+  contentType: "1.2.840.113549.1.9.3",
+  messageDigest: "1.2.840.113549.1.9.4",
+  signingCertificateV2: "1.2.840.113549.1.9.16.2.47",
+  sha256: "2.16.840.1.101.3.4.2.1",
+  rsaEncryption: "1.2.840.113549.1.1.1",
+};
+const { asn1 } = forge;
+const seq = (v: forge.asn1.Asn1[]) => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, v);
+const set = (v: forge.asn1.Asn1[]) => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SET, true, v);
+const oid = (o: string) => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OID, false, asn1.oidToDer(o).getBytes());
+const octet = (bytes: string) => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OCTETSTRING, false, bytes);
+const int = (n: number) => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.INTEGER, false, asn1.integerToDer(n).getBytes());
+const nulo = () => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.NULL, false, "");
+const algSha256 = () => seq([oid(OID.sha256)]);
+const der = (a: forge.asn1.Asn1) => asn1.toDer(a).getBytes();
+/** existe no forge, falta nos tipos */
+const dnAsn1 = (dn: forge.pki.Certificate["issuer"]) => (forge.pki as unknown as { distinguishedNameToAsn1(d: unknown): forge.asn1.Asn1 }).distinguishedNameToAsn1(dn);
+
+export interface CertificadoSelo {
+  chavePem: string;
+  certPem: string;
+  /** cadeia (intermediárias) em PEM, opcional */
+  cadeiaPem?: string[];
+}
+
+/** CMS SignedData destacado sobre os bytes cobertos (o ByteRange do PDF). */
+export function cmsDestacado(conteudo: Uint8Array, cert: CertificadoSelo): Buffer {
+  const c = forge.pki.certificateFromPem(cert.certPem);
+  const chave = forge.pki.privateKeyFromPem(cert.chavePem) as forge.pki.rsa.PrivateKey;
+  const certDer = der(forge.pki.certificateToAsn1(c));
+  const cadeia = (cert.cadeiaPem ?? []).map((p) => forge.pki.certificateToAsn1(forge.pki.certificateFromPem(p)));
+  const digest = createHash("sha256").update(conteudo).digest().toString("binary");
+  const hashCert = createHash("sha256").update(Buffer.from(certDer, "binary")).digest().toString("binary");
+  const issuerSerial = () => seq([dnAsn1(c.issuer), asn1.create(asn1.Class.UNIVERSAL, asn1.Type.INTEGER, false, forge.util.hexToBytes(c.serialNumber))]);
+  const atributos = [
+    seq([oid(OID.contentType), set([oid(OID.data)])]),
+    seq([oid(OID.messageDigest), set([octet(digest)])]),
+    // SigningCertificateV2 { certs SEQUENCE OF ESSCertIDv2 { certHash (sha256 é o padrão), issuerSerial } }
+    seq([oid(OID.signingCertificateV2), set([seq([seq([seq([octet(hashCert), seq([seq([asn1.create(asn1.Class.CONTEXT_SPECIFIC, 4, true, [dnAsn1(c.issuer)])]), asn1.create(asn1.Class.UNIVERSAL, asn1.Type.INTEGER, false, forge.util.hexToBytes(c.serialNumber))])])])])])]),
+  ];
+  // assina o DER do SET dos atributos (com a etiqueta SET, não a [0] IMPLICIT)
+  const md = forge.md.sha256.create();
+  md.update(der(set(atributos)));
+  const assinatura = chave.sign(md);
+  const signerInfo = seq([
+    int(1),
+    issuerSerial(),
+    algSha256(),
+    asn1.create(asn1.Class.CONTEXT_SPECIFIC, 0, true, atributos),
+    seq([oid(OID.rsaEncryption), nulo()]),
+    octet(assinatura),
+  ]);
+  const signedData = seq([
+    int(1),
+    set([algSha256()]),
+    seq([oid(OID.data)]),
+    asn1.create(asn1.Class.CONTEXT_SPECIFIC, 0, true, [forge.pki.certificateToAsn1(c), ...cadeia]),
+    set([signerInfo]),
+  ]);
+  return Buffer.from(der(seq([oid(OID.signedData), asn1.create(asn1.Class.CONTEXT_SPECIFIC, 0, true, [signedData])])), "binary");
+}
+
+const TAM_ASSINATURA = 16384; // bytes reservados no /Contents (hex = o dobro)
+
+/** Sela o PDF (assinatura invisível de aprovação). Devolve o PDF novo; o original não muda. */
+export async function selarPdf(pdf: Uint8Array, cert: CertificadoSelo, o: { nome: string; motivo: string; local?: string; quando?: Date }): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(pdf, { updateMetadata: false });
+  const quando = o.quando ?? new Date();
+  const ctx = doc.context;
+  const sig = ctx.obj({
+    Type: "Sig",
+    Filter: "Adobe.PPKLite",
+    SubFilter: "ETSI.CAdES.detached",
+    ByteRange: PDFArray.withContext(ctx),
+    Contents: PDFHexString.of("0".repeat(TAM_ASSINATURA * 2)),
+    Reason: PDFString.of(o.motivo),
+    Name: PDFString.of(o.nome),
+    Location: PDFString.of(o.local ?? "Brasil"),
+    M: PDFString.fromDate(quando),
+  }) as PDFDict;
+  // ByteRange com espaço fixo para os números
+  const br = sig.get(PDFName.of("ByteRange")) as PDFArray;
+  for (const n of [0, 9999999999, 9999999999, 9999999999]) br.push(PDFNumber.of(n));
+  const sigRef = ctx.register(sig);
+  const pagina = doc.getPage(0);
+  const widget = ctx.obj({ Type: "Annot", Subtype: "Widget", FT: "Sig", Rect: [0, 0, 0, 0], V: sigRef, T: PDFString.of(`Assinatura ${Date.now()}`), F: 132, P: pagina.ref });
+  const widgetRef = ctx.register(widget);
+  const annots = pagina.node.lookup(PDFName.of("Annots"));
+  if (annots instanceof PDFArray) annots.push(widgetRef);
+  else pagina.node.set(PDFName.of("Annots"), ctx.obj([widgetRef]));
+  const acro = doc.catalog.lookup(PDFName.of("AcroForm"));
+  if (acro instanceof PDFDict) {
+    const f = acro.lookup(PDFName.of("Fields"));
+    if (f instanceof PDFArray) f.push(widgetRef);
+    else acro.set(PDFName.of("Fields"), ctx.obj([widgetRef]));
+    acro.set(PDFName.of("SigFlags"), PDFNumber.of(3));
+  } else doc.catalog.set(PDFName.of("AcroForm"), ctx.obj({ Fields: [widgetRef], SigFlags: 3 }));
+
+  const bytes = Buffer.from(await doc.save({ useObjectStreams: false }));
+  // acha o /ByteRange e o /Contents reservados
+  const txt = bytes.toString("latin1");
+  const iBr = txt.lastIndexOf("/ByteRange [");
+  const fimBr = txt.indexOf("]", iBr);
+  // o /Contents reservado é o único com TAM*2 zeros
+  const contIni = txt.indexOf(`<${"0".repeat(TAM_ASSINATURA * 2)}>`);
+  const contFim = contIni + TAM_ASSINATURA * 2 + 2;
+  if (iBr < 0 || contIni < 0) throw new Error("não achei o espaço da assinatura no PDF");
+  const byteRange = [0, contIni, contFim, bytes.length - contFim];
+  const brTxt = `/ByteRange [${byteRange.join(" ")}`;
+  const original = txt.slice(iBr, fimBr);
+  if (brTxt.length > original.length) throw new Error("ByteRange maior que o espaço reservado");
+  bytes.write(brTxt.padEnd(original.length, " "), iBr, "latin1");
+  const coberto = Buffer.concat([bytes.subarray(0, contIni), bytes.subarray(contFim)]);
+  const cms = cmsDestacado(coberto, cert);
+  if (cms.length > TAM_ASSINATURA) throw new Error("assinatura maior que o espaço reservado");
+  bytes.write(cms.toString("hex").padEnd(TAM_ASSINATURA * 2, "0"), contIni + 1, "latin1");
+  return new Uint8Array(bytes);
+}
+
+export interface ResultadoVerificacao {
+  assinaturas: { valida: boolean; titular: string; cobreTudo: boolean; motivo: string | null }[];
+}
+
+/** Confere cada assinatura do PDF: o hash dos bytes cobertos bate com o messageDigest e a assinatura RSA confere. */
+export function verificarPdf(pdf: Uint8Array): ResultadoVerificacao {
+  const b = Buffer.from(pdf);
+  const txt = b.toString("latin1");
+  const out: ResultadoVerificacao["assinaturas"] = [];
+  const re = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g;
+  for (let m = re.exec(txt); m; m = re.exec(txt)) {
+    const [a, l1, c, l2] = m.slice(1).map(Number) as [number, number, number, number];
+    const coberto = Buffer.concat([b.subarray(a, a + l1), b.subarray(c, c + l2)]);
+    const hex = txt.slice(a + l1 + 1, c - 1);
+    try {
+      // o espaço reservado vem completado com zeros: lê só o primeiro objeto DER
+      const cms = (asn1.fromDer as unknown as (b: string, o: { parseAllBytes: boolean }) => forge.asn1.Asn1)(forge.util.hexToBytes(hex), { parseAllBytes: false });
+      const sd = (cms.value[1] as forge.asn1.Asn1).value[0] as forge.asn1.Asn1;
+      const partes = sd.value as forge.asn1.Asn1[];
+      const certs = (partes.find((x) => x.tagClass === asn1.Class.CONTEXT_SPECIFIC && x.type === 0)!.value as forge.asn1.Asn1[]);
+      const signer = ((partes.at(-1)!.value as forge.asn1.Asn1[])[0]!.value) as forge.asn1.Asn1[];
+      const attrs = signer.find((x) => x.tagClass === asn1.Class.CONTEXT_SPECIFIC && x.type === 0)!;
+      const assinatura = Buffer.from(signer.at(-1)!.value as string, "binary");
+      const md = (attrs.value as forge.asn1.Asn1[]).find((x) => asn1.derToOid((x.value as forge.asn1.Asn1[])[0]!.value as string) === OID.messageDigest)!;
+      const digestAssinado = (((md.value as forge.asn1.Asn1[])[1]!.value as forge.asn1.Asn1[])[0]!.value) as string;
+      const certPem = forge.pki.certificateToPem(forge.pki.certificateFromAsn1(certs[0]!));
+      const x = new X509Certificate(certPem);
+      const digestOk = Buffer.from(digestAssinado, "binary").equals(createHash("sha256").update(coberto).digest());
+      const setDer = Buffer.from(der(set(attrs.value as forge.asn1.Asn1[])), "binary");
+      const sigOk = createVerify("sha256").update(setDer).verify(x.publicKey, assinatura);
+      out.push({ valida: digestOk && sigOk, titular: x.subject.split("\n").find((l) => l.startsWith("CN="))?.slice(3) ?? x.subject, cobreTudo: c + l2 === b.length, motivo: !digestOk ? "o documento mudou depois de assinado" : !sigOk ? "assinatura não confere com o certificado" : null });
+    } catch {
+      out.push({ valida: false, titular: "?", cobreTudo: false, motivo: "assinatura ilegível" });
+    }
+  }
+  return { assinaturas: out };
+}
