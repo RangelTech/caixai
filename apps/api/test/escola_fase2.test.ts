@@ -270,4 +270,28 @@ describe("escolas fase 2 (spec 91 §9)", () => {
       expect((await req("GET", `/v1/publico/matricula/nao-existe`, undefined, null)).status).toBe(404);
     });
   });
+
+  describe("Educacenso (§9.6)", () => {
+    it("conferência mostra o que falta; preenchido, o arquivo sai e o retorno grava o ID do Inep", async () => {
+      const r1 = (await req("GET", `/v1/escola/educacenso?ano_id=${ids.ano}`)).json;
+      expect(r1.leiaute.situacao).toBe("referencia");
+      const ana = r1.pessoas.find((p: { nome: string }) => p.nome === "Ana Clara Souza");
+      expect(ana.faltam).toBeGreaterThan(3);
+      expect(r1.problemas.some((p: { alvo: string; campo: string }) => p.alvo === "escola" && p.campo === "Código INEP da escola")).toBe(false); // gravado antes no teste da config
+      expect((await req("PUT", `/v1/escola/educacenso/aluno/${ids.ana}`, { nascimento: "2019-03-10", sexo: "2", cor_raca: "3", nacionalidade: "1", municipio_nascimento: "5208707", deficiencia: "0", mae: "Marta Souza" })).status).toBe(200);
+      const t3a = r1.pessoas.find((p: { alvo: string; nome: string }) => p.alvo === "turma" && p.nome === "3º A");
+      expect((await req("PUT", `/v1/escola/educacenso/turma/${t3a.id}`, { etapa: "16" })).status).toBe(200);
+      const r2 = (await req("GET", `/v1/escola/educacenso?ano_id=${ids.ano}`)).json;
+      expect(r2.pessoas.find((p: { nome: string }) => p.nome === "Ana Clara Souza").faltam).toBe(0);
+      const arq = await app.request(`/v1/escola/educacenso/arquivo?ano_id=${ids.ano}`, { headers: { authorization: `Bearer ${tk}` } });
+      const txt = await arq.text();
+      expect(arq.headers.get("content-disposition")).toContain("educacenso-2027.txt");
+      const linhaAna = txt.split(/\r?\n/).find((l) => l.startsWith("30|") && l.includes("Ana Clara Souza"))!;
+      expect(linhaAna).toContain("|10/03/2019|");
+      const codAna = linhaAna.split("|")[2]!;
+      const ret = await req("POST", "/v1/escola/educacenso/retorno", { texto: `30|52012345|${codAna}|123456789012|` });
+      expect(ret.json).toMatchObject({ lidos: 1, gravados: 1 });
+      expect((await req("GET", `/v1/escola/educacenso?ano_id=${ids.ano}`)).json.pessoas.find((p: { nome: string }) => p.nome === "Ana Clara Souza").inep_id).toBe("123456789012");
+    });
+  });
 });
