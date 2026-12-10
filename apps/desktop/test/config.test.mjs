@@ -52,3 +52,9 @@ test("assinatura: nome fixo de cada peça (a Bamboo conta vagas por app) e dados
   assert.deepEqual(metadadosWindows("aarch64-apple-darwin", "0.1.60", "icon.ico"), []);
   assert.deepEqual(conf.bundle.windows.signCommand, { cmd: "node", args: ["../scripts/assinar.mjs", "%1"] });
 });
+
+test("microfone liberado sozinho no WebView2 (ditado, spec 89 §9.4) sem perder os argumentos padrão do Tauri", () => {
+  const rs = readFileSync(new URL("../src-tauri/src/main.rs", import.meta.url), "utf8");
+  assert.match(rs, /additional_browser_args\("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream"\)/);
+  assert.match(rs, /#\[cfg\(windows\)\]\s*\{\s*janela = janela\.additional_browser_args/);
+});

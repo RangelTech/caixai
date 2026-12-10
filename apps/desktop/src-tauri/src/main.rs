@@ -141,6 +141,13 @@ fn main() {
             if funcao.quiosque {
                 janela = janela.fullscreen(true).decorations(false);
             }
+            // ditado (spec 89 §9.4): a janela só abre o servidor local (127.0.0.1), então o pedido de microfone é aceito
+            // sozinho, sem o aviso do WebView2. Os argumentos substituem os padrões do Tauri, por isso eles vão junto.
+            // O Windows ainda pode pedir, uma vez, a permissão de microfone para apps (Configurações > Privacidade).
+            #[cfg(windows)]
+            {
+                janela = janela.additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream");
+            }
             janela.build()?;
 
             // bandeja: abrir e sair (sair pede PIN quando o computador tem função)
