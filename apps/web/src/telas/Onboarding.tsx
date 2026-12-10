@@ -1,5 +1,5 @@
 import { PorCartao, useOfertaTesteCartao } from "../ui/TesteCartao";
-import { Building2, Car, Check, ChevronLeft, Dumbbell, Pill, Scissors, Shirt, ShoppingCart, Smartphone, Sparkles, Stethoscope, Store, Truck, User, Utensils, Wrench, type LucideIcon } from "lucide-react";
+import { Building2, Car, Check, ChevronLeft, Dumbbell, GraduationCap, Pill, Scissors, Shirt, ShoppingCart, Smartphone, Sparkles, Stethoscope, Store, Truck, User, Utensils, Wrench, type LucideIcon } from "lucide-react";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { NOME_RAMO, PERGUNTAS_RAMO, RAMOS_ONBOARDING, TELAS, telasVisiveisDoOnboarding, type RamoOnboarding, type Tela } from "@caixai/core";
 import { api, ErroApi, token } from "../api";
@@ -12,7 +12,7 @@ import { cn } from "../ui/base";
 
 const ICONE_RAMO: Record<RamoOnboarding, LucideIcon> = {
   food: Utensils, mercado: ShoppingCart, atacado: Truck, moda: Shirt, farmacia: Pill, auto: Car,
-  clinica: Stethoscope, beleza: Scissors, academia: Dumbbell, eletronicos: Smartphone, campo: Wrench, outro: Store,
+  clinica: Stethoscope, beleza: Scissors, academia: Dumbbell, eletronicos: Smartphone, campo: Wrench, escola: GraduationCap, outro: Store,
 };
 
 /** Telas que aparecem para ligar/desligar na prévia (as principais; o resto fica em Configurações > Menu). */

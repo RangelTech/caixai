@@ -59,6 +59,11 @@ export const DORES_RAMO: Record<string, [Dor, Dor, Dor]> = {
     { dor: "Catraca que trava sem internet.", como: "A catraca libera quem está em dia mesmo com a internet fora.", fim: "Recepção sem fila." },
     { dor: "Aluno que desiste em três meses.", como: "O app Shape leva treino e dieta para o celular do aluno, liberado enquanto a mensalidade está em dia.", fim: "Aluno engajado fica mais." },
   ],
+  escola: [
+    { dor: "Mensalidade atrasada no fim do mês.", como: "Os boletos saem sozinhos na matrícula, com desconto de irmão e bolsa, e a rematrícula avisa quem está devendo.", fim: "Caixa da escola previsível." },
+    { dor: "Horário de aula que nunca fecha.", como: "O gerador monta o horário respeitando a disponibilidade de cada professor, o laboratório e a quadra, sem ninguém em duas salas.", fim: "Horário pronto em segundos." },
+    { dor: "Recado que ninguém lê.", como: "O recado chega na área do aluno e no WhatsApp, e a escola vê quem leu.", fim: "Família sabendo de tudo." },
+  ],
   eletronicos: [
     { dor: "Venda de valor alto com medo de dar errado.", como: "Cartão parcelado direto na maquininha ou no pinpad e a nota fiscal saindo em toda venda.", fim: "Venda segura, sem dor de cabeça fiscal." },
     { dor: "Garantia que ninguém acha.", como: "A garantia fica registrada na venda e a assistência abre a ordem de serviço já com o histórico.", fim: "Cliente atendido sem discussão." },
@@ -79,6 +84,7 @@ export const SEU_NEGOCIO: Record<string, string> = {
   farmacia: "a sua farmácia",
   academia: "a sua academia",
   eletronicos: "a sua loja de eletrônicos",
+  escola: "a sua escola",
 };
 
 /** "o seu salão" → "no seu salão"; "a sua clínica" → "na sua clínica". */

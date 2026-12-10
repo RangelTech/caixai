@@ -2,7 +2,7 @@
  * Conteúdo das páginas por ramo (spec 73 §7): cada ramo conta o dia de cada pessoa do negócio, passo a passo, com print real
  * do sistema (cases de demonstração em produção). Prints em /site/c/<ramo>/<print>.webp; fotos de ambiente em /site/amb/<ramo>.webp, geradas por IA (sem crédito a dar).
  */
-import { Bike, Car, ChefHat, Dumbbell, HardHat, Laptop, Pill, Scissors, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
+import { Bike, Car, ChefHat, Dumbbell, GraduationCap, HardHat, Laptop, Pill, Scissors, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
 
 export interface Passo {
   titulo: string;
@@ -463,6 +463,48 @@ export const RAMOS: Ramo[] = [
     ],
     ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O Sócio responde horários e planos no WhatsApp e manda o link de pagamento da mensalidade." },
     destaques: ["Mensalidade recorrente", "Catraca que não para sem internet", "App Shape para o aluno", "Ponto da equipe com foto", "Folha e comissão de personal", "Link e boleto da mensalidade"],
+  },
+  {
+    id: "escola",
+    nome: "Escola, faculdade e cursos",
+    curto: "Escola",
+    icone: GraduationCap,
+    fotos: [c("escola", "horario")],
+    titulo: "Mensalidade em dia, horário que fecha sozinho e recado que todo mundo lê.",
+    chamada: "Da educação infantil à faculdade e aos cursos livres: matrícula com mensalidade, horário de aula gerado sem conflito, diário pelo celular e a área do aluno com notas, recados e boletos.",
+    pessoas: [
+      {
+        quem: "A secretaria",
+        frase: "Ela matricula, e a mensalidade já sai com o desconto do irmão.",
+        passos: [
+          { titulo: "Matrícula", texto: "Aluno, turma, mensalidade, desconto de irmão e bolsa. Os boletos saem sozinhos e o aluno ganha o login dele na hora.", img: c("escola", "matricula") },
+          { titulo: "Nota ou conceito", texto: "A escola escolhe: nota de 0 a 10, conceito ou parecer no infantil, bimestre ou trimestre, média e frequência mínima.", img: c("escola", "avaliacao") },
+        ],
+      },
+      {
+        quem: "A coordenação",
+        frase: "O horário de aula fecha em segundos, sem professor em duas salas.",
+        passos: [{ titulo: "Gerador de horário", texto: "Turmas, professores, disponibilidade, laboratório e quadra: o gerador monta o horário respeitando todas as regras, você ajusta, trava o que quiser e publica.", img: c("escola", "horario") }],
+      },
+      {
+        quem: "O professor",
+        frase: "Ele faz a chamada no celular e dita o conteúdo da aula.",
+        passos: [
+          { titulo: "Diário de classe", texto: "Minhas aulas do dia, chamada em um toque e o aviso de falta no WhatsApp do aluno. O conteúdo e a tarefa vão por voz.", img: c("escola", "chamada") },
+          { titulo: "Notas", texto: "Lança as notas da prova e o sistema calcula a média do período e a situação de cada aluno.", img: c("escola", "notas") },
+        ],
+      },
+      {
+        quem: "O aluno",
+        frase: "Ele vê o horário, as notas, os recados e os boletos no celular.",
+        passos: [
+          { titulo: "Área do aluno", texto: "Horário da semana, boletim, tarefas, recados com confirmação de leitura e as mensalidades. Um login por aluno.", img: c("escola", "aluno_recado"), cel: true },
+          { titulo: "Faculdade", texto: "O aluno monta a grade do semestre: o sistema confere pré-requisito, choque de horário, vagas e créditos.", img: c("escola", "faculdade_grade"), cel: true },
+        ],
+      },
+    ],
+    ia: { atendimento: c("clinica", "ia_atendimento"), chat: c("clinica", "dono_ia"), frase: "O Sócio responde sobre matrícula e mensalidade no WhatsApp e manda a segunda via do boleto." },
+    destaques: ["Gerador de horário sem conflito", "Chamada pelo celular com aviso de falta", "Nota ou conceito, você escolhe", "Área do aluno com recados lidos", "Faculdade: o aluno monta a grade", "Mensalidade com desconto de irmão e bolsa"],
   },
   {
     id: "eletronicos",

@@ -203,6 +203,22 @@ export const CONTEUDO: Record<string, Conteudo> = {
       IA,
     ],
   },
+  escola: {
+    capa: { tela: c("escola", "horario"), cel: c("escola", "aluno_horario"), legenda: "O horário gerado sem conflito e a área do aluno no celular." },
+    numeros: [
+      ["Segundos", "para gerar o horário de uma escola inteira, sem conflito"],
+      ["1 toque", "por aluno na chamada, com aviso de falta no WhatsApp"],
+      ["Quem leu", "cada recado mostra quem já leu"],
+    ],
+    recursos: [
+      { grupo: "Secretaria", icone: Users, itens: ["Matrícula e rematrícula", "Mensalidade com desconto de irmão e bolsa", "Aviso de mensalidade atrasada na rematrícula", "Boletim para imprimir"] },
+      { grupo: "Horário e diário", icone: CalendarClock, itens: ["Gerador de horário com regras da escola", "Ajuste e trava com conferência na hora", "Chamada, conteúdo e tarefa pelo celular", "Nota, conceito ou parecer"] },
+      { grupo: "Área do aluno", icone: Globe, itens: ["Horário, notas e frequência", "Recados com confirmação de leitura", "Boletos e mensalidades", "Faculdade: grade montada pelo aluno"] },
+      DINHEIRO,
+      EQUIPE,
+      IA,
+    ],
+  },
   eletronicos: {
     capa: { tela: c("eletronicos", "caixa_pagamento"), cel: c("eletronicos", "ia_atendimento"), legenda: "A venda parcelada no caixa e o Sócio respondendo o cliente." },
     numeros: [

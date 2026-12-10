@@ -8,7 +8,7 @@
  */
 import { TODAS_TELAS, type Tela } from "./permissoes/telas.js";
 
-export const RAMOS_ONBOARDING = ["food", "mercado", "atacado", "moda", "farmacia", "auto", "clinica", "beleza", "academia", "eletronicos", "campo", "outro"] as const;
+export const RAMOS_ONBOARDING = ["food", "mercado", "atacado", "moda", "farmacia", "auto", "clinica", "beleza", "academia", "eletronicos", "campo", "escola", "outro"] as const;
 export type RamoOnboarding = (typeof RAMOS_ONBOARDING)[number];
 
 export const NOME_RAMO: Record<RamoOnboarding, string> = {
@@ -23,6 +23,7 @@ export const NOME_RAMO: Record<RamoOnboarding, string> = {
   academia: "Academia e estúdio",
   eletronicos: "Eletrônicos e assistência",
   campo: "Serviços na casa do cliente",
+  escola: "Escola, faculdade e cursos",
   outro: "Outro tipo de negócio",
 };
 
@@ -37,6 +38,8 @@ const CNAE_RAMO: [string, RamoOnboarding][] = [
   ["8610", "clinica"], ["8630", "clinica"], ["8640", "clinica"], ["8650", "clinica"], ["7500", "clinica"],
   ["9602", "beleza"],
   ["9313", "academia"], ["8591", "academia"],
+  // educação: infantil, fundamental, médio, superior, técnico, idiomas, arte e cursos livres
+  ["8511", "escola"], ["8512", "escola"], ["8513", "escola"], ["8520", "escola"], ["8531", "escola"], ["8532", "escola"], ["8533", "escola"], ["8541", "escola"], ["8542", "escola"], ["8592", "escola"], ["8593", "escola"], ["8599", "escola"],
   ["4751", "eletronicos"], ["4752", "eletronicos"], ["4753", "eletronicos"], ["9511", "eletronicos"], ["9512", "eletronicos"], ["9521", "eletronicos"],
   ["4321", "campo"], ["4322", "campo"], ["8121", "campo"], ["4329", "campo"], ["4330", "campo"],
 ];
@@ -98,6 +101,10 @@ export const PERGUNTAS_RAMO: Record<RamoOnboarding, PerguntaRamo[]> = {
     { id: "despacho", texto: "Tem técnicos indo à casa do cliente?", liga: ["campo", "campo_despacho"] },
     { id: "agenda", texto: "Marca horário com o cliente?", liga: ["agenda"] },
   ],
+  escola: [
+    { id: "reunioes", texto: "Quer que os alunos marquem reunião pela agenda?", liga: ["agenda"] },
+    { id: "loja_online", texto: "Vende material ou uniforme pela internet?", liga: ["loja_online"] },
+  ],
   outro: [],
 };
 
@@ -117,6 +124,7 @@ const DO_RAMO: Record<RamoOnboarding, Tela[]> = {
   academia: ["notas", "config_fiscal", "perifericos"],
   eletronicos: ["pdv", "notas", "config_fiscal"],
   campo: ["notas", "config_fiscal"],
+  escola: ["escola", "escola_horario", "escola_diario", "escola_recados", "notas", "config_fiscal"],
   outro: ["pdv", "caixa_sessao", "notas", "config_fiscal", "pedidos"],
 };
 
@@ -147,7 +155,12 @@ export interface PassoInicial {
 export function primeirosPassosDoRamo(ramo: RamoOnboarding, respostas: Record<string, boolean>): PassoInicial[] {
   const p: PassoInicial[] = [{ id: "dados_loja", titulo: "Dados da loja", caminho: "/empresa" }];
   const add = (id: string, titulo: string, caminho: string) => p.push({ id, titulo, caminho });
-  if (["clinica", "beleza", "academia"].includes(ramo)) add("servicos", "Cadastrar os serviços e os horários", "/agenda");
+  if (ramo === "escola") {
+    add("escola_cadastros", "Cadastrar o ano letivo, as turmas e os professores", "/escola/cadastros");
+    add("escola_avaliacao", "Escolher nota ou conceito", "/escola/avaliacao");
+    add("escola_horario", "Gerar o horário de aula", "/escola/horario");
+    add("escola_matricula", "Matricular os alunos", "/escola");
+  } else if (["clinica", "beleza", "academia"].includes(ramo)) add("servicos", "Cadastrar os serviços e os horários", "/agenda");
   else add("produtos", ramo === "food" ? "Cadastrar o cardápio" : "Cadastrar os produtos", "/produtos");
   if (ramo === "food" && respostas.mesas) add("mesas", "Montar as mesas", "/mesas");
   if (ramo === "food") add("cozinha", "Ligar a impressora da cozinha", "/perifericos");

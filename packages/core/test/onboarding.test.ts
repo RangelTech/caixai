@@ -63,3 +63,16 @@ describe("teste grátis (spec 89 §2)", () => {
     expect(telefoneCanonico("(62) 98561-3482")).toBe(telefoneCanonico("+55 62 985613482"));
   });
 });
+
+describe("ramo Escola (spec 91)", () => {
+  it("CNAE de educação sugere escola; o menu traz a secretaria, o horário, o diário e os recados", async () => {
+    const { ramoDoCnae, telasVisiveisDoOnboarding, primeirosPassosDoRamo } = await import("../src/index.js");
+    expect(ramoDoCnae("8513-9/00")).toBe("escola");
+    expect(ramoDoCnae("8532500")).toBe("escola");
+    expect(ramoDoCnae("8593-7/00")).toBe("escola");
+    expect(ramoDoCnae("8591-1/00")).toBe("academia");
+    const v = telasVisiveisDoOnboarding("escola", { reunioes: true }, "empresa");
+    expect(v).toEqual(expect.arrayContaining(["escola", "escola_horario", "escola_diario", "escola_recados", "agenda", "contas_receber"]));
+    expect(primeirosPassosDoRamo("escola", {}).map((p) => p.caminho)).toEqual(expect.arrayContaining(["/escola/cadastros", "/escola/horario", "/escola/avaliacao"]));
+  });
+});
