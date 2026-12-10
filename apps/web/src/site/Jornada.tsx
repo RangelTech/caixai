@@ -1,3 +1,4 @@
+import { noSeuNegocio } from "./doresRamo";
 import { ImagemSuave } from "./Movimento";
 /**
  * Jornada interativa de um ramo (spec 73 §7b): uma faixa fixa com as pessoas do negócio e, para cada pessoa, os passos à
@@ -103,7 +104,7 @@ function BlocoPessoa({ pessoa, indice, total }: { pessoa: Pessoa; indice: number
   );
 }
 
-export function Jornada({ pessoas, curto }: { pessoas: Pessoa[]; curto: string }) {
+export function Jornada({ pessoas, id }: { pessoas: Pessoa[]; id: string }) {
   const [atual, setAtual] = useState(0);
   useEffect(() => {
     const obs = new IntersectionObserver(
@@ -122,7 +123,7 @@ export function Jornada({ pessoas, curto }: { pessoas: Pessoa[]; curto: string }
     <section id="jornada" className="bg-white">
       <div className="mx-auto max-w-7xl px-4 pt-20 sm:px-6 lg:pt-28">
         <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">A jornada, pessoa por pessoa</span>
-        <h2 className="mt-2 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Um dia {["farmácia", "academia", "moda", "clínica"].includes(curto.toLowerCase()) ? "na sua" : "no seu"} {curto.toLowerCase()}, com o Caixaí.</h2>
+        <h2 className="mt-2 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Um dia {noSeuNegocio(id)}, com o Caixaí.</h2>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-zinc-600">Cada pessoa vê só o que é dela. Role a página: as telas ao lado são do sistema de verdade, numa empresa de demonstração.</p>
       </div>
       {/* faixa das pessoas, presa embaixo do cabeçalho */}

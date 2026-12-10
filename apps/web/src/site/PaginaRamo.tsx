@@ -9,10 +9,12 @@ import { Celular, BotaoDemo, Cabecalho, Rodape, Tela, irPara } from "./Moldura";
 import { CONTEUDO } from "./conteudoRamo";
 import { Jornada } from "./Jornada";
 import { RAMOS } from "./ramos";
+import { DORES_RAMO, noSeuNegocio, SEU_NEGOCIO } from "./doresRamo";
 
 export function PaginaRamo({ id }: { id: string }) {
   const r = RAMOS.find((x) => x.id === id) ?? RAMOS[0]!;
   const ct = CONTEUDO[r.id]!;
+  const dores = DORES_RAMO[r.id];
   useEffect(() => {
     window.scrollTo(0, 0);
     document.title = `Caixaí para ${r.nome.toLowerCase()}`;
@@ -69,13 +71,32 @@ export function PaginaRamo({ id }: { id: string }) {
         </div>
       </section>
 
+      {/* as três dores do ramo: problema → como resolve → resultado (spec 89 §4.3) */}
+      {dores && (
+        <section aria-label="Os problemas que o Caixaí resolve" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+          <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">O que tira o seu sono</span>
+          <h2 className="mt-3 max-w-3xl text-3xl font-extrabold tracking-tight sm:text-4xl">Os problemas de {r.nome.toLowerCase()}. E como o Sócio resolve.</h2>
+          <div className="mt-10 grid gap-5 md:grid-cols-3">
+            {dores.map((d) => (
+              <article key={d.dor} className="flex flex-col rounded-3xl border border-zinc-200 bg-white p-7">
+                <p className="text-xl font-extrabold leading-snug tracking-tight">{d.dor}</p>
+                <p className="mt-4 flex-1 text-[15px] leading-relaxed text-zinc-600">{d.como}</p>
+                <p className="mt-6 flex items-center gap-2 text-sm font-bold">
+                  <Check className="size-4 text-[#FF6B1A]" aria-hidden /> {d.fim}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* tudo que já faz */}
       <section className="bg-[#F3F6F7]">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
             <div className="max-w-3xl">
               <span className="text-sm font-bold uppercase tracking-wider text-[#FF6B1A]">Tudo incluso, em todo plano</span>
-              <h2 className="mt-2 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Tudo que o seu {r.curto.toLowerCase()} precisa já está aqui.</h2>
+              <h2 className="mt-2 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Tudo que {SEU_NEGOCIO[r.id] ?? "o seu negócio"} precisa já está aqui.</h2>
             </div>
             <p className="max-w-sm text-[15px] leading-relaxed text-zinc-600">
               <strong className="text-[#0B2A36]">{total} recursos</strong> prontos no primeiro dia. Você não compra módulo: o plano muda só pelo tamanho da empresa e pelo suporte.
@@ -103,7 +124,7 @@ export function PaginaRamo({ id }: { id: string }) {
         </div>
       </section>
 
-      <Jornada pessoas={r.pessoas} curto={r.curto} />
+      <Jornada pessoas={r.pessoas} id={r.id} />
 
       <MaquininhaNoRamo id={r.id} />
 
@@ -112,7 +133,7 @@ export function PaginaRamo({ id }: { id: string }) {
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:py-28">
           <div>
             <span className="flex w-fit items-center gap-2 rounded-full bg-[#FF6B1A]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FFB184]">
-              <Sparkles className="size-3.5" aria-hidden /> O Sócio no seu {r.curto.toLowerCase()}
+              <Sparkles className="size-3.5" aria-hidden /> O Sócio {noSeuNegocio(r.id)}
             </span>
             <h2 className="mt-5 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Ele conhece o seu negócio melhor que qualquer consultor.</h2>
             <p className="mt-5 text-lg leading-relaxed text-zinc-300">
