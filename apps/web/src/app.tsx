@@ -56,6 +56,7 @@ import { DiarioTela, HorarioTela, RecadosTela } from "./telas/EscolaAulas";
 import { MuralTela } from "./telas/EscolaMural";
 import { ContratosTela } from "./telas/Contratos";
 import { AssinarPublico, VerificarPublico } from "./telas/AssinarPublico";
+import { MatriculaPublica, RematriculaPublica } from "./telas/RematriculaPublica";
 import { ProvedoresIa } from "./ia/Provedores";
 import { PainelInterno } from "./telas/PainelInterno";
 import { EnsinarIa } from "./ia/EnsinarIa";
@@ -230,6 +231,8 @@ function Raiz() {
   if (caminho.startsWith("/cliente/")) return <AreaCliente token={caminho.slice(9).split(/[/?]/)[0] ?? ""} />;
   // contratos (spec 92): quem assina e a verificação pública, sem login
   if (caminho.startsWith("/assinar/")) return <AssinarPublico token={caminho.slice(9).split(/[/?]/)[0] ?? ""} />;
+  if (caminho.startsWith("/rematricula/")) return <RematriculaPublica token={caminho.slice(13).split(/[/?]/)[0] ?? ""} />;
+  if (caminho.startsWith("/matricula/")) return <MatriculaPublica token={caminho.slice(11).split(/[/?]/)[0] ?? ""} />;
   if (caminho.startsWith("/verificar/")) return <VerificarPublico codigo={caminho.slice(11).split(/[/?]/)[0] ?? ""} />;
   // teste grátis de 3 dias com onboarding (spec 89): público, só na nuvem
   if (caminho.startsWith("/comecar") && !instalado && !local.isLoading)

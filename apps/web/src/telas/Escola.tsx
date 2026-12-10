@@ -6,6 +6,7 @@ import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { reais } from "../ui/numeros";
 import { Abas } from "../ui/painel";
 import { ConferenciasLdb } from "./EscolaConferencias";
+import { RematriculaTela } from "./EscolaRematricula";
 import { ResponsaveisDoAluno } from "./EscolaPais";
 
 /** Secretaria escolar (spec 91 §3.1): turmas e matrículas, cadastros, configuração da avaliação. */
@@ -18,6 +19,7 @@ export const ABAS_ESCOLA = [
   { caminho: "/escola/diario", nome: "Diário" },
   { caminho: "/escola/recados", nome: "Recados" },
   { caminho: "/escola/diario/mural", nome: "Mural" },
+  { caminho: "/escola/rematricula", nome: "Rematrícula" },
   { caminho: "/escola/conferencias", nome: "Conferências" },
 ];
 
@@ -36,7 +38,7 @@ export function TelaEscola({ caminho }: { caminho: string }) {
     <div className="max-w-6xl">
       <Titulo titulo="Escola" descricao="Turmas, matrículas, mensalidades, horário, diário e recados num lugar só." />
       <Abas abas={ABAS_ESCOLA} atual={caminho.split("?")[0]!} />
-      {caminho.startsWith("/escola/cadastros") ? <Cadastros /> : caminho.startsWith("/escola/avaliacao") ? <ConfigAvaliacao /> : caminho.startsWith("/escola/conferencias") ? <ConferenciasLdb /> : <TurmasMatriculas />}
+      {caminho.startsWith("/escola/cadastros") ? <Cadastros /> : caminho.startsWith("/escola/avaliacao") ? <ConfigAvaliacao /> : caminho.startsWith("/escola/conferencias") ? <ConferenciasLdb /> : caminho.startsWith("/escola/rematricula") ? <RematriculaTela /> : <TurmasMatriculas />}
     </div>
   );
 }

@@ -6,7 +6,7 @@
  * Débito: padrão "só avisar"; a escola pode ligar "bloquear rematrícula com débito" (Lei 9.870/1999, art. 5º).
  */
 import { createHash, randomBytes } from "node:crypto";
-import { hojeEm, uuidv7 } from "@caixai/core";
+import { CONFIG_AVALIACAO_PADRAO, hojeEm, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
@@ -269,8 +269,9 @@ export function registrarEscolaRematricula(
     const token = randomBytes(9).toString("base64url");
     await a.emTenant(s.tenantId, async (tx) => {
       const ja = await tx.selectFrom("esc_config").select("id").where("tenant_id", "=", s.tenantId).executeTakeFirst();
-      if (!ja) throw new ErroApi(409, "config", "Salve a configuração da escola (Avaliação) antes de abrir o link.");
-      await tx.updateTable("esc_config").set({ link_matricula: token, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+      // escola que ainda não salvou a configuração: nasce com o padrão (nota 0 a 10, avisos ligados)
+      if (ja) await tx.updateTable("esc_config").set({ link_matricula: token, atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+      else await tx.insertInto("esc_config").values({ id: uuidv7(), tenant_id: s.tenantId, avaliacao: JSON.stringify(CONFIG_AVALIACAO_PADRAO), aviso_falta: 1, recado_whatsapp: 1, sabado: 0, rematricula_bloqueia: 0, mural_aprovacao: 0, mural_resumo: 1, link_matricula: token, inep_codigo: null, ...a.controle() }).execute();
     });
     return c.json({ link: url(`/matricula/${token}`) });
   });
