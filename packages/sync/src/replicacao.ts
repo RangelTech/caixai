@@ -72,6 +72,10 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   bairro_taxa: { tela: "delivery", sobe: true },
   entrega: { tela: "delivery", sobe: true },
   balanca: { tela: "perifericos", sobe: true },
+  // TEF (spec 88 §2.4): a configuração desce para o caixa (o segredo cifrado nunca desce: ControlPay vai pela nuvem);
+  // as transações do pinpad do caixa sobem (conciliação, suporte, roteiro de homologação)
+  tef_config: { tela: "config_pagamentos", sobe: false, segredos: ["segredos_cifrados"] },
+  tef_transacao: { tela: "pdv", sobe: true },
   // sem internet também: mensalidades (catraca), pré-venda do balcão, equipe e ponto, catraca e passagens (spec 75)
   recorrencia: { tela: "contas_receber", sobe: true },
   prevenda: { tela: "pdv", sobe: true },
@@ -87,12 +91,13 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
 /** Ordem de aplicação: pais antes dos filhos. */
 export const ORDEM_TABELAS: NomeTabela[] = [
   "loja", "perfil", "perfil_tela", "usuario", "usuario_perfil", "usuario_loja", "terminal",
-  "modelo_tributario", "categoria", "produto", "produto_codigo", "produto_composicao", "produto_farmacia", "estoque_lote", "cliente", "fornecedor", "estoque_mov",
+  "modelo_tributario", "categoria", "area_producao", "produto", "produto_codigo", "produto_composicao", "produto_farmacia", "estoque_lote", "cliente", "fornecedor", "estoque_mov",
   "caixa_sessao", "caixa_mov", "venda", "venda_item", "venda_receita", "pagamento", "titulo_receber", "impressora",
   "orcamento", "orcamento_item", "pedido", "pedido_item", "pedido_status_hist", "baixa",
   "categoria_financeira", "titulo_pagar", "pagamento_conta", "nota_fiscal", "nota_evento", "entrada_nota", "produto_fornecedor",
   "adicional", "mesa", "comanda", "comanda_item", "mesa_chamado", "entregador", "bairro_taxa", "entrega", "balanca",
   "recorrencia", "prevenda", "funcionario", "ponto_totem", "ponto_marcacao", "funcionario_lancamento", "catraca", "acesso_passagem",
+  "tef_config", "tef_transacao",
 ];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {

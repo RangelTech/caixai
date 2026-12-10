@@ -191,7 +191,8 @@ EXPORTA Int16 PW_iPPEventLoop(char *disp, Uint32 tam) {
   pinpadVoltas++;
   if (abortada) return PWRET_CANCEL;
   if (pinpadVoltas == 1) { strncpy(disp, "INSIRA OU PASSE\rO CARTAO", tam); return PWRET_DISPLAY; }
-  if (pinpadVoltas == 2) { strncpy(disp, "PROCESSANDO", tam); return PWRET_DISPLAY; }
-  if (pinpadVoltas < 4) return PWRET_NOTHING;
+  /* ritmo de gente: ~1,5 s no pinpad (o motor chama o laço a cada 100 ms) */
+  if (pinpadVoltas == 8) { strncpy(disp, "PROCESSANDO", tam); return PWRET_DISPLAY; }
+  if (pinpadVoltas < 15) return PWRET_NOTHING;
   return PWRET_OK;
 }
