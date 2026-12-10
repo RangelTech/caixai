@@ -283,7 +283,11 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
       setUltima(v.id);
       // TEF: confirma depois da venda gravada e do cupom (spec 88 §2.3); se a confirmação falhar, o aviso de pendência resolve
       void depoisDaVenda(v.id, !!pag.crediario).finally(() => {
-        for (const t of pag.tef ?? []) void api("POST", `/v1/tef/transacoes/${t}/confirmar`, { venda_id: v.id }).catch(() => undefined);
+        // confirma e imprime o comprovante do cartão (via do cliente e da loja) na térmica deste caixa
+        for (const t of pag.tef ?? [])
+          void api("POST", `/v1/tef/transacoes/${t}/confirmar`, { venda_id: v.id })
+            .then(() => api("POST", `/v1/impressao/tef/${t}`, { via: "ambas" }))
+            .catch(() => undefined);
         if (pag.tef?.length) void qc.invalidateQueries({ queryKey: ["tef-pendentes"] });
       });
       setJanela(null);

@@ -1,3 +1,4 @@
+import { EstornoTef } from "../ui/Tef";
 import { EnviarDocumento } from "../ui/EnviarDoc";
 import { NOME_FORMA, type Forma } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -247,6 +248,7 @@ export function Vendas() {
         {v && (
           <div className="flex flex-col gap-6">
             {v.status === "cancelada" && <Aviso>Cancelada: {v.motivo_cancelamento}</Aviso>}
+            <EstornoTef vendaId={v.id} />
             {[v.nota, v.nfse].map(
               (n) =>
                 n && (

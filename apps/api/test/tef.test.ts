@@ -101,6 +101,20 @@ describe("TEF: sessão da transação com o simulador (spec 88 §2)", () => {
     expect(await ate(adm, (v) => v.status !== "andamento")).toMatchObject({ status: "confirmada", mensagem: "COMUNICACAO OK" });
   });
 
+  it("estorno pela tela Vendas: lista o pago no cartão e marca estornado depois do cancelamento", async () => {
+    const venda = "019b0000-0000-7000-8000-000000000001";
+    const { id } = (await req("POST", "/v1/tef/transacoes", { valor: 4200, forma: "credito" })).json;
+    const x = await ate(id, (v) => v.status === "aprovada");
+    await req("POST", `/v1/tef/transacoes/${id}/confirmar`, { venda_id: venda });
+    expect((await req("GET", `/v1/tef/venda/${venda}`)).json).toMatchObject([{ valor: 4200, estornado: false }]);
+    const c = (await req("POST", "/v1/tef/transacoes", { operacao: "cancelamento", valor: 4200, venda_id: venda, original: { nsu: (x as unknown as { nsu: string }).nsu, data: "09122026", valor: 4200 } })).json.id;
+    const p = await ate(c, (v) => v.status === "pergunta");
+    await req("POST", `/v1/tef/transacoes/${c}/responder`, { pergunta_id: p.pergunta!.id, resposta: "1234" });
+    await ate(c, (v) => v.status === "aprovada");
+    await req("POST", `/v1/tef/transacoes/${c}/confirmar`, { venda_id: venda });
+    expect((await req("GET", `/v1/tef/venda/${venda}`)).json).toMatchObject([{ valor: 4200, estornado: true }]);
+  });
+
   it("histórico guarda tudo, com o log da conversa", async () => {
     const h = (await req("GET", "/v1/tef/transacoes")).json as { status: string }[];
     expect(h.length).toBeGreaterThanOrEqual(7);

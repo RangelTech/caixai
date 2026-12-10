@@ -151,6 +151,8 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
         parcelas: z.number().int().min(1).max(24).default(1),
         original: z.object({ nsu: z.string().max(40), data: z.string().max(14), valor: z.number().int(), autorizacao: z.string().max(40).nullable().optional(), rede: z.string().max(40).nullable().optional() }).optional(),
         roteiro_passo: z.string().max(20).optional(),
+        /** estorno pela tela Vendas: a venda que está sendo estornada */
+        venda_id: z.uuid().optional(),
       }),
     );
     const l = lojaDe(s, e.loja_id);
@@ -168,7 +170,7 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
     await a.emTenant(s.tenantId, (tx) =>
       tx
         .insertInto("tef_transacao")
-        .values({ id, tenant_id: s.tenantId, loja_id: l, terminal_id: terminal, usuario_id: s.usuarioId, provedor: cfg.provedor, ambiente: cfg.ambiente, operacao: e.operacao, valor: e.valor ?? null, forma: e.forma, parcelas: e.parcelas, status: "andamento", mensagem: "Iniciando", venda_id: null, nota_id: null, nsu: null, nsu_host: null, autorizacao: null, bandeira: null, rede: null, comprovante_cliente: null, comprovante_loja: null, comprovante_reduzido: null, confirmacao_json: null, log_json: null, roteiro_passo: e.roteiro_passo ?? null, momento: agora, finalizada_em: null, ...a.controle() })
+        .values({ id, tenant_id: s.tenantId, loja_id: l, terminal_id: terminal, usuario_id: s.usuarioId, provedor: cfg.provedor, ambiente: cfg.ambiente, operacao: e.operacao, valor: e.valor ?? null, forma: e.forma, parcelas: e.parcelas, status: "andamento", mensagem: "Iniciando", venda_id: e.venda_id ?? null, nota_id: null, nsu: null, nsu_host: null, autorizacao: null, bandeira: null, rede: null, comprovante_cliente: null, comprovante_loja: null, comprovante_reduzido: null, confirmacao_json: null, log_json: null, roteiro_passo: e.roteiro_passo ?? null, momento: agora, finalizada_em: null, ...a.controle() })
         .execute(),
     );
     const est: Estado = { status: "andamento", mensagem: "Iniciando", pergunta: null, qrcode: null, responder: null, cancelar: false, log: [], resultado: null };
@@ -312,6 +314,15 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
 
   /** Callback do ControlPay: só avisa; a situação vem sempre do GetById (a doc manda consultar, não confiar no callback). */
   rota("POST", "/v1/tef/controlpay/callback", { publica: true }, async (c) => c.json({ ok: true }));
+
+  /** Pagamentos no cartão (TEF) de uma venda e se já foram estornados (tela Vendas). */
+  rota("GET", "/v1/tef/venda/:id", { tela: "pdv" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("tef_transacao").select(["id", "operacao", "status", "valor", "forma", "nsu", "bandeira", "provedor", "momento"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", id).orderBy("momento").execute());
+    const estornados = new Set(r.filter((x) => x.operacao === "cancelamento" && x.status === "confirmada").map((x) => x.valor));
+    return c.json(r.filter((x) => x.operacao === "venda" && x.status === "confirmada").map((x) => ({ ...x, estornado: estornados.has(x.valor) })));
+  });
 
   /** Histórico (aba Testar, conciliação, suporte). */
   rota("GET", "/v1/tef/transacoes", { tela: "pdv" }, async (c) => {

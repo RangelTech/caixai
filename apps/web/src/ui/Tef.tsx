@@ -45,6 +45,7 @@ export interface PedidoTefTela {
   parcelas?: number;
   original?: { nsu: string; data: string; valor: number };
   roteiro_passo?: string;
+  venda_id?: string;
 }
 
 const FINAIS = ["aprovada", "confirmada", "desfeita", "negada", "cancelada", "erro"];
@@ -156,6 +157,8 @@ export function DialogoTef({ pedido, aoAprovada, aoFechar }: { pedido: PedidoTef
     queryFn: () => api<TransacaoTef>("GET", `/v1/tef/transacoes/${id}`),
     enabled: !!id,
     refetchInterval: (q) => (q.state.data && FINAIS.includes(q.state.data.status) ? false : 400),
+    // pagamento em andamento: segue consultando mesmo com a janela em segundo plano (ex.: a janela do PayGo por cima)
+    refetchIntervalInBackground: true,
   });
   const x = t.data;
   useEffect(() => {
@@ -276,6 +279,45 @@ export function TefPendentes() {
           </span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Tela Vendas: pagamentos no cartão (pinpad) da venda, com o estorno pelo TEF (mesmo terminal, mesmo dia). */
+export function EstornoTef({ vendaId }: { vendaId: string }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["tef-venda", vendaId], queryFn: () => api<{ id: string; valor: number | null; forma: string | null; nsu: string | null; bandeira: string | null; momento: number; estornado: boolean }[]>("GET", `/v1/tef/venda/${vendaId}`), retry: false });
+  const [estornar, setEstornar] = useState<{ valor: number; nsu: string; momento: number } | null>(null);
+  if (!q.data?.length) return null;
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl border border-zinc-200 p-4 text-[15px]">
+      <p className="font-semibold">Pago no pinpad (TEF)</p>
+      {q.data.map((t) => (
+        <div key={t.id} className="flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {reais(t.valor ?? 0)} · {t.bandeira ?? t.forma ?? "cartão"} · NSU {t.nsu ?? "?"}
+            {t.estornado && <span className="ml-2 rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-600">estornado</span>}
+          </span>
+          {!t.estornado && t.nsu && (
+            <Botao variante="secundario" onClick={() => setEstornar({ valor: t.valor ?? 0, nsu: t.nsu!, momento: t.momento })}>
+              Estornar no cartão
+            </Botao>
+          )}
+        </div>
+      ))}
+      <p className="text-sm text-zinc-500">O estorno no cartão sai no mesmo caixa e no mesmo dia da venda. Cancele a venda também, para o estoque voltar.</p>
+      {estornar && (
+        <DialogoTef
+          pedido={{ operacao: "cancelamento", valor: estornar.valor, original: { nsu: estornar.nsu, data: new Date(estornar.momento).toLocaleDateString("pt-BR").replace(/\D/g, ""), valor: estornar.valor }, venda_id: vendaId }}
+          aoFechar={() => (setEstornar(null), void qc.invalidateQueries({ queryKey: ["tef-venda", vendaId] }))}
+          aoAprovada={(t) => {
+            void (t.status === "aprovada" ? api("POST", `/v1/tef/transacoes/${t.id}/confirmar`, { venda_id: vendaId }) : Promise.resolve()).finally(() => {
+              setEstornar(null);
+              void qc.invalidateQueries({ queryKey: ["tef-venda", vendaId] });
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

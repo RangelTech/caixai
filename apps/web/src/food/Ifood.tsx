@@ -94,7 +94,7 @@ export function AvisoPedidosIfood() {
   const qc = useQueryClient();
   const cfg = useQuery({ queryKey: ["ifood-config"], queryFn: () => api<ConfigIfood>("GET", "/v1/ifood"), staleTime: 60_000, retry: false });
   const ativo = !!cfg.data?.ligado && !!cfg.data.vinculo?.ativo;
-  const q = useQuery({ queryKey: ["ifood-pendentes"], queryFn: () => api<{ agora: number; pedidos: PendenteIfood[] }>("GET", "/v1/ifood/pendentes"), enabled: ativo, refetchInterval: 5000 });
+  const q = useQuery({ queryKey: ["ifood-pendentes"], queryFn: () => api<{ agora: number; pedidos: PendenteIfood[] }>("GET", "/v1/ifood/pendentes"), enabled: ativo, refetchInterval: 5000, refetchIntervalInBackground: true }); // o sininho toca mesmo com a aba escondida
   const [agora, setAgora] = useState(Date.now());
   const [som, setSom] = useState(somLiberado());
   const [aberto, setAberto] = useState(true);

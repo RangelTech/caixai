@@ -2,7 +2,7 @@ import { exigirTela, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { dadosDanfce } from "@caixai/fiscal";
 import { montarComandaProducao, montarCupom, montarTermoCrediario,
-  montarFechamentoCaixa, montarDanfce, paginaTeste } from "@caixai/impressao";
+  montarFechamentoCaixa, montarDanfce, paginaTeste, montarComprovanteTef } from "@caixai/impressao";
 import { z } from "zod";
 import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
@@ -155,6 +155,29 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
     const bytes = montarCupom({ empresa: r.empresa, venda: r.v, ...(r.imp.rodape ? { rodape: r.imp.rodape } : {}), segundaVia: e.segunda_via }, r.imp.largura === 32 ? 32 : 48, e.abrir_gaveta && !e.segunda_via && pagouEmDinheiro && r.imp.abre_gaveta === 1);
     await enviar(r.imp, bytes);
     return c.json({ ok: true, impressora: r.imp.nome, documento: "comprovante" });
+  });
+
+  /** Comprovante do TEF (via do cliente e/ou da loja) na impressora deste caixa; reimpressão também. */
+  rota("POST", "/v1/impressao/tef/:id", { tela: "pdv" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ via: z.enum(["cliente", "loja", "ambas"]).default("ambas") }));
+    const enviar = exigirImpressao();
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const t = await tx.selectFrom("tef_transacao").select(["loja_id", "comprovante_cliente", "comprovante_loja", "comprovante_reduzido"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+      if (!t) throw naoEncontrado("Transação do TEF");
+      exigirTela(s.acesso, "pdv", t.loja_id);
+      const imp = await impressoraDoCaixa(tx, s.tenantId, t.loja_id);
+      if (!imp) throw new ErroApi(409, "sem_impressora", "Nenhuma impressora configurada para este caixa. Cadastre em Periféricos.");
+      return { t, imp };
+    });
+    const vias = [
+      ...(e.via !== "loja" && (r.t.comprovante_cliente || r.t.comprovante_reduzido) ? [{ titulo: "VIA DO CLIENTE", texto: (r.t.comprovante_cliente ?? r.t.comprovante_reduzido)! }] : []),
+      ...(e.via !== "cliente" && r.t.comprovante_loja ? [{ titulo: "VIA DA LOJA", texto: r.t.comprovante_loja }] : []),
+    ];
+    if (!vias.length) throw new ErroApi(409, "sem_comprovante", "O TEF não mandou comprovante para esta transação.");
+    await enviar(r.imp, montarComprovanteTef(vias, r.imp.largura === 32 ? 32 : 48));
+    return c.json({ ok: true, impressora: r.imp.nome, vias: vias.length });
   });
 
   /** Comprovante do fechamento de caixa (spec 73): quem fechou imprime na hora; o gerente reimprime da tela de fechamentos. */

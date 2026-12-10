@@ -232,3 +232,15 @@ export function montarFechamentoCaixa(d: DadosFechamento, largura: 32 | 48 = 48)
   p.avancar(2).linha("_".repeat(Math.min(largura, 36))).linha(`${d.operador}`).avancar(2).linha("_".repeat(Math.min(largura, 36))).linha("Conferido por");
   return p.avancar(3).cortar().bytes();
 }
+
+/** Comprovante do TEF (spec 88 §2.5): o texto que o TEF devolve, via a via, com corte entre elas. */
+export function montarComprovanteTef(vias: { titulo: string; texto: string }[], largura: 32 | 48 = 48): Uint8Array {
+  const p = new Escpos();
+  vias.forEach((v, i) => {
+    p.alinhar("centro").negrito(true).linha(v.titulo).negrito(false).alinhar("esquerda");
+    for (const bruta of v.texto.split(String.fromCharCode(10))) for (const l of quebrar(bruta, largura)) p.linha(l);
+    p.avancar(3).cortar();
+    if (i < vias.length - 1) p.avancar(1);
+  });
+  return p.bytes();
+}
