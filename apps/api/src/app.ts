@@ -30,6 +30,10 @@ import { registrarFood } from "./rotas/food.js";
 import { registrarSenhas } from "./rotas/senhas.js";
 import { registrarOs } from "./rotas/os.js";
 import { registrarAreaCliente } from "./rotas/areaCliente.js";
+import { registrarEscola } from "./rotas/escola.js";
+import { registrarEscolaAluno } from "./rotas/escolaAluno.js";
+import { registrarEscolaDiario } from "./rotas/escolaDiario.js";
+import { registrarEscolaHorario } from "./rotas/escolaHorario.js";
 import { registrarReparador } from "./rotas/reparador.js";
 import { registrarCampo } from "./rotas/campo.js";
 import { registrarConsultorio } from "./rotas/consultorio.js";
@@ -135,6 +139,8 @@ export interface OpcoesApp {
   tef?: Pick<OpcoesTef, "fabricas" | "passoSimuladorMs" | "tempoPerguntaMs">;
   /** iFood (spec 88 §4): cliente do app centralizado da Rangel Tech, ou o simulador. Sem isto, as rotas do iFood respondem 503. */
   ifood?: import("./servicos/ifood.js").ClienteIfood | null;
+  /** Gerador de horário escolar (spec 91 §4): serviço apartado `apps/horario`. */
+  horario?: import("./rotas/escolaHorario.js").OpcoesHorario | null;
   /** Smart POS de várias adquirentes pela ConnectTEF (chave de parceiro da Rangel Tech). */
   connecttef?: OpcoesConnectTef | null;
   /** App Shape dos alunos da academia (spec 76 §3): o Caixaí cria a conta e libera o plano até a mensalidade paga. */
@@ -1171,7 +1177,12 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarFood(ctx);
   registrarSenhas(ctx);
   const ordens = registrarOs(ctx);
-  registrarAreaCliente(ctx, { urlPublica });
+  const areaCliente = registrarAreaCliente(ctx, { urlPublica });
+  // Escolas (spec 91): secretaria, horário, diário e área do aluno
+  const escola = registrarEscola(ctx, { darAcesso: areaCliente.darAcesso });
+  registrarEscolaHorario(ctx, { horario: o.horario ?? null });
+  registrarEscolaDiario(ctx);
+  registrarEscolaAluno(ctx, { exigirSessao: areaCliente.exigirSessao, boletimDoAluno: escola.boletimDoAluno });
   const campo = registrarCampo(ctx, { urlPublica, abrirOs: ordens.abrirOs });
   const agenda = registrarAgenda(ctx, ordens);
   registrarRelatorios(ctx);

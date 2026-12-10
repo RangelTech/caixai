@@ -8,6 +8,7 @@ export const GRUPOS = {
   vendas: "Vendas",
   pedidos_food: "Pedidos e food",
   servicos: "Serviços",
+  escola: "Escola",
   cadastros: "Cadastros",
   financeiro: "Financeiro",
   fiscal: "Fiscal",
@@ -78,6 +79,10 @@ export const TELAS = {
   config_pagamentos: { nome: "Pagamentos online", grupo: "configuracao", descricao: "Contas de Pix e link de pagamento" },
   perifericos: { nome: "Periféricos", grupo: "configuracao", descricao: "Impressoras, balanças e gaveta" },
   assinatura: { nome: "Assinatura", grupo: "configuracao", descricao: "Plano e pagamento do Caixaí" },
+  escola: { nome: "Secretaria escolar", grupo: "escola", descricao: "Ano letivo, cursos, séries, disciplinas, turmas, salas, professores, matrículas, mensalidades, boletim e configuração da avaliação" },
+  escola_horario: { nome: "Horário de aula", grupo: "escola", descricao: "Gerar, ajustar e publicar o horário das turmas e dos professores" },
+  escola_diario: { nome: "Diário de classe", grupo: "escola", descricao: "Minhas aulas, chamada, conteúdo, tarefa e notas" },
+  escola_recados: { nome: "Recados da escola", grupo: "escola", descricao: "Recados para a escola, a turma ou o aluno, com confirmação de leitura" },
 } as const satisfies Record<string, DefTela>;
 
 export type Tela = keyof typeof TELAS;

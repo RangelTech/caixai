@@ -38,7 +38,7 @@ export function registrarAreaCliente({ a, rota, corpo, idDaRota, correio, whatsa
   }
 
   /** Situação da área deste cliente (para a ficha mostrar "Dar acesso" ou o link). */
-  rota("GET", "/v1/area-cliente/clientes/:id", { telas: ["clientes", "ficha_clientes", "consultorio", "ordens_servico"] }, async (c) => {
+  rota("GET", "/v1/area-cliente/clientes/:id", { telas: ["clientes", "ficha_clientes", "consultorio", "ordens_servico", "escola"] }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
     await clienteDa(s, id);
@@ -48,9 +48,13 @@ export function registrarAreaCliente({ a, rota, corpo, idDaRota, correio, whatsa
   });
 
   /** Dar acesso (ou gerar nova senha provisória): a senha aparece só nesta resposta. */
-  rota("POST", "/v1/area-cliente/clientes/:id/acesso", { telas: ["clientes", "ficha_clientes", "consultorio", "ordens_servico"] }, async (c) => {
+  rota("POST", "/v1/area-cliente/clientes/:id/acesso", { telas: ["clientes", "ficha_clientes", "consultorio", "ordens_servico", "escola"] }, async (c) => {
     const s = c.get("sessao");
-    const id = idDaRota(c);
+    return c.json(await darAcesso(s, idDaRota(c)), 201);
+  });
+
+  /** Dá (ou renova) o acesso à área: um login por cliente (na escola, um por aluno). A senha só aparece nesta resposta. */
+  async function darAcesso(s: Sessao, id: string) {
     const cl = await clienteDa(s, id);
     const base = cl.telefone && cl.telefone.replace(/\D/g, "").length >= 10 ? cl.telefone : cl.email;
     if (!base) throw new ErroApi(422, "sem_contato", "Cadastre o WhatsApp ou o e-mail do cliente antes de dar o acesso.");
@@ -72,10 +76,10 @@ export function registrarAreaCliente({ a, rota, corpo, idDaRota, correio, whatsa
     await a.emTenant(s.tenantId, (tx) => auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "clientes", acao: "area_cliente_acesso", entidade: "cliente", entidadeId: id }));
     const url = link(r.token);
     const mensagem = `Olá, ${cl.nome.split(" ")[0]}! Sua área de cliente está pronta: ${url}\nLogin: ${login.includes("@") ? login : base}\nSenha provisória: ${senha}\nNo primeiro acesso você cria a sua senha.`;
-    return c.json({ link: url, login, senha_provisoria: senha, mensagem }, 201);
-  });
+    return { link: url, login, senha_provisoria: senha, mensagem };
+  }
 
-  rota("PATCH", "/v1/area-cliente/clientes/:id", { telas: ["clientes", "ficha_clientes", "consultorio", "ordens_servico"] }, async (c) => {
+  rota("PATCH", "/v1/area-cliente/clientes/:id", { telas: ["clientes", "ficha_clientes", "consultorio", "ordens_servico", "escola"] }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
     const e = await corpo(c, z.object({ bloqueado: z.boolean() }));
@@ -252,4 +256,6 @@ export function registrarAreaCliente({ a, rota, corpo, idDaRota, correio, whatsa
     await registrar(ar.id, "baixar", ipDe(c.req.header("x-forwarded-for")), it.id);
     return c.json(r);
   });
+
+  return { exigirSessao, darAcesso, link };
 }

@@ -1575,6 +1575,164 @@ export const ESQUEMA = {
     },
     indices: [["email"], ["tenant_id"], ["documento"]],
   },
+  // ================= Escolas (spec 91): só na nuvem (o caixa instalado não precisa) =================
+  esc_config: {
+    // configuração da escola: avaliação (nota ou conceito, períodos, médias) e avisos
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, avaliacao: c.texto, aviso_falta: c.sim, recado_whatsapp: c.sim, sabado: c.nao },
+    unicos: [["tenant_id"]],
+  },
+  esc_ano: {
+    // ano letivo (ou semestre da faculdade): períodos, dias sem aula e carga diária para a conta da LDB
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, inicio: c.texto, fim: c.texto, periodos: c.texto, sem_aula: c.texto, minutos_por_dia: c.inteiro, situacao: c.texto },
+    indices: [["tenant_id", "inicio"]],
+  },
+  esc_curso: {
+    // nível/curso: infantil, fundamental, médio, superior, técnico ou livre; avaliação própria opcional (ex.: infantil com parecer)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, nivel: c.texto, creditos_total: c.inteiroNulo, creditos_min: c.inteiroNulo, creditos_max: c.inteiroNulo, avaliacao: c.textoNulo },
+    indices: [["tenant_id"]],
+  },
+  esc_serie: {
+    // série/ano (6º ano) ou período da faculdade (3º semestre), com a mensalidade padrão
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, curso_id: c.uuid, nome: c.texto, ordem: c.inteiro, mensalidade: c.inteiroNulo },
+    indices: [["tenant_id", "curso_id"]],
+  },
+  esc_disciplina: {
+    // disciplina; na faculdade, créditos, semestre da matriz, optativa e pré-requisitos (JSON de ids)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, curso_id: c.uuidNulo, nome: c.texto, sigla: c.textoNulo, creditos: c.inteiro, carga_horaria: c.inteiroNulo,
+      semestre: c.inteiro, optativa: c.nao, pre_requisitos: c.texto, tipo_sala: c.textoNulo, pesada: c.nao,
+    },
+    indices: [["tenant_id", "curso_id"]],
+  },
+  esc_grade: {
+    // grade curricular: quantas aulas por semana de cada disciplina na série
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, serie_id: c.uuid, disciplina_id: c.uuid, aulas_semana: c.inteiro },
+    unicos: [["serie_id", "disciplina_id"]],
+  },
+  esc_sala: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, nome: c.texto, capacidade: c.inteiroNulo, tipo: c.textoNulo },
+    indices: [["tenant_id"]],
+  },
+  esc_tempo: {
+    // tempos de aula por turno (1ª aula 07:00-07:50...)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, turno: c.texto, ordem: c.inteiro, inicio: c.texto, fim: c.texto },
+    unicos: [["tenant_id", "turno", "ordem"]],
+  },
+  esc_professor: {
+    // professor (pode ou não ter login no sistema); disponibilidade em slots (JSON)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, usuario_id: c.uuidNulo, nome: c.texto, telefone: c.textoNulo, email: c.textoNulo,
+      max_semana: c.inteiroNulo, max_dia: c.inteiroNulo, indisponivel: c.texto, evitar: c.texto, ativo: c.sim,
+    },
+    indices: [["tenant_id"], ["usuario_id"]],
+  },
+  esc_turma: {
+    // turma (7º A) ou turma ofertada de uma disciplina (faculdade, curso livre: oferta = 1)
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, ano_id: c.uuid, curso_id: c.uuidNulo, serie_id: c.uuidNulo, nome: c.texto, turno: c.texto,
+      capacidade: c.inteiroNulo, sala_id: c.uuidNulo, sem_janela: c.sim, oferta: c.nao, mensalidade: c.inteiroNulo,
+    },
+    indices: [["tenant_id", "ano_id"]],
+  },
+  esc_turma_disciplina: {
+    // a disciplina na turma com o professor e as aulas por semana (cada linha vira uma "aula" do gerador)
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, turma_id: c.uuid, disciplina_id: c.uuid, professor_id: c.uuidNulo, aulas_semana: c.inteiro, dupla: c.nao },
+    unicos: [["turma_id", "disciplina_id"]],
+    indices: [["tenant_id", "professor_id"]],
+  },
+  esc_matricula: {
+    // aluno (cliente) na turma no ano; mensalidade pela recorrência que já existe; desconto (irmão) e bolsa em %
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, ano_id: c.uuid, aluno_id: c.uuid, turma_id: c.uuid, numero: c.inteiro, situacao: c.texto,
+      recorrencia_id: c.uuidNulo, desconto_pct: c.inteiro, bolsa_pct: c.inteiro, motivo_desconto: c.textoNulo, data: c.texto, encerrada_em: c.momentoNulo,
+    },
+    indices: [["tenant_id", "turma_id"], ["tenant_id", "aluno_id"]],
+  },
+  esc_horario_versao: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, ano_id: c.uuid, nome: c.texto, situacao: c.texto, turno: c.textoNulo, custo: c.textoNulo, mensagem: c.textoNulo, gerado_em: c.momento, publicado_em: c.momentoNulo },
+    indices: [["tenant_id", "ano_id"]],
+  },
+  esc_horario_aula: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, versao_id: c.uuid, td_id: c.uuid, slot: c.inteiro, sala_id: c.uuidNulo, travada: c.nao },
+    indices: [["tenant_id", "versao_id"]],
+  },
+  esc_aula_dada: {
+    // diário de classe: a aula do dia (conteúdo e tarefa) e se a chamada foi feita
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, td_id: c.uuid, data: c.texto, tempo: c.inteiro, conteudo: c.textoNulo, tarefa: c.textoNulo, professor_id: c.uuidNulo, chamada_feita: c.nao },
+    unicos: [["td_id", "data", "tempo"]],
+  },
+  esc_frequencia: {
+    // P presente, F falta, A atraso
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, aula_id: c.uuid, matricula_id: c.uuid, presenca: c.texto, justificada: c.nao, avisado: c.nao },
+    unicos: [["aula_id", "matricula_id"]],
+    indices: [["tenant_id", "matricula_id"]],
+  },
+  esc_avaliacao: {
+    // prova/trabalho do período; peso inteiro; recuperação do período ou final
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, td_id: c.uuid, periodo: c.inteiro, nome: c.texto, peso: c.inteiro, data: c.textoNulo, recuperacao: c.nao, final: c.nao },
+    indices: [["tenant_id", "td_id"]],
+  },
+  esc_nota: {
+    // nota em centésimos (0 a 1000) ou conceito; parecer descritivo no infantil
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, avaliacao_id: c.uuid, matricula_id: c.uuid, valor: c.inteiroNulo, conceito: c.textoNulo, parecer: c.textoNulo },
+    unicos: [["avaliacao_id", "matricula_id"]],
+    indices: [["tenant_id", "matricula_id"]],
+  },
+  esc_recado: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, autor_id: c.uuid, titulo: c.texto, texto: c.texto, alvo: c.texto, alvo_id: c.uuidNulo, whatsapp: c.nao, enviados: c.inteiro },
+    indices: [["tenant_id", "alvo", "alvo_id"]],
+  },
+  esc_recado_leitura: {
+    porTenant: true,
+    controle: false,
+    colunas: { id: c.uuid, tenant_id: c.uuid, recado_id: c.uuid, aluno_id: c.uuid, lido_em: c.momento },
+    unicos: [["recado_id", "aluno_id"]],
+  },
+  esc_ocorrencia: {
+    // disciplinar ou saúde: restrita = só secretaria/coordenação; nunca vai para o Sócio com nome
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, matricula_id: c.uuid, tipo: c.texto, texto: c.texto, restrita: c.sim, autor_id: c.uuid, visivel_aluno: c.nao },
+    indices: [["tenant_id", "matricula_id"]],
+  },
   area_cliente: {
     // sem RLS: área do cliente (spec 90 §2), uma por cliente por empresa. Login (WhatsApp ou e-mail) e senha (só o hash).
     porTenant: false,
