@@ -210,6 +210,25 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
     return { signatario_id: g.id, nome: g.nome, link, canal, entregue };
   }
 
+  /** Envio feito pelo sistema (rematrícula, matrícula nova): põe quem assina e manda, sem a assinatura da empresa na hora. */
+  async function enviarPeloSistema(tx: Tx, tenantId: string, contratoId: string, sigs: { papel: string; nome: string; documento: string | null; email: string | null; telefone: string | null; cliente_id: string | null }[]) {
+    const ct = await contratoDa(tx, tenantId, contratoId);
+    if (ct.estado !== "rascunho") throw new ErroApi(409, "ja_enviado", "Este contrato já foi enviado.");
+    let ordem = 1;
+    const ids: string[] = [];
+    for (const x of sigs) {
+      const id = uuidv7();
+      ids.push(id);
+      await tx.insertInto("ctr_signatario").values({ id, tenant_id: tenantId, contrato_id: contratoId, ordem: ordem++, papel: x.papel, nome: x.nome, documento: soDigitos(x.documento) || null, email: x.email, telefone: x.telefone, cliente_id: x.cliente_id, usuario_id: null, tipo: "avancada", estado: "pendente", token_hash: null, codigo_hash: null, codigo_expira: null, codigo_canal: null, tentativas: 0, assinado_em: null, desenho: null, ip: null, aparelho: null, motivo: null, lembretes: 0, ultimo_lembrete: null, ...a.controle() }).execute();
+    }
+    await tx.updateTable("ctr_contrato").set({ estado: "enviado", ordem: "paralela", prazo: a.agora() + 15 * 864e5, enviado_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", contratoId).execute();
+    await evento(tx, tenantId, contratoId, "enviado", null, { ordem: "paralela", prazo_dias: 15, signatarios: sigs.length, pelo_sistema: true });
+    const emissor = await nomeDaEmpresa(tx, tenantId);
+    const links = [];
+    for (const [i, x] of sigs.entries()) links.push(await mandarLink(tx, tenantId, ct, { id: ids[i]!, nome: x.nome, telefone: x.telefone, email: x.email, cliente_id: x.cliente_id }, emissor));
+    return links;
+  }
+
   rota("POST", "/v1/contratos/:id/enviar", TELA, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
@@ -464,5 +483,5 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
     return c.json({ confere, selo_valido: sel.length > 0 && sel.every((x) => x.valida), mensagem: confere ? "É o documento original, sem nenhuma alteração." : "Este arquivo NÃO é o documento assinado (foi alterado ou é outro)." });
   });
 
-  return { criarContrato, contratoDa, mandarLink, salvarTexto, nomeDaEmpresa };
+  return { criarContrato, contratoDa, mandarLink, salvarTexto, nomeDaEmpresa, enviarPeloSistema };
 }

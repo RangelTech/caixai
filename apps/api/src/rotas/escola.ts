@@ -311,54 +311,56 @@ export function registrarEscola({ a, rota, corpo, idDaRota }: Contexto, o: { dar
     /** matricular mesmo com mensalidade atrasada (a escola decide) */
     forcar: z.boolean().default(false),
   });
+  /** Matrícula (mensalidade pela recorrência). Usada pela secretaria, pela rematrícula online e pela matrícula nova. */
+  async function matricularTx(tx: Tx, s: { tenantId: string; usuarioId: string; loja?: string | null }, e: z.infer<typeof NovaMatricula>) {
+    const t = await tx.selectFrom("esc_turma").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", e.turma_id).where("apagado_em", "is", null).executeTakeFirst();
+    if (!t) throw naoEncontrado("Turma");
+    let alunoId = e.aluno_id ?? null;
+    if (alunoId) {
+      const cl = await tx.selectFrom("cliente").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", alunoId).where("apagado_em", "is", null).executeTakeFirst();
+      if (!cl) throw naoEncontrado("Aluno");
+    } else {
+      alunoId = uuidv7();
+      const al = e.aluno!;
+      await tx.insertInto("cliente").values({ id: alunoId, tenant_id: s.tenantId, nome: al.nome, documento: al.documento, telefone: al.telefone, email: al.email, endereco_json: null, limite_credito: 0, bloqueado: 0, observacao: "Aluno", ativo: 1, busca: `${al.nome} ${al.documento ?? ""} ${al.telefone ?? ""}`.toLowerCase(), ...a.controle() }).execute();
+    }
+    const ja = await tx.selectFrom("esc_matricula").select("id").where("tenant_id", "=", s.tenantId).where("turma_id", "=", t.id).where("aluno_id", "=", alunoId).where("situacao", "=", "ativa").where("apagado_em", "is", null).executeTakeFirst();
+    if (ja) throw new ErroApi(409, "ja_matriculado", "O aluno já está matriculado nesta turma.");
+    if (t.capacidade != null) {
+      const n = await tx.selectFrom("esc_matricula").select((eb) => eb.fn.countAll<number>().as("n")).where("tenant_id", "=", s.tenantId).where("turma_id", "=", t.id).where("situacao", "=", "ativa").where("apagado_em", "is", null).executeTakeFirstOrThrow();
+      if (Number(n.n) >= t.capacidade) throw new ErroApi(409, "turma_cheia", "A turma está cheia.");
+    }
+    // rematrícula com mensalidade atrasada: avisa; a escola decide
+    const atrasado = await tx.selectFrom("titulo_receber").select(["id"]).where("tenant_id", "=", s.tenantId).where("cliente_id", "=", alunoId).where("status", "=", "aberto").where("vencimento", "<", hoje()).executeTakeFirst();
+    if (atrasado && !e.forcar) throw new ErroApi(409, "inadimplente", "O aluno tem mensalidade atrasada. Confirme para matricular assim mesmo.");
+    const num = await tx.selectFrom("esc_matricula").select((eb) => eb.fn.max("numero").as("m")).where("tenant_id", "=", s.tenantId).executeTakeFirst();
+    const id = uuidv7();
+    let recorrenciaId: string | null = null;
+    const mens = e.mensalidade;
+    if (mens && mens.valor > 0) {
+      const valor = Math.round((mens.valor * (100 - e.desconto_pct - e.bolsa_pct)) / 100);
+      if (valor > 0) {
+        recorrenciaId = uuidv7();
+        const loja = s.loja ?? (await tx.selectFrom("loja").select("id").where("tenant_id", "=", s.tenantId).executeTakeFirstOrThrow()).id;
+        const fim = (() => {
+          const d = new Date(`${mens.inicio}T12:00:00Z`);
+          d.setUTCMonth(d.getUTCMonth() + mens.meses - 1);
+          return d.toISOString().slice(0, 10);
+        })();
+        await tx.insertInto("recorrencia").values({ id: recorrenciaId, tenant_id: s.tenantId, loja_id: loja, cliente_id: alunoId, descricao: `Mensalidade ${t.nome}`, valor, periodicidade: "mensal", dia_vencimento: mens.dia_vencimento, forma: mens.forma, status: "ativa", inicio: mens.inicio, fim, proximo_vencimento: primeiroVencimento(mens.inicio, mens.dia_vencimento), produto_id: null, observacao: e.motivo_desconto ? `Desconto: ${e.motivo_desconto}` : null, cancelada_em: null, shape: null, shape_ate: null, shape_link: null, ...a.controle() }).execute();
+        await gerarTitulosRecorrentes(a, tx, s.tenantId, recorrenciaId);
+      }
+    }
+    await tx.insertInto("esc_matricula").values({ id, tenant_id: s.tenantId, ano_id: t.ano_id, aluno_id: alunoId, turma_id: t.id, numero: Number(num?.m ?? 0) + 1, situacao: "ativa", recorrencia_id: recorrenciaId, desconto_pct: e.desconto_pct, bolsa_pct: e.bolsa_pct, motivo_desconto: e.motivo_desconto, data: hoje(), encerrada_em: null, ...a.controle() }).execute();
+    await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "escola", acao: "matricular", entidade: "esc_matricula", entidadeId: id, depois: { turma: t.nome, desconto_pct: e.desconto_pct, bolsa_pct: e.bolsa_pct } });
+    return { id, aluno_id: alunoId, recorrencia_id: recorrenciaId, numero: Number(num?.m ?? 0) + 1 };
+  }
   rota("POST", "/v1/escola/matriculas", TELA, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(c, NovaMatricula);
     if (!e.aluno_id && !e.aluno) throw new ErroApi(422, "aluno", "Escolha o aluno ou cadastre um novo.");
     if (e.desconto_pct + e.bolsa_pct > 100) throw new ErroApi(422, "desconto", "Desconto e bolsa somados passam de 100%.");
-    const r = await a.emTenant(s.tenantId, async (tx) => {
-      const t = await tx.selectFrom("esc_turma").selectAll().where("tenant_id", "=", s.tenantId).where("id", "=", e.turma_id).where("apagado_em", "is", null).executeTakeFirst();
-      if (!t) throw naoEncontrado("Turma");
-      let alunoId = e.aluno_id ?? null;
-      if (alunoId) {
-        const cl = await tx.selectFrom("cliente").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", alunoId).where("apagado_em", "is", null).executeTakeFirst();
-        if (!cl) throw naoEncontrado("Aluno");
-      } else {
-        alunoId = uuidv7();
-        const al = e.aluno!;
-        await tx.insertInto("cliente").values({ id: alunoId, tenant_id: s.tenantId, nome: al.nome, documento: al.documento, telefone: al.telefone, email: al.email, endereco_json: null, limite_credito: 0, bloqueado: 0, observacao: "Aluno", ativo: 1, busca: `${al.nome} ${al.documento ?? ""} ${al.telefone ?? ""}`.toLowerCase(), ...a.controle() }).execute();
-      }
-      const ja = await tx.selectFrom("esc_matricula").select("id").where("tenant_id", "=", s.tenantId).where("turma_id", "=", t.id).where("aluno_id", "=", alunoId).where("situacao", "=", "ativa").where("apagado_em", "is", null).executeTakeFirst();
-      if (ja) throw new ErroApi(409, "ja_matriculado", "O aluno já está matriculado nesta turma.");
-      if (t.capacidade != null) {
-        const n = await tx.selectFrom("esc_matricula").select((eb) => eb.fn.countAll<number>().as("n")).where("tenant_id", "=", s.tenantId).where("turma_id", "=", t.id).where("situacao", "=", "ativa").where("apagado_em", "is", null).executeTakeFirstOrThrow();
-        if (Number(n.n) >= t.capacidade) throw new ErroApi(409, "turma_cheia", "A turma está cheia.");
-      }
-      // rematrícula com mensalidade atrasada: avisa; a escola decide
-      const atrasado = await tx.selectFrom("titulo_receber").select(["id"]).where("tenant_id", "=", s.tenantId).where("cliente_id", "=", alunoId).where("status", "=", "aberto").where("vencimento", "<", hoje()).executeTakeFirst();
-      if (atrasado && !e.forcar) throw new ErroApi(409, "inadimplente", "O aluno tem mensalidade atrasada. Confirme para matricular assim mesmo.");
-      const num = await tx.selectFrom("esc_matricula").select((eb) => eb.fn.max("numero").as("m")).where("tenant_id", "=", s.tenantId).executeTakeFirst();
-      const id = uuidv7();
-      let recorrenciaId: string | null = null;
-      const mens = e.mensalidade;
-      if (mens && mens.valor > 0) {
-        const valor = Math.round((mens.valor * (100 - e.desconto_pct - e.bolsa_pct)) / 100);
-        if (valor > 0) {
-          recorrenciaId = uuidv7();
-          const loja = s.acesso.lojas[0] ?? (await tx.selectFrom("loja").select("id").where("tenant_id", "=", s.tenantId).executeTakeFirstOrThrow()).id;
-          const fim = (() => {
-            const d = new Date(`${mens.inicio}T12:00:00Z`);
-            d.setUTCMonth(d.getUTCMonth() + mens.meses - 1);
-            return d.toISOString().slice(0, 10);
-          })();
-          await tx.insertInto("recorrencia").values({ id: recorrenciaId, tenant_id: s.tenantId, loja_id: loja, cliente_id: alunoId, descricao: `Mensalidade ${t.nome}`, valor, periodicidade: "mensal", dia_vencimento: mens.dia_vencimento, forma: mens.forma, status: "ativa", inicio: mens.inicio, fim, proximo_vencimento: primeiroVencimento(mens.inicio, mens.dia_vencimento), produto_id: null, observacao: e.motivo_desconto ? `Desconto: ${e.motivo_desconto}` : null, cancelada_em: null, shape: null, shape_ate: null, shape_link: null, ...a.controle() }).execute();
-          await gerarTitulosRecorrentes(a, tx, s.tenantId, recorrenciaId);
-        }
-      }
-      await tx.insertInto("esc_matricula").values({ id, tenant_id: s.tenantId, ano_id: t.ano_id, aluno_id: alunoId, turma_id: t.id, numero: Number(num?.m ?? 0) + 1, situacao: "ativa", recorrencia_id: recorrenciaId, desconto_pct: e.desconto_pct, bolsa_pct: e.bolsa_pct, motivo_desconto: e.motivo_desconto, data: hoje(), encerrada_em: null, ...a.controle() }).execute();
-      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "escola", acao: "matricular", entidade: "esc_matricula", entidadeId: id, depois: { turma: t.nome, desconto_pct: e.desconto_pct, bolsa_pct: e.bolsa_pct } });
-      return { id, aluno_id: alunoId, recorrencia_id: recorrenciaId, numero: Number(num?.m ?? 0) + 1 };
-    });
+    const r = await a.emTenant(s.tenantId, (tx) => matricularTx(tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, loja: s.acesso.lojas[0] ?? null }, e));
     // um login por aluno (área do aluno): só se o aluno ainda não tem e há contato
     let acesso = null;
     if (e.dar_acesso) {
@@ -456,5 +458,5 @@ export function registrarEscola({ a, rota, corpo, idDaRota }: Contexto, o: { dar
     });
   }
 
-  return { boletimDoAluno };
+  return { boletimDoAluno, matricularTx };
 }

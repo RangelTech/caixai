@@ -9,6 +9,7 @@ describe("escolas fase 2 (spec 91 §9)", () => {
   let app: AppCaixai;
   let tk = "";
   const ids: Record<string, string> = {};
+  const codigos: string[] = [];
   const req = async (m: string, c: string, corpo?: unknown, t: string | null = tk, h: Record<string, string> = {}) => {
     const r = await app.request(c, { method: m, headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}), ...h }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
     const txt = await r.text();
@@ -35,7 +36,7 @@ describe("escolas fase 2 (spec 91 §9)", () => {
 
   beforeAll(async () => {
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem" });
-    app = criarApp(a, { permiteCadastro: true, canais: { gateway: null, chave: new Uint8Array(32).fill(5), urlPublica: "https://escola.test" } });
+    app = criarApp(a, { permiteCadastro: true, canais: { gateway: null, chave: new Uint8Array(32).fill(5), urlPublica: "https://escola.test" }, contratos: { aoEnviarCodigo: (_d, c) => void codigos.push(c) } });
     tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Colégio Horizonte", nome: "Diretora Rosa", email: "rosa@horizonte.com", senha: "senha-forte-1" }) })).json()).token;
     ids.ano = await criar("/v1/escola/anos", { nome: "2027", inicio: dia(-30), fim: dia(300), periodos: [], sem_aula: [], minutos_por_dia: 250 });
     ids.curso = await criar("/v1/escola/cursos", { nome: "Fundamental I", nivel: "fundamental" });
@@ -189,6 +190,84 @@ describe("escolas fase 2 (spec 91 §9)", () => {
       await req("PUT", "/v1/escola/config", { avaliacao: cfg.avaliacao, aviso_falta: true, recado_whatsapp: true, sabado: false, mural_aprovacao: true });
       expect((await req("POST", "/v1/escola/mural", { turma_id: ids.t3b, fotos: [FOTO] })).json.estado).toBe("publicado");
       await req("PUT", "/v1/escola/config", { avaliacao: cfg.avaliacao, aviso_falta: true, recado_whatsapp: true, sabado: false, mural_aprovacao: false });
+    });
+  });
+
+  describe("rematrícula online e matrícula nova (§9.5)", () => {
+    it("campanha propõe a série seguinte e manda o link à família", async () => {
+      ids.ano28 = await criar("/v1/escola/anos", { nome: "2028", inicio: dia(330), fim: dia(650), periodos: [], sem_aula: [], minutos_por_dia: 250 });
+      ids.serie4 = await criar("/v1/escola/series", { curso_id: ids.curso, nome: "4º ano", ordem: 4, mensalidade: 95000 });
+      ids.t4a = await criar("/v1/escola/turmas", { ano_id: ids.ano28, serie_id: ids.serie4, nome: "4º A", turno: "manha", capacidade: 30, mensalidade: 95000 });
+      ids.t4b = await criar("/v1/escola/turmas", { ano_id: ids.ano28, serie_id: ids.serie4, nome: "4º B", turno: "tarde", capacidade: 30, mensalidade: 90000 });
+      const cp = await req("POST", "/v1/escola/campanhas", { nome: "Rematrícula 2028", ano_origem_id: ids.ano, ano_destino_id: ids.ano28, prazo: dia(60), taxa: 20000 });
+      expect(cp.status, JSON.stringify(cp.json)).toBe(201);
+      expect(cp.json.alunos).toBe(3);
+      ids.campanha = cp.json.id;
+      const painel = (await req("GET", `/v1/escola/campanhas/${ids.campanha}`)).json;
+      expect(painel.alunos.find((x: { aluno: string }) => x.aluno === "Ana Clara Souza")).toMatchObject({ serie: "4º ano", turma: "4º A", estado: "pendente" });
+      const env = await req("POST", `/v1/escola/campanhas/${ids.campanha}/enviar`);
+      expect(env.json.links).toHaveLength(3);
+      ids.linkAna = env.json.links.find((l: { aluno: string }) => l.aluno === "Ana Clara Souza").link.split("/#/rematricula/")[1];
+      ids.linkLeo = env.json.links.find((l: { aluno: string }) => l.aluno === "Léo Souza").link.split("/#/rematricula/")[1];
+      expect(env.json.links.find((l: { aluno: string }) => l.aluno === "Ana Clara Souza").para).toBe("Marta Souza"); // responsável financeiro
+    });
+
+    it("débito: padrão só avisa; com o bloqueio ligado pela escola, não deixa confirmar", async () => {
+      const tLeo = (await req("GET", "/v1/escola/matriculas")).json.find((m: { aluno: string }) => m.aluno === "Léo Souza");
+      await a.semTenant(async (tx) => {
+        const t = await tx.selectFrom("titulo_receber").select(["id"]).where("cliente_id", "=", tLeo.aluno_id).orderBy("vencimento").executeTakeFirstOrThrow();
+        await tx.updateTable("titulo_receber").set({ vencimento: dia(-20) }).where("id", "=", t.id).execute();
+      });
+      const p1 = (await req("GET", `/v1/publico/rematricula/${ids.linkLeo}`, undefined, null)).json;
+      expect(p1).toMatchObject({ bloqueado: false, serie: "4º ano" });
+      expect(p1.aviso_debito).toContain("secretaria vai falar");
+      const cfg = (await req("GET", "/v1/escola/config")).json;
+      await req("PUT", "/v1/escola/config", { avaliacao: cfg.avaliacao, aviso_falta: true, recado_whatsapp: true, sabado: false, rematricula_bloqueia: true });
+      const p2 = (await req("GET", `/v1/publico/rematricula/${ids.linkLeo}`, undefined, null)).json;
+      expect(p2.bloqueado).toBe(true);
+      const conf = await req("POST", `/v1/publico/rematricula/${ids.linkLeo}/confirmar`, { turma_id: ids.t4a, nome: "Marta Souza", documento: "529.982.247-25", email: "marta@x.com", autoriza_imagem: true, aceite_dados: true }, null);
+      expect(conf.json.erro).toBe("debito");
+      await req("PUT", "/v1/escola/config", { avaliacao: cfg.avaliacao, aviso_falta: true, recado_whatsapp: true, sabado: false, rematricula_bloqueia: false });
+    });
+
+    it("a família confirma, assina o contrato pelo link e a matrícula do ano novo nasce com a taxa", async () => {
+      const pg = (await req("GET", `/v1/publico/rematricula/${ids.linkAna}`, undefined, null)).json;
+      expect(pg).toMatchObject({ aluno: "Ana Clara Souza", serie: "4º ano", taxa: 20000, responsavel: { nome: "Marta Souza" } });
+      expect(pg.turmas.map((t: { nome: string; mensalidade: number }) => `${t.nome}:${t.mensalidade}`)).toEqual(["4º A:95000", "4º B:90000"]);
+      expect((await req("POST", `/v1/publico/rematricula/${ids.linkAna}/confirmar`, { turma_id: ids.t3a, nome: "Marta Souza", documento: "52998224725", email: "marta@x.com", autoriza_imagem: true, aceite_dados: true }, null)).json.erro).toBe("turma");
+      const c = await req("POST", `/v1/publico/rematricula/${ids.linkAna}/confirmar`, { turma_id: ids.t4b, nome: "Marta Souza", documento: "529.982.247-25", email: "marta@x.com", autoriza_imagem: false, aceite_dados: true }, null);
+      expect(c.status, JSON.stringify(c.json)).toBe(200);
+      const tk = c.json.assinar.split("/#/assinar/")[1];
+      expect((await req("GET", `/v1/publico/assinar/${tk}`, undefined, null)).json.titulo).toBe("Contrato 2028: Ana Clara Souza");
+      await req("POST", `/v1/publico/assinar/${tk}/codigo`, {}, null);
+      const ass = await req("POST", `/v1/publico/assinar/${tk}`, { codigo: codigos.at(-1), nome: "Marta Souza", documento: "529.982.247-25", aceite: true }, null);
+      expect(ass.json).toEqual({ ok: true, concluido: true });
+      const painel = (await req("GET", `/v1/escola/campanhas/${ids.campanha}`)).json;
+      expect(painel.alunos.find((x: { aluno: string }) => x.aluno === "Ana Clara Souza")).toMatchObject({ estado: "concluida", turma: "4º B" });
+      expect(painel.totais).toMatchObject({ concluidas: 1, total: 3 });
+      const m4 = (await req("GET", `/v1/escola/matriculas?turma_id=${ids.t4b}`)).json;
+      expect(m4.map((m: { aluno: string }) => m.aluno)).toEqual(["Ana Clara Souza"]);
+      const taxa = await a.semTenant((tx) => tx.selectFrom("titulo_receber").select(["valor"]).where("origem_tipo", "=", "rematricula").execute());
+      expect(taxa.map((t) => t.valor)).toEqual([20000]);
+      // a autorização de imagem mudou para "não" pela família
+      expect((await req("GET", `/v1/escola/alunos/${ids.ana}/responsaveis`)).json.imagem.autorizado).toBe(false);
+      expect((await req("POST", `/v1/publico/rematricula/${ids.linkAna}/confirmar`, { turma_id: ids.t4b, nome: "Marta Souza", documento: "529.982.247-25", email: "marta@x.com", autoriza_imagem: false, aceite_dados: true }, null)).json.erro).toBe("estado");
+    });
+
+    it("matrícula nova pelo link público vira pré-matrícula; a secretaria confirma e nasce aluno, responsável e matrícula", async () => {
+      const link = (await req("POST", "/v1/escola/link-matricula")).json.link.split("/#/matricula/")[1];
+      const pub = (await req("GET", `/v1/publico/matricula/${link}`, undefined, null)).json;
+      expect(pub.series.map((s: { nome: string }) => s.nome)).toEqual(["3º ano", "4º ano"]);
+      const p = await req("POST", `/v1/publico/matricula/${link}`, { serie_id: ids.serie4, aluno: { nome: "Davi Novo", nascimento: "2018-05-02" }, responsavel: { nome: "Rita Novo", documento: "111.444.777-35", telefone: "(62) 95555-4444", email: null }, autoriza_imagem: true, aceite_dados: true }, null);
+      expect(p.status, JSON.stringify(p.json)).toBe(201);
+      const lista = (await req("GET", "/v1/escola/prematriculas")).json;
+      expect(lista[0]).toMatchObject({ estado: "nova", serie: "4º ano" });
+      const cf = await req("POST", `/v1/escola/prematriculas/${lista[0].id}/confirmar`, { turma_id: ids.t4a });
+      expect(cf.status, JSON.stringify(cf.json)).toBe(200);
+      const resp = (await req("GET", `/v1/escola/alunos/${cf.json.aluno_id}/responsaveis`)).json;
+      expect(resp.responsaveis[0]).toMatchObject({ nome: "Rita Novo", financeiro: true });
+      expect(resp.imagem.autorizado).toBe(true);
+      expect((await req("GET", `/v1/publico/matricula/nao-existe`, undefined, null)).status).toBe(404);
     });
   });
 });

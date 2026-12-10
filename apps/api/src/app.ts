@@ -39,6 +39,7 @@ import { registrarEscolaConferencias } from "./rotas/escolaConferencias.js";
 import { registrarEscolaMural } from "./rotas/escolaMural.js";
 import { registrarContratos, type OpcoesContratos } from "./rotas/contratos.js";
 import { registrarContratosIa } from "./rotas/contratosIa.js";
+import { registrarEscolaRematricula } from "./rotas/escolaRematricula.js";
 import { registrarReparador } from "./rotas/reparador.js";
 import { registrarCampo } from "./rotas/campo.js";
 import { registrarConsultorio } from "./rotas/consultorio.js";
@@ -1189,6 +1190,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const contratos = registrarContratos(ctx, { urlPublica, chaveFiscal: o.fiscal?.chave ?? null, ...o.contratos });
   // Escolas (spec 91): secretaria, horário, diário e área do aluno
   const escola = registrarEscola(ctx, { darAcesso: areaCliente.darAcesso });
+  registrarEscolaRematricula(ctx, { urlPublica, matricularTx: escola.matricularTx as never, boletimDoAluno: escola.boletimDoAluno, salvarTexto: contratos.salvarTexto, enviarPeloSistema: contratos.enviarPeloSistema });
   registrarEscolaDiario(ctx);
   registrarEscolaAluno(ctx, { exigirSessao: areaCliente.exigirSessao, boletimDoAluno: escola.boletimDoAluno });
   registrarEscolaPais(ctx, { darAcesso: areaCliente.darAcesso });
