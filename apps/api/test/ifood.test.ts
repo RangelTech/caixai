@@ -120,6 +120,28 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await pedidoLocal(p.id)).status).toBe("CONCLUDED");
     });
 
+    it("taxa adicional do iFood (additionalFees) não estoura a venda no entregue pago no iFood (pedido de teste real)", async () => {
+      const p = sim.novoPedido(MERCHANT, {
+        items: [
+          { name: "PRODUTO 1", externalCode: "P1", quantity: 1, unitPrice: 5, totalPrice: 5 },
+          { name: "PRODUTO 2 (COMBO)", externalCode: "P2", quantity: 1, unitPrice: 16, totalPrice: 16 },
+        ],
+        total: { subTotal: 21, deliveryFee: 5, benefits: 0, orderAmount: 27, additionalFees: 1 },
+        payments: { prepaid: 27, pending: 0, methods: [{ value: 27, method: "CREDIT", type: "ONLINE", card: { brand: "VISA" } }] },
+      });
+      await app.ifood.ciclo();
+      const { pedido_id } = await pedidoLocal(p.id);
+      expect((await req("POST", `/v1/ifood/pedidos/${pedido_id}/aceitar`)).status).toBe(200);
+      await app.ifood.ciclo();
+      await req("POST", `/v1/delivery/${pedido_id}/avancar`);
+      await req("POST", `/v1/delivery/${pedido_id}/avancar`);
+      const entregador = (await req("POST", "/v1/entregadores", { nome: "Carla", comissao_tipo: "fixa", comissao_valor: 500 })).json.id;
+      expect((await req("POST", `/v1/delivery/${pedido_id}/saiu`, { entregador_id: entregador })).status).toBe(200);
+      const ent = await req("POST", `/v1/delivery/${pedido_id}/entregue`, {});
+      expect(ent.status, JSON.stringify(ent.json)).toBe(200);
+      expect(ent.json.total).toBe(2600); // itens 21 + entrega 5; a taxa adicional fica com o iFood
+    });
+
     it("aceite automático: confirma assim que chega e vai direto para a cozinha", async () => {
       await req("PUT", "/v1/ifood", { merchant_id: MERCHANT, aceite: "automatico" });
       const p = sim.novoPedido(MERCHANT, { payments: { prepaid: 0, pending: 64.99, methods: [{ value: 64.99, method: "CASH", type: "OFFLINE", cash: { changeFor: 100 } }] } });

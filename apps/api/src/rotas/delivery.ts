@@ -497,11 +497,15 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
       const online = await tx.selectFrom("cobranca").select("tipo").where("tenant_id", "=", s.tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", id).where("status", "=", "pago").executeTakeFirst();
       // pago no iFood: o dinheiro vem no repasse do iFood, não passa pelo entregador
       if (p.via === "ifood" && en.forma_prevista === "pago" && !online) {
-        await d.faturarPedido(tx, s, id, { pagamentos: [{ forma: "outro", valor: p.total + p.taxa_entrega }] }, "delivery");
+        // a venda é itens + entrega; a taxa adicional que o iFood cobra do cliente (additionalFees) está no total do
+        // pedido mas não é item da loja: pagar o total do pedido estourava a venda (achado na homologação, 11/12/2026)
+        const itens = await tx.selectFrom("pedido_item").select((eb) => eb.fn.sum<number>("total").as("t")).where("tenant_id", "=", s.tenantId).where("pedido_id", "=", id).executeTakeFirst();
+        const valor = Number(itens?.t ?? 0) + p.taxa_entrega;
+        await d.faturarPedido(tx, s, id, { pagamentos: [{ forma: "outro", valor }] }, "delivery");
         await tx.updateTable("pedido").set({ status: "entregue", atualizado_em: a.agora() }).where("id", "=", id).execute();
         await d.historico(tx, s.tenantId, id, "faturado", "entregue", s.usuarioId);
         await tx.updateTable("entrega").set({ status: "entregue", entregue_em: a.agora(), atualizado_em: a.agora() }).where("id", "=", en.id).execute();
-        return { total: p.total + p.taxa_entrega };
+        return { total: valor };
       }
       if (!online && e.forma === "pago") throw new ErroApi(409, "nao_pago", "O pagamento online deste pedido não foi confirmado. Escolha como o cliente pagou.");
       const forma = online ? (online.tipo === "pix" ? "pix" : online.tipo === "cartao" || online.tipo === "point" ? "cartao_credito" : "outro") : (e.forma as Exclude<typeof e.forma, "pago">);
