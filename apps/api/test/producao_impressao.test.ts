@@ -8,6 +8,8 @@ describe("comanda impressa por setor (cozinha, bar)", () => {
   let app: AppCaixai;
   let tk: string;
   let falhar = false;
+  /** Computador que está chamando a API (o Gesthor instalado). null = nuvem. */
+  let terminal: string | null = "pc-cozinha";
   const saidas: { impressora: string; linhas: string[] }[] = [];
   const req = async (m: string, c: string, corpo?: unknown) => {
     const r = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: `Bearer ${tk}` }, ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}) });
@@ -19,6 +21,7 @@ describe("comanda impressa por setor (cozinha, bar)", () => {
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem" });
     app = criarApp(a, {
       permiteCadastro: true,
+      terminalLocal: () => terminal,
       imprimir: async (i, d) => {
         if (falhar) throw new Error("A impressora 10.0.0.8 não respondeu.");
         saidas.push({ impressora: i.endereco, linhas: decodificar(d).linhas });
@@ -49,6 +52,25 @@ describe("comanda impressa por setor (cozinha, bar)", () => {
     // o cupom do caixa não sai em impressora de setor
     const lista = (await req("GET", "/v1/impressoras")).json;
     expect(lista.find((i: { nome: string }) => i.nome === "Cozinha").setor).toBe("cozinha");
+  });
+
+  it("spec 97 B1: só o computador dono da impressora da produção imprime nela (vários computadores, uma impressora)", async () => {
+    const burger = (await req("GET", "/v1/cardapio")).json.flatMap((g: { produtos: { id: string; descricao: string }[] }) => g.produtos).find((p: { descricao: string }) => p.descricao === "X-Burguer").id;
+    const mesa = (await req("GET", "/v1/mesas")).json[1];
+    await req("POST", `/v1/mesas/${mesa.id}/itens`, { itens: [{ produto_id: burger }] });
+    const antes = saidas.length;
+    terminal = "pc-caixa"; // outro computador da loja chama a impressão: não é dono, não imprime
+    expect((await req("POST", "/v1/producao/imprimir")).json.impressos).toBe(0);
+    expect(saidas.length).toBe(antes);
+    terminal = "pc-cozinha"; // o dono imprime, uma vez só
+    expect((await req("POST", "/v1/producao/imprimir")).json.impressos).toBe(1);
+    expect((await req("POST", "/v1/producao/imprimir")).json.impressos).toBe(0);
+    // cadastrar impressora da produção fora do Gesthor instalado (na nuvem, sem computador): explica
+    terminal = null;
+    const r = await req("POST", "/v1/impressoras", { nome: "Bar 2", endereco: "10.0.0.10", setor: "bar", padrao: false, so_este_computador: false });
+    expect(r.status).toBe(422);
+    expect(r.json.erro).toBe("impressora_sem_computador");
+    terminal = "pc-cozinha";
   });
 
   it("impressora fora do ar: o item volta para a fila e sai na próxima", async () => {

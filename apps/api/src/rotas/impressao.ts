@@ -59,14 +59,16 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
       tx.selectFrom("impressora").select(["id", "nome", "tipo", "endereco", "largura", "abre_gaveta", "padrao", "terminal_id", "rodape", "ativa", "setor"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).where("apagado_em", "is", null).orderBy("nome").execute(),
     );
     const terminal = terminalLocal();
-    return c.json(r.map((i) => ({ ...i, abre_gaveta: i.abre_gaveta === 1, padrao: i.padrao === 1, ativa: i.ativa === 1, deste_computador: !!terminal && i.terminal_id === terminal })));
+    return c.json(r.map((i) => ({ ...i, abre_gaveta: i.abre_gaveta === 1, padrao: i.padrao === 1, ativa: i.ativa === 1, deste_computador: !!terminal && i.terminal_id === terminal, tem_dono: !!i.terminal_id, pode_assumir: !!terminal && i.terminal_id !== terminal })));
   });
 
   async function gravar(s: Sessao, e: z.infer<typeof EntradaImpressora>, id: string | null) {
     const l = loja(s, e.loja_id, "perifericos");
     if (e.tipo === "rede" && !RE_REDE.test(e.endereco)) throw new ErroApi(422, "endereco", "Endereço de rede: IP ou nome, com porta opcional (ex.: 192.168.0.50:9100).");
     if (e.tipo === "serial" && !/^COM\d{1,3}(:\d{4,6})?$/i.test(e.endereco)) throw new ErroApi(422, "endereco", "Impressora serial: porta e velocidade (ex.: COM3:9600).");
-    const terminal = e.so_este_computador ? terminalLocal() : null;
+    // impressora da produção (com setor) precisa de um computador dono: é ele que imprime as comandas (spec 97 B1)
+    if (e.setor && !terminalLocal()) throw new ErroApi(422, "impressora_sem_computador", "Impressora da produção: cadastre no Gesthor instalado do computador que fica ligado a ela. Só esse computador imprime as comandas.");
+    const terminal = e.so_este_computador || e.setor ? terminalLocal() : null;
     const novoId = id ?? uuidv7();
     await a.emTenant(s.tenantId, async (tx) => {
       if (id) {
@@ -236,7 +238,9 @@ export function registrarImpressao({ a, rota, corpo, idDaRota, terminalLocal, im
     exigirTela(s.acesso, "cozinha", loja);
     const terminal = terminalLocal();
     const lotes = await a.emTenant(s.tenantId, async (tx) => {
-      const imps = (await tx.selectFrom("impressora").selectAll().where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("ativa", "=", 1).where("apagado_em", "is", null).where("setor", "is not", null).execute()).filter((i) => !i.terminal_id || i.terminal_id === terminal);
+      // spec 97 B1: cada impressora da produção tem UM computador dono e só ele imprime nela (vários computadores,
+      // cada um com seu banco, imprimiam a mesma comanda duas vezes). Sem dono (cadastro antigo): continua como era.
+      const imps = (await tx.selectFrom("impressora").selectAll().where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("ativa", "=", 1).where("apagado_em", "is", null).where("setor", "is not", null).where((w) => (terminal ? w.or([w("terminal_id", "=", terminal), w("terminal_id", "is", null)]) : w("terminal_id", "is", null))).execute()).filter((i) => !i.terminal_id || i.terminal_id === terminal);
       if (!imps.length) return [];
       const setores = [...new Set(imps.map((i) => i.setor!))];
       const itens = await tx

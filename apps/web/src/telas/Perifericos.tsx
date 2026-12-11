@@ -17,6 +17,10 @@ interface ImpressoraApi {
   abre_gaveta: boolean;
   padrao: boolean;
   deste_computador: boolean;
+  /** Impressora da produção: tem um computador dono (só ele imprime as comandas). */
+  tem_dono?: boolean;
+  /** Este acesso vem de um Gesthor instalado que pode passar a imprimir nela. */
+  pode_assumir?: boolean;
   rodape: string | null;
   setor: string | null;
 }
@@ -259,7 +263,22 @@ export function Perifericos() {
             <div className="flex shrink-0 items-center gap-3">
               {i.setor && <Selo>Produção · {i.setor}</Selo>}
               {i.padrao && !i.setor && <Selo tom="marca">Padrão</Selo>}
-              {i.deste_computador && <Selo>Este computador</Selo>}
+              {i.setor ? (
+                i.deste_computador ? <Selo>Imprime por este computador</Selo> : i.tem_dono ? <Selo>Imprime por outro computador</Selo> : <Selo tom="alerta">Sem computador dono</Selo>
+              ) : (
+                i.deste_computador && <Selo>Este computador</Selo>
+              )}
+              {i.setor && i.pode_assumir && (
+                <Botao
+                  variante="secundario"
+                  carregando={salvar.isPending && salvar.variables?.id === i.id}
+                  onClick={() =>
+                    salvar.mutate({ id: i.id, nome: i.nome, tipo: i.tipo, endereco: i.endereco, largura: i.largura, abre_gaveta: i.abre_gaveta, padrao: i.padrao, so_este_computador: true, rodape: i.rodape ?? "", setor: i.setor ?? "" })
+                  }
+                >
+                  Imprimir por este computador
+                </Botao>
+              )}
               <Botao variante="secundario" carregando={testar.isPending && testar.variables === i.id} onClick={() => (setMsg(null), testar.mutate(i.id))}>
                 Testar
               </Botao>
@@ -439,7 +458,7 @@ export function Perifericos() {
               vazio=""
             />
             {edicao.setor ? (
-              <p className="-mt-3 text-sm text-zinc-500">Os pedidos da área {nomeArea(areas.data, edicao.setor)} saem aqui sozinhos enquanto a tela de Produção estiver aberta no Gesthor instalado.</p>
+              <p className="-mt-3 text-sm text-zinc-500">Os pedidos da área {nomeArea(areas.data, edicao.setor)} saem aqui sozinhos. Só um computador imprime nela: este, onde você está salvando (deixe a tela de Produção aberta nele). Os outros computadores e os celulares só lançam.</p>
             ) : (
               <p className="-mt-3 text-sm text-zinc-500">As áreas (Cozinha, Bar, Cozinha 2...) se cadastram na tela de Produção, botão Áreas, ou na ficha do produto.</p>
             )}
