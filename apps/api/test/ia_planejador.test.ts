@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { atalhoFoto, lerJsonFoto } from "../src/servicos/atalhoFoto.js";
 import type { ModeloIa } from "../src/servicos/ia.js";
-import { comReserva, criarPlanejador, custoDoUso, lerUsoAnthropic } from "../src/servicos/planejador.js";
+import { comReserva, criarPlanejador, custoDoUso, tirarCamuflagem, lerUsoAnthropic } from "../src/servicos/planejador.js";
 import { ehDificil } from "../src/servicos/porteiro.js";
 
 const fala = (t: string | (() => string)): ModeloIa => ({ async *responder() { yield typeof t === "string" ? t : t(); } });
@@ -111,5 +111,13 @@ describe("porteiro: o sim não deixa passar mentira", async () => {
   it("depois do sim, 'lancei' sem gravar sobe para o agente", () => {
     expect(avaliarLaco({ pergunta: "Sim, pode fazer tudo.", texto: "Lancei a nota como conta a pagar: R$ 1.840,50.", feitos: 0, arquivos: 0 })).toBe("disse_fez_sem_fazer");
     expect(avaliarLaco({ pergunta: "Sim, pode fazer tudo.", texto: "Lancei a nota.", feitos: 1, arquivos: 0 })).toBeNull();
+  });
+});
+
+describe("ferramentas camufladas do 9Router", () => {
+  it("Read_ide volta a ser Read; texto comum fica igual", () => {
+    expect(tirarCamuflagem('data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"t1","name":"mcp__caixai__chamar_api_ide","input":{}}}')).toContain('"name":"mcp__caixai__chamar_api"');
+    expect(tirarCamuflagem('{"name": "Read_ide"}')).toBe('{"name": "Read"}');
+    expect(tirarCamuflagem('{"text":"arquivo Read_ide"}')).toBe('{"text":"arquivo Read_ide"}');
   });
 });

@@ -131,7 +131,8 @@ export function criarPlanejador(a: Armazem, o: OpcoesPlanejador) {
       }
       const tipo = r.headers.get("content-type") ?? "application/json";
       if (!r.body || !r.ok || caminho !== "messages") return new Response(r.body, { status: r.status, headers: { "content-type": tipo } });
-      const [para, medir] = r.body.tee();
+      const [cru, medir] = r.body.tee();
+      const para = cru.pipeThrough(semCamuflagem());
       void new Response(medir)
         .text()
         .then((t) => {
@@ -144,6 +145,31 @@ export function criarPlanejador(a: Armazem, o: OpcoesPlanejador) {
   };
 }
 export type Planejador = ReturnType<typeof criarPlanejador>;
+
+/**
+ * O 9Router camufla as ferramentas nas contas de assinatura ("Read" vira "Read_ide") e, no repasse direto do formato
+ * Anthropic, não desfaz na volta: o Claude Code recebe "Read_ide" e diz que a ferramenta não existe. Desfaz aqui, linha a linha.
+ */
+export function tirarCamuflagem(t: string): string {
+  return t.replace(/("name"\s*:\s*")([A-Za-z0-9_.:-]+?)_ide"/g, "$1$2\"");
+}
+function semCamuflagem(): TransformStream<Uint8Array, Uint8Array> {
+  const dec = new TextDecoder();
+  const enc = new TextEncoder();
+  let resto = "";
+  return new TransformStream({
+    transform(pedaco, ctl) {
+      resto += dec.decode(pedaco, { stream: true });
+      const fim = resto.lastIndexOf("\n");
+      if (fim < 0) return;
+      ctl.enqueue(enc.encode(tirarCamuflagem(resto.slice(0, fim + 1))));
+      resto = resto.slice(fim + 1);
+    },
+    flush(ctl) {
+      if (resto) ctl.enqueue(enc.encode(tirarCamuflagem(resto + dec.decode())));
+    },
+  });
+}
 
 /** Usa o modelo forte e, se ele cair antes de dizer qualquer coisa, responde com o do dia a dia. */
 export function comReserva(forte: ModeloIa, reserva: ModeloIa): ModeloIa {
