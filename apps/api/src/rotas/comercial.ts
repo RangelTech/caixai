@@ -376,6 +376,12 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
       conferirVendedor(s, p.vendedor_id, "Pedido");
       // pedido da loja online anda pelos botões dele (confere o pagamento e avisa o cliente)
       if (p.via === "online") throw new ErroApi(409, "pedido_online", "Pedido da loja online: use os botões do pedido online (separar, pronto, enviar, entregue).");
+      // pedido com entrega (delivery, iFood) sai e é entregue pelo quadro de Delivery: lá escolhe o entregador e fatura;
+      // mudar só o pedido deixava o quadro parado em "Prontos" (achado no ensaio da homologação do iFood, 11/12/2026)
+      if (e.para === "em_rota" || e.para === "entregue") {
+        const en = await tx.selectFrom("entrega").select("status").where("tenant_id", "=", s.tenantId).where("pedido_id", "=", id).where("status", "not in", ["cancelada", "expirada"]).executeTakeFirst();
+        if (en) throw new ErroApi(409, "pedido_delivery", "Pedido de entrega: marque a saída e a entrega no quadro de Delivery (lá você escolhe o entregador).");
+      }
       // o vendedor externo só cancela o dele; separar, despachar e entregar é com o escritório
       if (soDoVendedor(s) && e.para !== "cancelado") throw new ErroApi(403, "sem_permissao", "Quem anda com o pedido (separação, entrega) é o escritório.");
       if (!transicaoValida(p.status, e.para)) throw new ErroApi(409, "transicao_invalida", `Um pedido ${p.status.replace("_", " ")} não pode ir para ${e.para.replace("_", " ")}.`);
