@@ -1034,6 +1034,14 @@ export const ESQUEMA = {
     },
     unicos: [["tenant_id", "loja_id"]],
   },
+  ncm_apelido: {
+    // nome do dia a dia -> NCM (compartilhada): aprende com as notas de compra e os produtos cadastrados
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, termo: c.texto, ncm: c.texto, fonte: c.texto, vezes: c.inteiro, momento: c.momento },
+    indices: [["termo"]],
+    unicos: [["termo", "ncm"]],
+  },
   banco_chamada: {
     // registro de cada chamada à API de bancos (spec 81 item 74): sem corpo, senha nem token. Guarda 30 dias.
     porTenant: false,

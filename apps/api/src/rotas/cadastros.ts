@@ -1,4 +1,5 @@
 import { UNIDADES, documentoValido, filtrosPessoa, passaFiltroPessoa, type PessoaFiltravel, normalizarChavePix, normalizarCodigo, soDigitos, textoBusca, uuidv7, validarProduto } from "@caixai/core";
+import { aprenderNcm } from "../servicos/ncmApelido.js";
 import type { Tx } from "@caixai/db";
 import { sql } from "kysely";
 import { z } from "zod";
@@ -298,6 +299,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
       await categoriaExiste(tx, s.tenantId, e.categoria_id);
       return inserirProduto(tx, s, id, e);
     });
+    if (e.ncm && e.tipo !== "servico") void aprenderNcm(a, [{ termo: e.descricao, ncm: e.ncm, fonte: "produto" }]);
     return c.json({ id, codigo }, 201);
   });
 

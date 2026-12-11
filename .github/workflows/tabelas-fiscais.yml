@@ -1,0 +1,33 @@
+name: Tabelas fiscais
+# Todo mês baixa as tabelas oficiais (NCM do Siscomex e CEST do Convênio ICMS 142/18) e, se mudaram, grava no main.
+# A próxima release leva a tabela nova. Assim o Gesthor não depende de alguém lembrar quando a Receita publica resolução.
+on:
+  schedule:
+    - cron: "0 9 3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: NCM (Siscomex)
+        run: python infra/ncm/atualizar_ncm.py
+      - name: CEST (Convênio ICMS 142/18)
+        run: python infra/cest/atualizar_cest.py || echo "CEST não atualizou (fonte fora); segue com o NCM"
+      - name: Gravar se mudou
+        run: |
+          if git diff --quiet; then echo "Tabelas iguais às da última vez."; exit 0; fi
+          git config user.name "gesthor-tabelas"
+          git config user.email "comercial@rangeltech.net"
+          git add apps/api/src/dados
+          git commit -m "Tabelas fiscais: atualizacao mensal (NCM e CEST oficiais)"
+          git push origin main

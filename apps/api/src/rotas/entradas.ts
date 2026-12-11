@@ -1,4 +1,5 @@
 import { exigirTela, hojeEm, normalizarCodigo, textoBusca, uuidv7 } from "@caixai/core";
+import { aprenderNcm } from "../servicos/ncmApelido.js";
 import { travarSequencia } from "../servicos/trava.js";
 import type { Tx } from "@caixai/db";
 import { ErroEntrada, custoUnitario, gerarDanfePdf, lerNotaCompra, type NotaCompra } from "@caixai/fiscal";
@@ -57,6 +58,8 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
     const e = await corpo(c, z.object({ loja: z.uuid().optional(), xml: z.string().min(200).max(5_000_000) }));
     const loja = lojaDe(s, e.loja);
     const n = ler(e.xml);
+    // cada item ensina a base de nomes -> NCM (o nome do fornecedor e o NCM que ele declarou)
+    void aprenderNcm(a, n.itens.map((i) => ({ termo: i.descricao, ncm: i.ncm ?? "", fonte: "nota" as const })));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const l = await tx.selectFrom("loja").select("cnpj").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst();
       // nota para outra empresa (raiz do CNPJ diferente) não entra

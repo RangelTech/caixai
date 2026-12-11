@@ -317,6 +317,9 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
         .then((x) => x.liberado)
         .catch(() => false);
     const noForte = podePlanejar && (prep.dificil || !!e.arquivos?.length);
+    // dia a dia: Qwen; se ele falhar antes de responder, o combo leve (Haiku) responde
+    const leve = planejador?.leve(s.tenantId) ?? null;
+    if (leve) m = comReserva(m, leve);
     const doDiaADia = m;
     if (noForte) m = comReserva(planejador!.modelo(s.tenantId), doDiaADia);
     const hoje = hojeEm("America/Sao_Paulo", a.agora());

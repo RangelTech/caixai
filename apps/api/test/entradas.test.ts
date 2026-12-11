@@ -122,6 +122,10 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       const ata = r.json.fornecedores.find((x: { fornecedor: string }) => x.fornecedor === "Atacadista Goias");
       expect([ata.custo, ata.credito, ata.custo_real, ata.aliq]).toEqual([2290, 275, 2015, 1200]);
       expect(r.json.melhor.fornecedor).toBe("Atacadista Goias");
+      // a nota ensinou a base de nomes: "arroz tipo" acha o NCM que o fornecedor declarou, antes da tabela oficial
+      await new Promise((ok) => setTimeout(ok, 50));
+      const ncm = await req("GET", "/v1/fiscal/ncm?q=arroz tipo");
+      expect(ncm.json.itens[0]).toMatchObject({ codigo: "10063021", apelido: "arroz tipo" });
       await req("PUT", "/v1/fiscal/config", { cnpj: "65505647000110", ie: "101234567", regime: "simples", razao_social: "Mercadinho Ltda", endereco: { ...end, cep: "74000-000" } });
     });
   });

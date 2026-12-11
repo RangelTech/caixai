@@ -48,7 +48,7 @@ describe("foto do caderno vira nota de produto e de serviço", () => {
     await atalhoFoto({ ...o, modelo: fala("{}"), mensagem: "pode" });
     expect(g.gravou).toHaveLength(0);
     const r = await atalhoFoto({ ...o, modelo: fala("{}"), mensagem: "tudo no pix" });
-    expect(r!.texto).toMatch(/Posso emitir a nota de serviço e nota de produto\?.*R\$\s310,00/);
+    expect(r!.texto).toMatch(/Posso emitir\?.*R\$\s310,00/);
     expect(g.gravou).toHaveLength(0);
   });
   it("no sim, cadastra, vende e emite as duas uma vez só", async () => {
@@ -127,5 +127,17 @@ describe("tipo da foto pelo conteúdo", async () => {
   it("PNG chamado de .jpeg continua PNG", () => {
     expect(tipoImagem(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]).toString("base64"), "jpeg")).toBe("image/png");
     expect(tipoImagem(Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString("base64"), "png")).toBe("image/jpeg");
+  });
+});
+
+describe("NCM resolvido na hora", async () => {
+  const { resolverNcm } = await import("../src/servicos/atalhoFoto.js");
+  const lista = { "8708": [{ codigo: "87083090", nome: "Freios (outros)" }, { codigo: "87089990", nome: "Outras partes (outros)" }] } as Record<string, { codigo: string; nome: string }[]>;
+  const chamar = (async (c: string) => ({ status: 200, json: { itens: c.includes("apelido") ? [{ codigo: "11111111", nome: "x", apelido: "x" }] : (lista[decodeURIComponent(c.split("q=")[1]!)] ?? []) } })) as never;
+  const fala = (...r: string[]): ModeloIa => { let i = 0; return { async *responder() { yield r[i++] ?? ""; } }; };
+  it("posição pelo modelo e código só de dentro da lista oficial", async () => {
+    expect(await resolverNcm("pastilha de freio dianteira", chamar, fala("8708", "87083090"))).toBe("87083090");
+    expect(await resolverNcm("pastilha de freio dianteira", chamar, fala("8708", "99999999"))).toBeNull();
+    expect(await resolverNcm("tem apelido", chamar, null)).toBe("11111111");
   });
 });

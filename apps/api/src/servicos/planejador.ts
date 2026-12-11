@@ -13,6 +13,8 @@ export interface OpcoesPlanejador {
   url: string;
   chave: string;
   combo: string;
+  /** Combo leve (ex.: Haiku) que entra quando o modelo do dia a dia (Qwen) falha. Mesma chave. */
+  comboLeve?: string;
   /** Parte da mensalidade que pode virar gasto com o modelo forte (padrão 12%). */
   parteDaMensalidade?: number;
   /** R$ por US$ (padrão 5,5). */
@@ -108,6 +110,10 @@ export function criarPlanejador(a: Armazem, o: OpcoesPlanejador) {
       const linhas = await a.semTenant((tx) => tx.selectFrom("uso_diario").select("quantidade").where("tenant_id", "=", tenantId).where("recurso", "=", "planejar_custo").where("dia", ">=", `${dia().slice(0, 7)}-01`).execute());
       const gasto = linhas.reduce((t, x) => t + Number(x.quantidade), 0);
       return { gasto, limite, liberado: gasto < limite };
+    },
+    /** Reserva do dia a dia: só existe com comboLeve configurado. */
+    leve(tenantId: string): ModeloIa | null {
+      return o.comboLeve ? modeloOpenAi({ url: `${base}/v1`, chave: o.chave, modelo: o.comboLeve, fetch: f, aoUsar: (m, u) => void registrar(tenantId, m, u) }) : null;
     },
     contarPedido: (tenantId: string) => somar(tenantId, "planejar_pedido", 1).catch(() => {}),
     modelo(tenantId: string): ModeloIa {

@@ -1,4 +1,5 @@
 import { OFERTAS_TESTE_CARTAO } from "@caixai/core";
+import { semearNcm } from "./servicos/ncmApelido.js";
 import { criarPonteVoz, limiteVozTeste } from "./servicos/voz.js";
 import { createHash } from "node:crypto";
 import { criarCakto } from "./rotas/checkout.js";
@@ -233,7 +234,7 @@ const agente =
       }
     : null;
 // combo de planejamento (spec 94 §10): um combo só, editado no painel do 9Router, atende os pedidos difíceis de todas as empresas
-const planejador = roteador && process.env.CAIXAI_PLANEJAR_CHAVE ? { url: roteador.url, chave: process.env.CAIXAI_PLANEJAR_CHAVE, combo: process.env.CAIXAI_PLANEJAR_COMBO ?? "casa-rt-planejar", ...(process.env.CAIXAI_PLANEJAR_PARTE ? { parteDaMensalidade: Number(process.env.CAIXAI_PLANEJAR_PARTE) } : {}) } : null;
+const planejador = roteador && process.env.CAIXAI_PLANEJAR_CHAVE ? { url: roteador.url, chave: process.env.CAIXAI_PLANEJAR_CHAVE, combo: process.env.CAIXAI_PLANEJAR_COMBO ?? "casa-rt-planejar", ...(process.env.CAIXAI_LEVE_COMBO ? { comboLeve: process.env.CAIXAI_LEVE_COMBO } : {}), ...(process.env.CAIXAI_PLANEJAR_PARTE ? { parteDaMensalidade: Number(process.env.CAIXAI_PLANEJAR_PARTE) } : {}) } : null;
 console.log(planejador ? `ia: combo de planejamento ligado (${planejador.combo})` : "ia: sem combo de planejamento (tudo no modelo do dia a dia)");
 console.log(agente ? `ia: agente ligado (${agente.url})` : "ia: agente desligado (só o laço rápido)");
 
@@ -391,6 +392,8 @@ app.get("*", async (c, next) => {
 });
 
 const servidor = serve({ fetch: app.fetch, port: porta });
+// base de nomes -> NCM: primeira carga com as notas de compra e os produtos que já existem (só com a base vazia)
+void semearNcm(armazem).then((n) => n && console.log(`ncm: base de nomes carregada (${n} pares)`)).catch((e) => console.error("ncm: carga", e instanceof Error ? e.message : e));
 
 // voz ao vivo (spec 89 §9.2): websocket /v1/voz → relay do 9Router (voz da casa ou a conta Claude da empresa)
 if (chaveVozCasa) {

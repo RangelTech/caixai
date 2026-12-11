@@ -1,4 +1,5 @@
 import { exigirTela, hojeEm, uuidv7, type Forma } from "@caixai/core";
+import { buscarApelido } from "../servicos/ncmApelido.js";
 import { sql } from "kysely";
 import type { Tx } from "@caixai/db";
 import {
@@ -400,7 +401,11 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
   /** Tabela oficial de NCM (Siscomex): busca por nome do produto ou pelo começo do código. */
   rota("GET", "/v1/fiscal/ncm", { tela: "produtos" }, async (c) => {
     const q = c.req.query("q") ?? "";
-    return c.json({ vigencia: vigenciaNcm(), itens: buscarNcm(q, 20) });
+    // nomes do dia a dia (base aprendida com notas de compra e produtos) primeiro; depois a tabela oficial
+    const doDia = /^[\d.\s]+$/.test(q) ? [] : await buscarApelido(a, q, 5).catch(() => []);
+    const limite = Math.min(Math.max(Number(c.req.query("limite")) || 20, 1), 80);
+    const oficial = buscarNcm(q, limite).filter((x) => !doDia.some((d) => d.codigo === x.codigo));
+    return c.json({ vigencia: vigenciaNcm(), itens: [...doDia, ...oficial].slice(0, limite) });
   });
 
   /** CEST que o Convênio ICMS 142/18 prevê para o NCM (vazio = sem substituição tributária). */

@@ -109,11 +109,40 @@ async function acharCliente(l: LeituraFoto, chamar: ChamarApi): Promise<{ client
   return { cliente: { nome: x.razao, documento: l.documento, telefone: x.telefone, email: x.email, endereco: { ...x.endereco, ie: x.ie } }, aviso: x.situacao && x.situacao !== "ATIVA" ? `Atenção: esse CNPJ está ${x.situacao.toLowerCase()} na Receita.` : "" };
 }
 
-async function resumir(p: Pendente, chamar: ChamarApi): Promise<string> {
+/**
+ * NCM resolvido na hora, sem tabela chumbada (vale daqui a 10 anos, com a tabela que estiver vigente):
+ *  1. a base aprendida com notas de compra e produtos (nome do dia a dia -> NCM), se já viu esse nome;
+ *  2. senão o modelo diz a posição (4 dígitos) e escolhe o código dentro da lista OFICIAL vigente dessa posição.
+ * Nunca sai código fora da tabela; a nota mostra "confira com a nota de compra".
+ */
+export async function resolverNcm(descricao: string, chamar: ChamarApi, modelo: ModeloIa | null, sinal?: AbortSignal): Promise<string | null> {
+  const lista = async (q: string) => {
+    const r = await chamar(`/v1/fiscal/ncm?limite=80&q=${encodeURIComponent(q)}`);
+    return (r.status === 200 ? ((r.json as { itens?: { codigo: string; nome: string; apelido?: string }[] }).itens ?? []) : []);
+  };
+  const aprendido = (await lista(descricao)).find((x) => x.apelido);
+  if (aprendido) return aprendido.codigo;
+  if (!modelo) return null;
+  const falar = async (t: string) => {
+    let r = "";
+    for await (const p of modelo.responder([{ role: "user", content: t }], sinal)) if (typeof p === "string") r += p;
+    return r;
+  };
+  const posicao = /\b(\d{4})\b/.exec(await falar(`Classificação fiscal brasileira (NCM/SH). Qual é a POSIÇÃO de 4 dígitos do produto "${descricao}"? Pense pelas Regras Gerais de Interpretação do SH (peça de veículo costuma ser 8708; filtros 8421; válvulas 8481). Responda só os 4 dígitos.`))?.[1];
+  if (!posicao) return null;
+  const opcoes = await lista(posicao);
+  if (!opcoes.length) return null;
+  const escolha = /\b(\d{8})\b/.exec(await falar(`Produto: "${descricao}". Escolha o NCM mais específico desta lista OFICIAL vigente (posição ${posicao}). Responda só os 8 dígitos.\n${opcoes.map((o) => `${o.codigo} ${o.nome}`).join("\n")}`))?.[1];
+  return escolha && opcoes.some((o) => o.codigo === escolha) ? escolha : null;
+}
+
+async function resumir(p: Pendente, chamar: ChamarApi, curto = false, modelo: ModeloIa | null = null): Promise<string> {
   const l = p.leitura;
   const { cliente, aviso } = await acharCliente(l, chamar);
   p.cliente = cliente;
   for (const i of l.itens) if (i.tipo === "peca" && i.ncm && (await chamar(`/v1/fiscal/ncm/${i.ncm}`)).status !== 200) i.ncm = null;
+  // peça sem NCM: resolve na hora (base aprendida ou posição + lista oficial); só pergunta o que não der
+  for (const i of l.itens) if (i.tipo === "peca" && !i.ncm) i.ncm = await resolverNcm(i.descricao, chamar, modelo).catch(() => null);
   const serv = l.itens.filter((i) => i.tipo === "servico"), pec = l.itens.filter((i) => i.tipo === "peca");
   const linha = (i: ItemFoto) => `| ${i.descricao}${i.quantidade === 1 ? "" : ` (${i.quantidade.toLocaleString("pt-BR")} x ${reais(i.valor_unitario)})`} | ${reais(Math.round(i.quantidade * i.valor_unitario))} |`;
   const tabela = (t: string, li: ItemFoto[]) => (li.length ? `**${t}: ${reais(total(li))}**\n\n| Item | Valor |\n|---|---|\n${li.map(linha).join("\n")}` : "");
@@ -132,6 +161,24 @@ async function resumir(p: Pendente, chamar: ChamarApi): Promise<string> {
   ].filter(Boolean);
   p.pronto = !falta.length;
   const notas = [serv.length ? "nota de serviço" : "", pec.length ? "nota de produto" : ""].filter(Boolean).join(" e ");
+  // mesma folha mandada de novo: nota autorizada nos últimos 30 dias com o mesmo valor
+  const ja = await chamar("/v1/notas?status=autorizada").catch(() => null);
+  const desde = Date.now() - 30 * 86_400_000;
+  const iguais = (Array.isArray(ja?.json) ? (ja.json as { modelo: number; numero: number; total: number; momento: number; cliente: string | null }[]) : []).filter(
+    (n) => n.momento >= desde && ((n.modelo === 0 && serv.length && n.total === valorDe.servico) || (n.modelo !== 0 && pec.length && n.total === valorDe.peca)),
+  );
+  const repetida = iguais.length
+    ? `**Atenção:** já tem nota emitida com esse mesmo valor: ${iguais.map((n) => `${n.modelo === 0 ? "serviço" : "produto"} nº ${n.numero} de ${reais(n.total)} em ${new Date(n.momento).toLocaleDateString("pt-BR")}${n.cliente ? ` para ${n.cliente}` : ""}`).join("; ")}. Se é o mesmo carro, não precisa emitir de novo. Se é outro, siga.`
+    : "";
+  // depois da primeira resposta, fala só o que mudou e o que falta (quem escreve no caderno não lê a tabela de novo)
+  if (curto)
+    return [
+      p.cliente ? `Cliente: **${p.cliente.nome}**.${aviso ? ` ${aviso}` : ""}${l.pagamento ? ` Pagamento: ${FORMAS.find((f) => f[1] === l.pagamento)![2]}.` : ""}` : "",
+      repetida,
+      falta.length ? `Falta só isto:\n${falta.join("\n")}` : `Tudo certo: ${serv.length ? `nota de serviço de ${reais(valorDe.servico)}` : ""}${serv.length && pec.length ? " e " : ""}${pec.length ? `nota de produto de ${reais(valorDe.peca)}` : ""}. Posso emitir? São notas de verdade, no total de ${reais(valorDe.tudo)}.`,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
   return [
     `Li a foto${l.referencia ? ` (${l.referencia})` : ""}. Separei assim:`,
     tabela("Serviços (nota de serviço)", serv),
@@ -140,6 +187,7 @@ async function resumir(p: Pendente, chamar: ChamarApi): Promise<string> {
     p.cliente ? `Cliente: **${p.cliente.nome}**.${aviso ? ` ${aviso}` : ""}${l.pagamento ? ` Pagamento: ${FORMAS.find((f) => f[1] === l.pagamento)![2]}.` : ""}` : "",
     ...diferencas,
     l.duvidas.length ? `Não li com certeza: ${l.duvidas.join("; ")}.` : "",
+    repetida,
     falta.length ? falta.join("\n") : `Posso emitir a ${notas}? São notas de verdade, no total de ${reais(valorDe.tudo)}.`,
   ].filter(Boolean).join("\n\n");
 }
@@ -237,7 +285,7 @@ export async function atalhoFoto(o: { quem: string; mensagem: string; arquivos: 
     }
     completarPeloTexto(leitura, msg);
     const p: Pendente = { leitura, cliente: null, venda: uuidv7(), pronto: false, expira: o.agora + VALIDADE };
-    const texto = await resumir(p, o.chamar);
+    const texto = await resumir(p, o.chamar, false, o.modelo);
     PENDENTES.set(o.quem, p);
     return { texto, feitos: [], pediuOk: true };
   }
@@ -266,5 +314,5 @@ export async function atalhoFoto(o: { quem: string; mensagem: string; arquivos: 
     p.leitura = r;
   } else p.leitura = nova;
   p.expira = o.agora + VALIDADE;
-  return { texto: await resumir(p, o.chamar), feitos: [], pediuOk: true };
+  return { texto: await resumir(p, o.chamar, true, o.modelo), feitos: [], pediuOk: true };
 }
