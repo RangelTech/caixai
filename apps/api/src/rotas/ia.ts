@@ -6,9 +6,10 @@ import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { cifrar, decifrar } from "../servicos/cofre.js";
-import { executarFerramenta, executarLembrar, executarMontar, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
+import { executarFerramenta, executarLembrar, executarMontar, FERRAMENTA_LEMBRAR, FERRAMENTA_ABRIR_SKILL, FERRAMENTA_MONTAR, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
 import { contextoBase } from "./iaBase.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
+import { SKILLS_PUBLICAS } from "../dados/skillsPublicas.js";
 import { atalhoFoto } from "../servicos/atalhoFoto.js";
 import { comReserva, criarPlanejador, type OpcoesPlanejador } from "../servicos/planejador.js";
 import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR, guardarArquivo } from "../servicos/exportarIa.js";
@@ -302,7 +303,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       const u = await tx.selectFrom("usuario").select("nome").where("id", "=", s.usuarioId).executeTakeFirst();
       const t = await tx.selectFrom("tenant").select("nome").where("id", "=", s.tenantId).executeTakeFirst();
       // conversa simples não consulta nada: responde rápido
-      const base = caminho === "conversa" ? "" : await contextoBase(tx, s.tenantId, "assistente", e.mensagem, s.usuarioId);
+      const base = caminho === "conversa" ? "" : await contextoBase(tx, s.tenantId, "assistente", e.mensagem, s.usuarioId, true);
       // a confirmação ("pode") de um pedido difícil continua no mesmo modelo
       const dificil = caminho !== "conversa" && (ehDificil(e.mensagem) || (foiPlanejar && !!ultimaIa && PEDE_OK.test(ultimaIa.texto)));
       return { convId, anteriores, usuario: u?.nome ?? "", empresa: t?.nome ?? "", base, caminho, retomar, dificil };
@@ -352,7 +353,20 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       }
       return { status: r.status, json };
     };
-    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, FERRAMENTA_EXPORTAR, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR] : undefined;
+    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, FERRAMENTA_EXPORTAR, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR, FERRAMENTA_ABRIR_SKILL] : undefined;
+    /** Texto da skill que a IA pediu (pública ou da empresa). */
+    const abrirSkill = async (argumentos: string) => {
+      let nome = "";
+      try {
+        nome = String((JSON.parse(argumentos || "{}") as { nome?: unknown }).nome ?? "").trim();
+      } catch {
+        /* argumentos quebrados */
+      }
+      const pub = SKILLS_PUBLICAS.find((x) => x.nome === nome);
+      const daEmpresa = pub ? null : await a.emTenant(s.tenantId, (tx) => tx.selectFrom("ia_skill").select(["nome", "conteudo"]).where("tenant_id", "=", s.tenantId).where("ativa", "=", 1).where("nome", "=", nome).executeTakeFirst());
+      const achada = pub ?? daEmpresa;
+      return achada ? { resumo: `skill: ${achada.nome}`, conteudo: achada.conteudo.slice(0, 20_000) } : { resumo: `skill "${nome}" (não existe)`, conteudo: JSON.stringify({ erro: "Essa skill não existe. Use um nome da lista ou siga sem skill." }) };
+    };
 
     return streamSSE(c, async (sse) => {
       const enviar = (o: object) => sse.writeSSE({ data: JSON.stringify(o) });
@@ -415,7 +429,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
               }
               mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
               for (const [i, p] of pedidas.entries()) {
-                const r = p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
+                const r = p.nome === "abrir_skill" ? await abrirSkill(p.argumentos) : p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
                 consultas.push(r.resumo);
                 if (r.resumo.startsWith("feito: ")) feitos++;
                 else if (NOMES_ACAO.has(p.nome)) previas++;
@@ -467,7 +481,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
                   historico: prep.anteriores.slice(-8).map((x) => ({ papel: x.papel === "usuario" ? ("usuario" as const) : ("ia" as const), texto: x.texto.slice(0, 1500) })),
                   retomar: prep.retomar,
                   arquivos: e.arquivos ?? [],
-                  contextoEmpresa: prep.base,
+                  contextoEmpresa: await a.emTenant(s.tenantId, (tx) => contextoBase(tx, s.tenantId, "assistente", e.mensagem, s.usuarioId)).catch(() => prep.base),
                   mcpToken: token,
                   chaveModelo: forte ? token : chave.chave,
                   modelo: chave.combo,

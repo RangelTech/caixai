@@ -44,7 +44,7 @@ export function modeloOpenAi(o: { url: string; chave: string; modelo: string; fe
         body: JSON.stringify({ model: o.modelo, messages: mensagens, stream: true, reasoning_effort: "none", ...(o.aoUsar ? { stream_options: { include_usage: true } } : {}), ...(ferramentas?.length ? { tools: ferramentas, tool_choice: "auto" } : {}) }),
         ...(sinal ? { signal: sinal } : {}),
       });
-      if (!r.ok || !r.body) throw new Error(`IA respondeu HTTP ${r.status}`);
+      if (!r.ok || !r.body) throw new Error(`IA respondeu HTTP ${r.status}${r.ok ? "" : `: ${(await r.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 300)}`}`);
       const leitor = r.body.getReader();
       const dec = new TextDecoder();
       let resto = "";

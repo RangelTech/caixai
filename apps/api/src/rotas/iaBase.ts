@@ -6,6 +6,7 @@
  *  3. Usuário: memórias de cada pessoa da equipe para o assistente interno (preferências, jeito de trabalhar).
  * O que a IA "aprende sozinha" entra como SUGERIDA; só vale depois que alguém confirma na tela (evita aprender errado).
  */
+import { SKILLS_PUBLICAS } from "../dados/skillsPublicas.js";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { podeAcessar, uuidv7 } from "@caixai/core";
@@ -98,10 +99,19 @@ export const buscarLinkPadrao: BuscarLink = async (url) => {
 };
 
 /** Bloco de texto que entra nas instruções da IA: skills, trechos da base que batem com a pergunta e memórias. */
-export async function contextoBase(tx: Tx, tenantId: string, alvo: Alvo, pergunta: string, usuarioId: string | null): Promise<string> {
+/**
+ * Bloco de texto que entra nas instruções da IA. Com `indice`, as skills da empresa e as públicas entram só como uma linha cada
+ * (nome e para que serve) e a IA abre a que precisar com a ferramenta abrir_skill: "bom dia" não carrega 100 mil tokens.
+ */
+export async function contextoBase(tx: Tx, tenantId: string, alvo: Alvo, pergunta: string, usuarioId: string | null, indice = false): Promise<string> {
   const partes: string[] = [];
   const globais = SKILLS_GLOBAIS.filter((s) => s.alvo === alvo || s.alvo === "ambos");
-  const skills = await tx.selectFrom("ia_skill").select(["nome", "conteudo"]).where("tenant_id", "=", tenantId).where("ativa", "=", 1).where("alvo", "in", [alvo, "ambos"]).orderBy("criado_em").execute();
+  const todas = await tx.selectFrom("ia_skill").select(["nome", "descricao", "conteudo"]).where("tenant_id", "=", tenantId).where("ativa", "=", 1).where("alvo", "in", [alvo, "ambos"]).orderBy("criado_em").execute();
+  const skills = indice ? [] : todas;
+  if (indice) {
+    const linhas = [...todas.map((s) => `- ${s.nome}: ${(s.descricao || s.conteudo.split("\n").find((l) => l.trim() && !l.startsWith("#")) || "").slice(0, 140)} (da empresa)`), ...SKILLS_PUBLICAS.map((s) => `- ${s.nome}: ${s.descricao}`)];
+    partes.push("## Skills disponíveis\nAbra com a ferramenta abrir_skill SÓ quando a pergunta precisar do assunto; se nenhuma serve, siga sem abrir.\n" + linhas.join("\n"));
+  }
   let orcamento = LIMITE_SKILLS;
   const blocos = [...globais.map((s) => ({ nome: `${s.nome} (padrão Gesthor)`, conteudo: s.conteudo })), ...skills];
   const textoSkills: string[] = [];

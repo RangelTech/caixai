@@ -167,6 +167,15 @@ export async function executarMontar(argumentosJson: string, chamar: ChamarApi):
 }
 
 /** A IA aprende (spec 79 §4): guarda uma regra da empresa ou uma preferência de quem está falando. */
+export const FERRAMENTA_ABRIR_SKILL: FerramentaModelo = {
+  type: "function",
+  function: {
+    name: "abrir_skill",
+    description: "Abre o texto completo de uma skill da lista 'Skills disponíveis' (cálculo de imposto, regras de nota, termos, procedimentos da empresa). Use só quando a pergunta precisar daquele assunto.",
+    parameters: obj({ nome: { type: "string", description: "Nome exato da skill na lista" } }, ["nome"]),
+  },
+};
+
 export const FERRAMENTA_LEMBRAR: FerramentaModelo = {
   type: "function",
   function: {
