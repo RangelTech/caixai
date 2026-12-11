@@ -10,6 +10,7 @@ import { executarFerramenta, executarLembrar, executarMontar, FERRAMENTA_LEMBRAR
 import { contextoBase } from "./iaBase.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
 import { SKILLS_PUBLICAS } from "../dados/skillsPublicas.js";
+import { executarGestao, FERRAMENTAS_GESTAO, NOMES_GESTAO } from "../servicos/acoesGestao.js";
 import { atalhoFoto } from "../servicos/atalhoFoto.js";
 import { comReserva, criarPlanejador, type OpcoesPlanejador } from "../servicos/planejador.js";
 import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR, guardarArquivo } from "../servicos/exportarIa.js";
@@ -311,11 +312,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     // combo de planejamento: pedido difícil, arquivo e o que o dia a dia não resolver, dentro do limite do mês
     let podePlanejar = false;
     if (planejador && prep.caminho !== "conversa")
-      podePlanejar = await assinatura
-        .situacao(s.tenantId)
-        .then((x) => planejador.situacao(s.tenantId, x.plano))
-        .then((x) => x.liberado)
-        .catch(() => false);
+      podePlanejar = true; // sem limite mensal (decisão do Lucas, 11/12): o gasto segue medido em uso_diario
     const noForte = podePlanejar && (prep.dificil || !!e.arquivos?.length);
     // dia a dia: Qwen; se ele falhar antes de responder, o combo leve (Haiku) responde
     const leve = planejador?.leve(s.tenantId) ?? null;
@@ -356,7 +353,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       }
       return { status: r.status, json };
     };
-    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, FERRAMENTA_EXPORTAR, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR, FERRAMENTA_ABRIR_SKILL] : undefined;
+    const ferramentas = interno ? [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ACAO, ...FERRAMENTAS_GESTAO, FERRAMENTA_EXPORTAR, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR, FERRAMENTA_ABRIR_SKILL] : undefined;
     /** Texto da skill que a IA pediu (pública ou da empresa). */
     const abrirSkill = async (argumentos: string) => {
       let nome = "";
@@ -432,10 +429,10 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
               }
               mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
               for (const [i, p] of pedidas.entries()) {
-                const r = p.nome === "abrir_skill" ? await abrirSkill(p.argumentos) : p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
+                const r = NOMES_GESTAO.has(p.nome) ? await executarGestao(p.nome, p.argumentos, chamar) : p.nome === "abrir_skill" ? await abrirSkill(p.argumentos) : p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
                 consultas.push(r.resumo);
                 if (r.resumo.startsWith("feito: ")) feitos++;
-                else if (NOMES_ACAO.has(p.nome)) previas++;
+                else if (NOMES_ACAO.has(p.nome) || NOMES_GESTAO.has(p.nome)) previas++;
                 if (r.resumo.startsWith("arquivo: ")) arquivos++;
                 await enviar({ tipo: "consulta", resumo: r.resumo });
                 mensagens.push({ role: "tool", tool_call_id: p.id || `chamada_${rodada}_${i}`, content: r.conteudo });
