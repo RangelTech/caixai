@@ -31,7 +31,7 @@ export function provedorDireto(c: ConexaoDireta, o: Omit<OpcoesDireto, "chave"> 
   const hoje = o.hoje ?? (() => new Date((o.agora ?? Date.now)() - 3 * 3_600_000).toISOString().slice(0, 10));
   if (c.banco === "asaas") return asaas(cli, c.ambiente, hoje);
   const cat = bancoDireto(c.banco);
-  if (cat && c.banco === "sicoob") return sicoob(cli, c.ambiente, capacidadesDiretas(cat, c.cred), hoje);
+  if (cat && c.banco === "sicoob") return sicoob(cli, c.ambiente, capacidadesDiretas(cat, c.cred), hoje, c.empresa);
   if (cat && c.banco === "bb") return bb(cli, c.ambiente, capacidadesDiretas(cat, c.cred).filter((x) => x !== "extrato" || !!(c.cred.pfx_b64 || c.cred.cert_pem)), hoje);
   if (PERFIS_PIX[c.banco] && bancoDireto(c.banco)) {
     const pix = pixBcb(cli, c.banco, c.ambiente);

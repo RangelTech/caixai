@@ -69,13 +69,14 @@ export const BANCOS_DIRETOS: BancoDireto[] = [
     ],
   },
   {
-    id: "sicoob", nome: "Sicoob", codigo: "756", capacidades: ["pix", "boleto", "extrato"], campos: ["client_id"], certificado: true, sandboxSemCertificado: true, camposSandbox: ["token_estatico"],
-    extras: [{ para: "boleto", campos: ["numero_cliente", "conta_corrente"] }, { para: "extrato", campos: ["conta_corrente"] }], sandbox: true, gerente: false, dificuldade: "média", emTeste: true,
+    id: "sicoob", nome: "Sicoob", codigo: "756", capacidades: ["pix", "boleto", "extrato", "pagar_pix"], campos: ["client_id"], certificado: true, sandboxSemCertificado: true, camposSandbox: ["token_estatico"],
+    extras: [{ para: "boleto", campos: ["numero_cliente", "conta_corrente"] }, { para: "extrato", campos: ["conta_corrente"] }, { para: "pagar_pix", campos: ["agencia", "conta_corrente"] }], sandbox: true, gerente: false, dificuldade: "média", emTeste: true,
     portal: "https://developers.sicoob.com.br",
     passos: [
       "No portal Developers Sicoob, crie uma aplicação com as APIs Pix Recebimentos, Cobrança Bancária e Conta Corrente.",
       "Use o certificado A1 (ICP-Brasil) do CNPJ, o mesmo da nota fiscal serve, e copie o Client ID.",
       "Para boleto, informe o número do cliente (contrato de cobrança) e a conta corrente com o dígito.",
+      "Para pagar contas por Pix, inclua a API Pix Pagamentos na aplicação e informe a cooperativa (agência) e a conta.",
     ],
   },
   {

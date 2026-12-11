@@ -1057,9 +1057,19 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       // fica nesta conta; com Pix, o boleto segue a conta do Pix até alguém escolher outra)
       const cfg = await tx.selectFrom("pix_config").select(["id", "conta_banco_id", "conta_boleto_id"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).executeTakeFirst();
       const ctl = a.controle();
-      const muda = { ...(temPix ? { conta_banco_id: id } : {}), ...(!temPix && banco.tipoCobranca !== null ? { conta_boleto_id: id } : {}) };
+      // direto primeiro (spec 95 §12): a NeXT cobra mensalidade, então só assume o Pix ou o boleto que nenhuma conta direta faz
+      const direta = async (contaId: string | null | undefined) => {
+        if (!contaId) return null;
+        const k = await tx.selectFrom("conta_pagamento").select(["banco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", contaId).where("provedor", "=", PROVEDOR_DIRETO).where("apagado_em", "is", null).executeTakeFirst();
+        return k ? ((typeof k.banco_json === "string" ? JSON.parse(k.banco_json) : k.banco_json) as MetaDireta) : null;
+      };
+      const pixDireto = !!(await direta(cfg?.conta_banco_id));
+      const boletoDireto = !!(await direta(cfg?.conta_boleto_id ?? cfg?.conta_banco_id))?.boleto;
+      const pegaPix = temPix && !pixDireto;
+      const pegaBoleto = banco.tipoCobranca !== null && !boletoDireto && (!temPix || pixDireto);
+      const muda = { ...(pegaPix ? { conta_banco_id: id } : {}), ...(pegaBoleto ? { conta_boleto_id: id } : {}) };
       if (cfg) await tx.updateTable("pix_config").set({ ...muda, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", cfg.id).execute();
-      else await tx.insertInto("pix_config").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, chave: null, chave_tipo: null, nome_recebedor: null, cidade: null, canais_json: null, conta_banco_id: temPix ? id : null, conta_boleto_id: !temPix && banco.tipoCobranca !== null ? id : null, ...ctl }).execute();
+      else await tx.insertInto("pix_config").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, chave: null, chave_tipo: null, nome_recebedor: null, cidade: null, canais_json: null, conta_banco_id: pegaPix ? id : null, conta_boleto_id: pegaBoleto ? id : null, ...ctl }).execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "config_pagamentos", acao: "conectar_banco", entidade: "conta_pagamento", entidadeId: id, depois: { banco: banco.id } });
     });
     return c.json({ id, banco: banco.id, nome: banco.nome }, 201);
@@ -1129,7 +1139,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       via: "direto", banco: banco.id, ambiente: e.ambiente, chave: chave?.chave ?? null, chave_tipo: chave?.tipo ?? null, situacao: "ok", testado_em: a.agora(), teste,
       ...(prov.capacidades.has("extrato") ? { extrato: { ativo: true, ultimo: null, erro: null } } : {}),
       ...(usaBoleto ? { boleto: { multa_pct: 2, juros_mes_pct: 1, envio_auto: true, configurado_em: a.agora() } } : {}),
-      ...(prov.capacidades.has("pagar") ? { pagar: { ativo: true, limite_pagamento: null, limite_dia: null } } : {}),
+      ...(prov.capacidades.has("pagar") || prov.capacidades.has("pagar_pix") ? { pagar: { ativo: true, limite_pagamento: null, limite_dia: null } } : {}),
     };
     await a.emTenant(s.tenantId, async (tx) => {
       await tx.insertInto("conta_pagamento").values({ id, tenant_id: s.tenantId, provedor: PROVEDOR_DIRETO, conexao: "api", conta: banco.nome, conta_id: banco.codigo, token_cifrado: cifrarCred(bancoDireto, cred), refresh_cifrado: null, expira_em: null, public_key: null, banco_json: JSON.stringify(meta), ...a.controle() }).execute();
@@ -1144,6 +1154,20 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
   });
 
   /** Testa de novo a conexão direta (o dono confere depois de trocar o certificado no banco). */
+  /** Saldo disponível da conta direta, lido no banco na hora (só o dono vê). Banco sem consulta de saldo: 409. */
+  rota("GET", "/v1/bancos/:id/saldo", { tela: "config_pagamentos" }, async (c) => {
+    const s = c.get("sessao");
+    soDonoBanco(s);
+    const ct = await a.emTenant(s.tenantId, (tx) => contaDireta(a, bancoDireto, tx, s.tenantId, idDaRota(c)));
+    if (!ct) throw naoEncontrado("Conta direta do banco");
+    if (!ct.prov.saldo) throw new ErroApi(409, "sem_saldo", "Este banco não informa o saldo pela conexão direta.");
+    try {
+      return c.json({ saldo: await ct.prov.saldo(), em: a.agora() });
+    } catch (err) {
+      throw new ErroApi(503, "banco_recusou", `O banco não informou o saldo: ${err instanceof Error ? err.message : "erro"}`);
+    }
+  });
+
   rota("POST", "/v1/bancos/:id/conferir", { tela: "config_pagamentos" }, async (c) => {
     const s = c.get("sessao");
     soDonoBanco(s);

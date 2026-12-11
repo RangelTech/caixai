@@ -143,6 +143,7 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
                     {c.via === "direto" ? `direto no banco${c.ambiente === "sandbox" ? " · teste" : ""}` : "pela NeXT"}
                   </span>
                 </div>
+                {dono && c.via === "direto" && ["inter", "asaas", "sicoob"].includes(c.banco) && <SaldoBanco id={c.id} />}
                 <div className="text-sm text-zinc-500">
                   {c.via === "direto" ? [c.chave ? `Pix na chave ${c.chave}` : c.banco === "asaas" ? "Pix pela conta Asaas" : null, c.boleto ? "boleto pela API" : null, c.extrato?.ativo ? "extrato e conciliação" : null, c.pagar?.ativo ? "paga contas" : null, c.situacao === "erro" ? "o banco recusou no último teste" : null].filter(Boolean).join(" · ") : [c.chave ? `Pix na chave ${c.chave}` : "sem Pix por este banco", c.boleto ? `boleto: ag. ${c.boleto.agencia}, conta ${c.boleto.conta}` : d.catalogo.find((b) => b.id === c.banco)?.tipoCobranca != null ? "boleto não configurado" : null, c.extrato?.ativo ? "extrato ligado" : null].filter(Boolean).join(" · ")}
                 </div>
@@ -201,15 +202,15 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
       {escolhaVia && (
         <Modal titulo="Como conectar o banco?" aoFechar={() => setEscolhaVia(false)}>
           <div className="grid gap-3 sm:grid-cols-2">
+            <button type="button" className="rounded-2xl border-2 border-emerald-500 p-5 text-left transition hover:border-emerald-700" onClick={() => (setEscolhaVia(false), setDireto(true))} data-via-escolha="direto">
+              <PlugZap className="mb-2 size-5 text-emerald-600" aria-hidden />
+              <span className="flex items-center gap-2 font-semibold">Direto com o banco <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Recomendado</span></span>
+              <span className="text-sm text-zinc-500">A API do próprio banco, sem intermediário e sem mensalidade. Inter e Asaas fazem tudo (Pix, boleto, extrato e pagar contas); Sicoob e Banco do Brasil fazem Pix, boleto e extrato; Itaú, Bradesco, Santander, Sicredi e Efí, o Pix.</span>
+            </button>
             <button type="button" className="rounded-2xl border border-zinc-200 p-5 text-left transition hover:border-zinc-900" onClick={() => (setEscolhaVia(false), setAssistente(true))} data-via-escolha="next">
               <Route className="mb-2 size-5 text-zinc-500" aria-hidden />
-              <span className="block font-semibold">Pela NeXT</span>
-              <span className="text-sm text-zinc-500">Intermediário: uma conexão para 20 bancos, inclusive os que só aceitam arquivo. É a forma que já vinha sendo usada.</span>
-            </button>
-            <button type="button" className="rounded-2xl border border-zinc-200 p-5 text-left transition hover:border-zinc-900" onClick={() => (setEscolhaVia(false), setDireto(true))} data-via-escolha="direto">
-              <PlugZap className="mb-2 size-5 text-emerald-600" aria-hidden />
-              <span className="block font-semibold">Direto com o banco</span>
-              <span className="text-sm text-zinc-500">A API do próprio banco, sem intermediário. Inter e Asaas fazem tudo (Pix, boleto, extrato e pagar contas); Sicoob e BB fazem Pix, boleto e extrato; nos outros, o Pix.</span>
+              <span className="block font-semibold">Pela NeXT (complemento)</span>
+              <span className="text-sm text-zinc-500">Para o banco ou a função que ainda não temos direto, como o boleto do Itaú ou do Bradesco, e bancos como Caixa e C6. Intermediário com mensalidade. Se você já conectou direto, o Pix e o boleto continuam direto.</span>
             </button>
           </div>
         </Modal>
@@ -223,7 +224,8 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
             setDireto(false);
             void qc.invalidateQueries({ queryKey: ["bancos"] });
             void qc.invalidateQueries({ queryKey: ["pix-config"] });
-            setMsg({ tipo: "ok", texto: `Banco conectado direto (${r.teste}). Faça o teste de R$ 1,00 para ver o Pix cair.` });
+            const falta = ["boleto", "extrato"].filter((x) => !(r.capacidades ?? []).includes(x));
+            setMsg({ tipo: "ok", texto: `Banco conectado direto (${r.teste}). Faça o teste de R$ 1,00 para ver o Pix cair.${falta.length ? ` ${falta.map((x) => (x === "boleto" ? "Boleto" : "Extrato")).join(" e ")} do ${r.nome ?? "banco"} ainda não ${falta.length > 1 ? "são" : "é"} direto: se precisar, conecte o mesmo banco pela NeXT só para isso (o Pix continua direto).` : ""}` });
           }}
         />
       )}
@@ -540,7 +542,7 @@ function MeuBancoNaoEsta({ aoVoltar }: { aoVoltar: () => void }) {
 const CAPACIDADE: Record<string, string> = { pix: "Pix", boleto: "Boleto", extrato: "Extrato", pagar: "Pagar boletos", pagar_pix: "Pagar por Pix" };
 
 /** Conectar DIRETO na API do banco (spec 95): escolher o banco, seguir o passo a passo, colar as credenciais e testar. */
-function AssistenteDireto({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoDireto[]; loja: string; aoFechar: () => void; aoConectar: (r: { id: string; teste: string }) => void }) {
+function AssistenteDireto({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoDireto[]; loja: string; aoFechar: () => void; aoConectar: (r: { id: string; teste: string; nome?: string; capacidades?: string[] }) => void }) {
   const [banco, setBanco] = useState<BancoDireto | null>(null);
   const [v, setV] = useState<Partial<Record<CampoDireto | "chave_pix", string>>>({});
   const [ambiente, setAmbiente] = useState<"producao" | "sandbox">("producao");
@@ -581,7 +583,7 @@ function AssistenteDireto({ catalogo, loja, aoFechar, aoConectar }: { catalogo: 
           </div>
           {!!banco.extras?.length && (
             <div className="grid gap-3 rounded-xl bg-zinc-50 p-4" data-extras>
-              <p className="text-sm text-zinc-600">Para o {banco.extras.map((x) => CAPACIDADE[x.para]!.toLowerCase()).join(" e o ")} (pode deixar em branco e usar só o Pix):</p>
+              <p className="text-sm text-zinc-600">Para {banco.extras.map((x) => CAPACIDADE[x.para]!.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " e $1")} (pode deixar em branco e usar só o Pix):</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 {[...new Set(banco.extras.flatMap((x) => x.campos))].map((k) => <Campo key={k} rotulo={NOME_CAMPO_DIRETO[k]} value={v[k] ?? ""} onChange={(e) => setV({ ...v, [k]: e.target.value })} />)}
               </div>
@@ -633,5 +635,16 @@ function LimitesPagamento({ conta, aoFechar, aoSalvar }: { conta: ContaBanco; ao
         <div><Botao carregando={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</Botao></div>
       </div>
     </Modal>
+  );
+}
+
+/** Saldo lido no banco na hora (conexão direta): só aparece quando o banco informa. */
+function SaldoBanco({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ["banco-saldo", id], queryFn: () => api<{ saldo: number }>("GET", `/v1/bancos/${id}/saldo`), retry: false, staleTime: 60_000 });
+  if (q.isError) return null;
+  return (
+    <button type="button" className="text-sm text-zinc-700 hover:underline" onClick={() => void q.refetch()} title="Atualizar o saldo" data-saldo-banco>
+      Saldo no banco: <b>{q.data ? (q.data.saldo / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "…"}</b>
+    </button>
   );
 }

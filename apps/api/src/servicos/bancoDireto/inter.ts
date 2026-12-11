@@ -49,6 +49,11 @@ export function inter(cli: ClienteBanco, amb: Ambiente, dorme: (ms: number) => P
       await cli.chamar({ metodo: "GET", url: `${base}/banking/v2/saldo?dataSaldo=${hoje}`, operacao: "saldo", cabecalhos: await cab("extrato.read") });
       return "saldo consultado";
     },
+    async saldo() {
+      const hoje = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+      const r = await cli.chamar<{ disponivel?: number }>({ metodo: "GET", url: `${base}/banking/v2/saldo?dataSaldo=${hoje}`, operacao: "saldo", cabecalhos: await cab("extrato.read") });
+      return Math.round(Number(r.json?.disponivel ?? 0) * 100);
+    },
     pix: { criar: pix.criar, consultar: pix.consultar, cancelar: pix.cancelar },
     boleto: {
       async emitir(p: BoletoPedido): Promise<BoletoEmitido> {

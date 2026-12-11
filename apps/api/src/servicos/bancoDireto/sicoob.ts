@@ -6,13 +6,18 @@
  */
 import { ClienteBanco, contadorDeIguais, ErroBanco, centavos, reais, tokenOAuth } from "./http.js";
 import { PERFIS_PIX, pixBcb } from "./pixBcb.js";
-import type { Ambiente, BoletoEmitido, BoletoPedido, BoletoSituacao, LancamentoExtrato, ProvedorDireto } from "./tipos.js";
+import type { Ambiente, BoletoEmitido, BoletoPedido, BoletoSituacao, LancamentoExtrato, PagamentoFeito, PixSaida, ProvedorDireto, SituacaoPagamento } from "./tipos.js";
+import { chaveDeSaida } from "./chave.js";
 import type { CapacidadeDireta } from "@caixai/core";
 
 const HOST: Record<Ambiente, string> = { sandbox: "https://sandbox.sicoob.com.br/sicoob/sandbox", producao: "https://api.sicoob.com.br" };
 const dia1 = (iso: string) => new Date(Date.parse(`${iso}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
-export function sicoob(cli: ClienteBanco, amb: Ambiente, capacidades: CapacidadeDireta[], hojeIso: () => string): ProvedorDireto {
+/** Estado do pagamento Pix no Sicoob (Pix Pagamentos v2). EM_PROCESSAMENTO com data futura = agendado. */
+const ESTADO_PIX: Record<string, SituacaoPagamento> = { EM_PROCESSAMENTO: "processando", FINALIZADO: "pago", REJEITADO: "recusado", NAO_REALIZADO: "recusado", CANCELADO: "cancelado" };
+const ISPB_SICOOB = "02038232";
+
+export function sicoob(cli: ClienteBanco, amb: Ambiente, capacidades: CapacidadeDireta[], hojeIso: () => string, empresa: { nome: string; documento: string } = { nome: "", documento: "" }): ProvedorDireto {
   const base = HOST[amb];
   const c = cli.cred;
   const mtls = amb === "producao";
@@ -48,6 +53,19 @@ export function sicoob(cli: ClienteBanco, amb: Ambiente, capacidades: Capacidade
       return "extrato consultado";
     },
     pix: { criar: pix.criar, consultar: pix.consultar, cancelar: pix.cancelar },
+    ...(tem("extrato")
+      ? {
+          // o saldo vem junto do extrato (Conta Corrente v4): consulta só o dia de hoje
+          async saldo() {
+            const h = hojeIso();
+            const q = new URLSearchParams({ numeroContaCorrente: String(conta()), diaInicial: String(Number(h.slice(8))), diaFinal: String(Number(h.slice(8))), agruparCNAB: "true" });
+            const j = (await cli.chamar<Record<string, unknown>>({ metodo: "GET", url: `${base}/conta-corrente/v4/extrato/${Number(h.slice(5, 7))}/${h.slice(0, 4)}?${q}`, operacao: "saldo", cabecalhos: await cab("cco_extrato"), mtls })).json ?? {};
+            const v = ((j.resultado ?? j) as { saldoAtual?: unknown }).saldoAtual;
+            if (v === undefined || !Number.isFinite(Number(String(v).replace(",", ".")))) throw new ErroBanco("O Sicoob não informou o saldo.", 0, j);
+            return centavos(v);
+          },
+        }
+      : {}),
     ...(tem("boleto")
       ? {
           boleto: {
@@ -94,6 +112,36 @@ export function sicoob(cli: ClienteBanco, amb: Ambiente, capacidades: Capacidade
           },
         }
       : {}),
+    ...(tem("pagar_pix")
+      ? {
+          // Pix de saída (Pix Pagamentos v2; contrato do brbank, adapters/sicoob_pagamento.py): reserva a chave (devolve o
+          // endToEndId e o dono da chave) e confirma com a conta de origem. O endToEndId é o id do pagamento.
+          pagarPix: {
+            async pagar(p: PixSaida): Promise<PagamentoFeito> {
+              const k = chaveDeSaida(p.chave);
+              const chave = k.tipo === "telefone" ? `+55${k.chave.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "")}` : k.chave;
+              const agenda = p.data > hojeIso() ? { dataAgendamento: p.data } : {};
+              const ini = (await cli.chamar<Record<string, unknown>>({ metodo: "POST", url: `${base}/pix-pagamentos/v2/pagamentos`, operacao: "pagar_pix_iniciar", json: { chave, ...agenda }, cabecalhos: await cab("pixpagamentos_escrita"), mtls })).json ?? {};
+              const e2e = String(ini.endToEndId ?? "");
+              if (!e2e) throw new ErroBanco("O Sicoob não reconheceu a chave Pix.", 422, ini);
+              const origem = { ispb: ISPB_SICOOB, cpfCnpj: empresa.documento.replace(/\D/g, ""), nome: empresa.nome.slice(0, 140), conta: (c.conta_corrente ?? "").replace(/\D/g, ""), agencia: (c.agencia ?? "").replace(/\D/g, "").slice(0, 4), tipo: "CORRENTE" };
+              const r = (await cli.chamar<Record<string, unknown>>({
+                metodo: "POST",
+                url: `${base}/pix-pagamentos/v2/pagamentos/confirmacao`,
+                operacao: "pagar_pix",
+                json: { valor: reais(p.valor).replace(".", ","), repeticao: false, origem, endToEndId: e2e, meioIniciacao: "CHAVE", descricao: p.descricao.slice(0, 140), ...agenda },
+                cabecalhos: await cab("pixpagamentos_escrita"),
+                mtls,
+              })).json ?? {};
+              return lerPix(r, e2e, !!agenda.dataAgendamento);
+            },
+            async situacao(id: string): Promise<PagamentoFeito> {
+              const r = (await cli.chamar<Record<string, unknown>>({ metodo: "GET", url: `${base}/pix-pagamentos/v2/pagamentos/${encodeURIComponent(id)}`, operacao: "pagar_pix_situacao", cabecalhos: await cab("pixpagamentos_consulta"), mtls })).json ?? {};
+              return lerPix(r, id, false);
+            },
+          },
+        }
+      : {}),
     ...(tem("extrato")
       ? {
           async extrato(de: string, ate: string): Promise<LancamentoExtrato[]> {
@@ -117,3 +165,13 @@ export function sicoob(cli: ClienteBanco, amb: Ambiente, capacidades: Capacidade
       : {}),
   };
 }
+
+/** Resposta do Pix de saída: sem estado legível o pagamento fica "processando" (nunca vira recusado no escuro). */
+function lerPix(r: Record<string, unknown>, e2e: string, agendado: boolean): PagamentoFeito {
+  const est = String(r.estado ?? r.status ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+  let situacao: SituacaoPagamento = ESTADO_PIX[est] ?? "processando";
+  if (situacao === "processando" && (agendado || (r.dataAgendamento && String(r.dataAgendamento) > new Date().toISOString().slice(0, 10)))) situacao = "agendado";
+  const rej = r.detalheRejeicao ?? r.motivo;
+  return { id: String(r.endToEndId ?? e2e), situacao, mensagem: situacao === "recusado" && rej ? String(rej).slice(0, 200) : null };
+}
+

@@ -99,6 +99,16 @@ function bancosFalsos() {
       const p = u.pathname.replace("/sicoob/sandbox", "");
       if (p.endsWith("/openid-connect/token")) return init.tls?.cert && !String(corpo).includes("client_secret") ? json({ access_token: "TK-SIC", expires_in: 300 }) : json({ error: "invalid_client" }, 401);
       if (!h.client_id || !h.authorization) return json({ mensagens: [{ mensagem: "sem client_id" }] }, 401);
+      if (p === "/pix-pagamentos/v2/pagamentos" && metodo === "POST") return json({ endToEndId: `E02038232202612031500${String(++st.seq).padStart(11, "0")}`, proprietario: { identificador: "***.123.456-**", nome: "Fornecedor" } });
+      if (p === "/pix-pagamentos/v2/pagamentos/confirmacao" && metodo === "POST") {
+        const c = corpo as { endToEndId: string };
+        st.pagamentos.set(c.endToEndId, "EM_PROCESSAMENTO");
+        return json({ endToEndId: c.endToEndId, estado: "EM_PROCESSAMENTO", valor: 42 });
+      }
+      if (p.startsWith("/pix-pagamentos/v2/pagamentos/")) {
+        const e = p.split("/").at(-1)!;
+        return json({ endToEndId: e, estado: st.pagamentos.get(e) ?? "NÃO_REALIZADO" });
+      }
       if (p.startsWith("/conta-corrente/v4/extrato/")) return json({ resultado: { saldoAtual: "10", transacoes: p.endsWith("/12/2026") ? [{ transactionId: "SC1", tipo: "CREDITO", valor: "33.40", dataLote: "2026-12-03", descricao: "PIX RECEB" }, { tipo: "DEBITO", valor: "5.00", data: "2026-12-03T10:00:00", descricao: "TARIFA" }, { tipo: "DEBITO", valor: "5.00", data: "2026-12-03T10:00:00", descricao: "TARIFA" }] : [] } });
       if (p === "/cobranca-bancaria/v3/boletos" && metodo === "POST") {
         const n = String(9000 + ++st.seq);
@@ -474,5 +484,30 @@ describe("conexão direta com a API do banco (spec 95): segunda opção ao lado 
     const ok = await req("POST", "/v1/bancos/direto/conectar", { banco: "sicoob", ambiente: "sandbox", chave_pix: "11222333000181", client_id: "cid", token_estatico: "TOKEN-PORTAL", numero_cliente: "1", conta_corrente: "10-0" });
     expect(ok.status, JSON.stringify(ok.json)).toBe(201);
     expect(bf.st.chamadas.at(-1)).toMatchObject({ auth: "Bearer TOKEN-PORTAL", mtls: false });
+  });
+
+  it("Sicoob: Pix de saída (reserva a chave, confirma com a conta de origem) e baixa quando o banco finaliza; sem boleto para pagar", async () => {
+    const ok = await req("POST", "/v1/bancos/direto/conectar", { banco: "sicoob", ambiente: "sandbox", chave_pix: "11222333000181", client_id: "cid", token_estatico: "TOKEN-PORTAL", conta_corrente: "1234-5", agencia: "3001" });
+    expect(ok.status, JSON.stringify(ok.json)).toBe(201);
+    expect(ok.json.capacidades).toContain("pagar_pix");
+    const lista = (await req("GET", "/v1/pagar/banco-direto/contas")).json.find((c: { id: string }) => c.id === ok.json.id);
+    expect(lista).toMatchObject({ pix: true, boleto: false });
+    // saldo lido no banco (vem com o extrato do Sicoob)
+    expect((await req("GET", `/v1/bancos/${ok.json.id}/saldo`)).json).toMatchObject({ saldo: 1000 });
+    const id = (await req("POST", "/v1/pagar", { descricao: "Frete Sicoob", valor: 4200, vencimento: "2026-12-10" })).json.ids[0];
+    // boleto pela conta do Sicoob: não existe (só Pix)
+    expect((await req("POST", `/v1/pagar/${id}/banco-direto/solicitar`, { conta_id: ok.json.id, linha: "0".repeat(47) })).json.erro).toBe("sem_pagar");
+    expect((await req("POST", `/v1/pagar/${id}/banco-direto/solicitar`, { conta_id: ok.json.id, forma: "pix", pix_chave: "(62) 99999-0000" })).json.status).toBe("aprovacao");
+    const ap = await req("POST", `/v1/pagar/${id}/banco-direto/aprovar`, { valor_digitado: 4200 });
+    expect(ap.json, JSON.stringify(ap.json)).toMatchObject({ status: "enviado" });
+    const ini = bf.st.chamadas.find((x) => x.url.endsWith("/pix-pagamentos/v2/pagamentos"))!;
+    expect(ini.corpo).toEqual({ chave: "+5562999990000" });
+    const conf = bf.st.chamadas.find((x) => x.url.endsWith("/pagamentos/confirmacao"))!;
+    expect(conf.corpo).toMatchObject({ valor: "42,00", meioIniciacao: "CHAVE", repeticao: false, origem: { ispb: "02038232", conta: "12345", agencia: "3001", tipo: "CORRENTE" } });
+    expect(await app.bancos.conferirPagamentos()).toBe(0);
+    bf.st.pagamentos.set(ap.json.banco_id, "FINALIZADO");
+    expect(await app.bancos.conferirPagamentos()).toBe(1);
+    const pg = await a.emTenant(tenant, (tx) => tx.selectFrom("pagamento_conta").select(["forma", "valor"]).where("titulo_id", "=", id).execute());
+    expect(pg).toEqual([{ forma: "pix", valor: 4200 }]);
   });
 });

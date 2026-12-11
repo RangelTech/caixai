@@ -137,4 +137,24 @@ describe("Pix pelo banco do lojista via API NeXT (spec 72 §3-§4, §8)", () => 
     expect(log.some((l) => l.metodo === "ConfigPSPSantander" && l.ok === 1)).toBe(true);
     expect(JSON.stringify(log)).not.toMatch(/NXT-LOJA|csec|"cs"|UEZY/);
   });
+  it("direto primeiro (spec 95 §12): a NeXT não tira o Pix nem o boleto de uma conta direta; só cobre o que falta", async () => {
+    const cfg = () => a.emTenant(tenant, (tx) => tx.selectFrom("pix_config").select(["loja_id", "conta_banco_id", "conta_boleto_id"]).executeTakeFirstOrThrow());
+    const loja = (await cfg()).loja_id;
+    const direta = async (meta: Record<string, unknown>) => {
+      const id = crypto.randomUUID();
+      await a.emTenant(tenant, (tx) => tx.insertInto("conta_pagamento").values({ id, tenant_id: tenant, provedor: "banco", conexao: "api", conta: "Direto", conta_id: "000", token_cifrado: "x", refresh_cifrado: null, expira_em: null, public_key: null, banco_json: JSON.stringify({ via: "direto", ...meta }), ...a.controle() }).execute());
+      return id;
+    };
+    // Itaú direto só com Pix: a NeXT do Itaú entra só para o boleto
+    const pixItau = await direta({ banco: "itau" });
+    await a.emTenant(tenant, (tx) => tx.updateTable("pix_config").set({ conta_banco_id: pixItau, conta_boleto_id: null }).where("loja_id", "=", loja).execute());
+    const nxItau = await req("POST", "/v1/bancos/conectar", { banco: "itau", chave_pix: "11.222.333/0001-81", client_id: "a", client_secret: "b", cert_key: "S0VZ", cert_cer: "Q0VS" });
+    expect(nxItau.status, JSON.stringify(nxItau.json)).toBe(201);
+    expect(await cfg()).toMatchObject({ conta_banco_id: pixItau, conta_boleto_id: nxItau.json.id });
+    // Sicoob direto com Pix e boleto: a NeXT não mexe em nada
+    const sicoob = await direta({ banco: "sicoob", boleto: { multa_pct: 2 } });
+    await a.emTenant(tenant, (tx) => tx.updateTable("pix_config").set({ conta_banco_id: sicoob, conta_boleto_id: sicoob }).where("loja_id", "=", loja).execute());
+    expect((await req("POST", "/v1/bancos/conectar", { banco: "sicoob", chave_pix: "11.222.333/0001-81", client_id: "a", cert_key: "S0VZ", cert_cer: "Q0VS" })).status).toBe(201);
+    expect(await cfg()).toMatchObject({ conta_banco_id: sicoob, conta_boleto_id: sicoob });
+  });
 });

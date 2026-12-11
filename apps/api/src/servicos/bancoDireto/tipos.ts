@@ -28,6 +28,8 @@ export interface ProvedorDireto {
   capacidades: Set<CapacidadeDireta>;
   /** chamada barata que prova que as credenciais funcionam (token + uma leitura) */
   testar(): Promise<string>;
+  /** saldo disponível em centavos (quem tem a consulta: Inter, Asaas, Sicoob) */
+  saldo?(): Promise<number>;
   pix?: {
     criar(p: { txid: string; chave: string; valor: number; descricao: string; expiracaoSeg: number }): Promise<PixCriado>;
     consultar(txid: string): Promise<PixSituacao>;

@@ -32,6 +32,9 @@ export function asaas(cli: ClienteBanco, amb: Ambiente, hojeIso: () => string = 
       const chaves = await req<{ data?: unknown[] }>("GET", "pix/addressKeys?status=ACTIVE&limit=1", "chaves_pix").then((x) => x.json?.data?.length ?? 0).catch(() => 1);
       return `saldo R$ ${Number(r.json?.balance ?? 0).toFixed(2)}${chaves ? "" : "; falta cadastrar uma chave Pix no Asaas para receber Pix"}`;
     },
+    async saldo() {
+      return Math.round(Number((await req<{ balance?: number }>("GET", "finance/balance", "saldo")).json?.balance ?? 0) * 100);
+    },
     // Pix do balcão pelo QR estático (valor fixo, validade e uso único), não por cobrança: a cobrança do Asaas tem mínimo de
     // R$ 5,00 e exige cadastrar um pagador. O pagamento aparece em /payments com o id do QR (conferido no sandbox).
     pix: {

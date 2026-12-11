@@ -36,6 +36,7 @@ interface PedidoDireto {
 const ler = <T,>(j: unknown): T => (typeof j === "string" ? JSON.parse(j) : (j ?? {})) as T;
 /** Bancos que fazem Pix de saída pela conexão direta. */
 const CAPAZ_PIX = new Set(BANCOS_DIRETOS.filter((b) => b.capacidades.includes("pagar_pix")).map((b) => b.id as string));
+const CAPAZ_BOLETO = new Set(BANCOS_DIRETOS.filter((b) => b.capacidades.includes("pagar")).map((b) => b.id as string));
 /** situação do banco → pagfor_status do título */
 const STATUS: Record<SituacaoPagamento, string> = { aguardando_aprovacao: "aprovar_banco", agendado: "agendado", processando: "enviado", pago: "pago", cancelado: "cancelado", recusado: "rejeitado" };
 /** Pagamento pedido ou no banco: o PagFor (remessa) e a troca da forma de pagar não mexem nele. */
@@ -88,7 +89,7 @@ export function registrarPagarDireto({ a, rota, corpo, idDaRota }: Contexto, op:
   rota("GET", "/v1/pagar/banco-direto/contas", { tela: "contas_pagar" }, async (c) => {
     const s = c.get("sessao");
     const contas = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("conta_pagamento").select(["id", "conta", "banco_json"]).where("tenant_id", "=", s.tenantId).where("provedor", "=", PROVEDOR_DIRETO).where("apagado_em", "is", null).execute());
-    return c.json(contas.map((k) => ({ id: k.id, nome: k.conta, ...ler<MetaDireta>(k.banco_json) })).filter((k) => k.pagar?.ativo).map((k) => ({ id: k.id, nome: k.nome, banco: k.banco, ambiente: k.ambiente, limite_pagamento: k.pagar?.limite_pagamento ?? null, limite_dia: k.pagar?.limite_dia ?? null, pix: CAPAZ_PIX.has(k.banco) })));
+    return c.json(contas.map((k) => ({ id: k.id, nome: k.conta, ...ler<MetaDireta>(k.banco_json) })).filter((k) => k.pagar?.ativo).map((k) => ({ id: k.id, nome: k.nome, banco: k.banco, ambiente: k.ambiente, limite_pagamento: k.pagar?.limite_pagamento ?? null, limite_dia: k.pagar?.limite_dia ?? null, pix: CAPAZ_PIX.has(k.banco), boleto: CAPAZ_BOLETO.has(k.banco) })));
   });
 
   /** Limites da conta (só o dono): por pagamento e por dia, em centavos; null = sem limite. */
@@ -134,7 +135,7 @@ export function registrarPagarDireto({ a, rota, corpo, idDaRota }: Contexto, op:
     const data = e.data ?? hoje();
     if (data < hoje()) throw new ErroApi(422, "data_passada", "A data do pagamento não pode ser antes de hoje.");
     const ct = await a.emTenant(s.tenantId, (tx) => contaDireta(a, o, tx, s.tenantId, e.conta_id));
-    if (!ct?.prov.pagar || !ct.meta.pagar?.ativo) throw new ErroApi(409, "sem_pagar", "Esta conta não paga contas pela conexão direta.");
+    if (!(e.forma === "pix" ? ct?.prov.pagarPix : ct?.prov.pagar) || !ct?.meta.pagar?.ativo) throw new ErroApi(409, "sem_pagar", e.forma === "pix" ? "Esta conta não faz Pix de pagamento pela conexão direta." : "Esta conta não paga boletos pela conexão direta.");
     const t0 = await a.emTenant(s.tenantId, async (tx) => {
       const t = await titulo(tx, s, id);
       const f = t.fornecedor_id ? await tx.selectFrom("fornecedor").select(["nome", "documento", "banco_json"]).where("tenant_id", "=", s.tenantId).where("id", "=", t.fornecedor_id).executeTakeFirst() : undefined;
