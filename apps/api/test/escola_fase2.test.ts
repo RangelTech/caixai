@@ -271,27 +271,44 @@ describe("escolas fase 2 (spec 91 §9)", () => {
     });
   });
 
-  describe("Educacenso (§9.6)", () => {
-    it("conferência mostra o que falta; preenchido, o arquivo sai e o retorno grava o ID do Inep", async () => {
+  describe("Educacenso (§9.6) — leiaute oficial do Inep", () => {
+    it("conferência mostra o que falta; preenchido, o arquivo sai no leiaute oficial e o retorno grava o ID do Inep", async () => {
       const r1 = (await req("GET", `/v1/escola/educacenso?ano_id=${ids.ano}`)).json;
-      expect(r1.leiaute.situacao).toBe("referencia");
+      expect(r1.leiaute).toMatchObject({ situacao: "oficial", ano: 2026 });
+      expect(r1.campos.escola.some((c: { chave: string }) => c.chave === "10.3")).toBe(true);
       const ana = r1.pessoas.find((p: { nome: string }) => p.nome === "Ana Clara Souza");
       expect(ana.faltam).toBeGreaterThan(3);
-      expect(r1.problemas.some((p: { alvo: string; campo: string }) => p.alvo === "escola" && p.campo === "Código INEP da escola")).toBe(false); // gravado antes no teste da config
-      expect((await req("PUT", `/v1/escola/educacenso/aluno/${ids.ana}`, { nascimento: "2019-03-10", sexo: "2", cor_raca: "3", nacionalidade: "1", municipio_nascimento: "5208707", deficiencia: "0", mae: "Marta Souza" })).status).toBe(200);
+      expect(r1.problemas.some((p: { chave: string | null }) => p.chave === "00.2")).toBe(false); // INEP gravado antes no teste da config
+      // chave antiga (sexo) ainda é aceita; o resto no formato "registro.campo"
+      const put = await req("PUT", `/v1/escola/educacenso/aluno/${ids.ana}`, { "30.7": "2019-03-10", sexo: "2", "30.12": "3", "30.14": "1", "30.16": "5208707", "30.17": "0", "30.29": "0", "30.9": "Marta Souza", "60.22": "0" });
+      expect(put.status, JSON.stringify(put.json)).toBe(200);
+      expect((await req("PUT", `/v1/escola/educacenso/aluno/${ids.ana}`, { "20.24": "16" })).status).toBe(422); // campo de turma no cadastro do aluno
       const t3a = r1.pessoas.find((p: { alvo: string; nome: string }) => p.alvo === "turma" && p.nome === "3º A");
-      expect((await req("PUT", `/v1/escola/educacenso/turma/${t3a.id}`, { etapa: "16" })).status).toBe(200);
+      expect((await req("PUT", `/v1/escola/educacenso/turma/${t3a.id}`, { "20.24": "16" })).status).toBe(200);
       const r2 = (await req("GET", `/v1/escola/educacenso?ano_id=${ids.ano}`)).json;
-      expect(r2.pessoas.find((p: { nome: string }) => p.nome === "Ana Clara Souza").faltam).toBe(0);
+      const ana2 = r2.pessoas.find((p: { nome: string }) => p.nome === "Ana Clara Souza");
+      expect(ana2.faltam, JSON.stringify(r2.problemas.filter((p: { id: string }) => p.id === ids.ana))).toBe(0);
+      expect(ana2.valores["30.11"]).toBe("2");
+      expect(r2.pessoas.find((p: { alvo: string; nome: string }) => p.alvo === "turma" && p.nome === "3º A").valores["20.23"]).toBe("302");
       const arq = await app.request(`/v1/escola/educacenso/arquivo?ano_id=${ids.ano}`, { headers: { authorization: `Bearer ${tk}` } });
-      const txt = await arq.text();
-      expect(arq.headers.get("content-disposition")).toContain("educacenso-2027.txt");
-      const linhaAna = txt.split(/\r?\n/).find((l) => l.startsWith("30|") && l.includes("Ana Clara Souza"))!;
-      expect(linhaAna).toContain("|10/03/2019|");
+      expect(arq.headers.get("content-disposition")).toContain("educacenso_2026.txt");
+      expect(arq.headers.get("content-type")).toContain("iso-8859-1");
+      const txt = new TextDecoder("latin1").decode(await arq.arrayBuffer());
+      const ls = txt.trimEnd().split(/\r?\n/);
+      expect(ls[0]!.startsWith("00|52012345|1|")).toBe(true);
+      expect(ls.at(-1)).toBe("99|");
+      const conta: Record<string, number> = { "00": 53, "10": 187, "20": 66, "30": 110, "40": 7, "50": 38, "60": 33 };
+      for (const l of ls.slice(0, -1)) expect(l.split("|").length).toBe(conta[l.slice(0, 2)]);
+      const linhaAna = ls.find((l) => l.startsWith("30|") && l.includes("|ANA CLARA SOUZA|"))!;
+      expect(linhaAna).toContain("|ANA CLARA SOUZA|10/03/2019|1|MARTA SOUZA|PAULO SOUZA|2|3||1|76|5208707|0|");
       const codAna = linhaAna.split("|")[2]!;
+      const ident = await app.request(`/v1/escola/educacenso/identificacao?ano_id=${ids.ano}`, { headers: { authorization: `Bearer ${tk}` } });
+      const lIdent = (await ident.text()).split(/\r?\n/).find((l) => l.startsWith(`${codAna}|`))!;
+      expect(lIdent.split("|")).toHaveLength(9);
       const ret = await req("POST", "/v1/escola/educacenso/retorno", { texto: `30|52012345|${codAna}|123456789012|` });
       expect(ret.json).toMatchObject({ lidos: 1, gravados: 1 });
       expect((await req("GET", `/v1/escola/educacenso?ano_id=${ids.ano}`)).json.pessoas.find((p: { nome: string }) => p.nome === "Ana Clara Souza").inep_id).toBe("123456789012");
     });
   });
+
 });

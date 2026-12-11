@@ -5,7 +5,7 @@
  * O arquivo vai para a registradora (universidade/RNP), que registra e devolve o código de validação.
  */
 import { assinarXades, concluirXadesPreparado, prepararXades, verificarXml, xmlDocumentacaoAcademica, type CertificadoSelo, type DadosDocumentacaoMec } from "@caixai/assinatura";
-import { uuidv7 } from "@caixai/core";
+import { dadosCenso, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { lerPfx } from "@caixai/fiscal";
 import { z } from "zod";
@@ -90,7 +90,9 @@ export function registrarEscolaDiploma({ a, rota, corpo, idDaRota }: Contexto, o
       if (!curso) throw naoEncontrado("Curso");
       const ies = Ies.safeParse((await censo(tx, s.tenantId, "ies", s.tenantId)).dados);
       const cm = CursoMec.safeParse((await censo(tx, s.tenantId, "curso", e.curso_id)).dados);
-      const al = (await censo(tx, s.tenantId, "aluno", e.aluno_id)).dados as Record<string, string>;
+      // dados pessoais do aluno no cadastro do Educacenso (chaves "registro.campo" do leiaute; as antigas são convertidas)
+      const dc = dadosCenso((await censo(tx, s.tenantId, "aluno", e.aluno_id)).dados as Record<string, string>);
+      const al = { nascimento: dc["30.7"], sexo: dc["30.11"], mae: dc["30.9"], pai: dc["30.10"] };
       const falta: string[] = [];
       if (!ies.success) falta.push("Dados da faculdade no MEC (código, credenciamento, endereço)");
       if (!cm.success) falta.push(`Dados do curso ${curso.nome} no e-MEC (código, atos, título, grau, currículo)`);

@@ -7,7 +7,7 @@
  */
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { mascararDocumento, montarDocumentoFinal, pdfAbre, proximoEvento, selarPdf, sha256, textoParaPdf, verificarCadeia, verificarPdf, type CertificadoSelo, type EventoAssinatura } from "@caixai/assinatura";
-import { cpfValido, uuidv7 } from "@caixai/core";
+import { CAMPOS_EMPRESA, cpfValido, MODELOS_CONTRATO, modelosDoRamo, preencherModelo, uuidv7, type ModeloContrato } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { lerPfx } from "@caixai/fiscal";
 import { z } from "zod";
@@ -96,7 +96,7 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
   }
 
   /** Texto → PDF padrão (rodapé com o código). Com contrato_id: nova versão do rascunho (enviado nunca muda). */
-  async function salvarTexto(tx: Tx, s: Pick<Sessao, "tenantId" | "usuarioId">, e: { contrato_id: string | null; titulo: string; texto: string; ficha?: unknown }) {
+  async function salvarTexto(tx: Tx, s: Pick<Sessao, "tenantId" | "usuarioId">, e: { contrato_id: string | null; titulo: string; texto: string; ficha?: unknown; origem?: string }) {
     const emissor = await nomeDaEmpresa(tx, s.tenantId);
     if (e.contrato_id) {
       const ct = await contratoDa(tx, s.tenantId, e.contrato_id);
@@ -108,7 +108,7 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
       return { id: ct.id, codigo: ct.codigo };
     }
     const pdf = await textoParaPdf(e.titulo, e.texto, { emissor, codigo: "rascunho" });
-    const novo = await criarContrato(tx, s, { titulo: e.titulo, pdf, origem: "ia", texto: e.texto, ficha: e.ficha });
+    const novo = await criarContrato(tx, s, { titulo: e.titulo, pdf, origem: e.origem ?? "ia", texto: e.texto, ficha: e.ficha });
     // o rodapé leva o código de verificação: regera com ele
     const comCodigo = await textoParaPdf(e.titulo, e.texto, { emissor, codigo: novo.codigo });
     const hash = sha256(comCodigo);
@@ -137,6 +137,48 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
       const sigs = cts.length ? await tx.selectFrom("ctr_signatario").select(["contrato_id", "nome", "papel", "estado"]).where("tenant_id", "=", s.tenantId).where("contrato_id", "in", cts.map((x) => x.id)).where("apagado_em", "is", null).orderBy("ordem").execute() : [];
       return cts.map((x) => ({ ...x, signatarios: sigs.filter((g) => g.contrato_id === x.id) }));
     }));
+  });
+
+  // ---------------- modelos por ramo (spec 94 §2.1) ----------------
+  /** Dados da empresa que entram em todo modelo: nome, CNPJ/CPF, endereço e cidade da loja principal, data de hoje. */
+  async function dadosDaEmpresa(tx: Tx, tenantId: string) {
+    const t = await tx.selectFrom("tenant").select(["nome", "documento", "ramo"]).where("id", "=", tenantId).executeTakeFirstOrThrow();
+    const l = await tx.selectFrom("loja").select(["cnpj", "endereco_json"]).where("tenant_id", "=", tenantId).where("ativa", "=", 1).orderBy("criado_em").executeTakeFirst();
+    let e: { logradouro?: string; numero?: string; bairro?: string; municipio?: string; uf?: string; cep?: string } = {};
+    try {
+      e = l?.endereco_json ? JSON.parse(String(l.endereco_json)) : {};
+    } catch { /* endereço inválido: fica em branco para preencher */ }
+    const cidade = e.municipio ? `${e.municipio}${e.uf ? `/${e.uf}` : ""}` : "";
+    const endereco = [e.logradouro && `${e.logradouro}${e.numero ? `, ${e.numero}` : ""}`, e.bairro, cidade, e.cep && `CEP ${e.cep}`].filter(Boolean).join(", ");
+    const doc = l?.cnpj || t.documento || "";
+    const hoje = new Date(a.agora()).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Sao_Paulo" });
+    return { ramo: t.ramo, valores: { empresa_nome: t.nome, empresa_documento: doc, empresa_endereco: endereco, cidade, data: hoje } };
+  }
+
+  rota("GET", "/v1/contratos/modelos", TELA, async (c) => {
+    const s = c.get("sessao");
+    return c.json(await a.emTenant(s.tenantId, async (tx) => {
+      const emp = await dadosDaEmpresa(tx, s.tenantId);
+      const { recomendados, outros } = modelosDoRamo(emp.ramo);
+      const resumo = (m: ModeloContrato) => ({ id: m.id, titulo: m.titulo, descricao: m.descricao, campos: m.campos });
+      return { empresa: emp.valores, recomendados: recomendados.map(resumo), outros: outros.map(resumo) };
+    }));
+  });
+
+  rota("POST", "/v1/contratos/modelos/:modelo", TELA, async (c) => {
+    const s = c.get("sessao");
+    const m = MODELOS_CONTRATO.find((x) => x.id === c.req.param("modelo"));
+    if (!m) throw new ErroApi(404, "modelo", "Modelo não encontrado.");
+    const e = await corpo(c, z.object({ valores: z.record(z.string().max(40), z.string().max(4000).nullable()), empresa: z.record(z.string().max(40), z.string().max(400).nullable()).optional() }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const emp = await dadosDaEmpresa(tx, s.tenantId);
+      // a empresa pode corrigir o que veio do cadastro (ex.: cidade do foro) sem mexer no cadastro
+      const empresa = Object.fromEntries(Object.entries({ ...emp.valores, ...(e.empresa ?? {}) }).filter(([k]) => (CAMPOS_EMPRESA as readonly string[]).includes(k)));
+      const p = preencherModelo(m, { ...empresa, ...e.valores });
+      if (p.faltam.length) throw new ErroApi(422, "faltam_dados", `Falta preencher: ${p.faltam.join("; ")}.`);
+      return salvarTexto(tx, s, { contrato_id: null, titulo: p.titulo.slice(0, 160), texto: p.texto, origem: "modelo", ficha: { modelo: m.id } });
+    });
+    return c.json(r, 201);
   });
 
   rota("GET", "/v1/contratos/:id", TELA, async (c) => {

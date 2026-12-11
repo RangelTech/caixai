@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, Copy, Download, FileSignature, FileUp, Send, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import { AlertTriangle, Check, Copy, Download, FileSignature, FileText, FileUp, Send, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, baixarGet, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
@@ -34,6 +34,7 @@ const paraBase64 = (f: File) =>
 
 export function ContratosTela({ caminho }: { caminho: string }) {
   const c = caminho.split("?")[0]!;
+  if (c === "/contratos/modelos" || c.startsWith("/contratos/modelos/")) return <ModelosContrato modelo={c.slice(19) || null} />;
   if (c === "/contratos/novo/socio" || c.startsWith("/contratos/socio/")) return <MontarComSocio contratoId={c.startsWith("/contratos/socio/") ? c.slice(17) : null} />;
   if (c.startsWith("/contratos/") && c.length > 12) return <DetalheContrato id={c.slice(11)} />;
   return <ListaContratos />;
@@ -49,8 +50,8 @@ function ListaContratos() {
   });
   return (
     <div className="max-w-5xl">
-      <Titulo titulo="Contratos" descricao="Suba um documento ou monte com o Sócio. Quem assina recebe o link no WhatsApp ou e-mail e assina pelo celular." />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2">
+      <Titulo titulo="Contratos" descricao="Suba um documento, use um modelo pronto do seu ramo ou monte com o Sócio. Quem assina recebe o link no WhatsApp ou e-mail e assina pelo celular." />
+      <div className="mb-6 grid gap-4 md:grid-cols-3">
         <label className="group flex cursor-pointer items-start gap-4 rounded-2xl border border-zinc-200 bg-white p-6 transition hover:border-zinc-900">
           <FileUp className="mt-1 size-6 text-zinc-500 group-hover:text-zinc-900" aria-hidden />
           <span>
@@ -59,6 +60,13 @@ function ListaContratos() {
           </span>
           <input type="file" accept="application/pdf" className="sr-only" data-subir-contrato onChange={(e) => e.target.files?.[0] && subir.mutate(e.target.files[0])} />
         </label>
+        <button type="button" onClick={() => ir("/contratos/modelos")} className="group flex items-start gap-4 rounded-2xl border border-zinc-200 bg-white p-6 text-left transition hover:border-zinc-900" data-modelos-contrato>
+          <FileText className="mt-1 size-6 text-zinc-500 group-hover:text-zinc-900" aria-hidden />
+          <span>
+            <span className="block text-[17px] font-semibold">Usar um modelo pronto</span>
+            <span className="text-[15px] text-zinc-500">Modelos do seu ramo com a lei certa em cada cláusula. Você só completa os dados.</span>
+          </span>
+        </button>
         <button type="button" onClick={() => ir("/contratos/novo/socio")} className="group flex items-start gap-4 rounded-2xl border border-zinc-200 bg-white p-6 text-left transition hover:border-zinc-900">
           <Sparkles className="mt-1 size-6 text-violet-500" aria-hidden />
           <span>
@@ -354,4 +362,77 @@ function resumoFicha(f: Record<string, unknown>) {
     obj ? `Objeto: ${obj}` : "",
     pg?.total_centavos ? `Valor: ${(pg.total_centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${pg.parcelas?.length ? ` em ${pg.parcelas.length} parcela(s)` : ""}` : "",
   ].filter(Boolean).join("\n");
+}
+
+interface CampoModelo { chave: string; rotulo: string; tipo: "texto" | "longo" | "moeda" | "data" | "numero"; exemplo?: string; obrigatorio?: boolean }
+interface ModeloResumo { id: string; titulo: string; descricao: string; campos: CampoModelo[] }
+const ROTULO_EMPRESA: Record<string, string> = { empresa_nome: "Nome da empresa", empresa_documento: "CNPJ ou CPF da empresa", empresa_endereco: "Endereço da empresa", cidade: "Cidade do foro" };
+
+/** Modelos por ramo (spec 94 §2.1): escolhe o modelo, completa os dados e vira rascunho para revisar, escolher quem assina e enviar. */
+function ModelosContrato({ modelo }: { modelo: string | null }) {
+  const d = useQuery({ queryKey: ["contratos", "modelos"], queryFn: () => api<{ empresa: Record<string, string>; recomendados: ModeloResumo[]; outros: ModeloResumo[] }>("GET", "/v1/contratos/modelos") });
+  const [v, setV] = useState<Record<string, string>>({});
+  const [emp, setEmp] = useState<Record<string, string>>({});
+  const criar = useMutation({
+    mutationFn: () => api<{ id: string }>("POST", `/v1/contratos/modelos/${modelo}`, { valores: v, empresa: emp }),
+    onSuccess: (r) => ir(`/contratos/${r.id}`),
+  });
+  if (!d.data) return <Cartao className="text-zinc-500">{d.error ? msg(d.error) : "Carregando…"}</Cartao>;
+  const todos = [...d.data.recomendados, ...d.data.outros];
+  const m = todos.find((x) => x.id === modelo);
+  if (!m) {
+    const Lista = ({ titulo, itens }: { titulo: string; itens: ModeloResumo[] }) => (itens.length ? (
+      <div className="mb-6">
+        <p className="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-500">{titulo}</p>
+        <div className="grid gap-3 md:grid-cols-2">
+          {itens.map((x) => (
+            <button key={x.id} type="button" onClick={() => ir(`/contratos/modelos/${x.id}`)} className="rounded-2xl border border-zinc-200 bg-white p-5 text-left transition hover:border-zinc-900" data-modelo={x.id}>
+              <span className="block text-[16px] font-semibold">{x.titulo}</span>
+              <span className="text-[15px] text-zinc-500">{x.descricao}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    ) : null);
+    return (
+      <div className="max-w-5xl">
+        <Titulo titulo="Modelos de contrato" descricao="Escolha o modelo, complete os dados e revise. Os modelos citam a lei de cada assunto, mas não substituem a revisão do seu advogado." />
+        <Lista titulo="Para o seu ramo" itens={d.data.recomendados} />
+        <Lista titulo="Outros modelos" itens={d.data.outros} />
+      </div>
+    );
+  }
+  const faltam = m.campos.filter((c) => c.obrigatorio && !(v[c.chave] ?? "").trim());
+  return (
+    <div className="max-w-3xl">
+      <Titulo titulo={m.titulo} descricao={m.descricao} />
+      <Cartao className="grid gap-4">
+        <p className="text-sm font-semibold uppercase tracking-wide text-zinc-500">Dados do contrato</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {m.campos.map((c) => c.tipo === "longo" ? (
+            <label key={c.chave} className="grid gap-1 text-sm font-medium sm:col-span-2">{c.rotulo}{c.obrigatorio ? "" : " (opcional)"}
+              <textarea aria-label={c.rotulo} rows={3} className="rounded-xl border border-zinc-300 px-3 py-2 text-[15px]" placeholder={c.exemplo} value={v[c.chave] ?? ""} onChange={(e) => setV({ ...v, [c.chave]: e.target.value })} />
+            </label>
+          ) : (
+            <Campo key={c.chave} rotulo={`${c.rotulo}${c.obrigatorio ? "" : " (opcional)"}`} inputMode={c.tipo === "moeda" || c.tipo === "numero" ? "decimal" : undefined} placeholder={c.exemplo} value={v[c.chave] ?? ""} onChange={(e) => setV({ ...v, [c.chave]: e.target.value })} />
+          ))}
+        </div>
+        <details className="rounded-xl bg-zinc-50 p-4 text-sm">
+          <summary className="cursor-pointer font-medium">Dados da empresa (vêm do cadastro)</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {Object.entries(ROTULO_EMPRESA).map(([k, rot]) => (
+              <Campo key={k} rotulo={rot} value={emp[k] ?? d.data.empresa[k] ?? ""} onChange={(e) => setEmp({ ...emp, [k]: e.target.value })} />
+            ))}
+          </div>
+        </details>
+        <p className="text-sm text-zinc-500">Modelo de apoio com base na lei citada em cada cláusula; não é aconselhamento jurídico. Revise o texto antes de enviar.</p>
+        {criar.error && <Aviso>{msg(criar.error)}</Aviso>}
+        <div className="flex flex-wrap gap-3">
+          <Botao disabled={!!faltam.length || criar.isPending} onClick={() => criar.mutate()}>{criar.isPending ? "Gerando…" : "Gerar contrato"}</Botao>
+          <Botao variante="secundario" onClick={() => ir("/contratos/modelos")}>Trocar de modelo</Botao>
+          {faltam.length > 0 && <span className="self-center text-sm text-zinc-500">Falta: {faltam.map((c) => c.rotulo).join(", ")}</span>}
+        </div>
+      </Cartao>
+    </div>
+  );
 }

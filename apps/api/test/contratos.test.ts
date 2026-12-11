@@ -127,6 +127,29 @@ Parcelas: ${f.pagamento.parcelas.map((p: { valor_centavos: number }) => p.valor_
     expect((await req("GET", `/v1/contratos/${id}`)).json).toMatchObject({ estado: "recusado", motivo: "Beto Lima: Valor errado" });
   });
 
+  it("modelos por ramo (spec 94): lista com o do ramo primeiro, cobra o obrigatório e gera o rascunho em PDF", async () => {
+    const l = (await req("GET", "/v1/contratos/modelos")).json;
+    expect(l.empresa.empresa_nome).toBe("Imobiliária Lar");
+    expect(l.recomendados.length + l.outros.length).toBe(8);
+    expect((await req("POST", "/v1/contratos/modelos/nao-existe", { valores: {} })).status).toBe(404);
+    const falta = await req("POST", "/v1/contratos/modelos/locacao-imovel", { valores: { contratante_nome: "Carla Mendes" } });
+    expect(falta.status).toBe(422);
+    expect(falta.json.mensagem).toContain("Aluguel mensal");
+    const r = await req("POST", "/v1/contratos/modelos/locacao-imovel", {
+      valores: { contratante_nome: "Carla Mendes", contratante_documento: "529.982.247-25", imovel: "Apartamento 302, Rua 5, nº 100, Goiânia/GO", finalidade: "residencial", prazo: "30 meses", valor: "2.300,00", vencimento: "5", garantia: "caução de 3 aluguéis" },
+      empresa: { cidade: "Goiânia/GO" },
+    });
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    const d = (await req("GET", `/v1/contratos/${r.json.id}`)).json;
+    expect(d).toMatchObject({ fonte: "modelo", estado: "rascunho", titulo: "Aluguel de imóvel - Carla Mendes" });
+    expect(d.texto).toContain("Lei nº 8.245/1991");
+    expect(d.texto).toContain("foro da comarca de Goiânia/GO");
+    expect(d.texto).toContain("CONTRATADA: Imobiliária Lar");
+    expect(d.ficha).toEqual({ modelo: "locacao-imovel" });
+    const pdf = await app.request(`/v1/contratos/${r.json.id}/pdf`, { headers: { authorization: `Bearer ${tk}` } });
+    expect(pdf.headers.get("content-type")).toContain("pdf");
+  });
+
   it("caminho B: texto vira PDF com o código no rodapé; rascunho troca de versão, enviado não", async () => {
     const r = await req("POST", "/v1/contratos/texto", { titulo: "Prestação de serviço", texto: "# Contrato\nCLÁUSULA 1. Objeto: manutenção mensal.\nCLÁUSULA 2. Valor: R$ 300,00 por mês." });
     expect(r.status, JSON.stringify(r.json)).toBe(201);

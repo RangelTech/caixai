@@ -49,7 +49,7 @@ export async function entradaLdb(tx: Tx, tenantId: string): Promise<EntradaLdb> 
       freq.set(f.matricula_id, x);
     }
   }
-  const censoAluno = new Map((await tx.selectFrom("esc_censo").select(["alvo_id", "dados"]).where("tenant_id", "=", tenantId).where("alvo", "=", "aluno").where("apagado_em", "is", null).execute()).map((c) => [c.alvo_id, json<{ nascimento?: string }>(c.dados, {})]));
+  const censoAluno = new Map((await tx.selectFrom("esc_censo").select(["alvo_id", "dados"]).where("tenant_id", "=", tenantId).where("alvo", "=", "aluno").where("apagado_em", "is", null).execute()).map((c) => [c.alvo_id, ((d) => ({ nascimento: d["30.7"] ?? d.nascimento }))(json<Record<string, string>>(c.dados, {}))]));
 
   // disciplina da turma sem aula no horário publicado (só turnos que já têm horário publicado)
   const publicadas = await tx.selectFrom("esc_horario_versao").select(["id", "ano_id", "turno"]).where("tenant_id", "=", tenantId).where("situacao", "=", "publicado").where("apagado_em", "is", null).execute();
@@ -66,7 +66,7 @@ export async function entradaLdb(tx: Tx, tenantId: string): Promise<EntradaLdb> 
   // professor de turma regular sem escolaridade/formação informada (dados do Educacenso)
   const regulares = turmas.filter((t) => nivelDaTurma(t) !== "livre").map((t) => t.id);
   const profsRegulares = regulares.length ? new Set((await tx.selectFrom("esc_turma_disciplina").select("professor_id").where("tenant_id", "=", tenantId).where("turma_id", "in", regulares).where("apagado_em", "is", null).execute()).map((x) => x.professor_id).filter(Boolean) as string[]) : new Set<string>();
-  const censoProf = new Map((await tx.selectFrom("esc_censo").select(["alvo_id", "dados"]).where("tenant_id", "=", tenantId).where("alvo", "=", "professor").where("apagado_em", "is", null).execute()).map((c) => [c.alvo_id, json<{ escolaridade?: string }>(c.dados, {})]));
+  const censoProf = new Map((await tx.selectFrom("esc_censo").select(["alvo_id", "dados"]).where("tenant_id", "=", tenantId).where("alvo", "=", "professor").where("apagado_em", "is", null).execute()).map((c) => [c.alvo_id, ((d) => ({ escolaridade: d["30.56"] ?? d.escolaridade }))(json<Record<string, string>>(c.dados, {}))]));
   const profs = await tx.selectFrom("esc_professor").select(["id", "nome"]).where("tenant_id", "=", tenantId).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("nome").execute();
 
   return {
