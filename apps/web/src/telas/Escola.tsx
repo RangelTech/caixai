@@ -138,7 +138,7 @@ function DetalheTurma({ turma }: { turma: Turma }) {
 
 function NovaMatricula({ turma, aoFechar }: { turma: Turma; aoFechar: () => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ nome: "", telefone: "", email: "", valor: turma.mensalidade ? String(turma.mensalidade / 100) : "", dia: "10", inicio: new Date().toISOString().slice(0, 10), meses: "12", desconto: "0", bolsa: "0", motivo: "" });
+  const [f, setF] = useState({ nome: "", telefone: "", email: "", valor: turma.mensalidade ? String(turma.mensalidade / 100) : "", dia: "10", inicio: new Date().toLocaleDateString("en-CA"), meses: "12", desconto: "0", bolsa: "0", motivo: "" });
   const [forcar, setForcar] = useState(false);
   const [acesso, setAcesso] = useState<{ login: string; senha_provisoria: string; mensagem: string } | null>(null);
   const m = useMutation({
