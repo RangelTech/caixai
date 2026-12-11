@@ -1115,7 +1115,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     try {
       teste = await prov.testar();
     } catch (err) {
-      throw new ErroApi(422, "banco_recusou", `O banco não aceitou os dados: ${err instanceof Error ? err.message : "erro"}. Confira as credenciais${banco.certificado ? " e o certificado" : ""}.`);
+      throw new ErroApi(422, "banco_recusou", `O banco não aceitou os dados: ${(err instanceof Error ? err.message : "erro").replace(/[.\s]+$/, "")}. Confira as credenciais${banco.certificado ? " e o certificado" : ""}.`);
     }
     const id = uuidv7();
     const usaBoleto = prov.capacidades.has("boleto") && e.usar_boleto;
