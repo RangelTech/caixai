@@ -128,7 +128,7 @@ export function criarClienteIfood(o: OpcoesIfood): ClienteIfood {
   let token: { valor: string; ate: number } | null = null;
 
   async function pegarToken(): Promise<string> {
-    if (token && token.ate > agora() + 60_000) return token.valor;
+    if (token && token.ate > agora()) return token.valor; // critério do iFood: renovar só quando vencer (ou em 401), nunca antes
     const corpo = new URLSearchParams({ grantType: "client_credentials", clientId: o.clientId, clientSecret: o.clientSecret });
     const r = await f(`${base}/authentication/v1.0/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: corpo.toString() });
     if (!r.ok) throw new ErroIfood(r.status, await r.text());
