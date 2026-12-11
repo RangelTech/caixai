@@ -28,9 +28,17 @@ function nomeCliente(nome: string | null, via?: string | null) {
 
 /** "X-Burger (Bacon, Cheddar)" -> nome "X-Burger" e complementos "Bacon, Cheddar". */
 function separarItem(descricao: string) {
-  const i = descricao.indexOf(" (");
-  if (i < 0 || !descricao.endsWith(")")) return { nome: descricao, extras: null as string | null };
-  return { nome: descricao.slice(0, i), extras: descricao.slice(i + 2, -1) };
+  if (!descricao.endsWith(")")) return { nome: descricao, extras: null as string | null };
+  // o parêntese que abre o ÚLTIMO grupo (o nome pode ter parênteses: "Pizza (G) (Calabresa, Borda)")
+  let nivel = 0;
+  for (let i = descricao.length - 1; i >= 0; i--) {
+    if (descricao[i] === ")") nivel++;
+    else if (descricao[i] === "(" && --nivel === 0) {
+      const nome = descricao.slice(0, i).trim();
+      return nome ? { nome, extras: descricao.slice(i + 1, -1) } : { nome: descricao, extras: null };
+    }
+  }
+  return { nome: descricao, extras: null };
 }
 
 /** Partes da observação que o Gesthor monta sozinho para o pedido do iFood (viram etiquetas, não texto). */
@@ -287,9 +295,9 @@ function Quadro({ entregadores }: { entregadores: Entregador[] }) {
                       return (
                         <li key={n} className="flex gap-2 text-sm">
                           <span className="shrink-0 font-semibold tabular-nums">{qtdTela(i.quantidade)}×</span>
-                          <span className="min-w-0">
-                            <span className="block font-medium text-zinc-800">{nome}</span>
-                            {extras && <span className="line-clamp-2 block text-xs text-zinc-500">{extras}</span>}
+                          <span className="flex min-w-0 flex-col">
+                            <span className="font-medium text-zinc-800">{nome}</span>
+                            {extras && <span className="line-clamp-2 text-xs text-zinc-500">{extras}</span>}
                           </span>
                         </li>
                       );
