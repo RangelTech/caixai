@@ -16,6 +16,9 @@ import { useEffect } from "react";
 import { ListaCardapio, RevisaoSacola } from "./Cardapio";
 import { contarItens, haQuanto, itensParaApi, qtdTela, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
 
+/** Status do pedido no iFood, como aparece no cartão (o iFood conclui sozinho o pedido de entrega imediata). */
+const STATUS_IFOOD: Record<string, string> = { CONFIRMED: "Confirmado no iFood", READY_TO_PICKUP: "Pronto no iFood", DISPATCHED: "Saiu (iFood)", CONCLUDED: "Concluído no iFood", CANCELLED: "Cancelado no iFood" };
+
 interface Entregador {
   id: string;
   nome: string;
@@ -45,6 +48,8 @@ interface Card {
   /** Por onde chegou: "ifood" mostra o selo e cancela pelos motivos do iFood. */
   via?: string | null;
   numero_ifood?: string | null;
+  /** Status do pedido no iFood (CONFIRMED, DISPATCHED, CONCLUDED, CANCELLED...). */
+  ifood_status?: string | null;
   ifood_entregador?: string | null;
   codigo_coleta?: string | null;
   ifood_tipo?: string | null;
@@ -213,12 +218,17 @@ function Quadro({ entregadores }: { entregadores: Entregador[] }) {
               {lista.map((c) => (
                 <article key={c.pedido_id} aria-label={`Pedido ${c.numero}`} className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="flex items-center gap-2 text-lg font-bold">
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-2 text-lg font-bold">
                         #{c.numero}
                         {c.via === "ifood" && <span className="rounded-md bg-[#EA1D2C] px-1.5 py-0.5 text-[11px] font-bold text-white">iFood {c.numero_ifood ? `#${c.numero_ifood}` : ""}</span>}
+                        {c.via === "ifood" && c.ifood_status && STATUS_IFOOD[c.ifood_status] && (
+                          <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${c.ifood_status === "CANCELLED" ? "bg-red-50 text-red-700" : c.ifood_status === "CONCLUDED" ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-700"}`}>
+                            {STATUS_IFOOD[c.ifood_status]}
+                          </span>
+                        )}
                       </p>
-                      <p className="text-[15px] font-medium">{c.nome}</p>
+                      <p className="break-all text-[15px] font-medium">{c.nome}</p>
                     </div>
                     <div className="text-right">
                       <p className="font-semibold tabular-nums">{reais(c.total)}</p>
