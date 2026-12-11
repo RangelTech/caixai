@@ -30,7 +30,11 @@ export function asaas(cli: ClienteBanco, amb: Ambiente, hojeIso: () => string = 
       async registrar(url) {
         const ja = (await req<{ data?: { id: string; name?: string }[] }>("GET", "webhooks?limit=50", "aviso_listar")).json?.data ?? [];
         for (const w of ja.filter((x) => x.name === "Gesthor")) await req("DELETE", `webhooks/${w.id}`, "aviso_apagar");
-        await req("POST", "webhooks", "aviso_criar", { name: "Gesthor", url, email: "", enabled: true, interrupted: false, apiVersion: 3, sendType: "SEQUENTIALLY", events: ["PAYMENT_RECEIVED", "PAYMENT_CONFIRMED", "TRANSFER_DONE", "TRANSFER_FAILED", "BILL_PAYMENT_CONFIRMED", "BILL_PAYMENT_FAILED"] });
+        // o Asaas exige e-mail (manda nele o aviso de webhook parado): o da própria conta
+        const email = (await req<{ email?: string }>("GET", "myAccount", "conta").catch(() => null))?.json?.email;
+        if (!email) throw new ErroBanco("O Asaas não informou o e-mail da conta para cadastrar o aviso.", 0);
+        // eventos de pague contas no Asaas: BILL_PAID / BILL_FAILED (BILL_PAYMENT_* não existe e derruba o cadastro)
+        await req("POST", "webhooks", "aviso_criar", { name: "Gesthor", url, email, enabled: true, interrupted: false, apiVersion: 3, sendType: "SEQUENTIALLY", events: ["PAYMENT_RECEIVED", "PAYMENT_CONFIRMED", "TRANSFER_DONE", "TRANSFER_FAILED", "BILL_PAID", "BILL_FAILED"] });
         return ["pix", "boleto", "pagamentos"];
       },
     },
