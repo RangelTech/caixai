@@ -47,6 +47,16 @@ const INSTRUCAO = `Você lê a foto de uma anotação de trabalho (caderno, orde
 - "duvidas": só leitura incerta (letra ilegível, palavra que pode ser outra), em poucas palavras. Não comente somas nem o que você já resolveu.
 ${FORMATO}`;
 
+/** Tipo da imagem pelo conteúdo (o nome do arquivo mente: o WhatsApp manda PNG como .jpeg e o modelo recusa). */
+export function tipoImagem(base64: string, ext = ""): string {
+  const b = Buffer.from(base64.slice(0, 24), "base64");
+  if (b[0] === 0x89 && b[1] === 0x50) return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
+  if (b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  if (b.subarray(0, 3).toString("latin1") === "GIF") return "image/gif";
+  return ext.startsWith("jp") ? "image/jpeg" : `image/${ext || "jpeg"}`;
+}
+
 export function lerJsonFoto(t: string): LeituraFoto | null {
   const ini = t.indexOf("{"), fim = t.lastIndexOf("}");
   if (ini < 0 || fim <= ini) return null;
@@ -220,7 +230,7 @@ export async function atalhoFoto(o: { quem: string; mensagem: string; arquivos: 
     if (o.arquivos.length !== 1 || !ext) return null;
     if (/lan[çc]a|entrada|compr(a|ei)|fornecedor|pagar|boleto/i.test(msg)) return null;
     await o.avisar?.("Lendo a foto");
-    const leitura = await perguntar(o.modelo, [{ type: "text", text: `Pedido da pessoa: ${msg}` }, { type: "image_url", image_url: { url: `data:image/${ext.startsWith("jp") ? "jpeg" : ext};base64,${a.base64}` } }], o.sinal);
+    const leitura = await perguntar(o.modelo, [{ type: "text", text: `Pedido da pessoa: ${msg}` }, { type: "image_url", image_url: { url: `data:${tipoImagem(a.base64, ext)};base64,${a.base64}` } }], o.sinal);
     if (!leitura || leitura.assunto !== "notas" || !leitura.itens.length) {
       console.log(`ia foto: segue para o agente (${!leitura ? "leitura sem JSON" : `assunto ${leitura.assunto}, ${leitura.itens.length} itens`})`);
       return null;

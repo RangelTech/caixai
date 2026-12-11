@@ -19,5 +19,5 @@ publica: true
 - **cTribNac:** código nacional do serviço na NFS-e (6 números, da LC 116).
 - **CST e cClassTrib do IBS/CBS:** classificação da reforma tributária (LC 214/2025).
 - **Chave de acesso:** 44 números (NF-e e NFC-e) ou 50 (NFS-e) que identificam a nota; com ela se consulta a autenticidade.
-- **Homologação e produção:** nota de teste, sem valor fiscal, e nota de verdade.
+- **Homologação e produção:** nota de teste, sem valor fiscal, e nota de verdade. Na NF-e e na NFS-e quem diz é o campo **tpAmb** (1 produção, 2 homologação). Na NFS-e nacional, **ambGer** é outra coisa: quem gerou a nota (1 prefeitura, 2 sistema nacional); ambGer 2 NÃO é teste.
 - **Contingência:** nota emitida sem internet e transmitida depois (na NFC-e o prazo é curto).

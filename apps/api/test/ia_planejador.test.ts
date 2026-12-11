@@ -121,3 +121,11 @@ describe("ferramentas camufladas do 9Router", () => {
     expect(tirarCamuflagem('{"text":"arquivo Read_ide"}')).toBe('{"text":"arquivo Read_ide"}');
   });
 });
+
+describe("tipo da foto pelo conteúdo", async () => {
+  const { tipoImagem } = await import("../src/servicos/atalhoFoto.js");
+  it("PNG chamado de .jpeg continua PNG", () => {
+    expect(tipoImagem(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]).toString("base64"), "jpeg")).toBe("image/png");
+    expect(tipoImagem(Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString("base64"), "png")).toBe("image/jpeg");
+  });
+});
