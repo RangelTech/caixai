@@ -361,7 +361,7 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(r.status, JSON.stringify(r.json)).toBe(201);
       expect(r.json).toMatchObject({ status: "autorizada", chave: "5208707".padEnd(50, "1") });
       const dps = dpsEnviadas.at(-1)!;
-      expect(dps).toContain('<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">');
+      expect(dps).toContain('<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">');
       expect(dps).toContain("<serie>1</serie><nDPS>1</nDPS>");
       expect(dps).toContain("<CNPJ>65505647000110</CNPJ><IM>123456</IM>");
       expect(dps).toContain("<regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib>");

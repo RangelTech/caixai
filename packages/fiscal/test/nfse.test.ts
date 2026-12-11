@@ -1,3 +1,6 @@
+import { X509Certificate } from "node:crypto";
+
+import { casSefaz, enviarDpsComRepeticao } from "../src/index.js";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { assinarXml, assinaturaConfere, certificadoDeTeste, enviarDps, gerarDps, idDps, lerPfx, type DadosDps, type TransporteRest } from "../src/index.js";
@@ -26,7 +29,7 @@ describe("NFS-e Nacional: DPS", () => {
 
   it("segue o leiaute vigente da Sefin (finNFSe depois de tpEmit, indDest depois de toma)", () => {
     const { xml, id } = gerarDps(dps());
-    expect(xml.startsWith('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">')).toBe(true);
+    expect(xml.startsWith('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">')).toBe(true);
     expect(xml).toContain(`<infDPS Id="${id}">`);
     expect(xml).toMatch(/<tpEmit>1<\/tpEmit><finNFSe>0<\/finNFSe><cLocEmi>5208707<\/cLocEmi><prest>/);
     expect(xml).toMatch(/<\/toma><indDest>0<\/indDest><serv>/);
@@ -105,6 +108,11 @@ describe("NFS-e Nacional: regime normal e reforma", () => {
     expect(xml).toMatch(/<\/valores><IBSCBS><indFinal>0<\/indFinal><valores><trib><CST>000<\/CST><cClassTrib>000001<\/cClassTrib><\/trib><\/valores><\/IBSCBS><\/infDPS>/);
     expect(() => gerarDps(dps({ ibscbs: { cst: "0", cClassTrib: "1" } }))).toThrow(/IBS\/CBS/);
   });
+
+  it("em produção o NBS vai depois da descrição", () => {
+    const { xml } = gerarDps(dps({ ambiente: 1, servico: { cMunPrestacao: "5208707", cTribNac: "010701", cNBS: "115080000", descricao: "Suporte" } }));
+    expect(xml).toContain("<cServ><cTribNac>010701</cTribNac><xDescServ>Suporte</xDescServ><cNBS>115080000</cNBS></cServ>");
+  });
 });
 
 describe("DANFSe", () => {
@@ -159,5 +167,40 @@ describe("distribuição de DF-e da NFS-e (ADN)", () => {
     const vazio = await consultarDfeNfse({ ambiente: 2, cnpj: "1", ultimoNsu: 0, cert, transporte: async () => ({ status: 404, corpo: JSON.stringify({ StatusProcessamento: "NENHUM_DOCUMENTO_LOCALIZADO", Erros: [{ Codigo: "E2220", Descricao: "Nenhum documento localizado" }] }) }) });
     expect(vazio.documentos).toEqual([]);
     await expect(consultarDfeNfse({ ambiente: 2, cnpj: "1", ultimoNsu: 0, cert, transporte: async () => ({ status: 400, corpo: JSON.stringify({ StatusProcessamento: "REJEICAO", Erros: [] }) }) })).rejects.toThrow(/rejeitou/);
+  });
+});
+
+describe("NFS-e Nacional: falha passageira da Sefin", () => {
+  const dpsAssinada = "<DPS/>";
+  const certificado = { pfx: Buffer.from(""), senha: "" };
+  const revogacao = JSON.stringify({ erros: [{ Codigo: "E0715", Descricao: "Certificado Digital da assinatura inválido.", Complemento: "RevocationStatusUnknown" }] });
+  const b64 = gzipSync(Buffer.from("<NFSe/>")).toString("base64");
+  const base = { ambiente: 1 as const, cert: certificado, dpsAssinada, idDps: "DPS1", esperaMs: 0 };
+
+  it("repete a mesma DPS até a Sefin aceitar", async () => {
+    let n = 0;
+    const r = await enviarDpsComRepeticao({ ...base, transporte: async () => (++n < 3 ? { status: 400, corpo: revogacao } : { status: 201, corpo: JSON.stringify({ chaveAcesso: "123", nfseXmlGZipB64: b64 }) }), transporteGet: async () => ({ status: 404, corpo: "{}" }) });
+    expect([r.ok, r.chaveAcesso, n]).toEqual([true, "123", 3]);
+  });
+
+  it("resposta perdida: acha a NFS-e pelo identificador da DPS em vez de emitir outra", async () => {
+    let envios = 0;
+    const r = await enviarDpsComRepeticao({ ...base, transporte: async () => (envios++, { status: 502, corpo: "<html>" }), transporteGet: async (u) => (u.includes("/dps/") ? { status: 200, corpo: JSON.stringify({ chaveAcesso: "999" }) } : { status: 200, corpo: JSON.stringify({ nfseXmlGZipB64: b64 }) }) });
+    expect([r.ok, r.chaveAcesso, r.nfseXml, envios]).toEqual([true, "999", "<NFSe/>", 1]);
+  });
+
+  it("recusa de conteúdo volta na hora; instabilidade até o fim vira erro (nota pendente)", async () => {
+    let n = 0;
+    const r = await enviarDpsComRepeticao({ ...base, transporte: async () => (n++, { status: 400, corpo: JSON.stringify({ erros: [{ Codigo: "E1235", Descricao: "esquema" }] }) }) });
+    expect([r.ok, r.erros[0]!.codigo, n]).toEqual([false, "E1235", 1]);
+    await expect(enviarDpsComRepeticao({ ...base, tentativas: 2, transporte: async () => ({ status: 500, corpo: "x" }), transporteGet: async () => ({ status: 404, corpo: "{}" }) })).rejects.toThrow(/instável/);
+  });
+});
+
+describe("conexão com a SEFAZ", () => {
+  it("leva as raízes da ICP-Brasil (o Linux não traz)", () => {
+    const nomes = casSefaz().map((c) => new X509Certificate(c).subject);
+    expect(nomes.some((x) => x.includes("Raiz Brasileira v10"))).toBe(true);
+    expect(nomes.some((x) => x.includes("Raiz Brasileira v5"))).toBe(true);
   });
 });

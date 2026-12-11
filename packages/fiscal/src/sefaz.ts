@@ -1,6 +1,7 @@
 /**
  * Conversa direta com os web services da SEFAZ (SOAP 1.2 + TLS mútuo com o A1 do emitente).
  */
+import { RAIZES_ICP_BRASIL } from "./raizesIcp.js";
 import https from "node:https";
 import tls from "node:tls";
 import { CODIGO_UF } from "./chave.js";
@@ -41,15 +42,15 @@ export interface Transporte {
   (url: string, soap: string, cert: Pick<CertificadoA1, "pfx" | "senha">): Promise<string>;
 }
 
-/** CAs do sistema + as do Node: a cadeia ICP-Brasil da SEFAZ costuma estar no repositório do Windows/macOS. */
-function cas(): string[] | undefined {
+/** CAs do Node e do sistema + as raízes da ICP-Brasil, que assinam a maioria dos servidores das SEFAZ e não vêm no Linux. */
+export function casSefaz(): string[] {
   const g = (tls as unknown as { getCACertificates?: (t: string) => string[] }).getCACertificates;
-  if (!g) return undefined;
   try {
-    return [...g("bundled"), ...g("system")];
+    if (g) return [...g("bundled"), ...g("system"), ...RAIZES_ICP_BRASIL];
   } catch {
-    return undefined;
+    /* sem repositório do sistema: ficam as do Node */
   }
+  return [...tls.rootCertificates, ...RAIZES_ICP_BRASIL];
 }
 
 /** Algumas respostas da SEFAZ (ex.: GO no erro 999) vêm em ISO-8859-1 mesmo dizendo XML: respeita o charset e, na dúvida, cai para Latin-1. */
@@ -77,7 +78,7 @@ export function acaoSoap(soap: string): string | null {
 
 export const transporteHttps: Transporte = (url, soap, cert) =>
   new Promise((ok, falha) => {
-    const ca = cas();
+    const ca = casSefaz();
     const acao = acaoSoap(soap);
     const req = https.request(
       url,
@@ -85,7 +86,7 @@ export const transporteHttps: Transporte = (url, soap, cert) =>
         method: "POST",
         pfx: cert.pfx,
         passphrase: cert.senha,
-        ...(ca ? { ca } : {}),
+        ca,
         headers: { "content-type": `application/soap+xml; charset=utf-8${acao ? `; action="${acao}"` : ""}`, ...(acao ? { SOAPAction: `"${acao}"` } : {}), "content-length": Buffer.byteLength(soap) },
         timeout: 30_000,
       },

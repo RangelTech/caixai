@@ -9,14 +9,14 @@ const ENVELOPED = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
  * C14N 2001, RSA-SHA1 e digest SHA1, com o certificado do emitente no KeyInfo.
  * A assinatura entra como irmã depois de `depoisDe` (padrão: a própria tag).
  */
-export function assinarXml(xml: string, tag: string, cert: Pick<CertificadoA1, "chavePem" | "certPem">, depoisDe = tag): string {
+export function assinarXml(xml: string, tag: string, cert: Pick<CertificadoA1, "chavePem" | "certPem">, depoisDe = tag, sha: 1 | 256 = 1): string {
   const sig = new SignedXml({
     privateKey: cert.chavePem,
     publicCert: cert.certPem,
-    signatureAlgorithm: "http://www.w3.org/2000/09/xmldsig#rsa-sha1",
+    signatureAlgorithm: sha === 256 ? "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" : "http://www.w3.org/2000/09/xmldsig#rsa-sha1",
     canonicalizationAlgorithm: C14N,
   });
-  sig.addReference({ xpath: `//*[local-name(.)='${tag}']`, transforms: [ENVELOPED, C14N], digestAlgorithm: "http://www.w3.org/2000/09/xmldsig#sha1" });
+  sig.addReference({ xpath: `//*[local-name(.)='${tag}']`, transforms: [ENVELOPED, C14N], digestAlgorithm: sha === 256 ? "http://www.w3.org/2001/04/xmlenc#sha256" : "http://www.w3.org/2000/09/xmldsig#sha1" });
   sig.computeSignature(xml, { location: { reference: `//*[local-name(.)='${depoisDe}']`, action: "after" } });
   return sig.getSignedXml();
 }

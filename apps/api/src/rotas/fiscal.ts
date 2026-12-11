@@ -14,7 +14,7 @@ import {
   ErroNota,
   gerarDanfePdf,
   gerarDanfsePdf,
-  enviarDps,
+  enviarDpsComRepeticao,
   consultarAliquotaIss,
   consultarDfeNfse,
   resumoNfse,
@@ -1461,7 +1461,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
         throw new ErroApi(422, "nfse_invalida", err instanceof Error ? err.message : "DPS inválida.");
       }
       const cert = lerPfx(decifrar(fs.chave, cf.certificado_cifrado), decifrar(fs.chave, cf.senha_cifrada).toString("utf8"));
-      const xml = assinarXml(dps.xml, "infDPS", cert);
+      const xml = assinarXml(dps.xml, "infDPS", cert, "infDPS", 256);
       const notaId = uuidv7();
       await tx
         .insertInto("nota_fiscal")
@@ -1475,7 +1475,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
 
     let r;
     try {
-      r = await enviarDps({ ambiente: prep.ambiente, cert: prep.cert, dpsAssinada: prep.xml, ...(fs.transporteNfse ? { transporte: fs.transporteNfse } : {}) });
+      r = await enviarDpsComRepeticao({ ambiente: prep.ambiente, cert: prep.cert, dpsAssinada: prep.xml, idDps: prep.idDps, ...(fs.transporteNfse ? { transporte: fs.transporteNfse } : {}) });
     } catch (err) {
       await a.emTenant(s.tenantId, (tx) => tx.updateTable("nota_fiscal").set({ motivo: err instanceof Error ? err.message.slice(0, 200) : "falha", atualizado_em: a.agora() }).where("id", "=", prep.notaId).execute());
       return c.json({ id: prep.notaId, status: "pendente", motivo: "A Sefin Nacional não respondeu. A nota ficou pendente." }, 202);

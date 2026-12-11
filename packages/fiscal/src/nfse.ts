@@ -12,7 +12,10 @@ import type { CertificadoA1 } from "./certificado.js";
 import { esc, limpar, type Endereco } from "./xml.js";
 
 export const NS_NFSE = "http://www.sped.fazenda.gov.br/nfse";
-export const VERSAO_DPS = "1.01";
+/** A DPS vai em 1.00 (o que o emissor oficial manda; a Sefin recusa 1.01 na restrita com E1235 e em produção com E999: 11/12/2026). */
+export const VERSAO_DPS = "1.00";
+/** Pedido de registro de evento (cancelamento). */
+export const VERSAO_EVENTO = "1.01";
 
 export const URL_SEFIN = {
   /** produção restrita = homologação */
@@ -115,6 +118,9 @@ export function gerarDps(d: DadosDps): { id: string; xml: string } {
   if (d.valor <= 0) throw new ErroNfse("valor do serviço precisa ser maior que zero");
   const id = idDps(d.cMunEmissor, d.prestador.cnpj, d.serie, d.numero);
   const p = d.prestador;
+  // A Sefin de PRODUÇÃO ainda aplica o leiaute anterior à reforma (medido em 02/12/2026: recusa finNFSe com E1235 e espera
+  // cMotivoEmisTI/chNFSeRej/cLocEmi); a produção restrita já aplica o da reforma. Os grupos da reforma seguem o ambiente.
+  const rtc = d.leiauteReforma ?? d.ambiente === 2;
   const regTrib = g("regTrib", tag("opSimpNac", p.opSimpNac), p.opSimpNac === 3 && p.regApTribSN ? tag("regApTribSN", p.regApTribSN) : "", tag("regEspTrib", p.regEspTrib ?? 0));
   const prest = g("prest", tag("CNPJ", so(p.cnpj)), tag("IM", p.im ? limpar(p.im, 15) : null), tag("fone", p.fone ? so(p.fone) : null), tag("email", p.email ?? null), regTrib);
   const t = d.tomador;
@@ -131,8 +137,15 @@ export function gerarDps(d: DadosDps): { id: string; xml: string } {
   const serv = g(
     "serv",
     g("locPrest", tag("cLocPrestacao", d.servico.cMunPrestacao)),
-    // ordem do leiaute vigente (RTC): cNBS antes de xDescServ
-    g("cServ", tag("cTribNac", d.servico.cTribNac), tag("cTribMun", d.servico.cTribMun ?? null), tag("cNBS", d.servico.cNBS ?? null), tag("xDescServ", limpar(d.servico.descricao, 2000))),
+    // leiaute da reforma: cNBS antes de xDescServ; o de produção (anterior) é xDescServ e depois cNBS (medido em 11/12/2026: E1235)
+    g(
+      "cServ",
+      tag("cTribNac", d.servico.cTribNac),
+      tag("cTribMun", d.servico.cTribMun ?? null),
+      rtc ? tag("cNBS", d.servico.cNBS ?? null) : "",
+      tag("xDescServ", limpar(d.servico.descricao, 2000)),
+      rtc ? "" : tag("cNBS", d.servico.cNBS ?? null),
+    ),
   );
   // ME/EPP do Simples (opSimpNac 3) informa o percentual aproximado do Simples (regra E0712: não pode usar o indicador);
   // MEI e não optante informam o indicador "não informar".
@@ -152,11 +165,11 @@ export function gerarDps(d: DadosDps): { id: string; xml: string } {
           f.vRetIRRF ? tag("vRetIRRF", v2(f.vRetIRRF)) : "",
           f.vRetCSLL ? tag("vRetCSLL", v2(f.vRetCSLL)) : "",
         )
-      : "";
+      : p.opSimpNac === 3
+        ? // ME/EPP do Simples: igual ao emissor oficial (PIS/COFINS fora da nota e sem retenção)
+          g("tribFed", g("piscofins", tag("CST", "00"), tag("tpRetPisCofins", 0)))
+        : "";
   const valores = g("valores", g("vServPrest", tag("vServ", v2(d.valor))), g("trib", tribMun, tribFed, g("totTrib", totTrib)));
-  // A Sefin de PRODUÇÃO ainda aplica o leiaute anterior à reforma (medido em 02/12/2026: recusa finNFSe com E1235 e espera
-  // cMotivoEmisTI/chNFSeRej/cLocEmi); a produção restrita já aplica o da reforma. Os grupos da reforma seguem o ambiente.
-  const rtc = d.leiauteReforma ?? d.ambiente === 2;
   const ib = rtc ? d.ibscbs : null;
   if (ib && (!/^\d{3}$/.test(ib.cst) || !/^\d{6}$/.test(ib.cClassTrib))) throw new ErroNfse("IBS/CBS: CST tem 3 dígitos e cClassTrib 6");
   const ibscbs = ib
@@ -261,6 +274,57 @@ export async function enviarDps(o: { ambiente: 1 | 2; cert: Pick<CertificadoA1, 
 // ---------------- eventos da NFS-e (cancelamento) ----------------
 
 /** 1 erro na emissão; 2 serviço não prestado; 9 outros. */
+/** Falha passageira da Sefin: não recusa o conteúdo (checagem de revogação do certificado fora, erro interno ou de borda). */
+export function falhaPassageiraNfse(r: Pick<RetornoNfse, "ok" | "status" | "erros">): boolean {
+  if (r.ok) return false;
+  if (r.status >= 500) return true;
+  return r.erros.some((e) => e.codigo === "E999" || (e.codigo === "E0715" && /RevocationStatusUnknown|OfflineRevocation/.test(e.complemento ?? "")));
+}
+
+/**
+ * Envia a DPS e repete enquanto a falha for passageira. Sempre a MESMA DPS assinada: a Sefin só aceita cada identificador uma
+ * vez, então repetir nunca duplica. Se a resposta se perder, procura a NFS-e pelo identificador da DPS.
+ * Sem definição no fim, lança erro (a nota fica pendente, nunca rejeitada).
+ */
+export async function enviarDpsComRepeticao(
+  o: Parameters<typeof enviarDps>[0] & { idDps: string; tentativas?: number; esperaMs?: number; transporteGet?: TransporteGet },
+): Promise<RetornoNfse> {
+  const base = o.ambiente === 1 ? URL_SEFIN.producao : URL_SEFIN.homologacao;
+  const get = o.transporteGet ?? transporteGetHttps;
+  const existente = async (): Promise<RetornoNfse | null> => {
+    try {
+      const d = await get(`${base}/dps/${o.idDps}`, o.cert);
+      const chave = d.status === 200 ? (JSON.parse(d.corpo) as { chaveAcesso?: string }).chaveAcesso : null;
+      if (!chave) return null;
+      const n = await get(`${base}/nfse/${chave}`, o.cert);
+      const b64 = n.status === 200 ? (JSON.parse(n.corpo) as { nfseXmlGZipB64?: string }).nfseXmlGZipB64 : null;
+      return { ok: true, status: 200, chaveAcesso: chave, nfseXml: b64 ? gunzipSync(Buffer.from(b64, "base64")).toString("utf8") : null, erros: [], alertas: [], bruto: n.corpo };
+    } catch {
+      return null;
+    }
+  };
+  let duvida = false;
+  let ultimo = "a Sefin Nacional não respondeu";
+  for (let i = 0; i < (o.tentativas ?? 12); i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, o.esperaMs ?? 1500));
+    try {
+      const r = await enviarDps(o);
+      if (r.ok) return r;
+      if (!falhaPassageiraNfse(r)) return (duvida ? await existente() : null) ?? r;
+      if (r.status >= 500) duvida = true;
+      ultimo = r.erros[0] ? `${r.erros[0].codigo} ${r.erros[0].descricao}`.slice(0, 150) : ultimo;
+    } catch (err) {
+      duvida = true;
+      ultimo = err instanceof Error ? err.message : ultimo;
+    }
+    if (duvida) {
+      const ja = await existente();
+      if (ja) return ja;
+    }
+  }
+  throw new ErroNfse(`Sefin Nacional instável: ${ultimo}`);
+}
+
 export type MotivoCancelamentoNfse = 1 | 2 | 9;
 
 /** Pedido de registro do evento de cancelamento (e101101). Id = "PRE" + chave de acesso (50) + tipo do evento (6). */
@@ -279,7 +343,7 @@ export function gerarCancelamentoNfse(o: { ambiente: 1 | 2; dhEvento: string; cn
     tag("chNFSe", o.chave) +
     g("e101101", tag("xDesc", "Cancelamento de NFS-e"), tag("cMotivo", o.cMotivo), tag("xMotivo", motivo)) +
     "</infPedReg>";
-  return { id, xml: `<pedRegEvento xmlns="${NS_NFSE}" versao="${VERSAO_DPS}">${inf}</pedRegEvento>` };
+  return { id, xml: `<pedRegEvento xmlns="${NS_NFSE}" versao="${VERSAO_EVENTO}">${inf}</pedRegEvento>` };
 }
 
 export interface RetornoEventoNfse {
