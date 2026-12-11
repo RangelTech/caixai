@@ -4,7 +4,7 @@
  */
 import { BANCOS, BANCOS_DIRETOS, bancoDe, bancoDireto as bancoDiretoDe, cartaGerente, faltaParaDireto, TIPO_CHAVE_NEXT, type BancoId } from "@caixai/core";
 import { pemDe, type OpcoesDireto, type ProvedorDireto } from "../servicos/bancoDireto/index.js";
-import { cifrarCred, contaDireta, PROVEDOR_DIRETO, provedorDoLojista, type MetaDireta } from "../servicos/bancoDireto/contas.js";
+import { assinaturaAviso, cifrarCred, contaDireta, PROVEDOR_DIRETO, provedorDoLojista, type MetaDireta } from "../servicos/bancoDireto/contas.js";
 import type { CobrancaSmartPos } from "../servicos/smartposCobranca.js";
 import { brCodePix, CANAIS_PIX, canalDaOrigem, escolherModoPix, exigirTela, modosPermitidos, normalizarChavePix, podeAcessar, temOperador, uuidv7, type CanalPix, type EscolhaCanal, type ModoPix } from "@caixai/core";
 import type { Tx } from "@caixai/db";
@@ -1150,7 +1150,22 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       else await tx.insertInto("pix_config").values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, chave: null, chave_tipo: null, nome_recebedor: null, cidade: null, canais_json: null, conta_banco_id: temPix ? id : null, conta_boleto_id: usaBoleto ? id : null, ...ctl }).execute();
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "config_pagamentos", acao: "conectar_banco_direto", entidade: "conta_pagamento", entidadeId: id, depois: { banco: banco.id, ambiente: e.ambiente, capacidades: [...prov.capacidades] } });
     });
-    return c.json({ id, banco: banco.id, nome: banco.nome, via: "direto", ambiente: e.ambiente, capacidades: [...prov.capacidades], teste }, 201);
+    // aviso na hora: o banco chama o Gesthor quando o Pix ou o boleto é pago (a consulta periódica continua de reserva)
+    let aviso: MetaDireta["aviso"] | undefined;
+    if (prov.avisos && o?.urlPublica) {
+      const url = `${o.urlPublica.replace(/\/$/, "")}/v1/webhooks/banco/${id}/${assinaturaAviso(bancoDireto.chave, id)}`;
+      try {
+        aviso = { ligado: await prov.avisos.registrar(url, chave?.chave ?? null), erro: null, em: a.agora() };
+      } catch (err) {
+        aviso = { ligado: [], erro: (err instanceof Error ? err.message : "erro").slice(0, 200), em: a.agora() };
+      }
+      await a.emTenant(s.tenantId, async (tx) => {
+        const linha = await tx.selectFrom("conta_pagamento").select("banco_json").where("tenant_id", "=", s.tenantId).where("id", "=", id).executeTakeFirst();
+        const m = { ...(linha?.banco_json ? (JSON.parse(linha.banco_json) as MetaDireta) : meta), aviso };
+        await tx.updateTable("conta_pagamento").set({ banco_json: JSON.stringify(m) }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      });
+    }
+    return c.json({ id, banco: banco.id, nome: banco.nome, via: "direto", ambiente: e.ambiente, capacidades: [...prov.capacidades], teste, aviso: aviso ?? null }, 201);
   });
 
   /** Testa de novo a conexão direta (o dono confere depois de trocar o certificado no banco). */

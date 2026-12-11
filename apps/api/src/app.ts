@@ -1,4 +1,5 @@
 import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verificarAssinatura } from "node:crypto";
+import { assinaturaAviso } from "./servicos/bancoDireto/contas.js";
 import type { OpcoesDireto } from "./servicos/bancoDireto/index.js";
 import { registrarPagarDireto } from "./rotas/pagarDireto.js";
 import { DIAS_TESTE_GRATIS, OFERTAS_TESTE_CARTAO, PLANOS, type PlanoId, FUNCOES_COMPUTADOR, RAMOS_ONBOARDING, USOS_MODULO, aplicarModulos, telasVisiveisDoOnboarding, primeirosPassosDoRamo, ramoDoCnae, telasOcultasDoOnboarding, PERFIS_PADRAO, emailCanonico, emailDescartavel, telefoneCanonico, podeAcessar, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, funcaoDe, situacaoPinSaida, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
@@ -1255,6 +1256,27 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const cobrancaSmartPos = criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a));
   const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null, o.connecttef ?? null, cobrancaSmartPos, o.bancoDireto ?? null);
   const boletos = registrarBoletos(ctx, o.banco ?? null, (t, u, id) => pagamentos.boletoMercadoPago(t, u, id), o.bancoDireto ?? null);
+
+  /**
+   * Aviso na hora do banco (webhook, spec 95 §12 itens 1.6 e 1.7). O endereço é assinado com a chave do cofre (ninguém
+   * fabrica) e o conteúdo do aviso NÃO é usado para dar baixa: ele só faz o Gesthor perguntar ao banco agora o que foi
+   * pago. Aviso falso ou repetido não paga nada. No máximo uma conferência a cada 20 s por conta; responde 200 na hora.
+   */
+  const ultimoAviso = new Map<string, number>();
+  rota("POST", "/v1/webhooks/banco/:conta/:assinatura", { publica: true }, async (c) => {
+    const conta = c.req.param("conta") ?? "", ass = c.req.param("assinatura") ?? "";
+    if (!o.bancoDireto || !/^[0-9a-f-]{36}$/i.test(conta)) return c.json({ ok: false }, 404);
+    const certa = Buffer.from(assinaturaAviso(o.bancoDireto.chave, conta)), veio = Buffer.from(ass);
+    if (certa.length !== veio.length || !timingSafeEqual(certa, veio)) return c.json({ ok: false }, 404);
+    const agora = Date.now();
+    if (agora - (ultimoAviso.get(conta) ?? 0) > 20_000) {
+      ultimoAviso.set(conta, agora);
+      void Promise.allSettled([pagamentos.conferirPixBancoPendentes(), boletos.baixarPagos(), pagarDireto.conferirPendentes()]).catch(() => undefined);
+    }
+    return c.json({ ok: true });
+  });
+  // alguns bancos testam o endereço com GET antes de cadastrar
+  rota("GET", "/v1/webhooks/banco/:conta/:assinatura", { publica: true }, async (c) => c.json({ ok: true }));
   registrarRemessa(ctx, o.banco ?? null);
   registrarPagFor(ctx, o.banco ?? null);
   const conciliacao = registrarConciliacao(ctx, o.banco ?? null, o.bancoDireto ?? null);

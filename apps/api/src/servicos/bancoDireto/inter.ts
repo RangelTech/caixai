@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { lerLinhaDigitavel } from "@caixai/core";
 import { chaveDeSaida } from "./chave.js";
 import { ClienteBanco, contadorDeIguais, ErroBanco, centavos, reais, tokenOAuth } from "./http.js";
-import { pixBcb } from "./pixBcb.js";
+import { avisoPix, pixBcb } from "./pixBcb.js";
 import type { Ambiente, BoletoEmitido, BoletoPedido, BoletoSituacao, LancamentoExtrato, PagamentoFeito, ProvedorDireto, SituacaoPagamento } from "./tipos.js";
 
 const HOST: Record<Ambiente, string> = { sandbox: "https://cdpj-sandbox.partners.uatinter.co", producao: "https://cdpj.partners.bancointer.com.br" };
@@ -43,6 +43,15 @@ export function inter(cli: ClienteBanco, amb: Ambiente, dorme: (ms: number) => P
 
   return {
     banco: "inter",
+    /** Inter: webhook do Pix (padrão BC) e o da cobrança (boleto com Pix), no mesmo endereço. */
+    avisos: {
+      async registrar(url, chavePix) {
+        const feitos: string[] = [];
+        if (chavePix) feitos.push(...(await avisoPix(pix).registrar(url, chavePix)));
+        await cli.chamar({ metodo: "PUT", url: `${base}/cobranca/v3/cobrancas/webhook`, operacao: "boleto_webhook", json: { webhookUrl: url }, cabecalhos: await cab("boleto-cobranca.write") });
+        return [...feitos, "boleto"];
+      },
+    },
     capacidades: new Set(["pix", "boleto", "extrato", "pagar", "pagar_pix"]),
     async testar() {
       const hoje = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);

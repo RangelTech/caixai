@@ -46,6 +46,8 @@ export interface ProvedorDireto {
     pagar(p: { linha: string; valor: number; data: string; vencimento: string | null; documentoBeneficiario: string | null; idempotencia: string; descricao: string }): Promise<PagamentoFeito>;
     situacao(id: string): Promise<PagamentoFeito>;
   };
+  /** Aviso na hora (webhook): cadastra no banco o endereço que o Gesthor escuta. Devolve o que ficou cadastrado. */
+  avisos?: { registrar(url: string, chavePix: string | null): Promise<string[]> };
   pagarPix?: {
     pagar(p: PixSaida): Promise<PagamentoFeito>;
     situacao(id: string): Promise<PagamentoFeito>;

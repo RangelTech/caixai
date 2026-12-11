@@ -8,7 +8,7 @@ import { asaas } from "./asaas.js";
 import { bb } from "./bb.js";
 import { ClienteBanco, type CredenciaisDiretas, type OpcoesHttpDireto } from "./http.js";
 import { inter } from "./inter.js";
-import { PERFIS_PIX, pixBcb } from "./pixBcb.js";
+import { avisoPix, PERFIS_PIX, pixBcb } from "./pixBcb.js";
 import { sicoob } from "./sicoob.js";
 import type { Ambiente, ProvedorDireto } from "./tipos.js";
 
@@ -35,7 +35,7 @@ export function provedorDireto(c: ConexaoDireta, o: Omit<OpcoesDireto, "chave"> 
   if (cat && c.banco === "bb") return bb(cli, c.ambiente, capacidadesDiretas(cat, c.cred).filter((x) => x !== "extrato" || !!(c.cred.pfx_b64 || c.cred.cert_pem)), hoje);
   if (PERFIS_PIX[c.banco] && bancoDireto(c.banco)) {
     const pix = pixBcb(cli, c.banco, c.ambiente);
-    return { banco: c.banco, capacidades: new Set(["pix"]), testar: pix.testar, pix: { criar: pix.criar, consultar: pix.consultar, cancelar: pix.cancelar } };
+    return { banco: c.banco, capacidades: new Set(["pix"]), testar: pix.testar, pix: { criar: pix.criar, consultar: pix.consultar, cancelar: pix.cancelar }, avisos: avisoPix(pix) };
   }
   throw new Error(`Banco sem conexão direta: ${c.banco}`);
 }

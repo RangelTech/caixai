@@ -4,7 +4,7 @@
  * BB e Sicoob validados no sandbox pelo brbank; os demais pela documentação (primeiro cliente valida).
  */
 import { ClienteBanco, ErroBanco, reais, tokenOAuth, type ConfigToken } from "./http.js";
-import type { Ambiente, PixCriado, PixSituacao } from "./tipos.js";
+import type { Ambiente, PixCriado, PixSituacao, ProvedorDireto } from "./tipos.js";
 
 interface PerfilPix {
   url: Record<Ambiente, string>;
@@ -77,6 +77,10 @@ export function pixBcb(cli: ClienteBanco, banco: string, amb: Ambiente) {
     async cancelar(txid: string): Promise<void> {
       await cli.chamar({ metodo: "PATCH", url: q(`${p.revisao && amb === "producao" ? p.revisao : base}/cob/${txid}`), operacao: "pix_cancelar", json: { status: "REMOVIDA_PELO_USUARIO_RECEBEDOR" }, cabecalhos: await cab(), mtls });
     },
+    /** Webhook do Pix (padrão do BC): o banco chama `url` a cada Pix recebido nessa chave. */
+    async webhook(chave: string, url: string): Promise<void> {
+      await cli.chamar({ metodo: "PUT", url: q(`${base}/webhook/${encodeURIComponent(chave)}`), operacao: "pix_webhook", json: { webhookUrl: url }, cabecalhos: await cab(), mtls });
+    },
     /** prova de credencial: pega o token (e, no BB/Sicoob, uma consulta vazia) */
     async testar(): Promise<string> {
       await cab();
@@ -84,3 +88,15 @@ export function pixBcb(cli: ClienteBanco, banco: string, amb: Ambiente) {
     },
   };
 }
+
+/** Aviso do Pix pelo padrão do BC (BB, Sicoob, Itaú, Santander, Bradesco, Sicredi, Efí, Inter). */
+export function avisoPix(pix: { webhook(chave: string, url: string): Promise<void> }): NonNullable<ProvedorDireto["avisos"]> {
+  return {
+    async registrar(url, chavePix) {
+      if (!chavePix) return [];
+      await pix.webhook(chavePix, url);
+      return ["pix"];
+    },
+  };
+}
+

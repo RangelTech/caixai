@@ -3,6 +3,7 @@
  * certificado, chave de API) ficam cifradas em `token_cifrado` (JSON); `banco_json` guarda o que não é segredo.
  * Toda chamada vai para `banco_chamada` (sem corpo nem segredo), como as da NeXT.
  */
+import { createHmac } from "node:crypto";
 import { uuidv7 } from "@caixai/core";
 import type { Armazem } from "@caixai/db";
 import type { Tx } from "@caixai/db";
@@ -11,6 +12,11 @@ import { provedorDireto, type CredenciaisDiretas, type OpcoesDireto, type Proved
 import type { Ambiente } from "./tipos.js";
 
 export const PROVEDOR_DIRETO = "banco";
+
+/** Assinatura do endereço de aviso de uma conta: só quem tem a chave do cofre fabrica. */
+export function assinaturaAviso(chave: Uint8Array, contaId: string): string {
+  return createHmac("sha256", Buffer.from(chave)).update(`aviso-banco:${contaId}`).digest("base64url").slice(0, 32);
+}
 
 export interface MetaDireta {
   via: "direto";
@@ -24,6 +30,8 @@ export interface MetaDireta {
   extrato?: { ativo: boolean; ultimo?: number | null; erro?: string | null };
   boleto?: { multa_pct: number; juros_mes_pct: number; instrucoes?: string | undefined; envio_auto: boolean; configurado_em: number };
   pagar?: { ativo: boolean; limite_pagamento: number | null; limite_dia: number | null };
+  /** Aviso na hora (webhook) cadastrado no banco: o que ficou ligado, ou o erro. */
+  aviso?: { ligado: string[]; erro: string | null; em: number };
 }
 
 const ler = <T,>(j: unknown): T => (typeof j === "string" ? JSON.parse(j) : (j ?? {})) as T;

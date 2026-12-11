@@ -25,6 +25,15 @@ export function asaas(cli: ClienteBanco, amb: Ambiente, hojeIso: () => string = 
 
   return {
     banco: "asaas",
+    /** Webhook do Asaas: um por conta (nome fixo), recria se já existir; eventos de cobrança paga e de transferência. */
+    avisos: {
+      async registrar(url) {
+        const ja = (await req<{ data?: { id: string; name?: string }[] }>("GET", "webhooks?limit=50", "aviso_listar")).json?.data ?? [];
+        for (const w of ja.filter((x) => x.name === "Gesthor")) await req("DELETE", `webhooks/${w.id}`, "aviso_apagar");
+        await req("POST", "webhooks", "aviso_criar", { name: "Gesthor", url, email: "", enabled: true, interrupted: false, apiVersion: 3, sendType: "SEQUENTIALLY", events: ["PAYMENT_RECEIVED", "PAYMENT_CONFIRMED", "TRANSFER_DONE", "TRANSFER_FAILED", "BILL_PAYMENT_CONFIRMED", "BILL_PAYMENT_FAILED"] });
+        return ["pix", "boleto", "pagamentos"];
+      },
+    },
     capacidades: new Set(["pix", "boleto", "extrato", "pagar", "pagar_pix"]),
     async testar() {
       const r = await req<{ balance?: number }>("GET", "finance/balance", "saldo");

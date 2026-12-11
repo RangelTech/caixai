@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { ClienteBanco, contadorDeIguais, ErroBanco, centavos, reais, tokenOAuth } from "./http.js";
-import { PERFIS_PIX, pixBcb } from "./pixBcb.js";
+import { avisoPix, PERFIS_PIX, pixBcb } from "./pixBcb.js";
 import type { Ambiente, BoletoEmitido, BoletoPedido, BoletoSituacao, LancamentoExtrato, ProvedorDireto } from "./tipos.js";
 import type { CapacidadeDireta } from "@caixai/core";
 
@@ -32,6 +32,7 @@ export function bb(cli: ClienteBanco, amb: Ambiente, capacidades: CapacidadeDire
   return {
     banco: "bb",
     capacidades: new Set(capacidades),
+    avisos: avisoPix(pix),
     async testar() {
       if (!tem("boleto")) return pix.testar();
       await cab("cobrancas.boletos-requisicao cobrancas.boletos-info");

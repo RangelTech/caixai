@@ -5,7 +5,7 @@
  * sandbox do Sicoob). O boleto precisa do número do cliente (contrato de cobrança) e da conta corrente.
  */
 import { ClienteBanco, contadorDeIguais, ErroBanco, centavos, reais, tokenOAuth } from "./http.js";
-import { PERFIS_PIX, pixBcb } from "./pixBcb.js";
+import { avisoPix, PERFIS_PIX, pixBcb } from "./pixBcb.js";
 import type { Ambiente, BoletoEmitido, BoletoPedido, BoletoSituacao, LancamentoExtrato, PagamentoFeito, PixSaida, ProvedorDireto, SituacaoPagamento } from "./tipos.js";
 import { chaveDeSaida } from "./chave.js";
 import type { CapacidadeDireta } from "@caixai/core";
@@ -46,6 +46,7 @@ export function sicoob(cli: ClienteBanco, amb: Ambiente, capacidades: Capacidade
   return {
     banco: "sicoob",
     capacidades: new Set(capacidades),
+    avisos: avisoPix(pix),
     async testar() {
       if (!tem("extrato")) return pix.testar();
       const h = hojeIso();
