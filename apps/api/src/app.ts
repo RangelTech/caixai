@@ -8,7 +8,7 @@ import { z } from "zod";
 import { carregarAcesso } from "./acesso.js";
 import { avisarCobrancaTeste, avisoPagamento, bloqueio, criarControleAssinatura } from "./servicos/assinatura.js";
 import { limiteVozTeste, segundosDeVozHoje, somarSegundosDeVoz, transcreverAudio, transcreverAudioDaUrl } from "./servicos/voz.js";
-import { conferirDocumento, type ConsultaCnpj } from "./servicos/documento.js";
+import { buscarFichaCnpj, type BuscaFichaCnpj, conferirDocumento, type ConsultaCnpj } from "./servicos/documento.js";
 import { ErroApi, naoEncontrado, tratarErro } from "./erros.js";
 import { EntradaCadastro, auditar, criarEmpresa, gravarTelas } from "./servicos/empresa.js";
 import { aplicarLinhas, mudancasDesde, type LinhaSync } from "@caixai/sync";
@@ -131,6 +131,10 @@ export interface OpcoesApp {
   correio?: import("./servicos/email.js").Correio | null;
   /** Consulta o CNPJ na Receita no cadastro (produção: BrasilAPI). Sem ela, só os dígitos. */
   consultarCnpj?: ConsultaCnpj | null;
+  /** Ficha do CNPJ no cadastro de cliente (padrão: dados abertos da Receita). */
+  buscarFichaCnpj?: BuscaFichaCnpj;
+  /** Combo de planejamento do Sócio (modelo forte para pedido difícil e foto). */
+  planejador?: import("./servicos/planejador.js").OpcoesPlanejador;
   /** Teste grátis sem cartão (spec 89): segredo do HMAC das travas e, nos testes, quem recebe o código. */
   testeGratis?: { segredo: string; aoEnviarCodigo?: (email: string, codigo: string) => void };
   /** Só no caixa instalado: emite NFC-e em contingência (sem internet) com o kit guardado no computador. */
@@ -1161,6 +1165,23 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return c.json({ texto });
   });
 
+  // ---------------- dados do CNPJ para o cadastro (cliente, fornecedor, transportadora) ----------------
+  const consultasPorEmpresa = new Map<string, number[]>();
+  rota("GET", "/v1/cnpj/:cnpj", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const d = (c.req.param("cnpj") ?? "").replace(/\D/g, "");
+    if (d.length !== 14) throw new ErroApi(422, "documento_invalido", "Informe um CNPJ válido.");
+    await conferirDocumento(d, null);
+    const agora = a.agora();
+    const feitas = (consultasPorEmpresa.get(s.tenantId) ?? []).filter((t) => agora - t < 3_600_000);
+    if (feitas.length >= 120) throw new ErroApi(429, "muitas_consultas", "Muitas consultas seguidas. Tente em alguns minutos.");
+    consultasPorEmpresa.set(s.tenantId, [...feitas, agora]);
+    const r = await (o.buscarFichaCnpj ?? buscarFichaCnpj)(d);
+    if (r === "nao_encontrado") throw new ErroApi(404, "cnpj_inexistente", "Este CNPJ não existe na Receita Federal.");
+    if (!r) throw new ErroApi(503, "consulta_fora", "A consulta de CNPJ não respondeu. Preencha à mão ou tente de novo.");
+    return c.json(r);
+  });
+
   // ---------------- teste grátis com cartão (spec 89 §2.1) ----------------
   /** Link do checkout da oferta com 3 dias de teste, com o e-mail e o nome do dono preenchidos. */
   rota("GET", "/v1/assinatura/teste-cartao", { autenticado: true }, async (c) => {
@@ -1242,7 +1263,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarFinanceiro(ctx);
   const fiscalApi = registrarFiscal(ctx, o.fiscal ?? null, o.contingencia ?? null);
   // as ferramentas da IA chamam a própria API por dentro, com o token de quem pergunta
-  const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)), o.agente ?? null);
+  const ia = registrarIa(ctx, o.ia ?? null, o.roteador ?? null, (r) => Promise.resolve(app.fetch(r)), o.agente ?? null, o.planejador ?? null);
   registrarVendedor(ctx, ia.modeloDa);
   registrarConsultorio(ctx, { modeloDa: ia.modeloDa });
   registrarReparador(ctx, { modeloDa: ia.modeloDa });

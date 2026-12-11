@@ -28,6 +28,8 @@ export interface SessaoAgente {
   acoes: AcaoAgente[];
   previas: number;
   leituras: number;
+  /** A tarefa pode usar o combo de planejamento (o token vale como chave em /v1/ia/modelo). */
+  planejar?: boolean;
 }
 
 const SESSOES = new Map<string, SessaoAgente>();
@@ -217,15 +219,17 @@ export interface PedidoAgente {
   arquivos?: { nome: string; base64: string }[];
   /** Habilidades, conhecimento e memórias da empresa (o mesmo que o laço rápido recebe). */
   contextoEmpresa?: string;
+  /** Outro endereço de modelo (o combo de planejamento passa pelo Gesthor). */
+  modeloUrl?: string;
 }
 
 /** Manda a tarefa ao executor e devolve os eventos (NDJSON) conforme chegam. */
-export async function* rodarAgente(o: OpcoesAgente, p: PedidoAgente, sinal?: AbortSignal): AsyncGenerator<EventoAgente> {
+export async function* rodarAgente(o: OpcoesAgente, { modeloUrl, ...p }: PedidoAgente, sinal?: AbortSignal): AsyncGenerator<EventoAgente> {
   const f = o.fetch ?? fetch;
   const r = await f(`${o.url.replace(/\/$/, "")}/tarefa`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${o.token}` },
-    body: JSON.stringify({ ...p, mcpUrl: o.mcpUrl, modeloUrl: o.modeloUrl }),
+    body: JSON.stringify({ ...p, mcpUrl: o.mcpUrl, modeloUrl: modeloUrl ?? o.modeloUrl }),
     ...(sinal ? { signal: sinal } : {}),
   });
   if (!r.ok || !r.body) throw new Error(`agente respondeu HTTP ${r.status}`);

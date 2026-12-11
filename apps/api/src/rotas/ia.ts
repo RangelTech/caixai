@@ -1,3 +1,4 @@
+import { atalhoArquivo } from "../servicos/atalhoArquivo.js";
 import { hojeEm, telasDoUsuario, uuidv7 } from "@caixai/core";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
@@ -8,15 +9,18 @@ import { cifrar, decifrar } from "../servicos/cofre.js";
 import { executarFerramenta, executarLembrar, executarMontar, FERRAMENTA_LEMBRAR, FERRAMENTA_MONTAR, FERRAMENTAS_LEITURA, type ChamarApi } from "../servicos/ferramentas.js";
 import { contextoBase } from "./iaBase.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
+import { atalhoFoto } from "../servicos/atalhoFoto.js";
+import { comReserva, criarPlanejador, type OpcoesPlanejador } from "../servicos/planejador.js";
 import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR, guardarArquivo } from "../servicos/exportarIa.js";
 import { abrirSessaoAgente, fecharSessaoAgente, responderMcp, rodarAgente, sessaoAgente, type OpcoesAgente } from "../servicos/agente.js";
-import { avaliarLaco, classificar, disseQueFez, PEDE_OK, textoMotivo, type MotivoAgente } from "../servicos/porteiro.js";
+import { avaliarLaco, classificar, disseQueFez, ehDificil, PEDE_OK, textoMotivo, type MotivoAgente } from "../servicos/porteiro.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
 import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, ponteMotor, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
 
 const HISTORICO = 20;
 
-export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null, interno: ((r: Request) => Promise<Response>) | null = null, agente: OpcoesAgente | null = null) {
+export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null, interno: ((r: Request) => Promise<Response>) | null = null, agente: OpcoesAgente | null = null, opPlanejador: OpcoesPlanejador | null = null) {
+  const planejador = opPlanejador ? criarPlanejador(a, opPlanejador) : null;
   /** O modelo da empresa: no 9Router, a chave de consumo dela (criada no primeiro uso); sem roteador, o modelo fixo. */
   const provisionando = new Map<string, Promise<ModeloIa>>();
   async function modeloDa(tenantId: string): Promise<ModeloIa | null> {
@@ -94,6 +98,20 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     return c.json(r as object);
   });
   rota("GET", "/v1/ia/mcp", { publica: true }, async (c) => c.body(null, 405));
+
+  /**
+   * Modelo do agente no combo de planejamento: o agente chama aqui com o token curto da tarefa e o Gesthor repassa ao 9Router
+   * com a chave guardada. Assim a chave, que vale para todas as empresas, nunca entra na área de trabalho de uma delas.
+   */
+  for (const caminho of ["messages", "messages/count_tokens"] as const)
+    rota("POST", `/v1/ia/modelo/v1/${caminho}`, { publica: true }, async (c) => {
+      const tk = c.req.header("x-api-key") ?? (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
+      const s = tk ? sessaoAgente(tk) : null;
+      if (!s?.planejar || !planejador) return c.json({ type: "error", error: { type: "authentication_error", message: "token da tarefa inválido ou vencido" } }, 401);
+      const corpoModelo = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!corpoModelo) return c.json({ type: "error", error: { type: "invalid_request_error", message: "JSON inválido" } }, 400);
+      return planejador.repassar(s.tenantId, caminho, corpoModelo, c.req.raw.headers, c.req.raw.signal);
+    });
 
   rota("GET", "/v1/ia/provedores", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
@@ -237,7 +255,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       throw new ErroApi(503, "ia_indisponivel", "O Sócio está se preparando para a sua empresa. Tente de novo em instantes.");
     }
     if (!modelo) throw new ErroApi(503, "ia_desligada", "O Sócio não está ligado neste servidor.");
-    const m = modelo;
+    let m = modelo;
     const e = await corpo(
       c,
       z.object({
@@ -266,8 +284,11 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       // porteiro: a última resposta da IA veio do agente? pediu um "sim"?
       const ultimaIa = [...anteriores].reverse().find((m) => m.papel === "ia");
       let foiAgente = false;
+      let foiPlanejar = false;
       try {
-        foiAgente = !!ultimaIa?.contexto_json && (JSON.parse(ultimaIa.contexto_json) as { agente?: boolean }).agente === true;
+        const ctx = ultimaIa?.contexto_json ? (JSON.parse(ultimaIa.contexto_json) as { agente?: boolean; planejar?: boolean }) : {};
+        foiAgente = ctx.agente === true;
+        foiPlanejar = ctx.planejar === true;
       } catch {
         /* contexto antigo */
       }
@@ -278,8 +299,21 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       const t = await tx.selectFrom("tenant").select("nome").where("id", "=", s.tenantId).executeTakeFirst();
       // conversa simples não consulta nada: responde rápido
       const base = caminho === "conversa" ? "" : await contextoBase(tx, s.tenantId, "assistente", e.mensagem, s.usuarioId);
-      return { convId, anteriores, usuario: u?.nome ?? "", empresa: t?.nome ?? "", base, caminho, retomar };
+      // a confirmação ("pode") de um pedido difícil continua no mesmo modelo
+      const dificil = caminho !== "conversa" && (ehDificil(e.mensagem) || (foiPlanejar && !!ultimaIa && PEDE_OK.test(ultimaIa.texto)));
+      return { convId, anteriores, usuario: u?.nome ?? "", empresa: t?.nome ?? "", base, caminho, retomar, dificil };
     });
+    // combo de planejamento: pedido difícil, arquivo e o que o dia a dia não resolver, dentro do limite do mês
+    let podePlanejar = false;
+    if (planejador && prep.caminho !== "conversa")
+      podePlanejar = await assinatura
+        .situacao(s.tenantId)
+        .then((x) => planejador.situacao(s.tenantId, x.plano))
+        .then((x) => x.liberado)
+        .catch(() => false);
+    const noForte = podePlanejar && (prep.dificil || !!e.arquivos?.length);
+    const doDiaADia = m;
+    if (noForte) m = comReserva(planejador!.modelo(s.tenantId), doDiaADia);
     const hoje = hojeEm("America/Sao_Paulo", a.agora());
 
     const mensagens: MensagemModelo[] =
@@ -332,7 +366,29 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       const extra: Record<string, unknown> = {};
 
       try {
-        if (prep.caminho !== "agente") {
+        // planilha de clientes e XML de nota: lê, resume e grava direto, em segundos (o resto segue para o laço ou o agente)
+        const pedido = { quem: `${s.tenantId}:${s.usuarioId}:${prep.convId}`, mensagem: e.mensagem, arquivos: e.arquivos ?? [], chamar, agora: a.agora() };
+        const semAtalho = (err: unknown) => (console.error("ia atalho:", err instanceof Error ? err.message : err), null);
+        // PDF da nota emitida pelo Sócio, pronto para baixar na conversa
+        const pdf = async (notaId: string, nome: string) => {
+          const r = await interno!(new Request(`http://interno/v1/notas/${notaId}?pdf=1`, { headers: { authorization: autorizacao } }));
+          return r.ok ? guardarArquivo(nome.replace(/[^\p{L}\p{N}_.\- ]+/gu, "_").slice(0, 80), new Uint8Array(await r.arrayBuffer()), s.tenantId) : null;
+        };
+        const modeloFoto = podePlanejar ? comReserva(planejador!.modelo(s.tenantId), doDiaADia) : doDiaADia;
+        const atalho = interno
+          ? ((await atalhoArquivo(pedido).catch(semAtalho)) ??
+            (await atalhoFoto({ ...pedido, modelo: modeloFoto, pdf, sinal: parar.signal, avisar: (t) => enviar({ tipo: "agente", fase: "passo", texto: t }) }).catch(semAtalho)))
+          : null;
+        if (atalho) {
+          texto = atalho.texto;
+          extra.atalho = true;
+          for (const x of atalho.feitos) {
+            consultas.push(x);
+            await enviar({ tipo: "consulta", resumo: x });
+          }
+          await enviar({ tipo: "texto", t: texto });
+        }
+        if (!atalho && prep.caminho !== "agente") {
           try {
             // até 8 rodadas: o modelo pede consultas/ações, o Gesthor executa e devolve, o modelo responde. Na última ele
             // responde com o que já tem (sem ferramenta), para nunca terminar em "agora preciso consultar…".
@@ -372,13 +428,19 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
         }
 
         // o laço resolveu? se não (disse que fez e não fez, não tinha como, pedido de ação sem ação), o agente assume
+        if (noForte && !atalho) {
+          extra.planejar = true;
+          void planejador!.contarPedido(s.tenantId);
+        }
         let motivo: MotivoAgente | null = null;
-        if (prep.caminho === "laco") motivo = avaliarLaco({ pergunta: e.mensagem, texto, feitos, arquivos, previas, falhou });
-        const usarAgente = !!agente && !!roteador && (prep.caminho === "agente" || (motivo !== null && motivo !== "falhou") || (motivo === "falhou" && !texto.trim()));
+        if (!atalho && prep.caminho === "laco") motivo = avaliarLaco({ pergunta: e.mensagem, texto, feitos, arquivos, previas, falhou });
+        const usarAgente = !atalho && !!agente && !!roteador && (prep.caminho === "agente" || (motivo !== null && motivo !== "falhou") || (motivo === "falhou" && !texto.trim()));
 
         if (usarAgente) {
-          const chave = await chaveDoTenant(s.tenantId).catch(() => null);
+          const forte = podePlanejar;
+          const chave = forte ? { chave: "", combo: planejador!.combo } : await chaveDoTenant(s.tenantId).catch(() => null);
           if (chave) {
+            if (forte) extra.planejar = true;
             const rascunho = texto;
             if (prep.caminho === "laco") {
               await enviar({ tipo: "agente", fase: "assumiu", motivo: textoMotivo(motivo ?? "falhou") });
@@ -388,7 +450,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
               extra.motivo = motivo;
             } else await enviar({ tipo: "agente", fase: "continuando" });
             texto = "";
-            const token = abrirSessaoAgente({ tenantId: s.tenantId, usuarioId: s.usuarioId, conversaId: prep.convId, dono: !!s.acesso.dono, chamar });
+            const token = abrirSessaoAgente({ tenantId: s.tenantId, usuarioId: s.usuarioId, conversaId: prep.convId, dono: !!s.acesso.dono, chamar, planejar: forte });
             const passos: string[] = [];
             const t0 = Date.now();
             try {
@@ -403,8 +465,9 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
                   arquivos: e.arquivos ?? [],
                   contextoEmpresa: prep.base,
                   mcpToken: token,
-                  chaveModelo: chave.chave,
+                  chaveModelo: forte ? token : chave.chave,
                   modelo: chave.combo,
+                  ...(forte ? { modeloUrl: agente!.mcpUrl.replace(/\/v1\/ia\/mcp\/?$/, "/v1/ia/modelo") } : {}),
                   contexto: { empresa: prep.empresa, usuario: prep.usuario, hoje, dono: !!s.acesso.dono },
                 },
                 parar.signal,

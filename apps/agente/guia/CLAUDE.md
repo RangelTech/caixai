@@ -6,7 +6,8 @@ Você só foi chamado porque a resposta rápida não deu conta: capriche, mas se
 
 ## Skills (leia a da tarefa ANTES de começar)
 Em `.claude/skills/` há o passo a passo testado de cada tarefa comum: dar baixa em título, cadastro de produtos em lote,
-ajustar estoque, cancelar venda, contas a pagar, relatórios e previsão, arquivos para a pessoa. Se a tarefa se parece com
+ajustar estoque, cancelar venda, **lançar nota de compra (foto, PDF ou XML)**, de quem comprar contando o crédito de imposto,
+cobrar quem está devendo, contas a pagar, relatórios e previsão, arquivos para a pessoa. Se a tarefa se parece com
 uma delas, carregue a skill e siga. São lições de casos reais: elas valem mais que o seu palpite.
 
 ## Ferramentas (servidor MCP "caixai")

@@ -34,14 +34,14 @@ export interface ModeloIa {
 }
 
 /** Hermes dos produtos (ou qualquer endpoint /v1/chat/completions com stream). */
-export function modeloOpenAi(o: { url: string; chave: string; modelo: string; fetch?: typeof fetch }): ModeloIa {
+export function modeloOpenAi(o: { url: string; chave: string; modelo: string; fetch?: typeof fetch; aoUsar?: (modelo: string, uso: { entrada: number; saida: number; cacheEscrita: number; cacheLeitura: number }) => void }): ModeloIa {
   const f = o.fetch ?? fetch;
   return {
     async *responder(mensagens, sinal, ferramentas) {
       const r = await f(`${o.url.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${o.chave}` },
-        body: JSON.stringify({ model: o.modelo, messages: mensagens, stream: true, reasoning_effort: "none", ...(ferramentas?.length ? { tools: ferramentas, tool_choice: "auto" } : {}) }),
+        body: JSON.stringify({ model: o.modelo, messages: mensagens, stream: true, reasoning_effort: "none", ...(o.aoUsar ? { stream_options: { include_usage: true } } : {}), ...(ferramentas?.length ? { tools: ferramentas, tool_choice: "auto" } : {}) }),
         ...(sinal ? { signal: sinal } : {}),
       });
       if (!r.ok || !r.body) throw new Error(`IA respondeu HTTP ${r.status}`);
@@ -50,7 +50,9 @@ export function modeloOpenAi(o: { url: string; chave: string; modelo: string; fe
       let resto = "";
       // pedidos de ferramenta chegam em pedaços (por índice): junta e entrega no fim
       const chamadas = new Map<number, ChamadaFerramenta>();
+      let ultimoUso: Parameters<NonNullable<typeof o.aoUsar>> | null = null;
       const entregar = function* () {
+        if (ultimoUso) o.aoUsar?.(...ultimoUso);
         for (const ch of [...chamadas.entries()].sort((x, y) => x[0] - y[0]).map(([, c]) => c)) if (ch.nome) yield ch;
       };
       for (;;) {
@@ -67,11 +69,15 @@ export function modeloOpenAi(o: { url: string; chave: string; modelo: string; fe
             yield* entregar();
             return;
           }
-          let j: { choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[] };
+          let j: { model?: string; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | null; choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[] };
           try {
             j = JSON.parse(d);
           } catch {
             continue; // linha parcial ou comentário
+          }
+          if (j.usage && o.aoUsar) {
+            const cache = j.usage.prompt_tokens_details?.cached_tokens ?? 0;
+            ultimoUso = [j.model ?? "", { entrada: Math.max((j.usage.prompt_tokens ?? 0) - cache, 0), saida: j.usage.completion_tokens ?? 0, cacheEscrita: 0, cacheLeitura: cache }];
           }
           const delta = j.choices?.[0]?.delta;
           if (delta?.content) yield delta.content;

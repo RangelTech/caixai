@@ -35,6 +35,16 @@ export function ehConversaSimples(msg: string): boolean {
   return !t;
 }
 
+/** Pedido que exige raciocínio (comparar, planejar, imposto, diagnóstico) ou tem muita coisa junta: vai para o modelo forte. */
+const DIFICIL =
+  /\b(impostos?|tribut\p{L}*|cr[ée]ditos? de icms|compens[ae]|estrat[ée]gi\p{L}*|planej\p{L}*|proje[çc][ãa]o|previs[ãa]o|anal[ií]s\p{L}*|compar[ae]\p{L}*|margem|margens|lucro|lucrativ\p{L}*|vender mais|aumentar|receita|diagn[óo]stic\p{L}*|simul\p{L}*|vale a pena|melhor fornecedor|por que|por qu[êe]|cons[eu]lh\p{L}*|reforma)(?![\p{L}])/iu;
+export function ehDificil(msg: string): boolean {
+  const t = msg.trim();
+  if (t.length > 320) return true;
+  if (t.split(/[.;\n]|\be (depois|também|tamb[ée]m)\b/i).filter((x) => (x ?? "").trim().length > 12).length >= 4) return true;
+  return DIFICIL.test(t);
+}
+
 /**
  * `anterior`: a última resposta da IA nesta conversa (se veio do agente e se pediu um "sim"). Um "ok"/"certo" depois de uma
  * prévia é confirmação, não papo: segue no caminho de quem perguntou.

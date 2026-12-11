@@ -81,6 +81,16 @@ export function formatarTelefone(t: string | null): string {
   return t;
 }
 
+interface FichaCnpj {
+  cnpj: string;
+  razao: string;
+  situacao: string;
+  telefone: string | null;
+  email: string | null;
+  ie: string | null;
+  endereco: Record<string, string | null>;
+}
+
 /** CEP -> rua, bairro, cidade, UF e código IBGE (ViaCEP, gratuito). Devolve null se não achar. */
 export async function buscarCep(cep: string): Promise<Record<string, string> | null> {
   const d = cep.replace(/\D/g, "");
@@ -155,6 +165,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
   const fecharEdicao = () => (apagarRascunho(escopo, tipo), setFotoNova(null), setEdicao(null));
   const [erro, setErro] = useState<string | null>(null);
   const [cepMsg, setCepMsg] = useState<string | null>(null);
+  const [cnpjMsg, setCnpjMsg] = useState<string | null>(null);
   // foto do cliente (catraca): fora do rascunho local, que não guarda imagem
   const [fotoNova, setFotoNova] = useState<string | null>(null);
 
@@ -194,6 +205,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
         : { nome: "", documento: "", telefone: "", email: "", observacao: "", ativo: true, limite_credito: 0, bloqueado: false, end: {}, tr: {}, pg: {} }
     );
     setAbertoComo(JSON.stringify(inicial));
+    setCnpjMsg(null);
     setEdicao(inicial);
   };
 
@@ -203,6 +215,23 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
     if (!r) return setCepMsg("CEP não encontrado. Preencha à mão.");
     setCepMsg(null);
     setEdicao((e) => (e ? { ...e, end: { ...e.end, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v)) } } : e));
+  };
+
+  /** CNPJ completo num cadastro novo: razão social, telefone, endereço e inscrição estadual vêm da Receita. */
+  const preencherCnpj = async (documento: string) => {
+    setCnpjMsg("Buscando os dados na Receita…");
+    try {
+      const r = await api<FichaCnpj>("GET", `/v1/cnpj/${documento.replace(/\D/g, "")}`);
+      const end = Object.fromEntries(Object.entries({ ...r.endereco, ie: r.ie }).filter(([, v]) => v)) as Record<string, string>;
+      setEdicao((e) => {
+        if (!e || e.documento.replace(/\D/g, "") !== r.cnpj) return e;
+        const tr = ehTransp ? { ...e.tr, ...(r.ie ? { ie: r.ie } : {}), endereco: [r.endereco.logradouro, r.endereco.numero].filter(Boolean).join(", "), municipio: r.endereco.municipio ?? "", uf: r.endereco.uf ?? "" } : e.tr;
+        return { ...e, nome: e.nome.trim() || r.razao, telefone: e.telefone.trim() || formatarTelefone(r.telefone), email: e.email.trim() || (r.email ?? ""), end: { ...end, ...Object.fromEntries(Object.entries(e.end).filter(([, v]) => v)) }, tr };
+      });
+      setCnpjMsg(r.situacao && r.situacao !== "ATIVA" ? `Atenção: CNPJ ${r.situacao.toLowerCase()} na Receita.` : "Dados preenchidos pela Receita. Confira antes de salvar.");
+    } catch (e) {
+      setCnpjMsg(e instanceof ErroApi ? e.message : "Não consegui consultar agora. Preencha à mão.");
+    }
   };
 
   return (
@@ -283,7 +312,7 @@ export function Pessoas({ tipo }: { tipo: keyof typeof CONFIG }) {
                 {ehCliente && <CampoFoto tipo="cliente" id={edicao.id ?? undefined} pendente={fotoNova} aoEscolher={setFotoNova} ajuda="Aparece na catraca e no teste de acesso, para conferir quem entrou." />}
                 <Campo rotulo={ehTransp ? "Razão social ou nome" : "Nome"} autoFocus value={edicao.nome} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} />
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Campo rotulo="CPF ou CNPJ" inputMode="numeric" ajuda={ehCliente ? "Obrigatório para boleto e NF-e." : "Opcional."} value={edicao.documento} onChange={(e) => setEdicao({ ...edicao, documento: e.target.value })} />
+                  <Campo rotulo="CPF ou CNPJ" inputMode="numeric" ajuda={cnpjMsg ?? (ehCliente ? "Obrigatório para boleto e NF-e. Com o CNPJ, os dados vêm sozinhos." : "Com o CNPJ, os dados vêm sozinhos.")} value={edicao.documento} onChange={(e) => (setEdicao({ ...edicao, documento: e.target.value }), setCnpjMsg(null), e.target.value.replace(/\D/g, "").length === 14 && e.target.value.replace(/\D/g, "") !== edicao.documento.replace(/\D/g, "") && void preencherCnpj(e.target.value))} />
                   <Campo rotulo="Telefone" inputMode="tel" placeholder="(11) 98765-4321" value={edicao.telefone} onChange={(e) => setEdicao({ ...edicao, telefone: e.target.value })} />
                 </div>
                 <Campo rotulo="E-mail" type="email" ajuda={ehCliente ? "Recebe o link de pagamento, o comprovante e os lembretes de vencimento." : undefined} value={edicao.email} onChange={(e) => setEdicao({ ...edicao, email: e.target.value })} />

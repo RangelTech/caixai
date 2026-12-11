@@ -97,6 +97,8 @@ export interface OpcoesFiscal {
   transporteNfse?: TransporteRest;
   /** Troca o HTTPS das consultas ao ADN (parâmetros municipais) (testes). */
   transporteAdn?: TransporteGet;
+  /** Ambiente das empresas novas: 1 produção (a nuvem usa este), 2 homologação (padrão dos testes). Quem já configurou não muda. */
+  ambientePadrao?: 1 | 2;
 }
 
 /** Kit de contingência guardado no computador do caixa (cópia do certificado e do CSC, série só deste terminal). */
@@ -196,7 +198,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       regime: r.l.regime,
       endereco: r.l.endereco_json ? JSON.parse(r.l.endereco_json) : null,
       razao_social: cf?.razao_social ?? null,
-      ambiente: cf?.ambiente ?? 2,
+      ambiente: cf?.ambiente ?? f?.ambientePadrao ?? 2,
       serie_nfce: cf?.serie_nfce ?? 1,
       proximo_nfce: cf?.proximo_nfce ?? 1,
       serie_nfe: cf?.serie_nfe ?? 1,
@@ -206,7 +208,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       contador: cf?.contador_json ? JSON.parse(cf.contador_json) : null,
       reforma: cf?.reforma_json ? JSON.parse(cf.reforma_json) : null,
       tp_regime_ibscbs: cf?.tp_regime_ibscbs ?? null,
-      nfse: { ambiente: cf?.ambiente_nfse ?? 2, im: cf?.im ?? null, serie_dps: cf?.serie_dps ?? 1, proximo_dps: cf?.proximo_dps ?? 1, ctribnac_padrao: cf?.ctribnac_padrao ?? null, cnbs_padrao: cf?.cnbs_padrao ?? null, aliq_iss_bp: cf?.aliq_iss_bp ?? null, ptottribsn_bp: cf?.ptottribsn_bp ?? null },
+      nfse: { ambiente: cf?.ambiente_nfse ?? f?.ambientePadrao ?? 2, im: cf?.im ?? null, serie_dps: cf?.serie_dps ?? 1, proximo_dps: cf?.proximo_dps ?? 1, ctribnac_padrao: cf?.ctribnac_padrao ?? null, cnbs_padrao: cf?.cnbs_padrao ?? null, aliq_iss_bp: cf?.aliq_iss_bp ?? null, ptottribsn_bp: cf?.ptottribsn_bp ?? null },
       reforma_ano: anoReforma(new Date(a.agora()).getUTCFullYear()),
       certificado: cf?.certificado_cifrado
         ? { titular: cf.certificado_titular, validade: cf.certificado_validade, dias_para_vencer: diasParaVencer({ validoAte: new Date(cf.certificado_validade ?? 0) }, new Date(a.agora())) }
@@ -296,7 +298,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       } else {
         await tx
           .insertInto("config_fiscal")
-          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, ambiente: 2, csc_id: null, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, serie_cte: 1, proximo_cte: 1, rntrc: null, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, ult_nsu_nfse: 0, ambiente_nfse: 2, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
+          .values({ id: uuidv7(), tenant_id: s.tenantId, loja_id: loja, ambiente: s.acesso.dono ? (fs.ambientePadrao ?? 2) : 2, csc_id: null, serie_nfce: 1, proximo_nfce: 1, serie_nfe: 1, proximo_nfe: 1, serie_cte: 1, proximo_cte: 1, rntrc: null, im: null, serie_dps: 1, proximo_dps: 1, ctribnac_padrao: null, cnbs_padrao: null, aliq_iss_bp: null, ptottribsn_bp: null, tp_regime_ibscbs: null, ult_nsu_nfse: 0, ambiente_nfse: s.acesso.dono ? (fs.ambientePadrao ?? 2) : 2, contador_json: null, reforma_json: null, csc_cifrado: null, certificado_cifrado: null, senha_cifrada: null, certificado_titular: null, certificado_validade: null, resp_tec_json: null, ...dados, ...ctl })
           .execute();
       }
       await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "notas", acao: "config_fiscal", entidade: "loja", entidadeId: loja, depois: { ...e, csc: e.csc ? "***" : undefined } });
