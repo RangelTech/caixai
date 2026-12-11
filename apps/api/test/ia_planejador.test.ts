@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { atalhoFoto, lerJsonFoto } from "../src/servicos/atalhoFoto.js";
 import type { ModeloIa } from "../src/servicos/ia.js";
-import { comReserva, custoDoUso, lerUsoAnthropic } from "../src/servicos/planejador.js";
+import { comReserva, criarPlanejador, custoDoUso, lerUsoAnthropic } from "../src/servicos/planejador.js";
 import { ehDificil } from "../src/servicos/porteiro.js";
 
 const fala = (t: string | (() => string)): ModeloIa => ({ async *responder() { yield typeof t === "string" ? t : t(); } });
@@ -78,7 +78,9 @@ describe("combo de planejamento", () => {
     const sse = 'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":1000,"cache_read_input_tokens":10000,"output_tokens":1}}}\n\ndata: {"type":"message_delta","usage":{"output_tokens":500}}\n';
     const { modelo, uso } = lerUsoAnthropic(sse);
     expect([modelo, uso.entrada, uso.saida, uso.cacheLeitura]).toEqual(["claude-sonnet-5-5", 1000, 500, 10000]);
-    expect(custoDoUso(modelo, uso)).toBe(135); // US$ 0,0135
+    expect(custoDoUso(modelo, uso)).toBe(80); // US$ 0,0080
+    expect(custoDoUso("claude-haiku-4-5-20251001", uso)).toBe(45);
+    expect(custoDoUso("claude-haiku-5-5", uso)).toBe(5);
     expect(custoDoUso("rt-geral", uso)).toBe(0);
   });
   it("cai para o modelo do dia a dia quando o forte não responde", async () => {
@@ -86,5 +88,28 @@ describe("combo de planejamento", () => {
     let t = "";
     for await (const p of comReserva(quebrado, fala("oi")).responder([])) t += String(p);
     expect(t).toBe("oi");
+  });
+  it("agente: combo recusou, a tarefa segue com a chave da empresa; pedido malfeito volta como veio", async () => {
+    const vistos: [string, string][] = [];
+    let status = 401;
+    const p = criarPlanejador({ agora: () => 0 } as never, { url: "http://r", chave: "forte", combo: "casa-rt-planejar", fetch: (async (_u: string, i: RequestInit) => {
+      const ch = (i.headers as Record<string, string>)["x-api-key"]!;
+      vistos.push([ch, JSON.parse(String(i.body)).model]);
+      return new Response("{}", { status: ch === "forte" ? status : 200 });
+    }) as never });
+    const ir = () => p.repassar("t", "messages/count_tokens", { model: "x" }, new Headers(), undefined, async () => ({ chave: "empresa", combo: "caixai" }));
+    expect((await ir()).status).toBe(200);
+    expect(vistos).toEqual([["forte", "casa-rt-planejar"], ["empresa", "caixai"]]);
+    status = 400;
+    expect((await ir()).status).toBe(400);
+    expect(vistos).toHaveLength(3);
+  });
+});
+
+describe("porteiro: o sim não deixa passar mentira", async () => {
+  const { avaliarLaco } = await import("../src/servicos/porteiro.js");
+  it("depois do sim, 'lancei' sem gravar sobe para o agente", () => {
+    expect(avaliarLaco({ pergunta: "Sim, pode fazer tudo.", texto: "Lancei a nota como conta a pagar: R$ 1.840,50.", feitos: 0, arquivos: 0 })).toBe("disse_fez_sem_fazer");
+    expect(avaliarLaco({ pergunta: "Sim, pode fazer tudo.", texto: "Lancei a nota.", feitos: 1, arquivos: 0 })).toBeNull();
   });
 });

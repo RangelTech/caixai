@@ -43,7 +43,8 @@ const INSTRUCAO = `Você lê a foto de uma anotação de trabalho (caderno, orde
 - Escreva cada item em português correto e completo (ex.: "troca coxinho cambio e tira quadro" vira "Troca do coxim do câmbio com retirada do quadro"). Não invente item nem valor.
 - "60 cada 2 = 120" é quantidade 2 e valor_unitario 60. valor_unitario em reais com ponto (110.00).
 - Inclua TODOS os itens com valor, mesmo os que ficaram fora da soma escrita. Copie em "somas" os totais que a pessoa escreveu.
-- Ignore o que está riscado. ncm só para peça: o código de 8 números da NCM que melhor serve; se não souber, null.
+- Ignore o que está riscado. ncm só para peça: o código de 8 números da NCM que melhor serve (peça de carro sem código próprio: 87089990); se não souber, null.
+- "duvidas": só leitura incerta (letra ilegível, palavra que pode ser outra), em poucas palavras. Não comente somas nem o que você já resolveu.
 ${FORMATO}`;
 
 export function lerJsonFoto(t: string): LeituraFoto | null {
@@ -69,7 +70,7 @@ export function lerJsonFoto(t: string): LeituraFoto | null {
     cliente: txt(j.cliente),
     pagamento: FORMAS.find(([re]) => re.test(String(j.pagamento ?? "")))?.[1] ?? null,
     referencia: txt(j.referencia)?.slice(0, 80) ?? null,
-    duvidas: lista<string>(j.duvidas).filter((d) => typeof d === "string" && d.trim()).slice(0, 4),
+    duvidas: lista<string>(j.duvidas).filter((d) => typeof d === "string" && d.trim()).map((d) => d.trim().replace(/[.;]+$/, "").slice(0, 160)).slice(0, 3),
   };
 }
 
@@ -220,7 +221,10 @@ export async function atalhoFoto(o: { quem: string; mensagem: string; arquivos: 
     if (/lan[çc]a|entrada|compr(a|ei)|fornecedor|pagar|boleto/i.test(msg)) return null;
     await o.avisar?.("Lendo a foto");
     const leitura = await perguntar(o.modelo, [{ type: "text", text: `Pedido da pessoa: ${msg}` }, { type: "image_url", image_url: { url: `data:image/${ext.startsWith("jp") ? "jpeg" : ext};base64,${a.base64}` } }], o.sinal);
-    if (!leitura || leitura.assunto !== "notas" || !leitura.itens.length) return null;
+    if (!leitura || leitura.assunto !== "notas" || !leitura.itens.length) {
+      console.log(`ia foto: segue para o agente (${!leitura ? "leitura sem JSON" : `assunto ${leitura.assunto}, ${leitura.itens.length} itens`})`);
+      return null;
+    }
     completarPeloTexto(leitura, msg);
     const p: Pendente = { leitura, cliente: null, venda: uuidv7(), pronto: false, expira: o.agora + VALIDADE };
     const texto = await resumir(p, o.chamar);

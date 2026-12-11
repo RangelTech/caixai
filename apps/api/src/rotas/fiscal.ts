@@ -767,7 +767,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
       const xml = qr ? inserirSupl(assinada, qr) : assinada;
 
       const ctl = a.controle();
-      const linha = { serie, numero, chave: nota.chave, ambiente: dados.ambiente, tp_emis: 1, status: "pendente", cstat: null, motivo: null, protocolo: null, total: v.total, xml, usuario_id: s.usuarioId, momento: a.agora() };
+      const linha = { serie, numero, chave: nota.chave, ambiente: dados.ambiente, tp_emis: 1, status: "pendente", cstat: null, motivo: null, protocolo: null, total: nota.calculo.totais.vNF, xml, usuario_id: s.usuarioId, momento: a.agora() };
       if (notaId === anterior?.id) await tx.updateTable("nota_fiscal").set({ ...linha, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", notaId).execute();
       else await tx.insertInto("nota_fiscal").values({ id: notaId, tenant_id: s.tenantId, loja_id: v.loja_id, venda_id: vendaId, pedido_id: null, modelo, autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...linha, ...ctl }).execute();
       return { notaId, xml, chave: nota.chave, uf: endereco.uf, ambiente: dados.ambiente as 1 | 2, cert, qr: qr?.qrCode ?? null, idLote: numero };
@@ -839,7 +839,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
           .insertInto("nota_fiscal")
           .values({
             id: e.id, tenant_id: s.tenantId, loja_id: v.loja_id, venda_id: e.venda_id, pedido_id: null, modelo: 65, serie: e.serie, numero: e.numero, chave: e.chave, ambiente: cf.ambiente === 1 ? 1 : 2, tp_emis: 9, status: "contingencia",
-            cstat: null, motivo: null, protocolo: null, total: v.total, xml: e.xml, usuario_id: s.usuarioId, momento: e.momento, autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
+            cstat: null, motivo: null, protocolo: null, total: Math.round(Number(/<vNF>([\d.]+)</.exec(e.xml)?.[1] ?? v.total / 100) * 100), xml: e.xml, usuario_id: s.usuarioId, momento: e.momento, autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
           })
           .execute();
       }
@@ -950,7 +950,7 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
           .insertInto("nota_fiscal")
           .values({
             id, tenant_id: s.tenantId, loja_id: v.loja_id, venda_id: vendaId, pedido_id: null, modelo: 65, serie: kit.serie, numero, chave: nota.chave, ambiente: dados.ambiente, tp_emis: 9, status: "contingencia",
-            cstat: null, motivo: "Emitida sem internet; transmite quando a rede voltar.", protocolo: null, total: v.total, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
+            cstat: null, motivo: "Emitida sem internet; transmite quando a rede voltar.", protocolo: null, total: nota.calculo.totais.vNF, xml, usuario_id: s.usuarioId, momento: a.agora(), autorizada_em: null, cancelada_em: null, finalidade: 1, ref_chave: null, ...ctl,
           })
           .execute();
         return { id, chave: nota.chave, qrcode: qr.qrCode, numero, serie: kit.serie };

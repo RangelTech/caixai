@@ -17,21 +17,29 @@ export interface OpcoesPlanejador {
   parteDaMensalidade?: number;
   /** R$ por US$ (padrão 5,5). */
   dolar?: number;
-  /** US$ por milhão de tokens: entrada, saída, escrita e leitura de cache (padrão: Claude Sonnet). */
+  /** US$ por milhão de tokens: entrada, saída, escrita e leitura de cache (padrão: a tabela por modelo). */
   precos?: { entrada: number; saida: number; cacheEscrita: number; cacheLeitura: number };
   fetch?: typeof fetch;
 }
 
 export interface UsoTokens { entrada: number; saida: number; cacheEscrita: number; cacheLeitura: number }
 
-const PRECOS = { entrada: 3, saida: 15, cacheEscrita: 3.75, cacheLeitura: 0.3 };
+type Precos = { entrada: number; saida: number; cacheEscrita: number; cacheLeitura: number };
+/** US$ por milhão de tokens, tabela da API da Anthropic em 11/12/2026. Modelo que não está aqui conta como Sonnet. */
+const SONNET: Precos = { entrada: 2, saida: 10, cacheEscrita: 2.5, cacheLeitura: 0.1 };
+const PRECOS: [RegExp, Precos][] = [
+  [/haiku-5-5/i, { entrada: 0.1, saida: 0.5, cacheEscrita: 0.125, cacheLeitura: 0.01 }],
+  [/haiku/i, { entrada: 1, saida: 5, cacheEscrita: 1.25, cacheLeitura: 0.1 }],
+  [/opus/i, { entrada: 4, saida: 20, cacheEscrita: 5, cacheLeitura: 0.2 }],
+];
 /** A IA da casa não é cobrada por token. */
 const DA_CASA = /(^|\/)(rt-|hermes|qwen|casa)/i;
 
 /** Gasto em décimos de milésimo de dólar (inteiro, para somar no banco). */
-export function custoDoUso(modelo: string, u: UsoTokens, precos = PRECOS): number {
+export function custoDoUso(modelo: string, u: UsoTokens, precos?: Precos): number {
   if (!modelo || DA_CASA.test(modelo)) return 0;
-  return Math.ceil((u.entrada * precos.entrada + u.saida * precos.saida + u.cacheEscrita * precos.cacheEscrita + u.cacheLeitura * precos.cacheLeitura) / 100);
+  const p = precos ?? PRECOS.find(([re]) => re.test(modelo))?.[1] ?? SONNET;
+  return Math.ceil((u.entrada * p.entrada + u.saida * p.saida + u.cacheEscrita * p.cacheEscrita + u.cacheLeitura * p.cacheLeitura) / 100);
 }
 
 /** Junta o uso que vem espalhado nos eventos do formato Anthropic (message_start e message_delta) ou no JSON inteiro. */
@@ -106,11 +114,21 @@ export function criarPlanejador(a: Armazem, o: OpcoesPlanejador) {
       return modeloOpenAi({ url: `${base}/v1`, chave: o.chave, modelo: o.combo, fetch: f, aoUsar: (m, u) => void registrar(tenantId, m, u) });
     },
     /** Repassa a chamada do agente (formato Anthropic) ao 9Router com a chave daqui e mede o uso na volta. */
-    async repassar(tenantId: string, caminho: string, corpo: Record<string, unknown>, cabecalhos: Headers, sinal?: AbortSignal): Promise<Response> {
+    async repassar(tenantId: string, caminho: string, corpo: Record<string, unknown>, cabecalhos: Headers, sinal?: AbortSignal, reserva?: () => Promise<{ chave: string; combo: string } | null>): Promise<Response> {
       const h: Record<string, string> = { "content-type": "application/json", "x-api-key": o.chave, "anthropic-version": cabecalhos.get("anthropic-version") ?? "2023-06-01" };
       const beta = cabecalhos.get("anthropic-beta");
       if (beta) h["anthropic-beta"] = beta;
-      const r = await f(`${base}/v1/${caminho}`, { method: "POST", headers: h, body: JSON.stringify({ ...corpo, model: o.combo }), ...(sinal ? { signal: sinal } : {}) });
+      const mandar = (chave: string, combo: string) => f(`${base}/v1/${caminho}`, { method: "POST", headers: { ...h, "x-api-key": chave }, body: JSON.stringify({ ...corpo, model: combo }), ...(sinal ? { signal: sinal } : {}) });
+      let r = await mandar(o.chave, o.combo);
+      // combo fora (chave recusada, sem crédito, limite, queda): a tarefa segue no modelo do dia a dia da empresa
+      if (!r.ok && r.status !== 400 && reserva) {
+        const b = await reserva().catch(() => null);
+        if (b) {
+          console.error(`ia planejador: combo respondeu ${r.status}, usando a reserva`);
+          await r.body?.cancel().catch(() => {});
+          r = await mandar(b.chave, b.combo);
+        }
+      }
       const tipo = r.headers.get("content-type") ?? "application/json";
       if (!r.body || !r.ok || caminho !== "messages") return new Response(r.body, { status: r.status, headers: { "content-type": tipo } });
       const [para, medir] = r.body.tee();

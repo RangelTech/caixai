@@ -103,6 +103,10 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
    * Modelo do agente no combo de planejamento: o agente chama aqui com o token curto da tarefa e o Gesthor repassa ao 9Router
    * com a chave guardada. Assim a chave, que vale para todas as empresas, nunca entra na área de trabalho de uma delas.
    */
+  // o Claude Code confere o modelo na lista antes de começar ("unrecognized_model" sem ela)
+  const modeloDaLista = () => ({ id: planejador!.combo, type: "model", display_name: "Gesthor planejamento", created_at: "2026-12-11T00:00:00Z" });
+  rota("GET", "/v1/ia/modelo/v1/models", { publica: true }, async (c) => (planejador ? c.json({ data: [modeloDaLista()], has_more: false, first_id: planejador.combo, last_id: planejador.combo }) : c.json({ data: [] }, 404)));
+  rota("GET", "/v1/ia/modelo/v1/models/:id", { publica: true }, async (c) => (planejador && c.req.param("id") === planejador.combo ? c.json(modeloDaLista()) : c.json({ type: "error", error: { type: "not_found_error", message: "modelo não encontrado" } }, 404)));
   for (const caminho of ["messages", "messages/count_tokens"] as const)
     rota("POST", `/v1/ia/modelo/v1/${caminho}`, { publica: true }, async (c) => {
       const tk = c.req.header("x-api-key") ?? (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -110,7 +114,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       if (!s?.planejar || !planejador) return c.json({ type: "error", error: { type: "authentication_error", message: "token da tarefa inválido ou vencido" } }, 401);
       const corpoModelo = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
       if (!corpoModelo) return c.json({ type: "error", error: { type: "invalid_request_error", message: "JSON inválido" } }, 400);
-      return planejador.repassar(s.tenantId, caminho, corpoModelo, c.req.raw.headers, c.req.raw.signal);
+      return planejador.repassar(s.tenantId, caminho, corpoModelo, c.req.raw.headers, c.req.raw.signal, () => chaveDoTenant(s.tenantId));
     });
 
   rota("GET", "/v1/ia/provedores", { autenticado: true }, async (c) => {

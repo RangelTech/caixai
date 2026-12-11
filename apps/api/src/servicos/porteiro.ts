@@ -72,6 +72,9 @@ export function disseQueFez(texto: string): boolean {
 export const NAO_CONSEGUIU =
   /(n[aã]o (consigo|tenho (como|acesso|uma ferramenta|ferramenta|permiss)|é poss[ií]vel|posso (fazer|alterar|cancelar|executar|lançar|mudar|corrigir|ajustar|dar baixa))|n[aã]o h[aá] (uma )?(ferramenta|fun[cç][aã]o|op[cç][aã]o)|sem (uma )?ferramenta|fa[cç]a (isso )?(pela|na|direto na) tela|voc[eê] (pode|precisa|vai precisar) (ir|acessar|abrir|fazer (isso )?(pela|na))|pelo (menu|sistema) (em|na))/i;
 
+/** O usuário confirmou ("sim", "pode fazer", "ok, manda"). */
+export const CONFIRMA = /^(sim|s|pode|podes|ok|okay|isso|confirmo|confirmado|manda|faz|fa[çc]a|vai|bora|beleza|blz|certo|claro)\b/i;
+
 /** A resposta pede o "sim" do usuário (prévia de uma ação). */
 export const PEDE_OK = /(posso (fazer|seguir|prosseguir|confirmar|lançar|cancelar|dar|alterar|ajustar|mudar|gravar|cadastrar|corrigir)|confirma\b|confirmar\?|quer que eu|deseja que eu|pode(mos)? seguir|autoriza|est[aá] certo\?|tudo certo\?)/i;
 
@@ -90,7 +93,8 @@ export function avaliarLaco(o: { pergunta: string; texto: string; feitos: number
   // o laço preparou uma ação e pediu o "sim" (prévia de ferramenta de verdade, não só uma frase com interrogação): vale
   if ((o.previas ?? 0) > 0) return null;
   // "disse que fez" só conta em pedido de ação ("Pronto! Aqui está o resumo" numa consulta não é mentira)
-  if (PEDE_ACAO.test(o.pergunta) && disseQueFez(o.texto) && o.feitos === 0 && o.arquivos === 0) return "disse_fez_sem_fazer";
+  // pedido de ação ou o "sim" de uma prévia: dizer que fez sem gravar nada é mentira (o laço chegou a inventar valor de nota)
+  if ((PEDE_ACAO.test(o.pergunta) || CONFIRMA.test(o.pergunta.trim())) && disseQueFez(o.texto) && o.feitos === 0 && o.arquivos === 0) return "disse_fez_sem_fazer";
   if (NAO_CONSEGUIU.test(o.texto) && o.feitos === 0) return "nao_conseguiu";
   // pedido de ação (ou de planilha) que terminou sem ação e sem arquivo
   if (PEDE_ACAO.test(o.pergunta) && o.feitos === 0 && o.arquivos === 0) return "acao_sem_ferramenta";
