@@ -30,6 +30,7 @@ import {
 import { useMemo, useState } from "react";
 import { cn } from "../ui/base";
 import { ANIMACOES, Carrossel } from "../site/Carrossel";
+import { ChamadaCompra } from "../site/SocioDemo";
 import { BotaoDemo, Cabecalho, Celular, irPara, LARANJA, Rodape, Tela, WHATS_DEMO } from "../site/Moldura";
 import { RAMOS } from "../site/ramos";
 import { ANIMACAO_HEROI, Heroi } from "../site/Heroi";
@@ -124,11 +125,9 @@ function SecaoServidorExclusivo() {
               })}
             </div>
             <div className="mt-8 flex flex-wrap gap-3">
-              <a href={WHATS_EXCLUSIVO} target="_blank" rel="noreferrer" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#2ECF94]/25 transition", LARANJA)}>
-                <MessageCircle className="size-4" aria-hidden /> Fale com um especialista
-              </a>
-              <a href={WHATS_AGENDA_EXCLUSIVO} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold transition hover:bg-white/5">
-                <CalendarCheck className="size-4" aria-hidden /> Agende uma demonstração
+              <BotaoDemo />
+              <a href="#planos" onClick={irPara("planos")} className="rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold text-white transition hover:bg-white/5">
+                Ver os planos
               </a>
             </div>
             <p className="mt-4 text-sm text-zinc-400">Assinou? Em cerca de 20 minutos o seu servidor fica pronto e chega no seu e-mail o link para criar o acesso.</p>
@@ -222,6 +221,19 @@ const FAQ = [
 ] as const;
 
 /** Jornada da home: todos os passos de todas as pessoas do ramo escolhido. */
+/** Pedidos reais ao Sócio e o que ele faz (spec 94 §5.7). */
+const SOCIO_FAZ: [string, string][] = [
+  ["Faz as notas desse carro aqui.", "Pela foto do caderno: separa peça de mão de obra, avisa quando a soma não bate, acha o cliente pelo CNPJ e emite a NF-e e a NFS-e depois do seu sim."],
+  ["Cadastra esses produtos.", "Pela foto da prateleira: reconhece cada produto, acha o NCM, pergunta o preço de cada um e cadastra tudo de uma vez."],
+  ["Lança essa nota.", "Pela foto ou pelo XML: entra no estoque, atualiza o custo e já deixa o boleto do fornecedor no contas a pagar."],
+  ["Cancela esse cupom.", "Confere o prazo, mostra o que vai cancelar e cancela na SEFAZ. Também corrige, inutiliza número pulado e manda a nota para o cliente."],
+  ["Cadastra esse Excel de clientes.", "Lê a planilha do jeito que ela estiver, junta os repetidos, cadastra todo mundo e te diz quem ficou sem CPF ou telefone."],
+  ["De quem eu compro para pagar menos imposto?", "Pelas notas de compra, calcula o crédito de ICMS de cada fornecedor e o custo real de cada um no seu regime."],
+  ["Como eu aumento a receita esse mês?", "Acha os clientes que sumiram, os dias fracos e o produto mal precificado. E já oferece o cupom ou o combo pronto."],
+  ["Cobra quem está devendo.", "Lista quem deve, quanto e desde quando, com a mensagem pronta e o Pix. Com o WhatsApp da loja conectado, ele mesmo manda."],
+  ["Deu lucro esse mês?", "Responde com o número: vendas, custo das mercadorias, despesas e impostos. Sem planilha, sem esperar o contador."],
+];
+
 function JornadaHome() {
   const [ramo, setRamo] = useState(RAMOS[0]!.id);
   const r = RAMOS.find((x) => x.id === ramo)!;
@@ -309,34 +321,42 @@ export function Landing() {
         </div>
       </section>
 
-      {/* A DOR QUE NINGUÉM FALA + A VIRADA (spec 94 §5.3: PAS + plano StoryBrand) */}
-      <section id="virada" className="bg-[#F4F4F5]">
+      {/* O SÓCIO FAZ (spec 94 §5.7): a segunda dobra vende pelo que o Sócio faz, com pedido e resultado */}
+      <section id="socio-faz" className="bg-[#F4F4F5]">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
           <Revelar className="mx-auto max-w-3xl text-center">
-            <span className="text-sm font-bold uppercase tracking-wider text-[#1F8F66]">A dor que ninguém fala</span>
-            <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Sistema completo demais é sistema que ninguém usa.</h2>
+            <span className="text-sm font-bold uppercase tracking-wider text-[#1F8F66]">Outros sistemas te dão telas. O Gesthor te dá um sócio.</span>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Você pede. Ele faz. Na hora.</h2>
+            <p className="mt-5 text-lg text-zinc-600">Sem treinamento, sem tutorial, sem funcionário digitando o dia inteiro. Escreve ou manda um áudio do jeito que você fala.</p>
           </Revelar>
-          <div className="mt-12 grid gap-5 md:grid-cols-3">
-            {DOR_SISTEMA.map((t, k) => (
-              <Revelar key={t} atraso={k * 90}>
-                <p className="h-full rounded-3xl border border-zinc-200 bg-white p-7 text-lg font-bold leading-snug tracking-tight">{t}</p>
+          <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {SOCIO_FAZ.map(([pedido, faz], k) => (
+              <Revelar key={pedido} atraso={(k % 3) * 90}>
+                <article className="flex h-full flex-col rounded-3xl border border-zinc-200 bg-white p-7" data-socio-faz>
+                  <p className="w-fit rounded-2xl rounded-tr-md bg-[#0A0A0C] px-4 py-2.5 text-[15px] font-semibold text-white">“{pedido}”</p>
+                  <p className="mt-5 flex flex-1 gap-2.5 text-[15px] leading-relaxed text-zinc-700">
+                    <Sparkles className="mt-0.5 size-4 shrink-0 text-[#1F8F66]" aria-hidden /> <span>{faz}</span>
+                  </p>
+                </article>
               </Revelar>
             ))}
           </div>
-          <Revelar className="mx-auto mt-20 max-w-3xl text-center">
-            <h3 className="text-2xl font-extrabold tracking-tight sm:text-4xl">No Gesthor, o sistema se encaixa no seu negócio. Não o contrário.</h3>
+          {/* caso real: o caderno de uma oficina virou NF-e e NFS-e (teste de 11/12/2026, conta de demonstração) */}
+          <Revelar className="mt-16">
+            <figure className="overflow-hidden rounded-3xl border border-zinc-200 bg-white" data-caso-caderno>
+              <div className="grid gap-0 lg:grid-cols-[1fr_1.4fr]">
+                <figcaption className="flex flex-col justify-center gap-4 p-8 sm:p-10">
+                  <span className="text-sm font-bold uppercase tracking-wider text-[#1F8F66]">Caso real, de uma oficina</span>
+                  <p className="text-2xl font-extrabold tracking-tight sm:text-3xl">O mecânico anota no caderno. O Sócio emite as notas.</p>
+                  <p className="text-[15px] leading-relaxed text-zinc-600">
+                    Uma foto e uma frase: "faz as notas desse carro". O Sócio leu a letra, separou 5 serviços de 6 peças, viu que o torneiro tinha ficado fora da soma e emitiu a nota de serviço e a nota de produto com um "sim". Em menos de um minuto.
+                  </p>
+                </figcaption>
+                <img src="/site/c/socio_caderno.webp" alt="Foto do caderno da oficina ao lado da conversa em que o Sócio separa serviços e peças e emite as duas notas" loading="lazy" className="h-full w-full border-t border-zinc-200 object-cover object-left-top lg:border-l lg:border-t-0" />
+              </div>
+            </figure>
           </Revelar>
-          <ol className="mt-12 grid gap-5 md:grid-cols-3">
-            {PASSOS_VIRADA.map(([t, d], k) => (
-              <Revelar key={t} atraso={k * 90}>
-                <li className="flex h-full flex-col rounded-3xl bg-[#111113] p-7 text-white">
-                  <span className="grid size-10 place-items-center rounded-full bg-[#2ECF94] text-lg font-extrabold text-[#0A0A0C]">{k + 1}</span>
-                  <p className="mt-5 text-xl font-extrabold tracking-tight">{t}</p>
-                  <p className="mt-2 text-[15px] leading-relaxed text-zinc-300">{d}</p>
-                </li>
-              </Revelar>
-            ))}
-          </ol>
+          <ChamadaCompra titulo="Quanto custa um funcionário para fazer tudo isso? O Sócio vem no plano." />
         </div>
       </section>
 
@@ -446,6 +466,7 @@ export function Landing() {
       </section>
 
       {/* JORNADA */}
+      <ChamadaCompra />
       <section id="jornadas" className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <Revelar className="mx-auto max-w-3xl text-center">
           <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">Telas reais do sistema</span>
@@ -458,12 +479,16 @@ export function Landing() {
       </section>
 
       <SecaoIa />
+      <div className="bg-[#0A0A0C]"><ChamadaCompra escuro /></div>
 
       <SecaoBancos />
+      <div className="bg-[#F4F4F5]"><ChamadaCompra /></div>
 
       <SecaoMaquininhas />
+      <div className="bg-[#0A0A0C]"><ChamadaCompra escuro /></div>
 
       {/* FISCAL */}
+      <ChamadaCompra />
       <section id="fiscal" className="bg-[#F4F4F5]">
         <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 py-20 sm:px-6 lg:grid-cols-[1fr_1.15fr] lg:py-28">
           <div>
@@ -589,10 +614,6 @@ export function Landing() {
               <a href="#exclusivo" onClick={irPara("exclusivo")} className="font-medium text-white underline-offset-4 hover:underline">
                 Servidor exclusivo
               </a>
-              · Dúvida sobre o plano?
-              <a href={WHATS_DEMO} target="_blank" rel="noreferrer" className="font-medium text-white underline-offset-4 hover:underline">
-                Fale com um especialista
-              </a>
             </p>
             <p className="max-w-3xl text-xs leading-relaxed text-zinc-500">
               Pix pela sua chave e pelo Mercado Pago não têm limite. Pix e boleto pela API do seu banco têm uma franquia mensal inclusa em cada plano (Essencial 550 Pix e 150 boletos; Pro 1.100 e 300; Avançado 2.800 e 750; Empresa 5.600 e 1.500); acima disso, pacotes extra. A assinatura renova sozinha até o cancelamento. Depois de assinar, crie a conta com o mesmo e-mail do pagamento.
@@ -677,6 +698,7 @@ export function Landing() {
       </section>
 
       {/* DÚVIDAS */}
+      <ChamadaCompra />
       <section id="duvidas" className="mx-auto max-w-3xl px-4 py-20 sm:px-6 lg:py-28">
         <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Dúvidas</h2>
         <div className="mt-8 flex flex-col divide-y divide-zinc-200">
@@ -708,7 +730,7 @@ export function Landing() {
             <a href="#/comecar" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold transition", LARANJA)}>
               Testar 3 dias grátis <ArrowRight className="size-4" aria-hidden />
             </a>
-            <BotaoDemo />
+
           </div>
         </div>
       </section>

@@ -6,9 +6,20 @@
 import { Fragment, type ReactNode } from "react";
 
 function negrito(linha: string): ReactNode[] {
-  const partes = linha.split(/(\*\*[^*]+\*\*|(?:^|(?<=\s))\*[^*\s](?:[^*]*[^*\s])?\*(?=\s|$|[.,;:!?)]))/g);
+  // _texto_ (itálico) vira texto discreto; o sublinhado no meio de palavra (nome_de_campo) fica como está
+  const partes = linha.split(/(\*\*[^*]+\*\*|(?:^|(?<=\s))\*[^*\s](?:[^*]*[^*\s])?\*(?=\s|$|[.,;:!?)])|(?:^|(?<=\s))_[^_\s](?:[^_]*[^_\s])?_(?=\s|$|[.,;:!?)]))/g);
   return partes.map((p, i) =>
-    /^\*\*[^*]+\*\*$/.test(p) ? <strong key={i}>{p.slice(2, -2)}</strong> : /^\*[^*]+\*$/.test(p) ? <strong key={i}>{p.slice(1, -1)}</strong> : <Fragment key={i}>{p}</Fragment>,
+    /^\*\*[^*]+\*\*$/.test(p) ? (
+      <strong key={i}>{p.slice(2, -2)}</strong>
+    ) : /^\*[^*]+\*$/.test(p) ? (
+      <strong key={i}>{p.slice(1, -1)}</strong>
+    ) : /^_[^_]+_$/.test(p) ? (
+      <em key={i} className="text-zinc-500">
+        {p.slice(1, -1)}
+      </em>
+    ) : (
+      <Fragment key={i}>{p}</Fragment>
+    ),
   );
 }
 

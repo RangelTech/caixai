@@ -5,6 +5,7 @@
 import { ArrowRight, Check, CreditCard, MessageCircle, Sparkles } from "lucide-react";
 import { MAQUININHAS_COMPATIVEIS } from "../ui/maquininhasCompativeis";
 import { useEffect } from "react";
+import { SocioAoVivo } from "./SocioDemo";
 import { Celular, BotaoDemo, Cabecalho, Rodape, Tela, irPara } from "./Moldura";
 import { CONTEUDO } from "./conteudoRamo";
 import { Jornada } from "./Jornada";
@@ -45,7 +46,10 @@ export function PaginaRamo({ id }: { id: string }) {
               ))}
             </ul>
             <div className="mt-9 flex flex-wrap gap-3">
-              <BotaoDemo>Falar com um especialista</BotaoDemo>
+              <BotaoDemo />
+              <a href="#planos" onClick={irPara("planos")} className="inline-flex items-center rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold text-white transition hover:bg-white/5">
+                Assinar agora
+              </a>
               <a href="#jornada" onClick={(e) => (e.preventDefault(), document.getElementById("jornada")?.scrollIntoView({ behavior: "smooth" }))} className="inline-flex items-center gap-2 rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold hover:bg-white/5">
                 Ver a jornada <ArrowRight className="size-4" aria-hidden />
               </a>
@@ -56,6 +60,20 @@ export function PaginaRamo({ id }: { id: string }) {
             {ct.capa.cel && <Celular src={ct.capa.cel} alt="" className="absolute -bottom-2 left-0 w-[30%] max-w-[190px] -rotate-2 lg:-left-4" />}
             <figcaption className="mt-5 pl-[34%] text-sm text-zinc-400 lg:pl-[30%]">{ct.capa.legenda} Telas reais.</figcaption>
           </figure>
+        </div>
+      </section>
+      {/* O Sócio trabalhando (spec 94 §5.7) */}
+      <section className="bg-[#0A0A0C] text-white">
+        <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:py-24">
+          <div>
+            <span className="text-sm font-bold uppercase tracking-wider text-[#2ECF94]">O Sócio</span>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Um sócio que trabalha {noSeuNegocio(r.id)}.</h2>
+            <p className="mt-5 text-lg leading-relaxed text-zinc-300">{r.ia.frase} E faz o trabalho chato por você: cadastra a planilha, lança a nota, cobra quem deve e te diz se deu lucro.</p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <BotaoDemo />
+            </div>
+          </div>
+          <SocioAoVivo />
         </div>
       </section>
 
@@ -162,10 +180,15 @@ export function PaginaRamo({ id }: { id: string }) {
         <div className="relative mx-auto grid max-w-7xl items-center gap-10 overflow-hidden rounded-[32px] bg-[#111113] px-6 py-14 text-white sm:px-12 lg:grid-cols-[1fr_auto]">
           <div className="pointer-events-none absolute -right-20 -top-20 size-80 rounded-full bg-[#2ECF94]/25 blur-3xl" />
           <div className="relative">
-            <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Quer ver isso com os seus produtos?</h2>
-            <p className="mt-4 max-w-xl text-lg text-zinc-300">Um especialista monta a demonstração com o seu tipo de negócio e tira as suas dúvidas, sem compromisso.</p>
+            <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Comece hoje. O Sócio arruma tudo com você.</h2>
+            <p className="mt-4 max-w-xl text-lg text-zinc-300">3 dias grátis, sem fidelidade. Manda a planilha de produtos e clientes e ele cadastra; no primeiro dia você já está vendendo.</p>
           </div>
-          <BotaoDemo className="relative">Falar com um especialista</BotaoDemo>
+          <div className="relative flex flex-wrap gap-3">
+            <BotaoDemo />
+            <a href="#planos" onClick={irPara("planos")} className="inline-flex items-center rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold text-white transition hover:bg-white/5">
+              Assinar agora
+            </a>
+          </div>
         </div>
       </section>
 

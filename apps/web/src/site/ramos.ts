@@ -2,7 +2,7 @@
  * Conteúdo das páginas por ramo (spec 73 §7): cada ramo conta o dia de cada pessoa do negócio, passo a passo, com print real
  * do sistema (cases de demonstração em produção). Prints em /site/c/<ramo>/<print>.webp; fotos de ambiente em /site/amb/<ramo>.webp, geradas por IA (sem crédito a dar).
  */
-import { Bike, Car, ChefHat, Dumbbell, FileSignature, GraduationCap, HardHat, Laptop, Pill, Scissors, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
+import { Bike, Car, Wrench, ChefHat, Dumbbell, FileSignature, GraduationCap, HardHat, Laptop, Pill, Scissors, Shirt, ShoppingBasket, Stethoscope, Truck, type LucideIcon } from "lucide-react";
 
 export interface Passo {
   titulo: string;
@@ -41,8 +41,8 @@ export const RAMOS: Ramo[] = [
     curto: "Food",
     icone: ChefHat,
     fotos: [a("food")],
-    titulo: "Pedido errado, cozinha perdida e iFood apitando? O Sócio põe ordem.",
-    chamada: "Mesa, balcão, iFood e WhatsApp caem no mesmo lugar e vão certos para a cozinha. O Sócio responde o cliente e cobra no Pix. Você cuida da comida.",
+    titulo: "Seu restaurante perde dinheiro em pedido errado. O Sócio acaba com isso.",
+    chamada: "Mesa, balcão, iFood e WhatsApp num só lugar, direto na cozinha. O Sócio atende o cliente, cobra no Pix e te mostra o prato que dá prejuízo.",
     pessoas: [
       {
         quem: "O seu cliente",
@@ -94,8 +94,8 @@ export const RAMOS: Ramo[] = [
     curto: "Mercado",
     icone: ShoppingBasket,
     fotos: [a("mercado")],
-    titulo: "Fila, balança e validade vencendo. Seu mercado roda sozinho.",
-    chamada: "Caixa rápido com balança, estoque que avisa antes de faltar e validade que não vence escondida. O Sócio cuida do fornecedor e da conta a pagar.",
+    titulo: "Mercado que fecha o mês sem saber o lucro está trabalhando de graça.",
+    chamada: "O Sócio lança a nota do fornecedor pela foto, avisa o que vai faltar e te diz de quem comprar para pagar menos imposto. Lucro do mês em reais, todo dia.",
     pessoas: [
       {
         quem: "A operadora de caixa",
@@ -146,8 +146,8 @@ export const RAMOS: Ramo[] = [
     curto: "Atacado",
     icone: Truck,
     fotos: [a("atacado")],
-    titulo: "Pedido de cliente, boleto e estoque sem planilha.",
-    chamada: "O pedido chega pelo WhatsApp ou pelo vendedor na rua, o boleto sai sozinho e o estoque fecha no fim do dia. O Sócio cobra quem atrasou.",
+    titulo: "Vendedor na rua, boleto, cobrança e estoque. Sem uma planilha.",
+    chamada: "O pedido entra pelo celular do vendedor ou pelo WhatsApp, a NF-e e o boleto saem juntos e o Sócio cobra quem atrasou. Você só olha o caixa crescer.",
     pessoas: [
       {
         quem: "O vendedor na rua",
@@ -196,12 +196,12 @@ export const RAMOS: Ramo[] = [
   },
   {
     id: "auto",
-    nome: "Oficina e revenda de veículos",
-    curto: "Automotivo",
-    icone: Car,
+    nome: "Oficina mecânica",
+    curto: "Oficina",
+    icone: Wrench,
     fotos: [a("auto")],
-    titulo: "Orçamento aprovado pelo WhatsApp e carro entregue no prazo.",
-    chamada: "O cliente aprova o orçamento pelo celular, a peça é pedida na hora e o Sócio avisa quando o carro fica pronto. Ninguém liga perguntando.",
+    titulo: "Carro no elevador mais cedo, cliente sem sumir depois do orçamento.",
+    chamada: "Orçamento com foto aprovado pelo celular, peça saindo do estoque na OS e nota da mão de obra sem digitar. E a IA do mecânico vem aí para o diagnóstico.",
     pessoas: [
       {
         quem: "A recepção",
@@ -229,8 +229,21 @@ export const RAMOS: Ramo[] = [
           { titulo: "NFS-e da mão de obra", texto: "Nota de serviço no padrão nacional, com o código 14.01 e o ISS configurados.", img: c("oficina", "gerente_notas") },
         ],
       },
+    ],
+    ia: { atendimento: c("oficina", "ia_atendimento"), chat: c("oficina", "dono_ia"), frase: "O Sócio marca a revisão pelo WhatsApp e responde quanto custa cada serviço." },
+    destaques: ["OS com foto e laudo", "Orçamento aprovado pelo celular", "Agenda dos mecânicos", "NFS-e da mão de obra e NF-e das peças", "Peças no estoque da OS", "IA do mecânico: em breve"],
+  },
+  {
+    id: "veiculos",
+    nome: "Revenda de veículos",
+    curto: "Revenda",
+    icone: Car,
+    fotos: [a("auto")],
+    titulo: "Carro parado no pátio é dinheiro parado. Venda mais rápido.",
+    chamada: "Cada carro com FIPE, custo de preparação e preço mínimo. O consultor fecha sem ligar para você, a NF-e sai da proposta e o Sócio responde quem pergunta pelo carro.",
+    pessoas: [
       {
-        quem: "A revenda",
+        quem: "O consultor de vendas",
         frase: "Carro no pátio não fica esquecido: ficha, foto e FIPE na mão.",
         passos: [
           { titulo: "O pátio numa tela", texto: "Cada carro com foto, preço e quanto está abaixo da FIPE. Em estoque e vendidos.", img: c("veiculos", "estoque") },
@@ -241,8 +254,8 @@ export const RAMOS: Ramo[] = [
         ],
       },
     ],
-    ia: { atendimento: c("oficina", "ia_atendimento"), chat: c("oficina", "dono_ia"), frase: "O Sócio marca a revisão pelo WhatsApp e responde quanto custa cada serviço." },
-    destaques: ["OS com foto e laudo", "Orçamento aprovado pelo celular", "Agenda dos mecânicos", "NFS-e e NF-e", "Estoque de veículos com FIPE", "Vitrine online dos carros"],
+    ia: { atendimento: c("oficina", "ia_atendimento"), chat: c("oficina", "dono_ia"), frase: "O Sócio responde no WhatsApp se o carro ainda está disponível, o preço e as condições." },
+    destaques: ["Pátio com FIPE e preço mínimo", "Custo de preparação no carro", "Propostas e NF-e de venda", "Vitrine online dos carros", "Fotos e ficha completa", "Sócio atendendo no WhatsApp"],
   },
   {
     id: "clinica",
@@ -250,8 +263,8 @@ export const RAMOS: Ramo[] = [
     curto: "Clínica",
     icone: Stethoscope,
     fotos: [a("clinica")],
-    titulo: "Paciente que não falta e prontuário que não se perde.",
-    chamada: "Confirmação automática no WhatsApp, prontuário digital e o Sócio lendo o exame com você. Menos cadeira vazia, mais tempo com o paciente.",
+    titulo: "Cadeira vazia é faturamento que não volta.",
+    chamada: "O Sócio confirma a consulta no WhatsApp, remarca quem desmarca e cobra no Pix. O prontuário com IA te devolve tempo de atender.",
     pessoas: [
       {
         quem: "A recepção",
@@ -294,8 +307,8 @@ export const RAMOS: Ramo[] = [
     curto: "Beleza",
     icone: Scissors,
     fotos: [a("beleza")],
-    titulo: "Agenda cheia, sem buraco e sem cliente esquecendo.",
-    chamada: "O cliente marca sozinho pelo link, recebe o lembrete e paga no Pix. A comissão de cada profissional fecha sem planilha.",
+    titulo: "Agenda furada e comissão na calculadora acabam aqui.",
+    chamada: "A cliente marca e paga pelo link, o Sócio lembra e preenche o horário vago, e a comissão de cada profissional fecha sozinha.",
     pessoas: [
       {
         quem: "A recepção",
@@ -321,12 +334,12 @@ export const RAMOS: Ramo[] = [
   },
   {
     id: "campo",
-    nome: "Provedor e técnico em campo",
+    nome: "Técnico em campo",
     curto: "Campo",
     icone: HardHat,
     fotos: [c("campo", "05_despacho_quadro")],
-    titulo: "Equipe na rua com a OS no celular e o serviço cobrado no dia.",
-    chamada: "A ordem de serviço sai do escritório para o celular do técnico, com rota, fotos e assinatura do cliente. O Sócio cobra no mesmo dia.",
+    titulo: "Serviço feito hoje, cobrado hoje.",
+    chamada: "A OS vai para o celular do técnico com rota, foto e assinatura do cliente. Terminou, o Sócio manda a cobrança e a nota. Nada de papel voltando no fim da semana.",
     pessoas: [
       {
         quem: "O suporte",
@@ -365,8 +378,8 @@ export const RAMOS: Ramo[] = [
     curto: "Moda",
     icone: Shirt,
     fotos: [a("moda")],
-    titulo: "Grade de tamanho e cor sem dor de cabeça, e a loja online vendendo à noite.",
-    chamada: "Estoque por tamanho e cor que bate, loja online e Instagram vendendo enquanto você dorme, troca e crediário sem caderno.",
+    titulo: "Sua loja vendendo enquanto você dorme. E o estoque batendo.",
+    chamada: "Grade de cor e tamanho que fecha, loja online e Instagram vendendo à noite e o Sócio respondendo cliente e cobrando o crediário. Sem caderno.",
     pessoas: [
       {
         quem: "A sua cliente",
@@ -401,8 +414,8 @@ export const RAMOS: Ramo[] = [
     curto: "Farmácia",
     icone: Pill,
     fotos: [a("clinica")],
-    titulo: "Validade, lote e receita sem susto.",
-    chamada: "Lote e validade controlados na entrada, receita registrada no balcão e fila andando. O Sócio avisa o que vence antes de virar prejuízo.",
+    titulo: "Remédio vencendo na prateleira é dinheiro no lixo.",
+    chamada: "O Sócio avisa o que vence antes, vende o lote mais antigo primeiro e manda o SNGPC sozinho. Você cuida do balcão, o resto anda.",
     pessoas: [
       {
         quem: "O farmacêutico no balcão",
@@ -433,8 +446,8 @@ export const RAMOS: Ramo[] = [
     curto: "Academia",
     icone: Dumbbell,
     fotos: [c("academia", "mensalidades_shape")],
-    titulo: "Mensalidade que entra sozinha e aluno que não some.",
-    chamada: "A mensalidade cobra no Pix ou no cartão todo mês, a catraca libera quem está em dia e o sistema mostra quem sumiu para você chamar de volta no WhatsApp antes de cancelar.",
+    titulo: "Aluno que some leva a mensalidade junto. O Sócio traz de volta.",
+    chamada: "Mensalidade cobrando sozinha no Pix ou cartão, catraca liberando só quem está em dia e o Sócio chamando no WhatsApp quem parou de vir, antes de cancelar.",
     pessoas: [
       {
         quem: "A recepção",
@@ -472,8 +485,8 @@ export const RAMOS: Ramo[] = [
     curto: "Escola",
     icone: GraduationCap,
     fotos: [c("escola", "horario")],
-    titulo: "Família informada, mensalidade em dia e secretaria sem papel.",
-    chamada: "Os pais acompanham tudo pelo celular, a rematrícula é online e o diário, o horário e o Educacenso saem do sistema. O Sócio cobra quem atrasou.",
+    titulo: "Inadimplência e secretaria afogada em papel. Resolvido.",
+    chamada: "Rematrícula e contrato online, mensalidade cobrando sozinha, horário que fecha sem conflito e Educacenso saindo do sistema. Os pais acompanham tudo pelo celular.",
     pessoas: [
       {
         quem: "A secretaria",
@@ -526,8 +539,8 @@ export const RAMOS: Ramo[] = [
     curto: "Eletrônicos",
     icone: Laptop,
     fotos: [a("eletronicos")],
-    titulo: "OS sob controle e cliente sabendo do conserto sem ligar.",
-    chamada: "Cada aparelho com sua ordem de serviço, peça e garantia. O cliente recebe o aviso de pronto no WhatsApp e paga no Pix.",
+    titulo: "Conserto pronto, cliente avisado, dinheiro na conta.",
+    chamada: "Cada aparelho com OS, peça e garantia. O Sócio avisa que ficou pronto, manda o Pix e responde preço e prazo no WhatsApp.",
     pessoas: [
       {
         quem: "O vendedor",
@@ -560,7 +573,7 @@ export const RAMOS: Ramo[] = [
     solucao: true,
     fotos: [c("contratos", "concluido")],
     titulo: "Contrato pronto em minutos e assinado pelo celular.",
-    chamada: "O Sócio escreve o contrato do seu jeito, confere os valores e o cliente assina pelo celular, com validade jurídica e sem cartório.",
+    chamada: "Fala para o Sócio o que quer, ele escreve o contrato, confere os valores e manda para assinar pelo celular, com validade jurídica e sem cartório.",
     pessoas: [
       {
         quem: "Você, o dono",

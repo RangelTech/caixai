@@ -9,6 +9,7 @@ import { cn } from "../ui/base";
 import { CONTEUDO } from "./conteudoRamo";
 import { irPara, LARANJA, Tela, WHATS_ORCAMENTO } from "./Moldura";
 import { RAMOS } from "./ramos";
+import { SocioAoVivo } from "./SocioDemo";
 import { PLANOS } from "@caixai/core";
 
 /** Como o ramo aparece no título: "o sistema que o seu ___ precisava". */
@@ -17,18 +18,19 @@ const NO_TITULO: Record<string, string> = {
   food: "restaurante",
   atacado: "atacado",
   auto: "oficina",
+  veiculos: "revenda",
   farmacia: "farmácia",
   moda: "loja",
   academia: "academia",
   clinica: "clínica",
   beleza: "salão",
-  campo: "provedor",
+  campo: "equipe de campo",
   eletronicos: "comércio",
   escola: "escola",
 };
-const ORDEM = ["mercado", "food", "atacado", "auto", "farmacia", "moda", "academia", "clinica", "beleza", "escola", "campo", "eletronicos"];
+const ORDEM = ["mercado", "food", "atacado", "auto", "veiculos", "farmacia", "moda", "academia", "clinica", "beleza", "escola", "campo", "eletronicos"];
 /** Gênero do artigo: "o seu mercado" / "a sua farmácia". */
-const FEMININO = new Set(["oficina", "farmácia", "loja", "academia", "clínica", "escola"]);
+const FEMININO = new Set(["revenda", "equipe de campo", "oficina", "farmácia", "loja", "academia", "clínica", "escola"]);
 
 /** Primeira tela, antes do carrossel: título genérico ("o seu negócio") e um painel que serve a qualquer ramo. */
 const GERAL = { palavra: "negócio", tela: "/site/c/supermercado/16_relatorios.webp", legenda: "Relatórios de vendas por dia, produto, pagamento e vendedor." };
@@ -66,11 +68,12 @@ export function Heroi() {
             <span className="block text-[#2ECF94]">Precisa de um sócio.</span>
           </h1>
           <p className="max-w-xl text-lg leading-relaxed text-zinc-300">
-            Alguém para dividir os problemas {fem ? "da sua" : "do seu"}{" "}
+            Manda a planilha, a foto da nota ou um áudio. O Sócio cadastra, lança, cobra quem deve e te diz de quem comprar para pagar menos
+            imposto. E o sistema completo {fem ? "da sua" : "do seu"}{" "}
             <span key={palavra} className="inline-block animate-[entra_.45s_ease-out] font-semibold text-white">
               {palavra}
             </span>{" "}
-            e resolver de verdade. O sistema se arruma do jeito do seu negócio e o Sócio faz o resto: vende, cobra, atende no WhatsApp, cuida da nota e te diz se deu lucro. Você só decide.
+            vem junto: caixa, nota fiscal, estoque, financeiro e banco.
           </p>
           <div className="flex flex-wrap gap-3">
             <a href="#/comecar" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#2ECF94]/25 transition", LARANJA)}>
@@ -89,49 +92,17 @@ export function Heroi() {
           </div>
         </div>
 
-        <div className="relative" onMouseEnter={() => setParado(true)} onMouseLeave={() => setParado(false)}>
-          {/* abas dos ramos: clicar fixa a tela daquele negócio */}
-          <div className="vidro mb-4 flex flex-wrap gap-1.5 rounded-2xl p-1.5" role="tablist" aria-label="Tipo de negócio">
-            {ORDEM.map((r, k) => {
-              const x = RAMOS.find((y) => y.id === r)!;
-              return (
-                <button key={r} type="button" role="tab" aria-selected={k === i} onClick={() => (setI(k), setParado(true))} className={cn("flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors", k === i ? "bg-white text-[#0A0A0C]" : "bg-white/5 text-zinc-300 hover:bg-white/10")}>
-                  <x.icone className="size-3.5" aria-hidden /> {x.curto}
-                </button>
-              );
-            })}
-          </div>
-          <div className="relative">
-            <div className={cn("transition-all duration-500", i === -1 ? "relative opacity-100" : "pointer-events-none absolute inset-0 translate-y-2 opacity-0")} aria-hidden={i !== -1}>
-              <Tela src={GERAL.tela} alt={GERAL.legenda} />
-            </div>
-            {ORDEM.map((r, k) => (
-              <div key={r} className={cn("transition-all duration-500", k === i ? "relative opacity-100" : "pointer-events-none absolute inset-0 translate-y-2 opacity-0")} aria-hidden={k !== i}>
-                <Tela src={CONTEUDO[r]!.capa.tela} alt={CONTEUDO[r]!.capa.legenda} />
-              </div>
-            ))}
-            <div className="absolute -bottom-7 left-4 hidden items-center gap-3 rounded-2xl bg-white px-4 py-3 text-[#111113] shadow-2xl sm:flex">
-              <span className="grid size-9 place-items-center rounded-full bg-emerald-500 text-white">
-                <CreditCard className="size-4" aria-hidden />
-              </span>
-              <div>
-                <div className="text-xs text-zinc-500">Maquininha · crédito 3x</div>
-                <div className="text-sm font-bold">Aprovado. Venda concluída.</div>
-              </div>
-            </div>
-            <div className="absolute -bottom-7 right-4 hidden items-center gap-3 rounded-2xl bg-[#111113] px-4 py-3 text-white shadow-xl ring-1 ring-white/10 md:flex">
-              <span className="grid size-9 place-items-center rounded-full bg-[#2ECF94]">
-                <Sparkles className="size-4" aria-hidden />
-              </span>
-              <div>
-                <div className="text-xs text-zinc-400">O Sócio</div>
-                <div className="text-sm font-semibold">Conta lançada e cliente avisado.</div>
-              </div>
+        <div className="relative">
+          <SocioAoVivo />
+          <div className="absolute -bottom-6 -left-3 hidden items-center gap-3 rounded-2xl bg-white px-4 py-3 text-[#111113] shadow-2xl sm:flex">
+            <span className="grid size-9 place-items-center rounded-full bg-emerald-500 text-white">
+              <CreditCard className="size-4" aria-hidden />
+            </span>
+            <div>
+              <div className="text-xs text-zinc-500">Nota fiscal · Pix · banco</div>
+              <div className="text-sm font-bold">Tudo no mesmo sistema.</div>
             </div>
           </div>
-          <a href={`#/solucoes/${(ramo ?? RAMOS.find((r) => r.id === ORDEM[0])!).id}`} className={cn("mt-12 inline-flex text-sm font-semibold text-zinc-300 underline-offset-4 hover:text-white hover:underline", !ramo && "invisible")}>
-            Ver o Gesthor para {(ramo?.nome ?? "").toLowerCase()} →
-          </a>
         </div>
       </div>
     </section>

@@ -87,13 +87,30 @@ export const CONTEUDO: Record<string, Conteudo> = {
     numeros: [
       ["Pelo celular", "o cliente aprova o orçamento item a item"],
       ["NFS-e", "da mão de obra no padrão nacional"],
-      ["FIPE", "na ficha de cada carro do pátio"],
+      ["Histórico", "de cada carro pela placa"],
     ],
     recursos: [
       { grupo: "Ordem de serviço", icone: Wrench, itens: ["Fotos do veículo e laudo", "Peças do estoque e mão de obra", "Etapas: aberta, aguardando, aprovada, pronta", "Aprovação do cliente por link", "Assinatura na entrega", "Busca por placa"] },
       { grupo: "Agenda", icone: CalendarClock, itens: ["Agenda por mecânico", "Tempo de cada serviço", "O Sócio marca a revisão pelo WhatsApp", "Lembrete para o cliente"] },
-      { grupo: "Revenda de veículos", icone: Store, itens: ["Ficha completa com tabela FIPE", "Fotos, opcionais e preço mínimo", "Vitrine online dos carros", "Propostas e NF-e na venda", "OS interna de preparação"] },
       { grupo: "Peças e estoque", icone: Boxes, itens: ["Entrada pelo XML", "Peça sai pela OS", "Estoque mínimo", "Custo e margem por peça"] },
+      FISCAL,
+      DINHEIRO,
+      EQUIPE,
+      IA,
+      { grupo: "Gestão", icone: ClipboardList, itens: ["OS por mecânico e por período", "Faturamento de serviço e peça", "Perfis: recepção, mecânico, gerente"] },
+    ],
+  },  veiculos: {
+    capa: { tela: c("veiculos", "estoque"), cel: c("veiculos", "vitrine_cel"), legenda: "O pátio com a FIPE de cada carro e a vitrine no celular do cliente." },
+    numeros: [
+      ["FIPE", "na ficha de cada carro do pátio"],
+      ["Preço mínimo", "para o consultor negociar sem ligar para o dono"],
+      ["NF-e", "da venda saindo da proposta aprovada"],
+    ],
+    recursos: [
+      { grupo: "Pátio", icone: Store, itens: ["Ficha completa com tabela FIPE", "Fotos, opcionais, placa e km", "Preço e preço mínimo", "Em estoque e vendidos"] },
+      { grupo: "Venda", icone: ReceiptText, itens: ["Propostas por interessado", "Proposta aprovada vira venda", "NF-e de venda do veículo", "Comissão do consultor"] },
+      { grupo: "Preparação", icone: Wrench, itens: ["OS interna de higienização e revisão", "Custo somado ao carro", "Margem real de cada venda"] },
+      { grupo: "Vitrine online", icone: Boxes, itens: ["Carros publicados com fotos", "Botão de WhatsApp", "O Sócio responde quem pergunta"] },
       FISCAL,
       DINHEIRO,
       EQUIPE,

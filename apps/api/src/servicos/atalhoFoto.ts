@@ -276,7 +276,7 @@ export async function atalhoFoto(o: { quem: string; mensagem: string; arquivos: 
     const a = o.arquivos[0]!;
     const ext = /\.(jpe?g|png|webp)$/i.exec(a.nome)?.[1]?.toLowerCase();
     if (o.arquivos.length !== 1 || !ext) return null;
-    if (/lan[çc]a|entrada|compr(a|ei)|fornecedor|pagar|boleto/i.test(msg)) return null;
+    if (/cadastr|lan[çc]a|entrada|compr(a|ei)|fornecedor|pagar|boleto/i.test(msg)) return null;
     await o.avisar?.("Lendo a foto");
     const leitura = await perguntar(o.modelo, [{ type: "text", text: `Pedido da pessoa: ${msg}` }, { type: "image_url", image_url: { url: `data:${tipoImagem(a.base64, ext)};base64,${a.base64}` } }], o.sinal);
     if (!leitura || leitura.assunto !== "notas" || !leitura.itens.length) {

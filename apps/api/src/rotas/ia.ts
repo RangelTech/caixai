@@ -11,6 +11,7 @@ import { contextoBase } from "./iaBase.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
 import { SKILLS_PUBLICAS } from "../dados/skillsPublicas.js";
 import { executarGestao, FERRAMENTAS_GESTAO, NOMES_GESTAO } from "../servicos/acoesGestao.js";
+import { atalhoProdutos } from "../servicos/atalhoProdutos.js";
 import { atalhoFoto } from "../servicos/atalhoFoto.js";
 import { comReserva, criarPlanejador, type OpcoesPlanejador } from "../servicos/planejador.js";
 import { arquivoGuardado, executarExportar, FERRAMENTA_EXPORTAR, guardarArquivo } from "../servicos/exportarIa.js";
@@ -395,6 +396,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
         const modeloFoto = podePlanejar ? comReserva(planejador!.modelo(s.tenantId), doDiaADia) : doDiaADia;
         const atalho = interno
           ? ((await atalhoArquivo(pedido).catch(semAtalho)) ??
+            (await atalhoProdutos({ ...pedido, modelo: modeloFoto, sinal: parar.signal, avisar: (t) => enviar({ tipo: "agente", fase: "passo", texto: t }) }).catch(semAtalho)) ??
             (await atalhoFoto({ ...pedido, modelo: modeloFoto, pdf, sinal: parar.signal, avisar: (t) => enviar({ tipo: "agente", fase: "passo", texto: t }) }).catch(semAtalho)))
           : null;
         if (atalho) {

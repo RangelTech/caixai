@@ -29,6 +29,11 @@ export const DORES_RAMO: Record<string, [Dor, Dor, Dor]> = {
     { dor: "Defeito difícil travando o mecânico.", como: "O assistente do reparador sugere causas, testes e peças pela placa e pelo sintoma, e confere as peças no seu estoque.", fim: "Diagnóstico em minutos." },
     { dor: "Histórico do carro perdido.", como: "Cada ordem de serviço fica na placa: serviços anteriores, quilometragem e peças trocadas.", fim: "Cliente confiando no que você fez." },
   ],
+  veiculos: [
+    { dor: "Carro parado no pátio há meses.", como: "Cada carro mostra quanto está abaixo da FIPE e há quantos dias está parado. O Sócio avisa qual baixar de preço.", fim: "Giro de pátio mais rápido." },
+    { dor: "Consultor ligando para saber até quanto pode dar de desconto.", como: "Preço mínimo na ficha do carro: a proposta respeita o limite e a aprovada já vira venda com NF-e.", fim: "Negócio fechado na hora." },
+    { dor: "Não sei quanto ganhei em cada carro.", como: "O custo da preparação entra no carro e a margem de cada venda aparece no relatório.", fim: "Lucro por carro, não por chute." },
+  ],
   clinica: [
     { dor: "Paciente que falta.", como: "Lembrete da consulta e um link para o paciente marcar e remarcar sozinho, sem ligar.", fim: "Menos cadeira vazia." },
     { dor: "Prontuário em papel.", como: "Evolução com CID-10, receita e atestado impressos com o seu conselho, tudo na ficha do paciente.", fim: "Histórico completo em segundos." },
@@ -82,6 +87,7 @@ export const SEU_NEGOCIO: Record<string, string> = {
   mercado: "o seu mercado",
   atacado: "a sua distribuidora",
   auto: "a sua oficina",
+  veiculos: "a sua revenda",
   clinica: "a sua clínica",
   beleza: "o seu salão",
   campo: "a sua equipe de campo",

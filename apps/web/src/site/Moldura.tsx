@@ -31,10 +31,10 @@ export function irPara(id: string) {
   };
 }
 
-export function BotaoDemo({ className, children = "Pedir uma demonstração" }: { className?: string; children?: ReactNode }) {
+export function BotaoDemo({ className }: { className?: string; children?: ReactNode }) {
   return (
-    <a href={WHATS_DEMO} target="_blank" rel="noreferrer" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#2ECF94]/25 transition", LARANJA, className)}>
-      <MessageCircle className="size-4" aria-hidden /> {children}
+    <a href="#/comecar" className={cn("inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold shadow-lg shadow-[#2ECF94]/25 transition", LARANJA, className)}>
+      Testar 3 dias grátis
     </a>
   );
 }
@@ -155,8 +155,11 @@ export function Cabecalho() {
           <a href="#planos" onClick={irPara("planos")} className="whitespace-nowrap rounded-xl border border-white/15 px-3 py-2 text-sm font-semibold text-white lg:hidden">
             Preços
           </a>
-          <a href={WHATS_ORCAMENTO} target="_blank" rel="noreferrer" className={cn("hidden whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold transition sm:block", LARANJA)}>
-            Pedir orçamento
+          <a href="#planos" onClick={irPara("planos")} className="hidden whitespace-nowrap rounded-xl border border-white/20 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/5 lg:block">
+            Assinar
+          </a>
+          <a href="#/comecar" className={cn("hidden whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold transition sm:block", LARANJA)}>
+            Testar grátis
           </a>
           <button type="button" className="grid size-10 place-items-center rounded-xl border border-white/15 lg:hidden" aria-label={aberto ? "Fechar menu" : "Abrir menu"} aria-expanded={aberto} onClick={() => setAberto(!aberto)}>
             {aberto ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
@@ -192,8 +195,11 @@ export function Cabecalho() {
               Entrar
             </a>
           </div>
-          <a href={WHATS_ORCAMENTO} target="_blank" rel="noreferrer" className={cn("mt-4 flex w-full items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold", LARANJA)}>
-            <MessageCircle className="size-4" aria-hidden /> Pedir orçamento
+          <a href="#/comecar" className={cn("mt-4 flex w-full items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold", LARANJA)}>
+            Testar 3 dias grátis
+          </a>
+          <a href="#planos" onClick={(e) => (fecha(), irPara("planos")(e))} className="mt-2 flex w-full items-center justify-center rounded-2xl border border-white/20 px-7 py-4 text-[15px] font-semibold text-white">
+            Assinar agora
           </a>
         </div>
       )}
@@ -255,8 +261,8 @@ export function Rodape() {
           </ul>
         </div>
         <div>
-          <div className="text-sm font-bold text-white">Fale com um especialista</div>
-          <p className="mt-3 text-sm leading-relaxed">Mostramos o Gesthor funcionando no seu tipo de negócio, com os seus produtos.</p>
+          <div className="text-sm font-bold text-white">Comece hoje</div>
+          <p className="mt-3 text-sm leading-relaxed">3 dias grátis, sem fidelidade. O Sócio arruma o sistema com você no primeiro dia.</p>
           <BotaoDemo className="mt-4 px-5 py-3" />
         </div>
       </div>
