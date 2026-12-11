@@ -19,6 +19,42 @@ import { contarItens, haQuanto, itensParaApi, qtdTela, totalSacola, type GrupoCa
 /** Status do pedido no iFood, como aparece no cartão (o iFood conclui sozinho o pedido de entrega imediata). */
 const STATUS_IFOOD: Record<string, string> = { CONFIRMED: "Confirmado no iFood", READY_TO_PICKUP: "Pronto no iFood", DISPATCHED: "Saiu (iFood)", CONCLUDED: "Concluído no iFood", CANCELLED: "Cancelado no iFood" };
 
+/** Nome do cliente no cartão: o iFood às vezes manda só asteriscos (dado mascarado). */
+function nomeCliente(nome: string | null, via?: string | null) {
+  const n = (nome ?? "").trim();
+  if (!n || /^[*\s]+$/.test(n)) return via === "ifood" ? "Cliente iFood" : "Cliente";
+  return n.replace(/^PEDIDO DE TESTE -\s*/i, "");
+}
+
+/** "X-Burger (Bacon, Cheddar)" -> nome "X-Burger" e complementos "Bacon, Cheddar". */
+function separarItem(descricao: string) {
+  const i = descricao.indexOf(" (");
+  if (i < 0 || !descricao.endsWith(")")) return { nome: descricao, extras: null as string | null };
+  return { nome: descricao.slice(0, i), extras: descricao.slice(i + 2, -1) };
+}
+
+/** Partes da observação que o Gesthor monta sozinho para o pedido do iFood (viram etiquetas, não texto). */
+const PARTE_AUTOMATICA = /^(já pago|ifood #|entrega da loja|entregador do ifood|retirada|pago no ifood|código de coleta|pagar na entrega|troco)/i;
+
+function obsLivre(c: { observacao?: string | null; via?: string | null }) {
+  if (!c.observacao) return null;
+  if (c.via !== "ifood") return c.observacao;
+  const resto = c.observacao.split(" · ").map((x) => x.trim()).filter((x) => x && !PARTE_AUTOMATICA.test(x));
+  return resto.length ? resto.join(" · ") : null;
+}
+
+function etiquetas(c: { via?: string | null; forma_prevista?: string | null; ifood_entregador?: string | null; ifood_tipo?: string | null; codigo_coleta?: string | null; entregador: string | null; observacao?: string | null }) {
+  const t: string[] = [];
+  if (c.via === "ifood") {
+    t.push(c.ifood_tipo === "TAKEOUT" ? "Retirada" : c.ifood_entregador === "IFOOD" ? "Entregador do iFood" : "Entrega da loja");
+    if (c.codigo_coleta) t.push(`Coleta ${c.codigo_coleta}`);
+    const troco = c.observacao?.split(" · ").find((x) => /^troco/i.test(x.trim()));
+    if (troco) t.push(troco.trim());
+  }
+  if (c.entregador) t.push(`Com ${c.entregador.split(" ")[0]}`);
+  return t;
+}
+
 interface Entregador {
   id: string;
   nome: string;
@@ -217,40 +253,57 @@ function Quadro({ entregadores }: { entregadores: Entregador[] }) {
               </h3>
               {lista.map((c) => (
                 <article key={c.pedido_id} aria-label={`Pedido ${c.numero}`} className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
-                  <div className="flex items-start justify-between gap-2">
+                  {/* cabeçalho: número, canal, há quanto tempo e quanto */}
+                  <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="flex flex-wrap items-center gap-2 text-lg font-bold">
-                        #{c.numero}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-lg font-bold">#{c.numero}</span>
                         {c.via === "ifood" && <span className="rounded-md bg-[#EA1D2C] px-1.5 py-0.5 text-[11px] font-bold text-white">iFood {c.numero_ifood ? `#${c.numero_ifood}` : ""}</span>}
-                        {c.via === "ifood" && c.ifood_status && STATUS_IFOOD[c.ifood_status] && (
-                          <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${c.ifood_status === "CANCELLED" ? "bg-red-50 text-red-700" : c.ifood_status === "CONCLUDED" ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-700"}`}>
-                            {STATUS_IFOOD[c.ifood_status]}
-                          </span>
-                        )}
-                      </p>
-                      <p className="break-all text-[15px] font-medium">{c.nome}</p>
+                      </div>
+                      <p className="mt-0.5 text-xs text-zinc-400">{haQuanto(c.momento)}</p>
                     </div>
-                    <div className="text-right">
-                      <p className="font-semibold tabular-nums">{reais(c.total)}</p>
-                      <p className="text-xs text-zinc-400">{haQuanto(c.momento)}</p>
+                    <div className="shrink-0 text-right">
+                      <p className="whitespace-nowrap text-lg font-bold tabular-nums">{reais(c.total)}</p>
+                      <p className="whitespace-nowrap text-xs text-zinc-500">{c.forma_prevista === "pago" ? (c.via === "ifood" ? "Pago no iFood" : "Já pago") : c.forma_prevista && NOME_FORMA[c.forma_prevista] ? `Receber em ${(NOME_FORMA[c.forma_prevista] ?? "").toLowerCase()}` : "A combinar"}</p>
                     </div>
                   </div>
-                  <p className="text-sm text-zinc-600">
-                    {c.endereco}
-                    {c.bairro ? ` · ${c.bairro}` : ""}
-                  </p>
-                  <ul className="text-sm text-zinc-700">
-                    {c.itens.map((i, n) => (
-                      <li key={n}>
-                        {qtdTela(i.quantidade)} × {i.descricao}
-                      </li>
-                    ))}
+                  {c.via === "ifood" && c.ifood_status && STATUS_IFOOD[c.ifood_status] && (
+                    <span className={`w-fit rounded-full px-2 py-0.5 text-xs font-medium ${c.ifood_status === "CANCELLED" ? "bg-red-50 text-red-700" : c.ifood_status === "CONCLUDED" ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-600"}`}>
+                      {STATUS_IFOOD[c.ifood_status]}
+                    </span>
+                  )}
+                  {/* cliente e endereço */}
+                  <div className="min-w-0">
+                    <p className="truncate text-[15px] font-semibold">{nomeCliente(c.nome, c.via)}</p>
+                    <p className="line-clamp-2 text-sm text-zinc-500">
+                      {c.endereco}
+                      {c.bairro ? ` · ${c.bairro}` : ""}
+                    </p>
+                  </div>
+                  {/* itens: nome em destaque, complementos menores */}
+                  <ul className="flex flex-col gap-1.5 border-t border-zinc-100 pt-3">
+                    {c.itens.map((i, n) => {
+                      const { nome, extras } = separarItem(i.descricao);
+                      return (
+                        <li key={n} className="flex gap-2 text-sm">
+                          <span className="shrink-0 font-semibold tabular-nums">{qtdTela(i.quantidade)}×</span>
+                          <span className="min-w-0">
+                            <span className="block font-medium text-zinc-800">{nome}</span>
+                            {extras && <span className="line-clamp-2 block text-xs text-zinc-500">{extras}</span>}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
-                  <p className="text-xs text-zinc-500">
-                    {NOME_FORMA[c.forma_prevista ?? ""] ?? "Pagamento a combinar"}
-                    {c.observacao ? ` · ${c.observacao}` : ""}
-                    {c.entregador ? ` · ${c.entregador}` : ""}
-                  </p>
+                  {/* etiquetas curtas: como paga, quem entrega, código, entregador */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {etiquetas(c).map((t) => (
+                      <span key={t} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700">
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                  {obsLivre(c) && <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">Obs.: {obsLivre(c)}</p>}
                   {col.id === "novo" && (
                     <Botao tamanho="lg" onClick={() => acao.mutate({ id: c.pedido_id, caminho: "avancar" })}>
                       <ChefHat className="size-4" aria-hidden /> Começar preparo
