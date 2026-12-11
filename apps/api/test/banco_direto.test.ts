@@ -367,6 +367,13 @@ describe("conexão direta com a API do banco (spec 95): segunda opção ao lado 
     // desconectar tira a conta do Pix e do boleto da loja
     expect((await req("DELETE", `/v1/bancos/${contas.asaas}`)).status).toBe(204);
     expect((await req("POST", "/v1/cobrancas", { tipo: "pix", valor: 100, descricao: "Venda 10", origem_tipo: "venda" })).json.modo).not.toBe("banco");
+    // a conta de luz estava agendada: sem a conta do banco não dá para consultar, então o dono confere (não fica presa)
+    await app.bancos.conferirPagamentos();
+    const preso = () => a.emTenant(tenant, (tx) => tx.selectFrom("titulo_pagar").select(["status", "pagfor_status"]).where("id", "=", id).executeTakeFirstOrThrow());
+    expect(await preso()).toEqual({ status: "aberto", pagfor_status: "conferir" });
+    relogio += 3 * 60_000;
+    expect((await req("POST", `/v1/pagar/${id}/banco-direto/resolver`, { pago: true })).status).toBe(200);
+    expect(await preso()).toEqual({ status: "pago", pagfor_status: "pago" });
   });
 
   it("dinheiro não sai duas vezes: dois cliques em aprovar, pedido no meio, remessa e resposta perdida do banco", async () => {

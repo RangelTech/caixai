@@ -281,7 +281,12 @@ export function registrarPagarDireto({ a, rota, corpo, idDaRota }: Contexto, op:
           n += await a
             .emTenant(t.id, async (tx) => {
               const ct = await contaDireta(a, op, tx, t.id, d.conta_id);
-              const via = d.forma === "pix" ? ct?.prov.pagarPix : ct?.prov.pagar;
+              if (!ct) {
+                // a conta foi desconectada com o pagamento no meio: ninguém mais consegue perguntar ao banco, o dono confere
+                await marcar(tx, p.id, "conferir", "A conta do banco foi desconectada antes de o pagamento terminar. Confira no internet banking e diga se foi pago.", {}, ["enviado", "agendado", "aprovar_banco"]);
+                return 0;
+              }
+              const via = d.forma === "pix" ? ct.prov.pagarPix : ct.prov.pagar;
               if (!via) return 0;
               const q = await via.situacao(p.pagfor_ref!).catch(() => null);
               if (!q) return 0;

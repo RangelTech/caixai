@@ -260,10 +260,12 @@ export function PagarDireto({ conta, aoMudar }: { conta: { id: string; saldo: nu
   const aprovar = useMutation({ mutationFn: () => api<{ aviso: string | null }>("POST", `/v1/pagar/${conta.id}/banco-direto/aprovar`, digitado ? { valor_digitado: Math.round(Number(digitado.replace(/\./g, "").replace(",", ".")) * 100) } : {}), onSuccess: aoMudar });
   const recusar = useMutation({ mutationFn: () => api("POST", `/v1/pagar/${conta.id}/banco-direto/recusar`), onSuccess: aoMudar });
   const resolver = useMutation({ mutationFn: (pago: boolean) => api("POST", `/v1/pagar/${conta.id}/banco-direto/resolver`, { pago }), onSuccess: aoMudar });
-  if (!contas.data?.length) return null;
   const st = conta.pagfor_status;
-  const temPix = !!contas.data.find((c) => c.id === id)?.pix;
   const pedido = conta.pagar_banco?.direto;
+  // a conta do banco foi desconectada com um pagamento no meio: o painel continua, para o dono dizer se foi pago
+  const emAndamento = !!pedido && ["aprovacao", "conferir", "enviado", "agendado", "aprovar_banco"].includes(st ?? "");
+  if (!contas.data || (!contas.data.length && !emAndamento)) return null;
+  const temPix = !!contas.data.find((c) => c.id === id)?.pix;
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4" data-pagar-direto>
       <div className="flex items-center justify-between gap-2">
