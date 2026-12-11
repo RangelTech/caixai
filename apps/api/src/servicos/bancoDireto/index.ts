@@ -1,12 +1,15 @@
 /**
  * Conexão direta com o banco (spec 95), a segunda opção ao lado da NeXT. `provedorDireto` devolve o adaptador do banco:
- * Inter e Asaas completos; os demais, Pix padrão do Banco Central (o boleto e o extrato deles continuam pela NeXT).
+ * Inter e Asaas completos; Sicoob e BB com Pix, boleto e extrato; os demais, Pix padrão do Banco Central (o boleto e o
+ * extrato deles continuam pela NeXT).
  */
-import { bancoDireto } from "@caixai/core";
+import { bancoDireto, capacidadesDiretas } from "@caixai/core";
 import { asaas } from "./asaas.js";
+import { bb } from "./bb.js";
 import { ClienteBanco, type CredenciaisDiretas, type OpcoesHttpDireto } from "./http.js";
 import { inter } from "./inter.js";
 import { PERFIS_PIX, pixBcb } from "./pixBcb.js";
+import { sicoob } from "./sicoob.js";
 import type { Ambiente, ProvedorDireto } from "./tipos.js";
 
 export { ErroBanco, type ChamadaDireta, type CredenciaisDiretas, type OpcoesHttpDireto } from "./http.js";
@@ -24,7 +27,12 @@ export interface OpcoesDireto extends OpcoesHttpDireto {
 export function provedorDireto(c: ConexaoDireta, o: Omit<OpcoesDireto, "chave"> = {}): ProvedorDireto {
   const cli = new ClienteBanco(c.banco, c.cred, o);
   if (c.banco === "inter") return inter(cli, c.ambiente, o.dorme);
-  if (c.banco === "asaas") return asaas(cli, c.ambiente, c.empresa, o.hoje);
+  // "hoje" é o dia em Brasília: em UTC, depois das 21h já seria amanhã
+  const hoje = o.hoje ?? (() => new Date((o.agora ?? Date.now)() - 3 * 3_600_000).toISOString().slice(0, 10));
+  if (c.banco === "asaas") return asaas(cli, c.ambiente, hoje);
+  const cat = bancoDireto(c.banco);
+  if (cat && c.banco === "sicoob") return sicoob(cli, c.ambiente, capacidadesDiretas(cat, c.cred), hoje);
+  if (cat && c.banco === "bb") return bb(cli, c.ambiente, capacidadesDiretas(cat, c.cred).filter((x) => x !== "extrato" || !!(c.cred.pfx_b64 || c.cred.cert_pem)), hoje);
   if (PERFIS_PIX[c.banco] && bancoDireto(c.banco)) {
     const pix = pixBcb(cli, c.banco, c.ambiente);
     return { banco: c.banco, capacidades: new Set(["pix"]), testar: pix.testar, pix: { criar: pix.criar, consultar: pix.consultar, cancelar: pix.cancelar } };

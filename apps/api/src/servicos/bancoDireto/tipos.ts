@@ -8,7 +8,7 @@ export interface PixCriado { txid: string; copiaECola: string; qrBase64: string 
 export interface PixSituacao { status: 1 | 2 | 3 | 4; e2e: string | null; valorPago: number | null; quando: string | null }
 
 export interface Pessoa { nome: string; documento: string; email?: string | null; logradouro: string; numero: string; complemento?: string; bairro: string; cidade: string; uf: string; cep: string }
-export interface BoletoPedido { seuNumero: string; valor: number; vencimento: string; pagador: Pessoa; multaPct?: number; jurosMesPct?: number; mensagens?: string[] }
+export interface BoletoPedido { seuNumero: string; valor: number; vencimento: string; pagador: Pessoa; multaPct?: number; jurosMesPct?: number; mensagens?: string[]; /** texto único deste registro: no BB, em que o nosso número é do cliente, ele sai daqui (a nova tentativa usa o mesmo) */ unico?: string }
 export interface BoletoEmitido { id: string; nossoNumero: string; linhaDigitavel: string; codBarras: string; pixCopiaECola: string | null; url: string | null; pdfBase64: string | null }
 export interface BoletoSituacao { status: "aberto" | "pago" | "cancelado"; valorPago: number | null; pagoEm: string | null }
 
@@ -19,6 +19,9 @@ export interface LancamentoExtrato { ident: string; data: string; valor: number;
 export interface TituloConsultado { valor: number; vencimento: string | null; beneficiario: string | null; documentoBeneficiario: string | null; taxa: number | null }
 export type SituacaoPagamento = "aguardando_aprovacao" | "agendado" | "processando" | "pago" | "cancelado" | "recusado";
 export interface PagamentoFeito { id: string; situacao: SituacaoPagamento; mensagem: string | null }
+
+/** Pix que sai da conta do lojista para uma chave. */
+export interface PixSaida { chave: string; valor: number; data: string; descricao: string; idempotencia: string }
 
 export interface ProvedorDireto {
   banco: string;
@@ -39,6 +42,10 @@ export interface ProvedorDireto {
   pagar?: {
     consultar(linha: string): Promise<TituloConsultado>;
     pagar(p: { linha: string; valor: number; data: string; vencimento: string | null; documentoBeneficiario: string | null; idempotencia: string; descricao: string }): Promise<PagamentoFeito>;
+    situacao(id: string): Promise<PagamentoFeito>;
+  };
+  pagarPix?: {
+    pagar(p: PixSaida): Promise<PagamentoFeito>;
     situacao(id: string): Promise<PagamentoFeito>;
   };
 }

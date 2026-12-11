@@ -288,7 +288,7 @@ export function registrarReceber({ a, rota, corpo, terminalLocal }: Contexto) {
   rota("GET", "/v1/receber/titulos", { tela: "contas_receber" }, async (c) => {
     const s = c.get("sessao");
     const clienteId = c.req.query("cliente_id");
-    if (!clienteId) throw new ErroApi(422, "cliente", "Informe o cliente.");
+    if (!clienteId || !z.uuid().safeParse(clienteId).success) throw new ErroApi(422, "cliente", "Informe o cliente.");
     const h = hoje();
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const tits = await titulosComSaldo(tx, s.tenantId, { clienteId });

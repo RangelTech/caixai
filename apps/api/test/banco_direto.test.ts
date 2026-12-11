@@ -1,6 +1,7 @@
 import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
+import { contaDireta } from "../src/servicos/bancoDireto/contas.js";
 import { limparTokens } from "../src/servicos/bancoDireto/http.js";
 
 /** Código de barras de boleto com o DV geral certo. */
@@ -22,10 +23,18 @@ function bancosFalsos() {
     chamadas: [] as { url: string; metodo: string; corpo: unknown; mtls: boolean; auth: string | null }[],
     cobs: new Map<string, { status: string; valor: string }>(),
     boletos: new Map<string, { situacao: string; valor: number }>(),
-    asaas: new Map<string, { status: string; value: number; deleted?: boolean; billingType: string }>(),
+    asaas: new Map<string, { ref?: string | undefined; dueDate?: string | undefined; status: string; value: number; deleted?: boolean; billingType: string }>(),
     pagamentos: new Map<string, string>(),
     seq: 0,
     recusarToken: false,
+    semChavePix: false,
+    /** o BB responde erro depois de registrar (resposta perdida) */
+    bbPerdeResposta: false,
+    bb: new Map<string, { estado: number; corpo: Record<string, unknown> }>(),
+    sicoob: new Map<string, { situacao: string; corpo: Record<string, unknown> }>(),
+    /** resposta lenta do pagamento (para testar dois cliques) */
+    demora: 0,
+    semResposta: false,
   };
   const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json" } });
   const f = async (url: string, init: Init) => {
@@ -69,7 +78,15 @@ function bancosFalsos() {
         return json({ cobranca: { codigoSolicitacao: m[1], situacao: b.situacao, valorNominal: b.valor, ...(b.situacao === "RECEBIDO" ? { valorTotalRecebido: b.valor, dataSituacao: "2026-12-03" } : {}) }, boleto: { nossoNumero: `NN${m[1]}`, linhaDigitavel: `07790001161${m[1]}`, codigoBarras: `0779${m[1]}` }, pix: { pixCopiaECola: `PIXBOLETO${m[1]}` } });
       }
       if (p === "/banking/v2/extrato/completo") return json({ ultimaPagina: true, transacoes: [{ idTransacao: "T1", dataTransacao: "2026-12-03", tipoOperacao: "C", valor: "19.90", titulo: "Pix recebido", detalhes: { endToEndId: "E0000000020261203", nomePagador: "Maria" } }, { idTransacao: "T2", dataTransacao: "2026-12-03", tipoOperacao: "D", valor: "8.50", titulo: "Tarifa" }] });
+      if (p === "/banking/v2/pix" && metodo === "POST") {
+        const id = `PX-${++st.seq}`;
+        st.pagamentos.set(id, "ENVIADO");
+        return json({ codigoSolicitacao: id, tipoRetorno: "PROCESSADO" });
+      }
+      if (p.startsWith("/banking/v2/pix/")) return json({ transacaoPix: { status: st.pagamentos.get(p.slice(16)) } });
       if (p === "/banking/v2/pagamento" && metodo === "POST") {
+        if (st.demora) await new Promise((r) => setTimeout(r, st.demora));
+        if (st.semResposta) return json({ title: "indisponível" }, 503);
         const id = `PG-${++st.seq}`;
         st.pagamentos.set(id, "AGENDADO");
         return json({ codigoTransacao: id, statusPagamento: "AGENDADO" });
@@ -77,16 +94,81 @@ function bancosFalsos() {
       if (p === "/banking/v2/pagamento") return json([{ codigoTransacao: u.searchParams.get("codigoTransacao"), statusPagamento: st.pagamentos.get(u.searchParams.get("codigoTransacao")!) }]);
       return json({ title: `rota ${metodo} ${p}` }, 404);
     }
+    // ---------- Sicoob ----------
+    if (u.host.includes("sicoob")) {
+      const p = u.pathname.replace("/sicoob/sandbox", "");
+      if (p.endsWith("/openid-connect/token")) return init.tls?.cert && !String(corpo).includes("client_secret") ? json({ access_token: "TK-SIC", expires_in: 300 }) : json({ error: "invalid_client" }, 401);
+      if (!h.client_id || !h.authorization) return json({ mensagens: [{ mensagem: "sem client_id" }] }, 401);
+      if (p.startsWith("/conta-corrente/v4/extrato/")) return json({ resultado: { saldoAtual: "10", transacoes: p.endsWith("/12/2026") ? [{ transactionId: "SC1", tipo: "CREDITO", valor: "33.40", dataLote: "2026-12-03", descricao: "PIX RECEB" }, { tipo: "DEBITO", valor: "5.00", data: "2026-12-03T10:00:00", descricao: "TARIFA" }, { tipo: "DEBITO", valor: "5.00", data: "2026-12-03T10:00:00", descricao: "TARIFA" }] : [] } });
+      if (p === "/cobranca-bancaria/v3/boletos" && metodo === "POST") {
+        const n = String(9000 + ++st.seq);
+        st.sicoob.set(n, { situacao: "EM ABERTO", corpo: corpo as Record<string, unknown> });
+        return json({ resultado: { nossoNumero: Number(n), linhaDigitavel: `75691${n}`, codigoBarras: `7569${n}`, qrCode: `PIXSICOOB${n}` } });
+      }
+      const n = u.searchParams.get("nossoNumero") ?? p.split("/")[4]!;
+      if (p.endsWith("/segunda-via")) return json({ resultado: { pdfBoleto: "JVBERi0xLjQ=" } });
+      if (p.endsWith("/baixar")) {
+        st.sicoob.get(n)!.situacao = "BAIXADO";
+        return new Response(null, { status: 204 });
+      }
+      const b = st.sicoob.get(n)!;
+      return json({ resultado: [{ nossoNumero: Number(n), situacaoBoleto: b.situacao, ...(b.situacao === "LIQUIDADO" ? { listaHistorico: [{ tipoHistorico: 1, descricaoHistorico: "ENTRADA" }, { tipoHistorico: 6, descricaoHistorico: "LIQUIDAÇÃO COMPENSAÇÃO - R$ 1.250,00", dataHistorico: "2026-12-03T00:00:00" }] } : {}) }] });
+    }
+    // ---------- Banco do Brasil ----------
+    if (u.host.endsWith("bb.com.br")) {
+      const p = u.pathname;
+      if (p === "/oauth/token") return h.authorization?.startsWith("Basic ") ? json({ access_token: "TK-BB", expires_in: 600 }) : json({ error: "invalid_client" }, 401);
+      if (u.searchParams.get("gw-dev-app-key") !== "DEVKEY") return json({ message: "sem app key" }, 401);
+      if (u.host.includes("extratos.mtls")) {
+        if (!init.tls?.cert) return json({ message: "No client certificate provided" }, 401);
+        if (u.searchParams.get("numeroPaginaSolicitacao") === "2") return json({ numeroPaginaProximo: 0, listaLancamento: [{ codigoHistorico: 999, indicadorSinalLancamento: "C", valorLancamento: 99, dataLancamento: 3122026 }] });
+        return json({ numeroPaginaProximo: 2, listaLancamento: [{ codigoHistorico: 0, indicadorSinalLancamento: "C", valorLancamento: 10 }, { codigoHistorico: 821, indicadorSinalLancamento: "C", valorLancamento: 47.5, dataLancamento: 3122026, textoDescricaoHistorico: "Pix - Recebido", numeroDocumento: 1 }] });
+      }
+      if (p.endsWith("/boletos") && metodo === "POST") {
+        const c = corpo as { numeroTituloCliente: string };
+        if (st.bb.has(c.numeroTituloCliente)) return json({ erros: [{ mensagem: "Nosso número já incluído anteriormente." }] }, 400);
+        st.bb.set(c.numeroTituloCliente, { estado: 1, corpo: corpo as Record<string, unknown> });
+        if (st.bbPerdeResposta) return json({ message: "gateway" }, 502);
+        return json({ numero: c.numeroTituloCliente, linhaDigitavel: `00190${c.numeroTituloCliente}`, codigoBarraNumerico: "0019", qrCode: { emv: "PIXBB" } }, 201);
+      }
+      const n = p.split("/boletos/")[1]!.split("/")[0]!;
+      const b = st.bb.get(n);
+      if (!b) return json({ erros: [{ mensagem: "não encontrado" }] }, 404);
+      if (p.endsWith("/baixar")) {
+        b.estado = 7;
+        return json({});
+      }
+      return json({ codigoEstadoTituloCobranca: b.estado, codigoLinhaDigitavel: `00190${n}`, textoCodigoBarrasTituloCobranca: "0019", ...(b.estado === 6 ? { valorPagoSacado: 80.25, dataRecebimentoTitulo: "03.12.2026" } : {}) });
+    }
     // ---------- Asaas ----------
+    if (u.host.includes("asaas") && u.pathname.startsWith("/b/")) return h.access_token ? json({}, 400) : new Response("%PDF-1.4 falso");
     if (u.host.includes("asaas")) {
       if ((init.headers as Record<string, string>).access_token !== "AK-1") return json({ errors: [{ description: "A chave de API informada não pertence a este ambiente" }] }, 401);
       const p = u.pathname.replace("/v3/", "");
       if (p === "finance/balance") return json({ balance: 120.5 });
       if (p === "customers" && metodo === "GET") return json({ data: [] });
       if (p === "customers") return json({ id: `cus_${++st.seq}` });
+      if (p === "pix/addressKeys") return json({ data: st.semChavePix ? [] : [{ key: "x" }] });
+      if (p === "pix/qrCodes/static") {
+        const id = `QR${++st.seq}ASA`;
+        st.asaas.set(id, { status: "PENDING", value: (corpo as { value: number }).value, billingType: "QR" });
+        return json({ id, payload: `00020126PIXASAAS${id}`, encodedImage: "iVBOR" });
+      }
+      if (p.startsWith("pix/qrCodes/static/")) return json({ deleted: st.asaas.delete(p.slice(19)) });
+      if (p === "payments" && u.searchParams.has("pixQrCodeId")) {
+        const c = st.asaas.get(u.searchParams.get("pixQrCodeId")!);
+        return json({ data: c?.status === "RECEIVED" ? [{ id: "pay_1", status: "RECEIVED", value: c.value }] : [] });
+      }
+      if (p === "payments" && metodo === "GET") return json({ data: [...st.asaas].filter(([, c]) => c.ref === u.searchParams.get("externalReference") && !c.deleted).map(([id, c]) => ({ id, ...c })) });
+      if (p === "transfers") {
+        const id = `tr-${++st.seq}`;
+        st.pagamentos.set(id, "PENDING");
+        return json({ id, status: "PENDING", authorized: true });
+      }
+      if (p.startsWith("transfers/")) return json({ id: p.slice(10), status: st.pagamentos.get(p.slice(10)) });
       if (p === "payments" && metodo === "POST") {
         const id = `pay_${++st.seq}`;
-        st.asaas.set(id, { status: "PENDING", value: (corpo as { value: number }).value, billingType: (corpo as { billingType: string }).billingType });
+        st.asaas.set(id, { ref: (corpo as { externalReference?: string }).externalReference, dueDate: (corpo as { dueDate?: string }).dueDate, status: "PENDING", value: (corpo as { value: number }).value, billingType: (corpo as { billingType: string }).billingType });
         return json({ id, bankSlipUrl: `https://sandbox.asaas.com/b/${id}` });
       }
       let m = p.match(/^payments\/(\w+)\/(pixQrCode|identificationField)$/);
@@ -122,6 +204,7 @@ describe("conexão direta com a API do banco (spec 95): segunda opção ao lado 
   let tk: string;
   let tenant: string;
   let cliente: string;
+  let relogio = Date.UTC(2026, 11, 3, 15);
   const bf = bancosFalsos();
   const contas: Record<string, string> = {};
   const req = async (m: string, c: string, corpo?: unknown) => {
@@ -140,7 +223,7 @@ describe("conexão direta com a API do banco (spec 95): segunda opção ao lado 
 
   beforeAll(async () => {
     limparTokens();
-    a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => Date.UTC(2026, 11, 3, 15) });
+    a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => relogio });
     app = criarApp(a, { permiteCadastro: true, bancoDireto: { chave: Buffer.alloc(32, 7), fetch: bf.f as never, dorme: async () => undefined, hoje: () => "2026-12-03" } });
     tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Loja Direta", nome: "Dona", email: "dona@direta.com", senha: "senha-forte-1" }) })).json()).token;
     tenant = (await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("nome", "=", "Loja Direta").executeTakeFirstOrThrow())).id;
@@ -253,12 +336,14 @@ describe("conexão direta com a API do banco (spec 95): segunda opção ao lado 
     const c = await req("POST", "/v1/cobrancas", { tipo: "pix", valor: 2500, descricao: "Venda 9", origem_tipo: "venda" });
     expect(c.json.qr_code).toContain("PIXASAAS");
     const asaasId = [...bf.st.asaas.keys()].at(-1)!;
-    expect(bf.st.asaas.get(asaasId)).toMatchObject({ billingType: "PIX", value: 25 });
+    expect(bf.st.asaas.get(asaasId)).toMatchObject({ billingType: "QR", value: 25 });
     bf.st.asaas.get(asaasId)!.status = "RECEIVED";
     expect((await req("GET", `/v1/cobrancas/${c.json.id}`)).json.status).toBe("pago");
+    // abaixo de R$ 5,00 também sai (a cobrança comum do Asaas não deixaria)
+    expect((await req("POST", "/v1/cobrancas", { tipo: "pix", valor: 350, descricao: "Café", origem_tipo: "venda" })).json.modo).toBe("banco");
     const t = await titulo(4000, "2026-12-29");
     const e = await req("POST", `/v1/receber/titulos/${t}/boleto`);
-    expect(e.json.linha_digitavel).toContain("34191");
+    expect(e.json).toMatchObject({ linha_digitavel: expect.stringContaining("34191"), pdf: true });
     const id = (await req("POST", "/v1/pagar", { descricao: "Luz", valor: 15000, vencimento: "2026-12-10" })).json.ids[0];
     const linha = barras("2379" + "1500" + "0000015000" + "1234567890123456789012345");
     expect((await req("POST", `/v1/pagar/${id}/banco-direto/consultar`, { conta_id: contas.asaas, linha })).json).toMatchObject({ valor: 15000, beneficiario: "Distribuidora Sul" });
@@ -266,8 +351,121 @@ describe("conexão direta com a API do banco (spec 95): segunda opção ao lado 
     const ap = await req("POST", `/v1/pagar/${id}/banco-direto/aprovar`, { valor_digitado: 15000 });
     expect(ap.json.status).toBe("agendado");
     expect((await req("POST", "/v1/conciliacao/importar")).json.novos).toBeGreaterThanOrEqual(1);
+    // a data vai sempre: sem ela o Asaas paga só no vencimento do boleto
+    expect(bf.st.chamadas.find((x) => x.url.endsWith("/v3/bill"))!.corpo).toMatchObject({ scheduleDate: "2026-12-03", value: 150 });
+    // Pix de pagamento pela chave do fornecedor
+    const pxId = (await req("POST", "/v1/pagar", { descricao: "Frete", valor: 4200, vencimento: "2026-12-10" })).json.ids[0];
+    expect((await req("POST", `/v1/pagar/${pxId}/banco-direto/solicitar`, { conta_id: contas.asaas, forma: "pix" })).json.erro).toBe("chave_invalida");
+    expect((await req("POST", `/v1/pagar/${pxId}/banco-direto/solicitar`, { conta_id: contas.asaas, forma: "pix", pix_chave: "(62) 99999-0000" })).json).toMatchObject({ status: "aprovacao", valor: 4200 });
+    const pxAp = await req("POST", `/v1/pagar/${pxId}/banco-direto/aprovar`, { valor_digitado: 4200 });
+    expect(pxAp.json.status).toBe("agendado");
+    expect(bf.st.chamadas.find((x) => x.url.endsWith("/transfers"))!.corpo).toMatchObject({ value: 42, operationType: "PIX", pixAddressKey: "62999990000", pixAddressKeyType: "PHONE" });
+    bf.st.pagamentos.set(pxAp.json.banco_id, "DONE");
+    expect(await app.bancos.conferirPagamentos()).toBe(1);
+    const pg = await a.emTenant(tenant, (tx) => tx.selectFrom("pagamento_conta").select(["forma", "valor"]).where("titulo_id", "=", pxId).execute());
+    expect(pg).toEqual([{ forma: "pix", valor: 4200 }]);
     // desconectar tira a conta do Pix e do boleto da loja
     expect((await req("DELETE", `/v1/bancos/${contas.asaas}`)).status).toBe(204);
     expect((await req("POST", "/v1/cobrancas", { tipo: "pix", valor: 100, descricao: "Venda 10", origem_tipo: "venda" })).json.modo).not.toBe("banco");
+  });
+
+  it("dinheiro não sai duas vezes: dois cliques em aprovar, pedido no meio, remessa e resposta perdida do banco", async () => {
+    const novo = async (d: string) => (await req("POST", "/v1/pagar", { descricao: d, valor: 15000, vencimento: "2026-12-10" })).json.ids[0] as string;
+    const linha = barras("0779" + "1500" + "0000015000" + "1234567890123456789012345");
+    const envios = () => bf.st.chamadas.filter((x) => x.url.endsWith("/banking/v2/pagamento") && x.metodo === "POST").length;
+    const id = await novo("Dois cliques");
+    await req("POST", `/v1/pagar/${id}/banco-direto/solicitar`, { conta_id: contas.inter, linha });
+    const antes = envios();
+    bf.st.demora = 60;
+    const r = await Promise.all([1, 2, 3].map(() => req("POST", `/v1/pagar/${id}/banco-direto/aprovar`, { valor_digitado: 15000 })));
+    bf.st.demora = 0;
+    expect(r.map((x) => x.status).sort()).toEqual([200, 409, 409]);
+    expect(envios() - antes).toBe(1);
+    // com o pagamento no banco: não pede de novo, não recusa, não troca a forma de pagar
+    expect((await req("POST", `/v1/pagar/${id}/banco-direto/solicitar`, { conta_id: contas.inter, linha })).json.erro).toBe("ja_pedido");
+    expect((await req("POST", `/v1/pagar/${id}/banco-direto/recusar`)).status).toBe(409);
+    expect((await req("PUT", `/v1/pagar/${id}/banco`, { forma: null })).json.erro).toBe("no_banco");
+    // o banco caiu no meio: fica "conferir", não reenvia sozinho, e só o dono libera depois de olhar
+    const id2 = await novo("Sem resposta");
+    await req("POST", `/v1/pagar/${id2}/banco-direto/solicitar`, { conta_id: contas.inter, linha });
+    bf.st.semResposta = true;
+    expect((await req("POST", `/v1/pagar/${id2}/banco-direto/aprovar`, { valor_digitado: 15000 })).json.erro).toBe("banco_incerto");
+    bf.st.semResposta = false;
+    const n2 = envios();
+    expect((await req("POST", `/v1/pagar/${id2}/banco-direto/aprovar`, { valor_digitado: 15000 })).json.erro).toBe("sem_pedido");
+    await app.bancos.conferirPagamentos();
+    expect(envios()).toBe(n2);
+    expect((await req("POST", `/v1/pagar/${id2}/banco-direto/resolver`, { pago: false })).json.erro).toBe("aguarde");
+    relogio += 3 * 60_000;
+    expect((await req("POST", `/v1/pagar/${id2}/banco-direto/resolver`, { pago: false })).status).toBe(200);
+    expect((await req("POST", `/v1/pagar/${id2}/banco-direto/solicitar`, { conta_id: contas.inter, linha })).json.status).toBe("aprovacao");
+    // Pix pelo Inter: "PROCESSADO" não é pago; a mesma aprovação leva a mesma chave de idempotência
+    const id3 = await novo("Pix Inter");
+    await req("POST", `/v1/pagar/${id3}/banco-direto/solicitar`, { conta_id: contas.inter, forma: "pix", pix_chave: "fornecedor@x.com" });
+    expect((await req("POST", `/v1/pagar/${id3}/banco-direto/aprovar`, { valor_digitado: 15000 })).json.status).toBe("enviado");
+    expect(await app.bancos.conferirPagamentos()).toBe(0);
+    bf.st.pagamentos.set([...bf.st.pagamentos.keys()].at(-1)!, "PAGO");
+    expect(await app.bancos.conferirPagamentos()).toBe(1);
+  });
+
+  it("Sicoob direto: Pix, boleto (liquidação pelo histórico), cancelamento e extrato que atravessa o mês", async () => {
+    expect((await req("POST", "/v1/bancos/direto/conectar", { banco: "sicoob", chave_pix: "11222333000181", client_id: "cid", cert_cer: pem, cert_key: key, numero_cliente: "25546454" })).json.mensagem).toContain("Conta corrente");
+    const ok = await req("POST", "/v1/bancos/direto/conectar", { banco: "sicoob", chave_pix: "11222333000181", client_id: "cid", cert_cer: pem, cert_key: key, numero_cliente: "25546454", conta_corrente: "1234-5" });
+    expect(ok.status, JSON.stringify(ok.json)).toBe(201);
+    expect(ok.json.capacidades.sort()).toEqual(["boleto", "extrato", "pix"]);
+    const t = await titulo(125000, "2026-12-28");
+    const e = await req("POST", `/v1/receber/titulos/${t}/boleto`);
+    expect(e.json, JSON.stringify(e.json)).toMatchObject({ pdf: true });
+    const [n, b] = [...bf.st.sicoob].at(-1)!;
+    expect(b.corpo).toMatchObject({ numeroCliente: 25546454, codigoModalidade: 1, numeroContaCorrente: 12345, valor: 1250, dataVencimento: "2026-12-28", tipoMulta: 2, dataMulta: "2026-12-29", codigoCadastrarPIX: 1, pagador: { numeroCpfCnpj: "52998224725", endereco: "Rua 10 20" } });
+    b.situacao = "LIQUIDADO";
+    expect((await req("POST", `/v1/receber/titulos/${t}/boleto/atualizar`)).json).toMatchObject({ pago: true, baixou: true, valor_pago: 125000, data_credito: "2026-12-03" });
+    expect(n).toBeTruthy();
+    const t2 = await titulo(5000, "2026-12-28");
+    await req("POST", `/v1/receber/titulos/${t2}/boleto`);
+    expect((await req("POST", `/v1/receber/titulos/${t2}/boleto/cancelar`)).status).toBe(204);
+    expect([...bf.st.sicoob.values()].at(-1)!.situacao).toBe("BAIXADO");
+    const conta = (await a.emTenant(tenant, (tx) => contaDireta(a, { chave: Buffer.alloc(32, 7), fetch: bf.f as never }, tx, tenant, ok.json.id)))!;
+    const ex = await conta.prov.extrato!("2026-11-30", "2026-12-01");
+    expect(bf.st.chamadas.filter((c) => c.url.includes("/extrato/")).slice(-2).map((c) => new URL(c.url).pathname.split("/extrato/")[1] + new URL(c.url).search)).toEqual(["11/2026?numeroContaCorrente=12345&diaInicial=30&diaFinal=30&agruparCNAB=false", "12/2026?numeroContaCorrente=12345&diaInicial=1&diaFinal=1&agruparCNAB=false"]);
+    // duas tarifas iguais no mesmo dia são dois lançamentos
+    expect(new Set(ex.map((l) => l.ident)).size).toBe(3);
+    await req("DELETE", `/v1/bancos/${ok.json.id}`);
+  });
+
+  it("BB direto: boleto com nosso número próprio (resposta perdida não duplica), baixa e extrato paginado sem linhas de saldo", async () => {
+    const ok = await req("POST", "/v1/bancos/direto/conectar", { banco: "bb", chave_pix: "11222333000181", client_id: "cid", client_secret: "sec", dev_app_key: "DEVKEY", cert_cer: pem, cert_key: key, convenio: "3128557", carteira: "17", variacao: "35", agencia: "452", conta_corrente: "123873-X" });
+    expect(ok.status, JSON.stringify(ok.json)).toBe(201);
+    expect(ok.json.capacidades.sort()).toEqual(["boleto", "extrato", "pix"]);
+    const t = await titulo(8025, "2026-12-28");
+    bf.st.bbPerdeResposta = true;
+    const e = await req("POST", `/v1/receber/titulos/${t}/boleto`);
+    bf.st.bbPerdeResposta = false;
+    expect(e.status, JSON.stringify(e.json)).toBe(201); // achou o registrado pelo mesmo número
+    expect(bf.st.bb.size).toBe(1);
+    const [numero, b] = [...bf.st.bb][0]!;
+    expect(numero).toMatch(/^0003128557\d{10}$/);
+    expect(b.corpo).toMatchObject({ numeroConvenio: 3128557, numeroCarteira: 17, dataVencimento: "28.12.2026", valorOriginal: 80.25, indicadorPix: "S", pagador: { tipoInscricao: 1, numeroInscricao: 52998224725, cep: 74000000, cidade: "GOIANIA" } });
+    b.estado = 6;
+    expect((await req("POST", `/v1/receber/titulos/${t}/boleto/atualizar`)).json).toMatchObject({ pago: true, baixou: true, valor_pago: 8025, data_credito: "2026-12-03" });
+    // cancelar e emitir de novo gera outro número
+    const t2 = await titulo(3000, "2026-12-28");
+    const n1 = (await req("POST", `/v1/receber/titulos/${t2}/boleto`)).json.nosso_numero;
+    await req("POST", `/v1/receber/titulos/${t2}/boleto/cancelar`);
+    const n2 = (await req("POST", `/v1/receber/titulos/${t2}/boleto`)).json.nosso_numero;
+    expect(n2).not.toBe(n1);
+    const conta = (await a.emTenant(tenant, (tx) => contaDireta(a, { chave: Buffer.alloc(32, 7), fetch: bf.f as never }, tx, tenant, ok.json.id)))!;
+    const ex = await conta.prov.extrato!("2026-12-02", "2026-12-03");
+    expect(ex).toHaveLength(1);
+    expect(ex[0]).toMatchObject({ valor: 4750, credito: true, data: "2026-12-03", descricao: "Pix - Recebido" });
+    expect(bf.st.chamadas.filter((c) => c.url.includes("extratos.mtls"))[0]!.url).toContain("/agencia/452/conta/123873?");
+    expect(bf.st.chamadas.filter((c) => c.url.includes("extratos.mtls"))[0]!.url).toContain("dataInicioSolicitacao=2122026");
+  });
+
+  it("modo teste do Sicoob usa o token do portal, sem certificado", async () => {
+    expect((await req("POST", "/v1/bancos/direto/conectar", { banco: "sicoob", ambiente: "sandbox", chave_pix: "11222333000181", client_id: "cid" })).json.mensagem).toContain("Token de teste do portal");
+    const ok = await req("POST", "/v1/bancos/direto/conectar", { banco: "sicoob", ambiente: "sandbox", chave_pix: "11222333000181", client_id: "cid", token_estatico: "TOKEN-PORTAL", numero_cliente: "1", conta_corrente: "10-0" });
+    expect(ok.status, JSON.stringify(ok.json)).toBe(201);
+    expect(bf.st.chamadas.at(-1)).toMatchObject({ auth: "Bearer TOKEN-PORTAL", mtls: false });
   });
 });

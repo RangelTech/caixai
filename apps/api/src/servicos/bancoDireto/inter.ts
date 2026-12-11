@@ -3,8 +3,10 @@
  * pagamento de boleto/guia (Banking v2). mTLS com o certificado que o próprio Inter gera e token por escopo.
  * Contrato: OpenAPI do developers.inter.co e o brbank (MIT, adapters/inter*.py). Validar no 1º cliente com conta PJ.
  */
+import { createHash } from "node:crypto";
 import { lerLinhaDigitavel } from "@caixai/core";
-import { ClienteBanco, ErroBanco, centavos, reais, tokenOAuth } from "./http.js";
+import { chaveDeSaida } from "./chave.js";
+import { ClienteBanco, contadorDeIguais, ErroBanco, centavos, reais, tokenOAuth } from "./http.js";
 import { pixBcb } from "./pixBcb.js";
 import type { Ambiente, BoletoEmitido, BoletoPedido, BoletoSituacao, LancamentoExtrato, PagamentoFeito, ProvedorDireto, SituacaoPagamento } from "./tipos.js";
 
@@ -14,6 +16,17 @@ const SITUACAO_BOLETO: Record<string, BoletoSituacao["status"]> = { PAGO: "pago"
 const SITUACAO_PAGAMENTO: Record<string, SituacaoPagamento> = {
   EMPROCESSAMENTO: "processando", APROVADO: "processando", AGUARDANDO_APROVACAO: "aguardando_aprovacao", AGENDADO: "agendado", REALIZADO: "pago",
   CANCELADO: "cancelado", AGENDADO_CANCELADO: "cancelado", REPROVADO: "cancelado", APROVACAO_EXPIRADA: "cancelado", ERRO: "recusado", NAO_COMPENSADO: "recusado",
+};
+
+/** Situação do Pix enviado (GET /banking/v2/pix/{codigo}); CRIADO/ENVIADO/PIX_ENVIADO ainda não são pagamento. */
+const SITUACAO_PIX: Record<string, SituacaoPagamento> = {
+  PAGO: "pago", PIX_PAGO: "pago", AGENDADO: "agendado", AGUARDANDO_APROVACAO: "aguardando_aprovacao", APROVACAO: "aguardando_aprovacao",
+  REPROVADO: "cancelado", EXPIRADO: "cancelado", CANCELADO: "cancelado", AGENDAMENTO_CANCELADO: "cancelado", FALHA: "recusado", CANCELADO_SEM_SALDO: "recusado", NAO_DEBITADO: "recusado",
+};
+/** UUID estável para a mesma conta e o mesmo pedido: o reenvio leva a mesma chave de idempotência. */
+const uuidDe = (s: string) => {
+  const h = createHash("sha256").update(s).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
 export function inter(cli: ClienteBanco, amb: Ambiente, dorme: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): ProvedorDireto {
@@ -30,9 +43,9 @@ export function inter(cli: ClienteBanco, amb: Ambiente, dorme: (ms: number) => P
 
   return {
     banco: "inter",
-    capacidades: new Set(["pix", "boleto", "extrato", "pagar"]),
+    capacidades: new Set(["pix", "boleto", "extrato", "pagar", "pagar_pix"]),
     async testar() {
-      const hoje = new Date().toISOString().slice(0, 10);
+      const hoje = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
       await cli.chamar({ metodo: "GET", url: `${base}/banking/v2/saldo?dataSaldo=${hoje}`, operacao: "saldo", cabecalhos: await cab("extrato.read") });
       return "saldo consultado";
     },
@@ -81,13 +94,14 @@ export function inter(cli: ClienteBanco, amb: Ambiente, dorme: (ms: number) => P
     },
     async extrato(de: string, ate: string): Promise<LancamentoExtrato[]> {
       const out: LancamentoExtrato[] = [];
+      const unico = contadorDeIguais();
       for (let pagina = 0; pagina < 50; pagina++) {
         const r = await cli.chamar<{ transacoes?: Record<string, unknown>[]; ultimaPagina?: boolean }>({ metodo: "GET", url: `${base}/banking/v2/extrato/completo?dataInicio=${de}&dataFim=${ate}&pagina=${pagina}&tamanhoPagina=100`, operacao: "extrato", cabecalhos: await cab("extrato.read") });
         for (const t of r.json?.transacoes ?? []) {
           const det = (t.detalhes ?? {}) as Record<string, unknown>;
           const valor = Math.abs(centavos(t.valor));
           out.push({
-            ident: String(t.idTransacao ?? `${t.dataInclusao}|${t.valor}|${t.tipoOperacao}|${t.descricao}`).slice(0, 200),
+            ident: t.idTransacao ? String(t.idTransacao).slice(0, 200) : unico(`${t.dataInclusao}|${t.valor}|${t.tipoOperacao}|${t.descricao}`),
             data: String(t.dataTransacao ?? t.dataInclusao ?? de).slice(0, 10),
             valor,
             credito: String(t.tipoOperacao).toUpperCase() === "C",
@@ -119,13 +133,30 @@ export function inter(cli: ClienteBanco, amb: Ambiente, dorme: (ms: number) => P
           json: { codBarraLinhaDigitavel: p.linha.replace(/\D/g, ""), valorPagar: reais(p.valor), dataPagamento: p.data, dataVencimento: venc, ...(p.documentoBeneficiario && /^\d{11}$|^\d{14}$/.test(p.documentoBeneficiario) ? { cpfCnpjBeneficiario: p.documentoBeneficiario } : {}) },
           cabecalhos: await cab("pagamento-boleto.write"),
         });
-        if (!r.json?.codigoTransacao) throw new ErroBanco("O Inter não confirmou o pagamento: confira no Internet Banking antes de tentar de novo.", r.status, r.json);
+        if (!r.json?.codigoTransacao) throw new ErroBanco("O Inter não confirmou o pagamento: confira no Internet Banking antes de tentar de novo.", 0, r.json);
         return { id: r.json.codigoTransacao, situacao: SITUACAO_PAGAMENTO[String(r.json.statusPagamento ?? "").toUpperCase()] ?? "processando", mensagem: null };
       },
       async situacao(id: string): Promise<PagamentoFeito> {
         const r = await cli.chamar<{ codigoTransacao?: string; statusPagamento?: string }[]>({ metodo: "GET", url: `${base}/banking/v2/pagamento?codigoTransacao=${encodeURIComponent(id)}`, operacao: "pagar_consultar", cabecalhos: await cab("pagamento-boleto.read") });
         const it = r.json?.[0];
         return { id, situacao: SITUACAO_PAGAMENTO[String(it?.statusPagamento ?? "").toUpperCase()] ?? "processando", mensagem: null };
+      },
+    },
+    pagarPix: {
+      async pagar(p): Promise<PagamentoFeito> {
+        const r = await cli.chamar<{ codigoSolicitacao?: string; tipoRetorno?: string }>({
+          metodo: "POST", url: `${base}/banking/v2/pix`, operacao: "pix_pagar",
+          json: { valor: Number(reais(p.valor)), dataPagamento: p.data, descricao: p.descricao.slice(0, 140), destinatario: { tipo: "CHAVE", chave: chaveDeSaida(p.chave).chave } },
+          cabecalhos: { ...(await cab("pagamento-pix.write")), "x-id-idempotente": uuidDe(`${cli.cred.client_id}|${p.idempotencia}`) },
+        });
+        if (!r.json?.codigoSolicitacao) throw new ErroBanco("O Inter não confirmou o Pix: confira no Internet Banking antes de tentar de novo.", 0, r.json);
+        // "PROCESSADO" aqui é só "recebido": quem diz que pagou é a consulta
+        return { id: r.json.codigoSolicitacao, situacao: SITUACAO_PIX[String(r.json.tipoRetorno ?? "").toUpperCase()] ?? "processando", mensagem: null };
+      },
+      async situacao(id: string): Promise<PagamentoFeito> {
+        const r = await cli.chamar<{ transacaoPix?: { status?: string; erros?: { descricaoErro?: string }[] } }>({ metodo: "GET", url: `${base}/banking/v2/pix/${encodeURIComponent(id)}`, operacao: "pix_pagar_consultar", cabecalhos: await cab("pagamento-pix.read") });
+        const t = r.json?.transacaoPix;
+        return { id, situacao: SITUACAO_PIX[String(t?.status ?? "").toUpperCase()] ?? "processando", mensagem: t?.erros?.map((e) => e.descricaoErro).filter(Boolean).join("; ") || null };
       },
     },
   };

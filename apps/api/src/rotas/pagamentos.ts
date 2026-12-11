@@ -1085,6 +1085,12 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
         dev_app_key: z.string().trim().max(300).optional(),
         api_key: z.string().trim().max(500).optional(),
         conta_corrente: z.string().trim().max(20).optional(),
+        agencia: z.string().trim().regex(/^\d{1,6}$/, "Agência só com números, sem o dígito.").optional(),
+        numero_cliente: z.string().trim().regex(/^\d{1,12}$/, "Número do cliente só com números.").optional(),
+        convenio: z.string().trim().regex(/^\d{1,7}$/, "Convênio só com números (até 7).").optional(),
+        carteira: z.string().trim().regex(/^\d{1,4}$/, "Carteira só com números.").optional(),
+        variacao: z.string().trim().regex(/^\d{1,4}$/, "Variação só com números.").optional(),
+        token_estatico: z.string().trim().max(2000).optional(),
         cert_cer: b64,
         cert_key: b64,
         cert_pfx: b64,
@@ -1094,7 +1100,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       }),
     );
     const banco = bancoDiretoDe(e.banco)!;
-    const falta = faltaParaDireto(banco, e);
+    const falta = faltaParaDireto(banco, e, e.ambiente);
     if (falta.length) throw new ErroApi(422, "campo_faltando", `Falta preencher: ${falta.join(", ")}.`);
     const temPix = banco.capacidades.includes("pix") && e.usar_pix;
     // Pix BCB precisa da chave da conta; o Asaas gera a cobrança sem chave
@@ -1107,7 +1113,7 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
     });
     if (!empresa.documento) throw new ErroApi(422, "sem_documento", "Cadastre o CNPJ/CPF da empresa antes de conectar o banco.");
     const cred = {
-      client_id: e.client_id, client_secret: e.client_secret, dev_app_key: e.dev_app_key, api_key: e.api_key, conta_corrente: e.conta_corrente,
+      client_id: e.client_id, client_secret: e.client_secret, dev_app_key: e.dev_app_key, api_key: e.api_key, conta_corrente: e.conta_corrente, agencia: e.agencia, numero_cliente: e.numero_cliente, convenio: e.convenio, carteira: e.carteira, variacao: e.variacao, ...(e.ambiente === "sandbox" ? { token_estatico: e.token_estatico } : {}),
       cert_pem: pemDe(e.cert_cer, "CERTIFICATE"), key_pem: pemDe(e.cert_key, "PRIVATE KEY"), pfx_b64: e.cert_pfx?.replace(/\s/g, ""), senha_pfx: e.senha_pfx,
     };
     const prov = provedorDoLojista(a, bancoDireto, banco.id, e.ambiente, cred, { nome: empresa.nome, documento: empresa.documento });

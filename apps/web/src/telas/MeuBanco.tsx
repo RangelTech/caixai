@@ -3,7 +3,7 @@
  * "Conectar meu banco": escolher o banco, seguir o passo a passo (com a carta pronta para o gerente), colar as
  * credenciais e enviar o certificado, e testar com um Pix de R$ 1,00.
  */
-import { servicosDoBanco, type Banco, type BancoDireto, type CampoBanco, type CampoDireto } from "@caixai/core";
+import { NOME_CAMPO_DIRETO, servicosDoBanco, type Banco, type BancoDireto, type CampoBanco, type CampoDireto } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Check, Copy, Landmark, PlugZap, Route } from "lucide-react";
 import { useRef, useState } from "react";
@@ -209,7 +209,7 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
             <button type="button" className="rounded-2xl border border-zinc-200 p-5 text-left transition hover:border-zinc-900" onClick={() => (setEscolhaVia(false), setDireto(true))} data-via-escolha="direto">
               <PlugZap className="mb-2 size-5 text-emerald-600" aria-hidden />
               <span className="block font-semibold">Direto com o banco</span>
-              <span className="text-sm text-zinc-500">A API do próprio banco, sem intermediário. Inter e Asaas fazem tudo (Pix, boleto, extrato e pagar contas); nos outros, o Pix.</span>
+              <span className="text-sm text-zinc-500">A API do próprio banco, sem intermediário. Inter e Asaas fazem tudo (Pix, boleto, extrato e pagar contas); Sicoob e BB fazem Pix, boleto e extrato; nos outros, o Pix.</span>
             </button>
           </div>
         </Modal>
@@ -537,8 +537,7 @@ function MeuBancoNaoEsta({ aoVoltar }: { aoVoltar: () => void }) {
   );
 }
 
-const NOME_DIRETO: Record<CampoDireto, string> = { client_id: "Client ID", client_secret: "Client Secret", api_key: "Chave de API", dev_app_key: "Developer Application Key", conta_corrente: "Conta corrente", cert_cer: "Certificado (.crt)", cert_key: "Chave do certificado (.key)", cert_pfx: "Certificado (.pfx/.p12)", senha_pfx: "Senha do certificado" };
-const CAPACIDADE: Record<string, string> = { pix: "Pix", boleto: "Boleto", extrato: "Extrato", pagar: "Pagar contas" };
+const CAPACIDADE: Record<string, string> = { pix: "Pix", boleto: "Boleto", extrato: "Extrato", pagar: "Pagar boletos", pagar_pix: "Pagar por Pix" };
 
 /** Conectar DIRETO na API do banco (spec 95): escolher o banco, seguir o passo a passo, colar as credenciais e testar. */
 function AssistenteDireto({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoDireto[]; loja: string; aoFechar: () => void; aoConectar: (r: { id: string; teste: string }) => void }) {
@@ -547,7 +546,7 @@ function AssistenteDireto({ catalogo, loja, aoFechar, aoConectar }: { catalogo: 
   const [ambiente, setAmbiente] = useState<"producao" | "sandbox">("producao");
   const [pfx, setPfx] = useState(false);
   const conectar = useMutation({
-    mutationFn: () => api<{ id: string; teste: string }>("POST", "/v1/bancos/direto/conectar", { loja, banco: banco!.id, ambiente, ...Object.fromEntries(Object.entries(v).filter(([, x]) => x)) }),
+    mutationFn: () => api<{ id: string; teste: string }>("POST", "/v1/bancos/direto/conectar", { loja, banco: banco!.id, ambiente, ...Object.fromEntries(Object.entries(v).filter(([k, x]) => x && (ambiente === "sandbox" || k !== "token_estatico"))) }),
     onSuccess: aoConectar,
   });
   const arquivo = (k: CampoDireto) => async (f: File | undefined) => {
@@ -578,9 +577,17 @@ function AssistenteDireto({ catalogo, loja, aoFechar, aoConectar }: { catalogo: 
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {banco.capacidades.includes("pix") && banco.id !== "asaas" && <Campo rotulo="Chave Pix da conta" value={v.chave_pix ?? ""} onChange={(e) => setV({ ...v, chave_pix: e.target.value })} />}
-            {banco.campos.map((k) => <Campo key={k} rotulo={NOME_DIRETO[k]} type={k.includes("secret") || k === "api_key" ? "password" : "text"} value={v[k] ?? ""} onChange={(e) => setV({ ...v, [k]: e.target.value })} />)}
+            {[...banco.campos, ...(ambiente === "sandbox" ? (banco.camposSandbox ?? []) : [])].map((k) => <Campo key={k} rotulo={NOME_CAMPO_DIRETO[k]} type={k.includes("secret") || k === "api_key" ? "password" : "text"} value={v[k] ?? ""} onChange={(e) => setV({ ...v, [k]: e.target.value })} />)}
           </div>
-          {banco.certificado && (
+          {!!banco.extras?.length && (
+            <div className="grid gap-3 rounded-xl bg-zinc-50 p-4" data-extras>
+              <p className="text-sm text-zinc-600">Para o {banco.extras.map((x) => CAPACIDADE[x.para]!.toLowerCase()).join(" e o ")} (pode deixar em branco e usar só o Pix):</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[...new Set(banco.extras.flatMap((x) => x.campos))].map((k) => <Campo key={k} rotulo={NOME_CAMPO_DIRETO[k]} value={v[k] ?? ""} onChange={(e) => setV({ ...v, [k]: e.target.value })} />)}
+              </div>
+            </div>
+          )}
+          {banco.certificado && !(ambiente === "sandbox" && banco.sandboxSemCertificado) && (
             <div className="grid gap-2 rounded-xl bg-zinc-50 p-4 text-sm">
               <div className="flex gap-3">
                 <label className="flex items-center gap-1"><input type="radio" checked={!pfx} onChange={() => setPfx(false)} /> .crt + .key</label>

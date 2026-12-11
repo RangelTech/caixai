@@ -14,6 +14,7 @@ import { cifrar, decifrar } from "../servicos/cofre.js";
 import { auditar } from "../servicos/empresa.js";
 import { configurarPagFor, gerarRemessaPagFor, incluirCliente, lerRetornoPagFor } from "../servicos/next.js";
 import type { OpcoesBanco } from "./pagamentos.js";
+import { EM_ANDAMENTO } from "./pagarDireto.js";
 
 interface MetaPagFor {
   modo: "pagfor";
@@ -136,7 +137,7 @@ export function registrarPagFor({ a, rota, corpo, idDaRota }: Contexto, bancoOp:
       if (!t) throw naoEncontrado("Conta");
       exigirTela(s.acesso, "contas_pagar", t.loja_id);
       if (t.status !== "aberto") throw new ErroApi(409, "nao_aberta", "Só conta em aberto vai para o banco.");
-      if (t.pagfor_status === "remessa" || t.pagfor_status === "agendado") throw new ErroApi(409, "no_banco", "Esta conta já está no banco. Espere o retorno.");
+      if (t.pagfor_status && EM_ANDAMENTO.includes(t.pagfor_status)) throw new ErroApi(409, "no_banco", "Esta conta já está no banco. Espere o retorno.");
       let aviso: string | null = null;
       if (e.forma === "boleto") {
         const l = lerLinhaDigitavel(e.linha ?? "", hoje());

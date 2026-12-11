@@ -16,6 +16,13 @@ export interface CredenciaisDiretas {
   api_key?: string | undefined;
   dev_app_key?: string | undefined;
   conta_corrente?: string | undefined;
+  agencia?: string | undefined;
+  /** Sicoob: contrato de cobrança */
+  numero_cliente?: string | undefined;
+  /** BB: convênio de cobrança, carteira e variação */
+  convenio?: string | undefined;
+  carteira?: string | undefined;
+  variacao?: string | undefined;
   /** token fixo do portal (sandbox do Sicoob) */
   token_estatico?: string | undefined;
 }
@@ -110,6 +117,20 @@ export class ClienteBanco {
   }
 }
 
+/** Baixa um PDF público do banco (sem mandar credencial). Só https e só do domínio dado; devolve base64 ou null. */
+export async function baixarPdf(cli: ClienteBanco, url: string | null | undefined, dominio: string): Promise<string | null> {
+  try {
+    const u = new URL(url ?? "");
+    if (u.protocol !== "https:" || !(u.hostname === dominio || u.hostname.endsWith(`.${dominio}`))) return null;
+    const r = cli.o.fetch ? await cli.o.fetch(u.href, { method: "GET", headers: { accept: "application/pdf" } }) : await fetchUndici(u.href, { headers: { accept: "application/pdf" }, signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) return null;
+    const b = Buffer.from(await r.arrayBuffer());
+    return b.length < 5_000_000 && b.subarray(0, 4).toString("latin1") === "%PDF" ? b.toString("base64") : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Token OAuth2 client_credentials com cache (renova 60 s antes de vencer). */
 export interface ConfigToken {
   url: string;
@@ -146,6 +167,16 @@ export async function tokenOAuth(cli: ClienteBanco, cfg: ConfigToken): Promise<s
   if (!r.json?.access_token) throw new ErroBanco("O banco não devolveu o token de acesso.", r.status);
   tokens.set(k, { token: r.json.access_token, expira: agora + (Number(r.json.expires_in) || 300) * 1000 });
   return r.json.access_token;
+}
+
+/** Identificador do lançamento quando o banco não manda um: dois lançamentos iguais no mesmo dia viram "…#2", "…#3" (não somem na conciliação). */
+export function contadorDeIguais() {
+  const n = new Map<string, number>();
+  return (chave: string) => {
+    const k = (n.get(chave) ?? 0) + 1;
+    n.set(chave, k);
+    return (k === 1 ? chave : `${chave.slice(0, 190)}#${k}`).slice(0, 200);
+  };
 }
 
 export const reais = (centavos: number) => (centavos / 100).toFixed(2);

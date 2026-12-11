@@ -85,7 +85,7 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
     const b = prep.dir.meta.boleto!;
     let reg;
     try {
-      reg = await prep.dir.prov.boleto!.emitir({ seuNumero: prep.t.id.replace(/-/g, "").slice(-15), valor: prep.t.valor, vencimento: prep.t.vencimento, pagador: { ...prep.sacado, email: prep.sacado.email ?? null }, multaPct: b.multa_pct, jurosMesPct: b.juros_mes_pct, mensagens: [b.instrucoes ?? "", `Parcela ${prep.t.parcela} de ${prep.t.parcelas}`].filter(Boolean) });
+      reg = await prep.dir.prov.boleto!.emitir({ seuNumero: prep.t.id.replace(/-/g, "").slice(-15), valor: prep.t.valor, vencimento: prep.t.vencimento, pagador: { ...prep.sacado, email: prep.sacado.email ?? null }, multaPct: b.multa_pct, jurosMesPct: b.juros_mes_pct, mensagens: [b.instrucoes ?? "", `Parcela ${prep.t.parcela} de ${prep.t.parcelas}`].filter(Boolean), unico: `${prep.t.id}|${prep.t.valor}|${prep.t.vencimento}|${prep.t.boleto_ref ?? ""}` });
     } catch (err) {
       await a.emTenant(tenantId, (tx) => tx.updateTable("titulo_receber").set({ boleto_status: "erro", atualizado_em: a.agora() }).where("id", "=", tituloId).where("boleto_status", "in", ["a_emitir", "erro"]).execute());
       throw new ErroApi(422, "banco_recusou", `O banco não registrou o boleto: ${err instanceof Error ? err.message : "erro"}.`);

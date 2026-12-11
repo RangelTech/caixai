@@ -3,6 +3,12 @@ import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
 
+/** Dia de vencimento que cai daqui a 3 dias (1 a 28): a 1a mensalidade entra na janela de 10 dias em qualquer dia do mes. */
+const VENCE_LOGO = (() => {
+  const d = Number(new Date(Date.now() - 3 * 3_600_000 + 3 * 86_400_000).toISOString().slice(8, 10));
+  return d > 28 ? 1 : d;
+})();
+
 /** Escolas, fase 2 (spec 91 §9): área dos pais, mural da turma, avisos da LDB, rematrícula, Educacenso. */
 describe("escolas fase 2 (spec 91 §9)", () => {
   let a: Armazem;
@@ -43,7 +49,7 @@ describe("escolas fase 2 (spec 91 §9)", () => {
     ids.serie = await criar("/v1/escola/series", { curso_id: ids.curso, nome: "3º ano", ordem: 3, mensalidade: 90000 });
     ids.t3a = await criar("/v1/escola/turmas", { ano_id: ids.ano, serie_id: ids.serie, nome: "3º A", turno: "manha", capacidade: 30, mensalidade: 90000 });
     ids.t3b = await criar("/v1/escola/turmas", { ano_id: ids.ano, serie_id: ids.serie, nome: "3º B", turno: "manha", capacidade: 30, mensalidade: 90000 });
-    const mens = { valor: 90000, dia_vencimento: 10, forma: "boleto", inicio: hoje(), meses: 11 };
+    const mens = { valor: 90000, dia_vencimento: VENCE_LOGO, forma: "boleto", inicio: hoje(), meses: 11 };
     for (const [k, turma, nome] of [["ana", ids.t3a, "Ana Clara Souza"], ["leo", ids.t3b, "Léo Souza"], ["bia", ids.t3b, "Bia Martins"]] as const) {
       const r = await req("POST", "/v1/escola/matriculas", { turma_id: turma, aluno: { nome }, mensalidade: mens, dar_acesso: false });
       expect(r.status, JSON.stringify(r.json)).toBe(201);

@@ -6,6 +6,12 @@ import { abrirSqliteNode, criarArmazem, type Armazem } from "@caixai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarApp, type AppCaixai } from "../src/index.js";
 
+/** Dia de vencimento que cai daqui a 3 dias (1 a 28): a 1a mensalidade entra na janela de 10 dias em qualquer dia do mes. */
+const VENCE_LOGO = (() => {
+  const d = Number(new Date(Date.now() - 3 * 3_600_000 + 3 * 86_400_000).toISOString().slice(8, 10));
+  return d > 28 ? 1 : d;
+})();
+
 /** O gerador de verdade (apps/horario, Python + OR-Tools), quando a máquina tem. */
 const PYTHON = process.env.PYTHON ?? "python";
 const temGerador = (() => {
@@ -129,7 +135,7 @@ describe.skipIf(!temGerador)("escolas (spec 91): da secretaria à área do aluno
   });
 
   it("matrícula: aluno novo, mensalidade com desconto de irmão, um login por aluno; turma cheia e duplicada recusadas", async () => {
-    const r = await req("POST", "/v1/escola/matriculas", { turma_id: ids.t6a, aluno: { nome: "João Pedro Lima", telefone: "(62) 99911-2233" }, mensalidade: { valor: 80000, dia_vencimento: 10, forma: "boleto", inicio: hojeEm("America/Sao_Paulo"), meses: 11 }, desconto_pct: 10, motivo_desconto: "irmão" });
+    const r = await req("POST", "/v1/escola/matriculas", { turma_id: ids.t6a, aluno: { nome: "João Pedro Lima", telefone: "(62) 99911-2233" }, mensalidade: { valor: 80000, dia_vencimento: VENCE_LOGO, forma: "boleto", inicio: hojeEm("America/Sao_Paulo"), meses: 11 }, desconto_pct: 10, motivo_desconto: "irmão" });
     expect(r.status, JSON.stringify(r.json)).toBe(201);
     ids.joao = r.json.aluno_id;
     ids.mjoao = r.json.id;

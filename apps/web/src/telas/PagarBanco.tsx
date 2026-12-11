@@ -239,14 +239,16 @@ export function ComoPagarNoBanco({ conta, aoSalvar }: { conta: { id: string; sal
   );
 }
 
-interface PedidoDireto { conta_id: string; valor: number; vencimento: string | null; data: string; beneficiario: string | null; taxa: number | null; solicitante_id: string }
+interface PedidoDireto { forma?: "boleto" | "pix"; pix_chave?: string; conta_id: string; valor: number; vencimento: string | null; data: string; beneficiario: string | null; taxa: number | null; solicitante_id: string }
 /**
- * Pagar DIRETO pela API do banco (spec 95 §5): lê o boleto no banco, pede, e o dono aprova (quem pediu e aprova sozinho
+ * Pagar DIRETO pela API do banco (spec 95 §5): boleto (lê no banco antes) ou Pix pela chave; alguém pede, e o dono aprova (quem pediu e aprova sozinho
  * digita o valor de novo). Só aparece quando há conta conectada direto com "pagar contas".
  */
 export function PagarDireto({ conta, aoMudar }: { conta: { id: string; saldo: number; pagar_banco: { forma?: string; linha?: string; direto?: PedidoDireto } | null; pagfor_status: string | null; pagfor_erro: string | null }; aoMudar: () => void }) {
-  const contas = useQuery({ queryKey: ["pagar-direto-contas"], queryFn: () => api<{ id: string; nome: string; ambiente: string }[]>("GET", "/v1/pagar/banco-direto/contas"), retry: false });
+  const contas = useQuery({ queryKey: ["pagar-direto-contas"], queryFn: () => api<{ id: string; nome: string; ambiente: string; pix?: boolean }[]>("GET", "/v1/pagar/banco-direto/contas"), retry: false });
   const [contaId, setContaId] = useState("");
+  const [forma, setForma] = useState<"boleto" | "pix">(conta.pagar_banco?.forma === "pix" ? "pix" : "boleto");
+  const [chave, setChave] = useState("");
   const [linha, setLinha] = useState(conta.pagar_banco?.linha ?? "");
   const [data, setData] = useState("");
   const [digitado, setDigitado] = useState("");
@@ -254,11 +256,13 @@ export function PagarDireto({ conta, aoMudar }: { conta: { id: string; saldo: nu
   const msg = (e: unknown) => (e instanceof ErroApi ? e.message : "Não deu certo. Tente de novo.");
   const id = contaId || contas.data?.[0]?.id || "";
   const consultar = useMutation({ mutationFn: () => api<typeof lido>("POST", `/v1/pagar/${conta.id}/banco-direto/consultar`, { conta_id: id, linha }), onSuccess: setLido });
-  const solicitar = useMutation({ mutationFn: () => api("POST", `/v1/pagar/${conta.id}/banco-direto/solicitar`, { conta_id: id, linha, ...(data ? { data } : {}) }), onSuccess: aoMudar });
+  const solicitar = useMutation({ mutationFn: () => api("POST", `/v1/pagar/${conta.id}/banco-direto/solicitar`, { conta_id: id, forma: temPix ? forma : "boleto", ...(forma === "boleto" || !temPix ? { linha } : chave.trim() ? { pix_chave: chave.trim() } : {}), ...(data ? { data } : {}) }), onSuccess: aoMudar });
   const aprovar = useMutation({ mutationFn: () => api<{ aviso: string | null }>("POST", `/v1/pagar/${conta.id}/banco-direto/aprovar`, digitado ? { valor_digitado: Math.round(Number(digitado.replace(/\./g, "").replace(",", ".")) * 100) } : {}), onSuccess: aoMudar });
   const recusar = useMutation({ mutationFn: () => api("POST", `/v1/pagar/${conta.id}/banco-direto/recusar`), onSuccess: aoMudar });
+  const resolver = useMutation({ mutationFn: (pago: boolean) => api("POST", `/v1/pagar/${conta.id}/banco-direto/resolver`, { pago }), onSuccess: aoMudar });
   if (!contas.data?.length) return null;
   const st = conta.pagfor_status;
+  const temPix = !!contas.data.find((c) => c.id === id)?.pix;
   const pedido = conta.pagar_banco?.direto;
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4" data-pagar-direto>
@@ -269,7 +273,7 @@ export function PagarDireto({ conta, aoMudar }: { conta: { id: string; saldo: nu
       {conta.pagfor_erro && st !== "aprovacao" && <Aviso>{conta.pagfor_erro}</Aviso>}
       {st === "aprovacao" && pedido ? (
         <>
-          <p className="text-sm text-zinc-700">Boleto de <b>{reais(pedido.valor)}</b>{pedido.beneficiario ? ` para ${pedido.beneficiario}` : ""}, pagamento em {dataBr(pedido.data)}{pedido.taxa ? ` (tarifa ${reais(pedido.taxa)})` : ""}.</p>
+          <p className="text-sm text-zinc-700">{pedido.forma === "pix" ? "Pix" : "Boleto"} de <b>{reais(pedido.valor)}</b>{pedido.beneficiario ? ` para ${pedido.beneficiario}` : ""}{pedido.pix_chave ? ` (chave ${pedido.pix_chave})` : ""}, pagamento em {dataBr(pedido.data)}{pedido.taxa ? ` (tarifa ${reais(pedido.taxa)})` : ""}.</p>
           <Campo rotulo="Digite o valor para confirmar (se foi você quem pediu)" inputMode="decimal" placeholder="150,00" value={digitado} onChange={(e) => setDigitado(e.target.value)} />
           {(aprovar.error || recusar.error) && <Aviso>{msg(aprovar.error ?? recusar.error)}</Aviso>}
           <div className="flex justify-end gap-2">
@@ -277,20 +281,33 @@ export function PagarDireto({ conta, aoMudar }: { conta: { id: string; saldo: nu
             <Botao carregando={aprovar.isPending} onClick={() => aprovar.mutate()}>Aprovar e pagar</Botao>
           </div>
         </>
-      ) : st && ["aprovar_banco", "agendado", "enviado", "conferir", "pago"].includes(st) ? (
-        <p className="text-sm text-zinc-600">{st === "conferir" ? "Confira no internet banking antes de tentar de novo." : st === "aprovar_banco" ? "O banco pede a aprovação no internet banking (regra da sua conta). A baixa vem sozinha depois." : "A baixa vem sozinha quando o banco confirmar."}</p>
+      ) : st === "conferir" && pedido ? (
+        <>
+          <p className="text-sm text-zinc-700">Abra o internet banking e procure este pagamento de <b>{reais(pedido.valor)}</b>. O que apareceu lá?</p>
+          {resolver.error && <Aviso>{msg(resolver.error)}</Aviso>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Botao variante="secundario" carregando={resolver.isPending} onClick={() => window.confirm("Tem certeza de que o banco NÃO fez este pagamento? A conta será liberada para pagar de novo.") && resolver.mutate(false)}>Não foi pago</Botao>
+            <Botao carregando={resolver.isPending} onClick={() => resolver.mutate(true)}>Foi pago</Botao>
+          </div>
+        </>
+      ) : st === "remessa" ? (
+        <p className="text-sm text-zinc-600">Esta conta já está no arquivo de pagamentos do banco.</p>
+      ) : st && ["aprovar_banco", "agendado", "enviado", "pago"].includes(st) ? (
+        <p className="text-sm text-zinc-600">{st === "aprovar_banco" ? "O banco pede a aprovação no internet banking (regra da sua conta). A baixa vem sozinha depois." : "A baixa vem sozinha quando o banco confirmar."}</p>
       ) : (
         <>
           {contas.data.length > 1 && (
             <Seletor<string> rotulo="Conta" valor={id} opcoes={contas.data.map((c) => ({ valor: c.id, nome: c.nome }))} aoMudar={setContaId} />
           )}
-          <Campo rotulo="Linha digitável" inputMode="numeric" placeholder="Cole os números do boleto" value={linha} onChange={(e) => (setLinha(e.target.value), setLido(null))} />
-          {lido && <p className="text-sm text-zinc-700">O banco leu: <b>{reais(lido.valor)}</b>{lido.vencimento ? `, vence ${dataBr(lido.vencimento)}` : ""}{lido.beneficiario ? `, para ${lido.beneficiario}` : ""}{lido.valor !== conta.saldo ? ` (a conta está em ${reais(conta.saldo)})` : ""}.</p>}
+          {temPix && <Seletor<"boleto" | "pix"> rotulo="Pagar por" valor={forma} opcoes={[{ valor: "boleto", nome: "Boleto" }, { valor: "pix", nome: "Pix" }]} aoMudar={setForma} />}
+          {forma === "pix" && temPix && <Campo rotulo="Chave Pix de quem recebe" placeholder="Em branco = a chave do cadastro do fornecedor" value={chave} onChange={(e) => setChave(e.target.value)} ajuda={`Sai um Pix de ${reais(conta.saldo)}, o que falta desta conta.`} />}
+          {!(forma === "pix" && temPix) && <Campo rotulo="Linha digitável" inputMode="numeric" placeholder="Cole os números do boleto" value={linha} onChange={(e) => (setLinha(e.target.value), setLido(null))} />}
+          {lido && (forma === "boleto" || !temPix) && <p className="text-sm text-zinc-700">O banco leu: <b>{reais(lido.valor)}</b>{lido.vencimento ? `, vence ${dataBr(lido.vencimento)}` : ""}{lido.beneficiario ? `, para ${lido.beneficiario}` : ""}{lido.valor !== conta.saldo ? ` (a conta está em ${reais(conta.saldo)})` : ""}.</p>}
           <Campo rotulo="Pagar em (opcional, padrão hoje)" type="date" value={data} onChange={(e) => setData(e.target.value)} />
           {(consultar.error || solicitar.error) && <Aviso>{msg(consultar.error ?? solicitar.error)}</Aviso>}
           <div className="flex justify-end gap-2">
-            <Botao variante="secundario" carregando={consultar.isPending} disabled={linha.replace(/\D/g, "").length < 44} onClick={() => consultar.mutate()}>Ler no banco</Botao>
-            <Botao carregando={solicitar.isPending} disabled={!lido} onClick={() => solicitar.mutate()}>Pedir pagamento</Botao>
+            {!(forma === "pix" && temPix) && <Botao variante="secundario" carregando={consultar.isPending} disabled={linha.replace(/\D/g, "").length < 44} onClick={() => consultar.mutate()}>Ler no banco</Botao>}
+            <Botao carregando={solicitar.isPending} disabled={(forma === "boleto" || !temPix) && !lido} onClick={() => solicitar.mutate()}>Pedir pagamento</Botao>
           </div>
         </>
       )}
