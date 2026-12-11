@@ -135,6 +135,23 @@ const banco =
   process.env.CAIXAI_NEXT_CNPJ && process.env.CAIXAI_NEXT_TOKEN && chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre)
     ? { next: { cnpjSh: process.env.CAIXAI_NEXT_CNPJ, tokenSh: process.env.CAIXAI_NEXT_TOKEN, ambiente: (Number(process.env.CAIXAI_NEXT_AMBIENTE ?? 1) || 1) as 1 | 2 | 3 }, chave: Buffer.from(chaveCofre, "hex") }
     : null;
+// conexão DIRETA com a API do banco (spec 95), segunda opção ao lado da NeXT: só precisa da chave do cofre
+// CAIXAI_BANCO_FALSO (só desenvolvimento, nunca com PG_URL): manda as chamadas dos bancos para um banco falso local (E2E)
+const bancoFalso = process.env.CAIXAI_BANCO_FALSO && !process.env.PG_URL ? process.env.CAIXAI_BANCO_FALSO.replace(/\/$/, "") : null;
+const bancoDireto = chaveCofre && /^[0-9a-f]{64}$/i.test(chaveCofre)
+  ? {
+      chave: Buffer.from(chaveCofre, "hex"),
+      ...(bancoFalso
+        ? {
+            fetch: (url: string, init: RequestInit & { tls?: unknown }) => {
+              const u = new URL(url);
+              const { tls, ...resto } = init;
+              return fetch(`${bancoFalso}${u.pathname}${u.search}`, { ...resto, headers: { ...(init.headers as Record<string, string>), "x-banco-host": u.host, ...(tls ? { "x-mtls": "1" } : {}) } });
+            },
+          }
+        : {}),
+    }
+  : null;
 // Smart POS (ConnectTEF): chave de parceiro da Rangel Tech; CAIXAI_CONNECTTEF_DOC só no teste (cliente de teste fixo)
 const connecttef = process.env.CAIXAI_CONNECTTEF_KEY
   ? {
@@ -250,7 +267,7 @@ const seloContratos = (() => {
     return null;
   }
 })();
-const app = criarApp(armazem, { contratos: { selo: seloContratos, ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (d: string, cod: string) => console.log(`[contratos] código ${cod} para ${d}`) } : {}) }, painel, exclusivo, connecttef, shape, ifood, voz: { aoVivo: !!chaveVozCasa, stt: sttVoz }, ...(process.env.CAIXAI_HORARIO_URL ? { horario: { url: process.env.CAIXAI_HORARIO_URL, ...(process.env.CAIXAI_HORARIO_TOKEN ? { token: process.env.CAIXAI_HORARIO_TOKEN } : {}) } } : {}), tef: { fabricas: { paygo_api: (await import("./servicos/tefControlPay.js")).criarFabricaControlPay() } }, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, ...(process.env.CAIXAI_TRAVA_SEGREDO || process.env.CAIXAI_LOG_CODIGO === "1" ? { testeGratis: { segredo: process.env.CAIXAI_TRAVA_SEGREDO ?? "caixai-trava-desenvolvimento", ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (email: string, codigo: string) => console.log(`[teste grátis] código ${codigo} para ${email}`) } : {}) } } : {}), cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), agente, ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
+const app = criarApp(armazem, { contratos: { selo: seloContratos, ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (d: string, cod: string) => console.log(`[contratos] código ${cod} para ${d}`) } : {}) }, painel, exclusivo, connecttef, shape, ifood, voz: { aoVivo: !!chaveVozCasa, stt: sttVoz }, ...(process.env.CAIXAI_HORARIO_URL ? { horario: { url: process.env.CAIXAI_HORARIO_URL, ...(process.env.CAIXAI_HORARIO_TOKEN ? { token: process.env.CAIXAI_HORARIO_TOKEN } : {}) } } : {}), tef: { fabricas: { paygo_api: (await import("./servicos/tefControlPay.js")).criarFabricaControlPay() } }, ...(smartposCakto ? { smartposCakto } : {}), ...(banco ? { banco } : {}), ...(bancoDireto ? { bancoDireto } : {}), lojaOnline: { base: process.env.CAIXAI_LOJA_BASE ?? "loja.rangeltech.net", ...(process.env.CAIXAI_LOJA_URL ? { url: process.env.CAIXAI_LOJA_URL } : {}) }, ...(process.env.CAIXAI_CAKTO_SEGREDO ? { caktoSegredo: process.env.CAIXAI_CAKTO_SEGREDO } : {}), ...(pagamentos ? { pagamentos } : {}), ...(canais ? { canais } : {}), downloads, ...(process.env.CAIXAI_CAKTO_CLIENT_ID && process.env.CAIXAI_CAKTO_CLIENT_SECRET ? { checkout: { clientId: process.env.CAIXAI_CAKTO_CLIENT_ID, clientSecret: process.env.CAIXAI_CAKTO_CLIENT_SECRET } } : {}), permiteCadastro: true, ...(process.env.CAIXAI_TRAVA_SEGREDO || process.env.CAIXAI_LOG_CODIGO === "1" ? { testeGratis: { segredo: process.env.CAIXAI_TRAVA_SEGREDO ?? "caixai-trava-desenvolvimento", ...(process.env.CAIXAI_LOG_CODIGO === "1" && !process.env.PG_URL ? { aoEnviarCodigo: (email: string, codigo: string) => console.log(`[teste grátis] código ${codigo} para ${email}`) } : {}) } } : {}), cobranca: process.env.CAIXAI_COBRANCA === "1", consultarCnpj: consultarCnpjBrasilApi, correio, ...(chaveFiscal ? { fiscal: { chave: Buffer.from(chaveFiscal, "hex") } } : {}), ...(ia ? { ia } : {}), ...(roteador ? { roteador } : {}), agente, ...(process.env.CAIXAI_SNGPC_URL ? { sngpc: { base: process.env.CAIXAI_SNGPC_URL } } : {}) });
 // perfis prontos de empresas antigas ganham as telas e perfis novos (só acrescenta)
 void atualizarPerfisPadrao(armazem).then((r) => console.log(`perfis prontos: ${r.perfis} criados, ${r.telas} telas novas em ${r.empresas} empresas`)).catch((e) => console.error("perfis prontos:", e));
 // servidor exclusivo: cria a máquina paga, acompanha a instalação, desliga quem parou de pagar (a cada minuto)
@@ -284,6 +301,8 @@ setInterval(() => void app.notasSefaz.buscarTodas().catch((e) => console.error("
 // registro das chamadas aos bancos: guarda 30 dias (spec 81 item 74)
 setInterval(() => void armazem.semTenant((tx) => tx.deleteFrom("banco_chamada").where("momento", "<", Date.now() - 30 * 86_400_000).execute()).catch(() => undefined), 6 * 60 * 60_000);
 setInterval(() => void app.bancos.conferirPix().catch((e) => console.error("pix banco:", e instanceof Error ? e.message : e)), 60_000);
+// pagamentos de contas pela conexão direta (spec 95): confere a situação no banco e dá baixa nos pagos
+setInterval(() => void app.bancos.conferirPagamentos().catch((e) => console.error("pagar banco:", e instanceof Error ? e.message : e)), 15 * 60_000);
 setInterval(() => void app.lojaOnline.expirar().catch((e) => console.error("loja-online:", e instanceof Error ? e.message : e)), 5 * 60_000);
 // cobrança recorrente (mensalidades): gera os títulos dos próximos 10 dias, de hora em hora (não repete)
 setInterval(() => void app.recorrencias.gerar().catch((e) => console.error("recorrencia:", e instanceof Error ? e.message : e)), 60 * 60_000);

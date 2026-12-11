@@ -15,6 +15,8 @@ import { auditar } from "../servicos/empresa.js";
 import { ErroNext, type OpcoesNext } from "../servicos/next.js";
 import { baixarTitulos } from "./receber.js";
 import type { OpcoesBanco } from "./pagamentos.js";
+import type { OpcoesDireto } from "../servicos/bancoDireto/index.js";
+import { contaDireta, PROVEDOR_DIRETO } from "../servicos/bancoDireto/contas.js";
 
 /** Seção do INI de credenciais por banco (doc NeXT, extrato.Config). */
 const SECAO: Record<string, string> = { "001": "ExtratoAPIBB", "077": "ExtratoAPIInter", "756": "ExtratoAPISicoob", "748": "ExtratoAPISicredi", "336": "ExtratoAPIC6", "461": "ExtratoAPIAsaas" };
@@ -40,7 +42,7 @@ async function next<T>(o: OpcoesNext, cliente: { cnpj: string; token: string }, 
 
 const ler = <T,>(j: unknown): T => (typeof j === "string" ? JSON.parse(j) : (j ?? {})) as T;
 
-export function registrarConciliacao({ a, rota, corpo, idDaRota }: Contexto, bancoOp: OpcoesBanco | null) {
+export function registrarConciliacao({ a, rota, corpo, idDaRota }: Contexto, bancoOp: OpcoesBanco | null, bancoDireto: OpcoesDireto | null = null) {
   async function conta(tx: Tx, tenantId: string, id: string) {
     if (!bancoOp) return null;
     const ct = await tx.selectFrom("conta_pagamento").select(["id", "token_cifrado", "banco_json", "conta", "conta_id"]).where("tenant_id", "=", tenantId).where("id", "=", id).where("provedor", "=", "next").where("apagado_em", "is", null).executeTakeFirst();
@@ -159,6 +161,29 @@ export function registrarConciliacao({ a, rota, corpo, idDaRota }: Contexto, ban
 
   /** Importa o extrato de uma conta (ontem e hoje), sem duplicar, e casa com o que já foi recebido. */
   async function importar(tenantId: string, contaId: string) {
+    // conta direta no banco (spec 95): o adaptador traz o extrato já no formato da conciliação
+    const dir = bancoDireto ? await a.emTenant(tenantId, (tx) => contaDireta(a, bancoDireto, tx, tenantId, contaId)).catch(() => null) : null;
+    if (dir) {
+      if (!dir.prov.extrato || !dir.meta.extrato?.ativo) return { novos: 0, casados: 0 };
+      const hojeD = hojeEm("America/Sao_Paulo", a.agora());
+      const ontemD = new Date(Date.parse(`${hojeD}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+      let erroD: string | null = null;
+      const lancsD = await dir.prov.extrato(ontemD, hojeD).catch((err: unknown) => {
+        erroD = err instanceof Error ? err.message : "erro";
+        return [];
+      });
+      let novosD = 0;
+      let casadosD = 0;
+      await a.emTenant(tenantId, async (tx) => {
+        for (const l of lancsD) {
+          const r = await gravar(tx, tenantId, dir.id, l.ident, { data: l.data, valor: l.valor, credito: l.credito, descricao: l.descricao, contraparte: l.contraparte, e2e: l.e2e, txid: l.txid, nossoNumero: l.nossoNumero });
+          if (r.novo) novosD++;
+          if (r.casado) casadosD++;
+        }
+        await tx.updateTable("conta_pagamento").set({ banco_json: JSON.stringify({ ...dir.meta, extrato: { ...dir.meta.extrato!, ultimo: a.agora(), erro: erroD } }), atualizado_em: a.agora() }).where("id", "=", dir.id).execute();
+      });
+      return { novos: novosD, casados: casadosD, erro: erroD };
+    }
     if (!bancoOp) return { novos: 0, casados: 0 };
     const ct = await a.emTenant(tenantId, (tx) => conta(tx, tenantId, contaId));
     if (!ct?.meta.extrato?.ativo) return { novos: 0, casados: 0 };
@@ -200,7 +225,7 @@ export function registrarConciliacao({ a, rota, corpo, idDaRota }: Contexto, ban
 
   rota("POST", "/v1/conciliacao/importar", { tela: "fluxo_caixa" }, async (c) => {
     const s = c.get("sessao");
-    const contas = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("conta_pagamento").select(["id", "banco_json"]).where("tenant_id", "=", s.tenantId).where("provedor", "=", "next").where("apagado_em", "is", null).execute());
+    const contas = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("conta_pagamento").select(["id", "banco_json"]).where("tenant_id", "=", s.tenantId).where("provedor", "in", ["next", PROVEDOR_DIRETO]).where("apagado_em", "is", null).execute());
     let novos = 0;
     let casados = 0;
     for (const k of contas.filter((x) => ler<{ extrato?: { ativo?: boolean } }>(x.banco_json).extrato?.ativo)) {
@@ -219,7 +244,7 @@ export function registrarConciliacao({ a, rota, corpo, idDaRota }: Contexto, ban
     const de = c.req.query("de");
     const ate = c.req.query("ate");
     const r = await a.emTenant(s.tenantId, async (tx) => {
-      const contas = (await tx.selectFrom("conta_pagamento").select(["id", "conta", "banco_json", "provedor"]).where("tenant_id", "=", s.tenantId).where("provedor", "in", ["next", "ofx"]).where("apagado_em", "is", null).execute()).map((k) => ({
+      const contas = (await tx.selectFrom("conta_pagamento").select(["id", "conta", "banco_json", "provedor"]).where("tenant_id", "=", s.tenantId).where("provedor", "in", ["next", "ofx", PROVEDOR_DIRETO]).where("apagado_em", "is", null).execute()).map((k) => ({
         id: k.id,
         nome: k.conta,
         ofx: k.provedor === "ofx",
@@ -336,11 +361,11 @@ export function registrarConciliacao({ a, rota, corpo, idDaRota }: Contexto, ban
   return {
     /** 8h, 13h e 19h: extrato de todas as contas com conciliação ativa. */
     async importarTodas() {
-      if (!bancoOp) return 0;
+      if (!bancoOp && !bancoDireto) return 0;
       const ts = await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("ativo", "=", 1).execute());
       let n = 0;
       for (const t of ts) {
-        const contas = await a.emTenant(t.id, (tx) => tx.selectFrom("conta_pagamento").select(["id", "banco_json"]).where("tenant_id", "=", t.id).where("provedor", "=", "next").where("apagado_em", "is", null).execute()).catch(() => []);
+        const contas = await a.emTenant(t.id, (tx) => tx.selectFrom("conta_pagamento").select(["id", "banco_json"]).where("tenant_id", "=", t.id).where("provedor", "in", ["next", PROVEDOR_DIRETO]).where("apagado_em", "is", null).execute()).catch(() => []);
         for (const k of contas.filter((x) => ler<{ extrato?: { ativo?: boolean } }>(x.banco_json).extrato?.ativo)) n += (await importar(t.id, k.id).catch(() => ({ novos: 0 }))).novos;
       }
       return n;

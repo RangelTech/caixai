@@ -3,9 +3,9 @@
  * "Conectar meu banco": escolher o banco, seguir o passo a passo (com a carta pronta para o gerente), colar as
  * credenciais e enviar o certificado, e testar com um Pix de R$ 1,00.
  */
-import { servicosDoBanco, type Banco, type CampoBanco } from "@caixai/core";
+import { servicosDoBanco, type Banco, type BancoDireto, type CampoBanco, type CampoDireto } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Check, Copy, Landmark } from "lucide-react";
+import { Building2, Check, Copy, Landmark, PlugZap, Route } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { Modal } from "../pdv/modais";
@@ -21,6 +21,11 @@ interface ContaBanco {
   id: string;
   nome: string;
   banco: string;
+  /** por onde está ligada: NeXT (intermediário) ou direto na API do banco (spec 95) */
+  via?: "next" | "direto";
+  ambiente?: "sandbox" | "producao";
+  teste?: string | null;
+  pagar?: { ativo: boolean; limite_pagamento: number | null; limite_dia: number | null } | null;
   chave: string | null;
   psp?: number | null;
   situacao?: string;
@@ -77,8 +82,15 @@ const COR_DIFICULDADE: Record<string, string> = { fácil: "bg-emerald-50 text-em
 
 export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["bancos"], queryFn: () => api<{ ligado: boolean; catalogo: BancoApi[]; contas: ContaBanco[]; falhas_24h?: { quantidade: number; ultima: { metodo: string; mensagem: string | null } | null } }>("GET", "/v1/bancos") });
+  const q = useQuery({ queryKey: ["bancos"], queryFn: () => api<{ ligado: boolean; direto_ligado?: boolean; catalogo: BancoApi[]; catalogo_direto?: BancoDireto[]; contas: ContaBanco[]; falhas_24h?: { quantidade: number; ultima: { metodo: string; mensagem: string | null } | null } }>("GET", "/v1/bancos") });
   const [assistente, setAssistente] = useState(false);
+  const [escolhaVia, setEscolhaVia] = useState(false);
+  const [direto, setDireto] = useState(false);
+  const [limites, setLimites] = useState<ContaBanco | null>(null);
+  const conferir = useMutation({
+    mutationFn: (id: string) => api<{ situacao: string; teste: string }>("POST", `/v1/bancos/${id}/conferir`),
+    onSuccess: (r) => (setMsg({ tipo: r.situacao === "ok" ? "ok" : "erro", texto: r.situacao === "ok" ? `Conexão direta funcionando (${r.teste}).` : `O banco recusou: ${r.teste}` }), void qc.invalidateQueries({ queryKey: ["bancos"] })),
+  });
   const [testando, setTestando] = useState<string | null>(null);
   const [boleto, setBoleto] = useState<ContaBanco | null>(null);
   const [cnab, setCnab] = useState(false);
@@ -99,19 +111,22 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
             <Landmark className="size-4 text-zinc-400" aria-hidden /> Meu banco
           </p>
           <p className="text-sm text-zinc-500">Pix e boleto direto na conta do seu banco, sem taxa de intermediário. O Pix confirma sozinho.</p>
+          <p className="mt-1 text-sm text-zinc-500">Duas formas de ligar: <b>pela NeXT</b> (intermediário, 20 bancos com uma conexão) ou <b>direto com o banco</b> (a API do próprio banco, sem intermediário: Inter, Asaas, BB, Sicoob, Itaú e outros).</p>
         </div>
-        {dono && d.ligado && (
+        {dono && (d.ligado || d.direto_ligado) && (
           <div className="flex flex-wrap gap-2">
-            <Botao onClick={() => (setMsg(null), setAssistente(true))}>
+            <Botao onClick={() => (setMsg(null), d.ligado && d.direto_ligado ? setEscolhaVia(true) : d.direto_ligado ? setDireto(true) : setAssistente(true))} data-conectar-banco>
               <Building2 className="size-4" aria-hidden /> Conectar meu banco
             </Botao>
-            <Botao variante="secundario" onClick={() => (setMsg(null), setCnab(true))}>
-              Boleto por arquivo
-            </Botao>
+            {d.ligado && (
+              <Botao variante="secundario" onClick={() => (setMsg(null), setCnab(true))}>
+                Boleto por arquivo
+              </Botao>
+            )}
           </div>
         )}
       </div>
-      {!d.ligado && <Aviso tipo="info">A conexão com bancos ainda não está ligada neste servidor.</Aviso>}
+      {!d.ligado && !d.direto_ligado && <Aviso tipo="info">A conexão com bancos ainda não está ligada neste servidor.</Aviso>}
       {!!d.falhas_24h?.quantidade && (
         <Aviso>
           O banco recusou {d.falhas_24h.quantidade} pedido(s) nas últimas 24 horas{d.falhas_24h.ultima?.mensagem ? `: "${d.falhas_24h.ultima.mensagem}"` : ""}. Confira se a credencial ou o certificado não venceu. Enquanto isso, o Pix usa a forma reserva configurada.
@@ -120,14 +135,39 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
       {d.contas.length > 0 && (
         <div className="flex flex-col divide-y divide-zinc-100 rounded-2xl border border-zinc-200">
           {d.contas.map((c) => (
-            <div key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3 [&>*]:min-w-0" data-conta-banco={c.id}>
-              <div className="flex-1">
-                <div className="font-medium">{c.nome}</div>
+            <div key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3" data-conta-banco={c.id}>
+              <div className="min-w-[16rem] flex-1 basis-64">
+                <div className="flex flex-wrap items-center gap-2 font-medium">
+                  {c.nome}
+                  <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", c.via === "direto" ? "bg-emerald-50 text-emerald-800" : "bg-zinc-100 text-zinc-600")} data-via={c.via ?? "next"}>
+                    {c.via === "direto" ? `direto no banco${c.ambiente === "sandbox" ? " · teste" : ""}` : "pela NeXT"}
+                  </span>
+                </div>
                 <div className="text-sm text-zinc-500">
-                  {[c.chave ? `Pix na chave ${c.chave}` : "sem Pix por este banco", c.boleto ? `boleto: ag. ${c.boleto.agencia}, conta ${c.boleto.conta}` : d.catalogo.find((b) => b.id === c.banco)?.tipoCobranca != null ? "boleto não configurado" : null, c.extrato?.ativo ? "extrato ligado" : null].filter(Boolean).join(" · ")}
+                  {c.via === "direto" ? [c.chave ? `Pix na chave ${c.chave}` : c.banco === "asaas" ? "Pix pela conta Asaas" : null, c.boleto ? "boleto pela API" : null, c.extrato?.ativo ? "extrato e conciliação" : null, c.pagar?.ativo ? "paga contas" : null, c.situacao === "erro" ? "o banco recusou no último teste" : null].filter(Boolean).join(" · ") : [c.chave ? `Pix na chave ${c.chave}` : "sem Pix por este banco", c.boleto ? `boleto: ag. ${c.boleto.agencia}, conta ${c.boleto.conta}` : d.catalogo.find((b) => b.id === c.banco)?.tipoCobranca != null ? "boleto não configurado" : null, c.extrato?.ativo ? "extrato ligado" : null].filter(Boolean).join(" · ")}
                 </div>
               </div>
-              {dono && (
+              {dono && c.via === "direto" && (
+                <>
+                  {(c.chave || c.banco === "asaas") && (
+                    <Botao variante="secundario" onClick={() => setTestando(c.id)}>
+                      Testar com R$ 1,00
+                    </Botao>
+                  )}
+                  <Botao variante="secundario" carregando={conferir.isPending} onClick={() => conferir.mutate(c.id)}>
+                    Conferir conexão
+                  </Botao>
+                  {c.pagar && (
+                    <Botao variante="secundario" onClick={() => setLimites(c)}>
+                      Limites de pagamento
+                    </Botao>
+                  )}
+                  <Botao variante="perigo" carregando={desconectar.isPending} onClick={() => window.confirm(`Desconectar ${c.nome}?`) && desconectar.mutate(c.id)}>
+                    Desconectar
+                  </Botao>
+                </>
+              )}
+              {dono && c.via !== "direto" && (
                 <>
                   {c.chave && (
                     <Botao variante="secundario" onClick={() => setTestando(c.id)}>
@@ -158,6 +198,36 @@ export function MeuBanco({ loja, dono }: { loja: string; dono: boolean }) {
         </div>
       )}
       {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+      {escolhaVia && (
+        <Modal titulo="Como conectar o banco?" aoFechar={() => setEscolhaVia(false)}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button type="button" className="rounded-2xl border border-zinc-200 p-5 text-left transition hover:border-zinc-900" onClick={() => (setEscolhaVia(false), setAssistente(true))} data-via-escolha="next">
+              <Route className="mb-2 size-5 text-zinc-500" aria-hidden />
+              <span className="block font-semibold">Pela NeXT</span>
+              <span className="text-sm text-zinc-500">Intermediário: uma conexão para 20 bancos, inclusive os que só aceitam arquivo. É a forma que já vinha sendo usada.</span>
+            </button>
+            <button type="button" className="rounded-2xl border border-zinc-200 p-5 text-left transition hover:border-zinc-900" onClick={() => (setEscolhaVia(false), setDireto(true))} data-via-escolha="direto">
+              <PlugZap className="mb-2 size-5 text-emerald-600" aria-hidden />
+              <span className="block font-semibold">Direto com o banco</span>
+              <span className="text-sm text-zinc-500">A API do próprio banco, sem intermediário. Inter e Asaas fazem tudo (Pix, boleto, extrato e pagar contas); nos outros, o Pix.</span>
+            </button>
+          </div>
+        </Modal>
+      )}
+      {direto && d.catalogo_direto && (
+        <AssistenteDireto
+          catalogo={d.catalogo_direto}
+          loja={loja}
+          aoFechar={() => setDireto(false)}
+          aoConectar={(r) => {
+            setDireto(false);
+            void qc.invalidateQueries({ queryKey: ["bancos"] });
+            void qc.invalidateQueries({ queryKey: ["pix-config"] });
+            setMsg({ tipo: "ok", texto: `Banco conectado direto (${r.teste}). Faça o teste de R$ 1,00 para ver o Pix cair.` });
+          }}
+        />
+      )}
+      {limites && <LimitesPagamento conta={limites} aoFechar={() => setLimites(null)} aoSalvar={() => (setLimites(null), setMsg({ tipo: "ok", texto: "Limites salvos." }), void qc.invalidateQueries({ queryKey: ["bancos"] }))} />}
       {assistente && (
         <Assistente
           catalogo={d.catalogo}
@@ -464,5 +534,97 @@ function MeuBancoNaoEsta({ aoVoltar }: { aoVoltar: () => void }) {
         </Botao>
       </div>
     </div>
+  );
+}
+
+const NOME_DIRETO: Record<CampoDireto, string> = { client_id: "Client ID", client_secret: "Client Secret", api_key: "Chave de API", dev_app_key: "Developer Application Key", conta_corrente: "Conta corrente", cert_cer: "Certificado (.crt)", cert_key: "Chave do certificado (.key)", cert_pfx: "Certificado (.pfx/.p12)", senha_pfx: "Senha do certificado" };
+const CAPACIDADE: Record<string, string> = { pix: "Pix", boleto: "Boleto", extrato: "Extrato", pagar: "Pagar contas" };
+
+/** Conectar DIRETO na API do banco (spec 95): escolher o banco, seguir o passo a passo, colar as credenciais e testar. */
+function AssistenteDireto({ catalogo, loja, aoFechar, aoConectar }: { catalogo: BancoDireto[]; loja: string; aoFechar: () => void; aoConectar: (r: { id: string; teste: string }) => void }) {
+  const [banco, setBanco] = useState<BancoDireto | null>(null);
+  const [v, setV] = useState<Partial<Record<CampoDireto | "chave_pix", string>>>({});
+  const [ambiente, setAmbiente] = useState<"producao" | "sandbox">("producao");
+  const [pfx, setPfx] = useState(false);
+  const conectar = useMutation({
+    mutationFn: () => api<{ id: string; teste: string }>("POST", "/v1/bancos/direto/conectar", { loja, banco: banco!.id, ambiente, ...Object.fromEntries(Object.entries(v).filter(([, x]) => x)) }),
+    onSuccess: aoConectar,
+  });
+  const arquivo = (k: CampoDireto) => async (f: File | undefined) => {
+    if (!f) return;
+    const b = await base64DoArquivo(f);
+    setV((x) => ({ ...x, [k]: b }));
+  };
+  return (
+    <Modal titulo={banco ? `Conectar ${banco.nome} direto` : "Conectar direto com o banco"} aoFechar={aoFechar}>
+      {!banco ? (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {catalogo.map((b) => (
+            <button key={b.id} type="button" className="rounded-2xl border border-zinc-200 p-4 text-left transition hover:border-zinc-900" onClick={() => setBanco(b)} data-banco-direto={b.id}>
+              <span className="flex items-center justify-between font-semibold">{b.nome}<span className="text-xs font-normal text-zinc-500">{b.dificuldade}</span></span>
+              <span className="mt-1 flex flex-wrap gap-1">{b.capacidades.map((c) => <span key={c} className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700">{CAPACIDADE[c]}</span>)}</span>
+              {b.gerente && <span className="mt-1 block text-xs text-amber-700">Precisa do gerente para liberar</span>}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-zinc-700">{banco.passos.map((p, i) => <li key={i}>{p}</li>)}</ol>
+          {banco.emTeste && <Aviso tipo="info">Conexão nova: funciona pela documentação do banco e é conferida no primeiro cliente. Comece pelo modo teste, se o banco tiver.</Aviso>}
+          <div className="flex gap-2 text-sm" role="radiogroup" aria-label="Ambiente">
+            {(["producao", "sandbox"] as const).map((x) => (
+              <button key={x} type="button" role="radio" aria-checked={ambiente === x} onClick={() => setAmbiente(x)} className={cn("h-10 rounded-xl border px-4", ambiente === x ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300")}>{x === "producao" ? "Conta de verdade" : "Teste (sandbox)"}</button>
+            ))}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {banco.capacidades.includes("pix") && banco.id !== "asaas" && <Campo rotulo="Chave Pix da conta" value={v.chave_pix ?? ""} onChange={(e) => setV({ ...v, chave_pix: e.target.value })} />}
+            {banco.campos.map((k) => <Campo key={k} rotulo={NOME_DIRETO[k]} type={k.includes("secret") || k === "api_key" ? "password" : "text"} value={v[k] ?? ""} onChange={(e) => setV({ ...v, [k]: e.target.value })} />)}
+          </div>
+          {banco.certificado && (
+            <div className="grid gap-2 rounded-xl bg-zinc-50 p-4 text-sm">
+              <div className="flex gap-3">
+                <label className="flex items-center gap-1"><input type="radio" checked={!pfx} onChange={() => setPfx(false)} /> .crt + .key</label>
+                <label className="flex items-center gap-1"><input type="radio" checked={pfx} onChange={() => setPfx(true)} /> .pfx / .p12</label>
+              </div>
+              {!pfx ? (
+                <>
+                  <label className="grid gap-1">Certificado (.crt)<input type="file" accept=".crt,.cer,.pem" aria-label="Certificado (.crt)" onChange={(e) => void arquivo("cert_cer")(e.target.files?.[0])} /></label>
+                  <label className="grid gap-1">Chave (.key)<input type="file" accept=".key,.pem" aria-label="Chave (.key)" onChange={(e) => void arquivo("cert_key")(e.target.files?.[0])} /></label>
+                </>
+              ) : (
+                <>
+                  <label className="grid gap-1">Certificado (.pfx/.p12)<input type="file" accept=".pfx,.p12" aria-label="Certificado (.pfx)" onChange={(e) => void arquivo("cert_pfx")(e.target.files?.[0])} /></label>
+                  <Campo rotulo="Senha do certificado" type="password" value={v.senha_pfx ?? ""} onChange={(e) => setV({ ...v, senha_pfx: e.target.value })} />
+                </>
+              )}
+            </div>
+          )}
+          {conectar.error && <Aviso>{conectar.error instanceof ErroApi ? conectar.error.message : "Não conectou. Tente de novo."}</Aviso>}
+          <div className="flex gap-2">
+            <Botao carregando={conectar.isPending} onClick={() => conectar.mutate()}>Conectar e testar</Botao>
+            <Botao variante="secundario" onClick={() => setBanco(null)}>Outro banco</Botao>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** Limites do pagamento de contas pela conexão direta: por pagamento e por dia. Em branco = sem limite. */
+function LimitesPagamento({ conta, aoFechar, aoSalvar }: { conta: ContaBanco; aoFechar: () => void; aoSalvar: () => void }) {
+  const real = (c: number | null | undefined) => (c ? String(c / 100) : "");
+  const [f, setF] = useState({ pag: real(conta.pagar?.limite_pagamento), dia: real(conta.pagar?.limite_dia) });
+  const cent = (s: string) => (s.trim() ? Math.round(Number(s.replace(",", ".")) * 100) : null);
+  const salvar = useMutation({ mutationFn: () => api("PUT", `/v1/pagar/banco-direto/contas/${conta.id}`, { ativo: true, limite_pagamento: cent(f.pag), limite_dia: cent(f.dia) }), onSuccess: aoSalvar });
+  return (
+    <Modal titulo={`Limites de pagamento: ${conta.nome}`} aoFechar={aoFechar}>
+      <div className="grid gap-3">
+        <p className="text-sm text-zinc-600">Pagamento de contas pelo banco sempre passa pela sua aprovação. Os limites travam valores fora do normal.</p>
+        <Campo rotulo="Limite por pagamento (R$)" inputMode="decimal" value={f.pag} onChange={(e) => setF({ ...f, pag: e.target.value })} />
+        <Campo rotulo="Limite por dia (R$)" inputMode="decimal" value={f.dia} onChange={(e) => setF({ ...f, dia: e.target.value })} />
+        {salvar.error && <Aviso>{salvar.error instanceof ErroApi ? salvar.error.message : "Não salvou."}</Aviso>}
+        <div><Botao carregando={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</Botao></div>
+      </div>
+    </Modal>
   );
 }

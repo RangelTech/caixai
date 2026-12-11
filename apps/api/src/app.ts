@@ -1,4 +1,6 @@
 import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verificarAssinatura } from "node:crypto";
+import type { OpcoesDireto } from "./servicos/bancoDireto/index.js";
+import { registrarPagarDireto } from "./rotas/pagarDireto.js";
 import { DIAS_TESTE_GRATIS, OFERTAS_TESTE_CARTAO, PLANOS, type PlanoId, FUNCOES_COMPUTADOR, RAMOS_ONBOARDING, USOS_MODULO, aplicarModulos, telasVisiveisDoOnboarding, primeirosPassosDoRamo, ramoDoCnae, telasOcultasDoOnboarding, PERFIS_PADRAO, emailCanonico, emailDescartavel, telefoneCanonico, podeAcessar, TELAS, TERMOS_VERSAO, TODAS_TELAS, exigirTela, funcaoDe, situacaoPinSaida, telasDoUsuario, uuidv7, validarPerfil, type Tela, type UsuarioAcesso } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
@@ -145,6 +147,8 @@ export interface OpcoesApp {
   pagamentos?: OpcoesPagamentos;
   /** Banco do lojista pela API NeXT (spec 72). */
   banco?: OpcoesBanco | null;
+  /** Conexão DIRETA com a API do banco (spec 95), segunda opção ao lado da NeXT; só precisa da chave do cofre. */
+  bancoDireto?: OpcoesDireto | null;
   /** Voz (spec 89 §9): a ponte ao vivo está ligada (main.ts) e onde fica o Whisper do plano B (gravação inteira). */
   voz?: { aoVivo?: boolean; stt?: { url: string; chave: string; fetch?: typeof fetch } | null };
   /** TEF com pinpad (spec 88 §2): motores extras (o app instalado injeta DLL e troca de arquivos) e tempo do simulador. */
@@ -1228,11 +1232,12 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     };
   }
   const cobrancaSmartPos = criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a));
-  const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null, o.connecttef ?? null, cobrancaSmartPos);
-  const boletos = registrarBoletos(ctx, o.banco ?? null, (t, u, id) => pagamentos.boletoMercadoPago(t, u, id));
+  const pagamentos = registrarPagamentos(ctx, o.pagamentos ?? null, o.banco ?? null, o.connecttef ?? null, cobrancaSmartPos, o.bancoDireto ?? null);
+  const boletos = registrarBoletos(ctx, o.banco ?? null, (t, u, id) => pagamentos.boletoMercadoPago(t, u, id), o.bancoDireto ?? null);
   registrarRemessa(ctx, o.banco ?? null);
   registrarPagFor(ctx, o.banco ?? null);
-  const conciliacao = registrarConciliacao(ctx, o.banco ?? null);
+  const conciliacao = registrarConciliacao(ctx, o.banco ?? null, o.bancoDireto ?? null);
+  const pagarDireto = registrarPagarDireto(ctx, o.bancoDireto ?? null);
   registrarBalanca(ctx);
   registrarFinanceiro(ctx);
   const fiscalApi = registrarFiscal(ctx, o.fiscal ?? null, o.contingencia ?? null);
@@ -1276,7 +1281,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarPainel(ctx, o.painel ?? null, criarCobrancaSmartPos(a, o.smartposCakto ?? null, empresaDoDonoPorEmail(a)));
   ctx.ganchos.notaAutorizada = envios.notaAutorizada;
 
-  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, ifood: { ciclo: ifood.ciclo }, avisarCobrancaTeste: () => avisarCobrancaTeste(a, o.correio ?? null, urlPublica), lembrarMontagem: () => lembrarMontagem(a, o.correio ?? null, urlPublica), recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas }, notasSefaz: { buscarTodas: fiscalApi.buscarTodasNotasSefaz } });
+  return Object.assign(app, { rotas: rotas as readonly RotaRegistrada[], perfisPadrao: PERFIS_PADRAO, exclusivo: { ciclo: exclusivo.ciclo }, regua: regua.executar, lojaOnline: { expirar: loja.expirarTodos, meta: loja.meta }, delivery: { expirarPagamentos: delivery.expirarPagamentos }, ifood: { ciclo: ifood.ciclo }, avisarCobrancaTeste: () => avisarCobrancaTeste(a, o.correio ?? null, urlPublica), lembrarMontagem: () => lembrarMontagem(a, o.correio ?? null, urlPublica), recorrencias: { gerar: () => gerarRecorrenciasDeTodos(a) }, shape: { sincronizar: shapeSync.deTodos }, bancos: { conferirPix: pagamentos.conferirPixBancoPendentes, emitirBoletos: boletos.emitirPendentes, baixarBoletos: boletos.baixarPagos, importarExtratos: conciliacao.importarTodas, conferirPagamentos: pagarDireto.conferirPendentes }, notasSefaz: { buscarTodas: fiscalApi.buscarTodasNotasSefaz } });
 }
 
 export type AppCaixai = ReturnType<typeof criarApp>;

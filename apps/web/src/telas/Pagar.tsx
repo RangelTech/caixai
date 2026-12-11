@@ -1,7 +1,7 @@
 import { lerLinhaDigitavel, NOME_FORMA } from "@caixai/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Exportar } from "../ui/Exportar";
@@ -9,7 +9,7 @@ import { CaixaBusca, Linha, Seletor, Vazio } from "../ui/busca";
 import { CampoDinheiro, reais, useAtrasado } from "../ui/numeros";
 import { descreverFiltroDatas, FILTRO_DATAS_VAZIO, FiltroDatas, queryFiltroDatas, type ValorFiltroDatas } from "../ui/FiltroDatas";
 import { PainelLateral } from "../ui/painel";
-import { ComoPagarNoBanco, NOME_SITUACAO_BANCO, PagarPeloBanco, type FormaBanco } from "./PagarBanco";
+import { ComoPagarNoBanco, NOME_SITUACAO_BANCO, PagarDireto, PagarPeloBanco, type FormaBanco } from "./PagarBanco";
 import { dataBr } from "./Receber";
 
 interface Conta {
@@ -50,6 +50,12 @@ export function Pagar() {
   });
   const categorias = useQuery({ queryKey: ["cat-fin"], queryFn: () => api<{ id: string; nome: string }[]>("GET", "/v1/financeiro/categorias") });
   const [aberta, setAberta] = useState<Conta | null>(null);
+  // a lista atualiza (ex.: pagamento pedido ao banco): o painel aberto acompanha a versão nova da conta
+  useEffect(() => {
+    if (!aberta) return;
+    const nova = r.data?.contas.find((c) => c.id === aberta.id);
+    if (nova && (nova.pagfor_status !== aberta.pagfor_status || nova.saldo !== aberta.saldo || JSON.stringify(nova.pagar_banco) !== JSON.stringify(aberta.pagar_banco))) setAberta(nova);
+  }, [r.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const [nova, setNova] = useState<Nova | null>(null);
   const [forma, setForma] = useState<FormaPg>("pix");
   const [valor, setValor] = useState<number | null>(null);
@@ -235,6 +241,7 @@ export function Pagar() {
               </>
             )}
             {aberta.saldo > 0 && <ComoPagarNoBanco key={aberta.id} conta={aberta} aoSalvar={atualizar} />}
+            {aberta.saldo > 0 && <PagarDireto key={`d${aberta.id}`} conta={aberta as never} aoMudar={atualizar} />}
             {erro && <Aviso>{erro}</Aviso>}
           </div>
         )}

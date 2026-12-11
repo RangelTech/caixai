@@ -16,6 +16,8 @@ import { boletosPagos, configurarBoleto, consultarBoleto, enviarBoleto } from ".
 import { exigirCota, registrarUso } from "../servicos/uso.js";
 import { baixarTitulos } from "./receber.js";
 import type { OpcoesBanco } from "./pagamentos.js";
+import type { OpcoesDireto } from "../servicos/bancoDireto/index.js";
+import { contaDireta, PROVEDOR_DIRETO } from "../servicos/bancoDireto/contas.js";
 
 export interface ConfigBoleto {
   agencia: string;
@@ -47,8 +49,58 @@ const ler = <T,>(j: unknown): T => (typeof j === "string" ? JSON.parse(j) : (j ?
 /** Boleto pelo Mercado Pago (spec 73 §9.2): devolve null quando a loja não tem conta MP. */
 export type BoletoMp = (tenantId: string, usuarioId: string, tituloId: string) => Promise<{ titulo_id: string; nosso_numero: string; linha_digitavel: string | null; url: string | null; pdf: boolean; provedor: "mercadopago" } | null>;
 
-export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }: Contexto, bancoOp: OpcoesBanco | null, boletoMp?: BoletoMp) {
+export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }: Contexto, bancoOp: OpcoesBanco | null, boletoMp?: BoletoMp, bancoDireto: OpcoesDireto | null = null) {
   const hoje = () => hojeEm("America/Sao_Paulo", a.agora());
+
+  /** Conta DIRETA (spec 95) do boleto: a do título, se já emitido; senão a da loja (conta do boleto ou a do Pix). */
+  async function diretaDe(tx: Tx, tenantId: string, loja: string, contaId?: string | null) {
+    if (!bancoDireto) return null;
+    let id = contaId ?? null;
+    if (!id) {
+      const cfg = await tx.selectFrom("pix_config").select(["conta_banco_id", "conta_boleto_id"]).where("tenant_id", "=", tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).executeTakeFirst();
+      id = cfg?.conta_boleto_id ?? cfg?.conta_banco_id ?? null;
+    }
+    if (!id) return null;
+    const d = await contaDireta(a, bancoDireto, tx, tenantId, id);
+    return d?.prov.boleto && d.meta.boleto ? d : null;
+  }
+
+  /** Emite pela conta direta: o adaptador do banco registra e devolve linha, código de barras e Pix. */
+  async function emitirDireto(tenantId: string, usuarioId: string, tituloId: string, enviar: boolean) {
+    const prep = await a.emTenant(tenantId, async (tx) => {
+      const t = await tx.selectFrom("titulo_receber").selectAll().where("tenant_id", "=", tenantId).where("id", "=", tituloId).executeTakeFirst();
+      if (!t) throw naoEncontrado("Título");
+      if (t.status === "pago") throw new ErroApi(409, "ja_pago", "Este título já está pago.");
+      if (t.boleto_status === "emitido") throw new ErroApi(409, "ja_emitido", "O boleto deste título já foi emitido.");
+      const dir = await diretaDe(tx, tenantId, t.loja_id);
+      if (!dir) throw new ErroApi(409, "sem_boleto", "Conecte um banco com boleto em Pagamentos > Meu banco antes de emitir.");
+      const cl = await tx.selectFrom("cliente").select(["nome", "documento", "email", "endereco_json"]).where("tenant_id", "=", tenantId).where("id", "=", t.cliente_id).executeTakeFirst();
+      const e = ler<{ logradouro?: string; numero?: string; bairro?: string; municipio?: string; uf?: string; cep?: string; complemento?: string }>(cl?.endereco_json);
+      const sacado: SacadoBoleto = { nome: cl?.nome ?? "", documento: cl?.documento ?? "", logradouro: e.logradouro ?? "", numero: e.numero ?? "", bairro: e.bairro ?? "", cidade: e.municipio ?? "", uf: e.uf ?? "", cep: e.cep ?? "", complemento: e.complemento ?? "", email: cl?.email ?? null };
+      const falta = faltaParaBoleto(sacado);
+      if (falta.length) throw new ErroApi(422, "cliente_incompleto", `Para registrar o boleto, complete no cadastro do cliente: ${falta.join(", ")}.`, { falta, cliente_id: t.cliente_id });
+      await exigirCota(a, tx, tenantId, "boletos");
+      return { t, dir, sacado };
+    });
+    const b = prep.dir.meta.boleto!;
+    let reg;
+    try {
+      reg = await prep.dir.prov.boleto!.emitir({ seuNumero: prep.t.id.replace(/-/g, "").slice(-15), valor: prep.t.valor, vencimento: prep.t.vencimento, pagador: { ...prep.sacado, email: prep.sacado.email ?? null }, multaPct: b.multa_pct, jurosMesPct: b.juros_mes_pct, mensagens: [b.instrucoes ?? "", `Parcela ${prep.t.parcela} de ${prep.t.parcelas}`].filter(Boolean) });
+    } catch (err) {
+      await a.emTenant(tenantId, (tx) => tx.updateTable("titulo_receber").set({ boleto_status: "erro", atualizado_em: a.agora() }).where("id", "=", tituloId).where("boleto_status", "in", ["a_emitir", "erro"]).execute());
+      throw new ErroApi(422, "banco_recusou", `O banco não registrou o boleto: ${err instanceof Error ? err.message : "erro"}.`);
+    }
+    await a.emTenant(tenantId, async (tx) => {
+      const ctl = a.controle();
+      // boleto_ref = id do banco (código da solicitação no Inter, id da cobrança no Asaas): é com ele que consulta e cancela
+      await tx.updateTable("titulo_receber").set({ forma: "boleto", boleto_status: "emitido", boleto_ref: reg.id, boleto_linha: reg.linhaDigitavel, boleto_codbarras: reg.codBarras || null, boleto_url: reg.url, boleto_emitido_em: a.agora(), conta_pagamento_id: prep.dir.id, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", tituloId).execute();
+      if (reg.pdfBase64) await tx.insertInto("boleto_pdf").values({ id: uuidv7(), tenant_id: tenantId, titulo_id: tituloId, pdf: reg.pdfBase64, momento: a.agora() }).execute();
+      await registrarUso(a, tx, tenantId, "boletos");
+      await auditar(a, tx, { tenantId, usuarioId, lojaId: prep.t.loja_id, tela: "contas_receber", acao: "emitir_boleto", entidade: "titulo_receber", entidadeId: tituloId, depois: { nosso_numero: reg.nossoNumero, via: "direto", banco: prep.dir.meta.banco } });
+    });
+    if (enviar && b.envio_auto !== false) void mandarAoCliente(tenantId, tituloId).catch(() => undefined);
+    return { titulo_id: tituloId, nosso_numero: reg.nossoNumero, linha_digitavel: reg.linhaDigitavel, url: reg.url, pdf: !!reg.pdfBase64 };
+  }
 
   /** Conta do banco com boleto configurado para a loja (a mesma do "Meu banco"). */
   async function contaBoletoDa(tx: Tx, tenantId: string, loja: string) {
@@ -141,7 +193,7 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
       const temBanco = await a.emTenant(tenantId, async (tx) => {
         const t = await tx.selectFrom("titulo_receber").select("loja_id").where("tenant_id", "=", tenantId).where("id", "=", tituloId).executeTakeFirst();
         if (!t) return true;
-        return !!(await contaBoletoDa(tx, tenantId, t.loja_id))?.meta.boleto;
+        return !!(await contaBoletoDa(tx, tenantId, t.loja_id))?.meta.boleto || !!(await diretaDe(tx, tenantId, t.loja_id));
       });
       if (!temBanco) {
         const r = await boletoMp(tenantId, usuarioId, tituloId);
@@ -151,6 +203,12 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
         }
       }
     }
+    // conta direta no banco (spec 95) tem preferência quando é ela a conta do boleto da loja
+    const direta = await a.emTenant(tenantId, async (tx) => {
+      const t = await tx.selectFrom("titulo_receber").select("loja_id").where("tenant_id", "=", tenantId).where("id", "=", tituloId).executeTakeFirst();
+      return t ? !!(await diretaDe(tx, tenantId, t.loja_id)) : false;
+    });
+    if (direta) return emitirDireto(tenantId, usuarioId, tituloId, enviar);
     if (!bancoOp) throw new ErroApi(503, "sem_next", "Para emitir boleto, conecte um banco (Pagamentos › Meu banco) ou uma conta Mercado Pago.");
     const prep = await a.emTenant(tenantId, async (tx) => {
       const t = await tx.selectFrom("titulo_receber").selectAll().where("tenant_id", "=", tenantId).where("id", "=", tituloId).executeTakeFirst();
@@ -288,6 +346,24 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
     const s = c.get("sessao");
     const id = idDaRota(c);
     const loja = await lojaDoTitulo(s, id);
+    const dirC = await a.emTenant(s.tenantId, async (tx) => {
+      const t = await tx.selectFrom("titulo_receber").select(["conta_pagamento_id", "boleto_status", "boleto_ref", "status"]).where("id", "=", id).executeTakeFirstOrThrow();
+      return t.conta_pagamento_id ? { t, dir: await diretaDe(tx, s.tenantId, loja, t.conta_pagamento_id) } : null;
+    });
+    if (dirC?.dir) {
+      if (dirC.t.boleto_status !== "emitido" || !dirC.t.boleto_ref) throw new ErroApi(409, "nao_emitido", "Este boleto não está emitido no banco.");
+      if (dirC.t.status === "pago") throw new ErroApi(409, "ja_pago", "Este título já está pago.");
+      try {
+        await dirC.dir.prov.boleto!.cancelar(dirC.t.boleto_ref);
+      } catch (err) {
+        throw new ErroApi(422, "banco_recusou", `O banco não cancelou o boleto: ${err instanceof Error ? err.message : "erro"}.`);
+      }
+      await a.emTenant(s.tenantId, async (tx) => {
+        await tx.updateTable("titulo_receber").set({ boleto_status: "cancelado", atualizado_em: a.agora() }).where("id", "=", id).execute();
+        await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "contas_receber", acao: "cancelar_boleto", entidade: "titulo_receber", entidadeId: id, depois: { via: "direto" } });
+      });
+      return c.body(null, 204);
+    }
     if (!bancoOp) throw new ErroApi(503, "sem_next", "A conexão com bancos ainda não está ligada neste servidor.");
     const prep = await a.emTenant(s.tenantId, async (tx) => {
       const t = await tx.selectFrom("titulo_receber").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
@@ -315,6 +391,11 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
     const s = c.get("sessao");
     const id = idDaRota(c);
     const loja = await lojaDoTitulo(s, id);
+    const ehDireto = await a.emTenant(s.tenantId, async (tx) => {
+      const t = await tx.selectFrom("titulo_receber").select("conta_pagamento_id").where("id", "=", id).executeTakeFirstOrThrow();
+      return !!(t.conta_pagamento_id && (await diretaDe(tx, s.tenantId, loja, t.conta_pagamento_id)));
+    });
+    if (ehDireto) throw new ErroApi(422, "alterar_direto", "Pela conexão direta o boleto não é alterado: cancele este e emita outro com o vencimento ou o valor novo.");
     if (!bancoOp) throw new ErroApi(503, "sem_next", "A conexão com bancos ainda não está ligada neste servidor.");
     const e = await corpo(c, z.object({ vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), valor: z.number().int().min(1).optional() }));
     if (!e.vencimento && !e.valor) throw new ErroApi(422, "nada_a_alterar", "Informe o novo vencimento ou o novo valor.");
@@ -360,6 +441,18 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
     const s = c.get("sessao");
     const id = idDaRota(c);
     const loja = await lojaDoTitulo(s, id);
+    const dirA = await a.emTenant(s.tenantId, async (tx) => {
+      const t = await tx.selectFrom("titulo_receber").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
+      return t.conta_pagamento_id && t.boleto_ref ? { t, dir: await diretaDe(tx, s.tenantId, loja, t.conta_pagamento_id) } : null;
+    });
+    if (dirA?.dir) {
+      const q = await dirA.dir.prov.boleto!.consultar(dirA.t.boleto_ref!).catch((err: unknown) => {
+        throw new ErroApi(422, "banco_recusou", `O banco não respondeu: ${err instanceof Error ? err.message : "erro"}.`);
+      });
+      const baixou = q.status === "pago" ? await a.emTenant(s.tenantId, (tx) => baixarPago(tx, s.tenantId, dirA.t, q.valorPago ?? dirA.t.valor)) : false;
+      if (q.status === "cancelado") await a.emTenant(s.tenantId, (tx) => tx.updateTable("titulo_receber").set({ boleto_status: "cancelado", atualizado_em: a.agora() }).where("id", "=", id).where("status", "=", "aberto").execute());
+      return c.json({ pago: q.status === "pago", baixou, valor_pago: q.valorPago ?? 0, data_credito: q.pagoEm, estado: q.status });
+    }
     if (!bancoOp) throw new ErroApi(503, "sem_next", "A conexão com bancos ainda não está ligada neste servidor.");
     const prep = await a.emTenant(s.tenantId, async (tx) => {
       const t = await tx.selectFrom("titulo_receber").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
@@ -379,7 +472,7 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
   return {
     /** A cada 5 min: emite os boletos "a emitir" das lojas com boleto configurado (faturar pedido, venda a prazo). */
     async emitirPendentes() {
-      if (!bancoOp) return 0;
+      if (!bancoOp && !bancoDireto) return 0;
       const desde = a.agora() - 7 * 86_400_000;
       const ts = await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("ativo", "=", 1).execute());
       let n = 0;
@@ -390,8 +483,8 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
         if (!pend.length) continue;
         const dono = await a.emTenant(t.id, (tx) => tx.selectFrom("usuario").select("id").where("tenant_id", "=", t.id).where("dono", "=", 1).executeTakeFirst());
         for (const p of pend) {
-          const temConta = await a.emTenant(t.id, (tx) => contaBoletoDa(tx, t.id, p.loja_id)).catch(() => null);
-          if (!temConta?.meta.boleto) continue;
+          const temConta = await a.emTenant(t.id, async (tx) => !!(await contaBoletoDa(tx, t.id, p.loja_id))?.meta.boleto || !!(await diretaDe(tx, t.id, p.loja_id))).catch(() => false);
+          if (!temConta) continue;
           await emitir(t.id, dono?.id ?? "", p.id).then(() => n++).catch(() => undefined);
         }
       }
@@ -399,9 +492,29 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
     },
     /** 10h, 14h, 18h e 22h: lista os boletos pagos de ontem e hoje em cada conta e dá baixa (consulta não gasta cota). */
     async baixarPagos() {
-      if (!bancoOp) return 0;
+      if (!bancoOp && !bancoDireto) return 0;
       const ts = await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("ativo", "=", 1).execute());
       let n = 0;
+      // conexão direta (spec 95): consulta cada boleto em aberto emitido por ela (o banco não lista "pagos do dia" igual para todos)
+      if (bancoDireto) {
+        for (const t of ts) {
+          const abertos = await a
+            .emTenant(t.id, (tx) => tx.selectFrom("titulo_receber as tr").innerJoin("conta_pagamento as cp", "cp.id", "tr.conta_pagamento_id").select(["tr.id", "tr.cliente_id", "tr.loja_id", "tr.status", "tr.valor", "tr.boleto_ref", "tr.conta_pagamento_id"]).where("tr.tenant_id", "=", t.id).where("tr.boleto_status", "=", "emitido").where("tr.status", "=", "aberto").where("cp.provedor", "=", PROVEDOR_DIRETO).limit(300).execute())
+            .catch(() => []);
+          for (const tit of abertos) {
+            n += await a
+              .emTenant(t.id, async (tx) => {
+                const dir = await diretaDe(tx, t.id, tit.loja_id, tit.conta_pagamento_id);
+                if (!dir || !tit.boleto_ref) return 0;
+                const q = await dir.prov.boleto!.consultar(tit.boleto_ref).catch(() => null);
+                if (q?.status === "cancelado") await tx.updateTable("titulo_receber").set({ boleto_status: "cancelado", atualizado_em: a.agora() }).where("id", "=", tit.id).execute();
+                return q?.status === "pago" && (await baixarPago(tx, t.id, tit, q.valorPago ?? tit.valor)) ? 1 : 0;
+              })
+              .catch(() => 0);
+          }
+        }
+      }
+      if (!bancoOp) return n;
       const ate = hoje();
       const de = new Date(Date.parse(`${ate}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
       for (const t of ts) {
