@@ -67,6 +67,14 @@ export const FERRAMENTAS_LEITURA: FerramentaModelo[] = [
   {
     type: "function",
     function: {
+      name: "comparar_fornecedores",
+      description: "De qual fornecedor comprar um produto para pagar menos (imposto e preço): compara as notas de compra recebidas, com o custo por unidade, o crédito de ICMS de cada nota e o custo real conforme o regime da empresa. Use SEMPRE que perguntarem qual fornecedor é melhor, crédito de ICMS ou custo real: não calcule de cabeça. Valores em centavos.",
+      parameters: obj({ produto: { type: "string", description: "Nome do produto como aparece na nota (ex.: arroz)" } }, ["produto"]),
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "consultar_notas",
       description: "Notas fiscais emitidas (NFC-e, NF-e, NFS-e) com situação, número, valor e motivo da rejeição quando houver.",
       parameters: obj({ status: { type: "string", enum: ["autorizada", "pendente", "rejeitada", "cancelada"] } }),
@@ -259,6 +267,10 @@ export async function executarFerramenta(nome: string, argumentosJson: string, c
       resumo = `acerto dos entregadores de ${br(s("dia"))}`;
       break;
     }
+    case "comparar_fornecedores":
+      caminho = `/v1/entradas/comparar?q=${encodeURIComponent(s("produto"))}`;
+      resumo = `fornecedores de "${s("produto")}" (custo e crédito de ICMS)`;
+      break;
     case "consultar_notas":
       caminho = `/v1/notas${s("status") ? `?status=${encodeURIComponent(s("status"))}` : ""}`;
       resumo = s("status") ? `notas fiscais ${s("status")}s` : "notas fiscais";

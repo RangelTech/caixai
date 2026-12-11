@@ -31,6 +31,10 @@ export interface ItemCompra {
   total: number;
   vProd: number;
   vDesc: number;
+  /** ICMS destacado (fornecedor do regime normal) ou crédito do Simples (vCredICMSSN): o que o comprador pode creditar, em centavos. */
+  creditoIcms: number;
+  /** Alíquota do crédito, em centésimos de ponto percentual (1200 = 12%). */
+  aliqCredito: number;
   /** Lote e validade do grupo rastro (medicamento, alimento); quantidade em milésimos na unidade da nota. */
   rastros?: { lote: string; quantidade: number; fabricacao: string | null; validade: string | null }[];
 }
@@ -78,6 +82,12 @@ export function lerNotaCompra(xml: string): NotaCompra {
       total: vProd - vDesc + extra,
       vProd,
       vDesc,
+      ...(() => {
+        const icms = valorTag(imp, "ICMS") ?? "";
+        const cred = cent(valorTag(icms, "vICMS")) || cent(valorTag(icms, "vCredICMSSN"));
+        const aliq = Math.round(Number(valorTag(icms, "pICMS") ?? valorTag(icms, "pCredSN") ?? 0) * 100);
+        return { creditoIcms: cred, aliqCredito: cred ? aliq : 0 };
+      })(),
       /** Lote e validade (medicamento, alimento): grupo rastro da NF-e. Quantidade em milésimos, na unidade da nota. */
       rastros: todos(d, "rastro").map((r) => ({ lote: des(valorTag(r, "nLote")), quantidade: mil(valorTag(r, "qLote")), fabricacao: valorTag(r, "dFab"), validade: valorTag(r, "dVal") })).filter((r) => r.lote && r.validade),
     };

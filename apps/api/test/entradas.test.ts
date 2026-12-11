@@ -108,5 +108,21 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect((await req("POST", "/v1/entradas/xml", { xml: notaDeCompra(9000, "99888777000166") })).json.erro).toBe("nota_de_outra_empresa");
       expect((await req("POST", "/v1/entradas/xml", { xml: "<html>" + "x".repeat(300) + "</html>" })).json.erro).toBe("xml_invalido");
     });
+
+    it("compara fornecedores pelo crédito de ICMS (Simples não usa; regime normal usa)", async () => {
+      const arroz = (n: number, cnpj: string, nome: string, regime: "presumido" | "simples", preco: number, perfil: object) =>
+        gerarNota({ ambiente: 2, modelo: 55, serie: 1, numero: n, cNF: 4321, dhEmi: "2026-11-21T10:00:00-03:00", emitente: { cnpj, razao: nome, fantasia: nome, ie: "101112224", regime, endereco: end }, destinatario: { cnpj: "65505647000110", nome: "Mercadinho", indIEDest: 1, ie: "101234567", endereco: end }, itens: [{ codigo: "A5", descricao: "Arroz tipo 1 5kg", unidade: "UN", entrada: { ncm: "10063021", origem: 0, quantidade: 140000, valor_unitario: preco, perfil } as never }], pagamentos: [{ tPag: "15", valor: preco * 140 }] }).xml;
+      expect((await req("POST", "/v1/entradas/xml", { xml: arroz(9001, "22333444000181", "Atacadista Goias", "presumido", 2290, { icms: "tributado", aliq_icms_bp: 1200, pis_cofins: "aliquota_zero" }) })).status).toBe(201);
+      expect((await req("POST", "/v1/entradas/xml", { xml: arroz(9002, "33444555000181", "Arroz do Vale ME", "simples", 2250, { icms: "tributado", aliq_icms_bp: 0, pis_cofins: "tributado" }) })).status).toBe(201);
+      let r = await req("GET", "/v1/entradas/comparar?q=arroz");
+      expect(r.json.aproveita_credito).toBe(false);
+      expect(r.json.melhor.fornecedor).toBe("Arroz do Vale ME");
+      await req("PUT", "/v1/fiscal/config", { cnpj: "65505647000110", ie: "101234567", regime: "presumido", razao_social: "Mercadinho Ltda", endereco: { ...end, cep: "74000-000" } });
+      r = await req("GET", "/v1/entradas/comparar?q=arroz");
+      const ata = r.json.fornecedores.find((x: { fornecedor: string }) => x.fornecedor === "Atacadista Goias");
+      expect([ata.custo, ata.credito, ata.custo_real, ata.aliq]).toEqual([2290, 275, 2015, 1200]);
+      expect(r.json.melhor.fornecedor).toBe("Atacadista Goias");
+      await req("PUT", "/v1/fiscal/config", { cnpj: "65505647000110", ie: "101234567", regime: "simples", razao_social: "Mercadinho Ltda", endereco: { ...end, cep: "74000-000" } });
+    });
   });
 }

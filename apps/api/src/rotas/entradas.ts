@@ -108,6 +108,49 @@ export function registrarEntradas({ a, rota, corpo, idDaRota }: Contexto) {
     return c.json(r);
   });
 
+  /**
+   * De qual fornecedor comprar (spec 94 §5.7): pelas notas de compra já recebidas, o custo de cada fornecedor para o item e o
+   * crédito de ICMS que a nota dá. Crédito só vale para quem é do regime normal (Presumido ou Real); no Simples e no MEI o custo
+   * real é o preço pago. Cálculo nosso, pelo XML: o modelo só explica.
+   */
+  rota("GET", "/v1/entradas/comparar", { tela: "estoque" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = lojaDe(s, c.req.query("loja"));
+    const palavras = textoBusca(c.req.query("q") ?? "").split(" ").filter((p) => p.length >= 3);
+    if (!palavras.length) throw new ErroApi(422, "sem_termo", "Diga qual produto comparar.");
+    const r = await a.emTenant(s.tenantId, async (tx) => ({
+      l: await tx.selectFrom("loja").select("regime").where("tenant_id", "=", s.tenantId).where("id", "=", loja).executeTakeFirst(),
+      notas: await tx.selectFrom("entrada_nota").select(["xml", "emissao"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja).where("apagado_em", "is", null).orderBy("momento", "desc").limit(300).execute(),
+    }));
+    const credita = r.l?.regime === "presumido" || r.l?.regime === "real";
+    const porForn = new Map<string, { fornecedor: string; cnpj: string | null; item: string; unidade: string; emissao: string; custo: number; credito: number; aliq: number }>();
+    for (const n of r.notas) {
+      let nota: NotaCompra;
+      try {
+        nota = lerNotaCompra(n.xml);
+      } catch {
+        continue;
+      }
+      for (const i of nota.itens) {
+        if (!i.quantidade || !palavras.every((p) => textoBusca(i.descricao).includes(p))) continue;
+        const k = nota.emitente.cnpj ?? nota.emitente.nome;
+        const atual = porForn.get(k);
+        if (atual && atual.emissao >= nota.emissao) continue; // vale a compra mais recente de cada fornecedor
+        porForn.set(k, { fornecedor: nota.emitente.nome, cnpj: nota.emitente.cnpj, item: i.descricao, unidade: i.unidade, emissao: nota.emissao, custo: Math.round((i.total * 1000) / i.quantidade), credito: Math.round((i.creditoIcms * 1000) / i.quantidade), aliq: i.aliqCredito });
+      }
+    }
+    const lista = [...porForn.values()].map((x) => ({ ...x, custo_real: credita ? x.custo - x.credito : x.custo })).sort((p, q) => p.custo_real - q.custo_real);
+    const melhor = lista[0];
+    return c.json({
+      regime: r.l?.regime ?? null,
+      aproveita_credito: credita,
+      regra: credita ? "Regime normal: o ICMS destacado na nota de compra vira crédito e abate o imposto da venda. Custo real = preço pago − crédito." : "Simples Nacional ou MEI: a empresa não usa o crédito de ICMS da compra. Custo real = preço pago.",
+      valores_em: "centavos por unidade da nota",
+      fornecedores: lista,
+      melhor: melhor ? { fornecedor: melhor.fornecedor, custo_real: melhor.custo_real, economia_por_unidade: lista.length > 1 ? lista.at(-1)!.custo_real - melhor.custo_real : 0 } : null,
+    });
+  });
+
   rota("GET", "/v1/entradas/:id", { tela: "estoque" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
