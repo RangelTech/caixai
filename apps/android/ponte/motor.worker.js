@@ -79,7 +79,8 @@ tratar = async (e) => {
     let corpo = m.corpo;
     if (m.caminho === "/local/ativar" && typeof corpo === "string") {
       const j = JSON.parse(corpo);
-      j.nuvem_url ??= NUVEM_PADRAO;
+      // no APK vale o que a tela mandar (ou a oficial); no teste pelo navegador, sempre o Gesthor que serviu a página
+      j.nuvem_url = self.location.hostname === "localhost" ? (j.nuvem_url ?? NUVEM_PADRAO) : NUVEM_PADRAO;
       corpo = JSON.stringify(j);
     }
     const r = await aparelho.request(m.caminho, { method: m.metodo, headers: m.cabecalhos, ...(corpo != null ? { body: corpo } : {}) });
