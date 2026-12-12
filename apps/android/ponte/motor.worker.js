@@ -66,6 +66,9 @@ async function sincronizar() {
   if (!config.ler()) return;
   await aparelho.salvarAgora();
   await srv.sincronizador.executar().catch(() => undefined);
+  // o que veio da nuvem (e o "sinc" marcado no que subiu) também entra na cópia
+  const r = srv.sincronizador.estado.ultimoResumo;
+  if (r && (r.recebidas > 0 || r.enviadas > 0)) aparelho.sujar();
   await aparelho.salvarAgora();
   estado();
 }
@@ -75,7 +78,7 @@ setInterval(() => void sincronizar(), 10_000);
 async function transmitirContingencias() {
   if (!srv || !config.ler()) return;
   const n = await srv.transmitirContingencias().catch(() => 0);
-  if (n > 0) await aparelho.salvarAgora();
+  if (n > 0) (aparelho.sujar(), await aparelho.salvarAgora());
 }
 setInterval(() => void transmitirContingencias(), 120_000);
 

@@ -129,6 +129,13 @@ export async function abrirAparelho<A>(o: OpcoesAparelho<A>) {
     },
     /** Salva a cópia já (antes de sincronizar e quando o app vai para o fundo). */
     salvarAgora,
+    /**
+     * O banco mudou por fora das requisições (a sincronização gravou o que veio da nuvem): a próxima cópia tem que
+     * levar isso, senão ao reabrir o aparelho volta para dados velhos (achado no BlueStacks, 12/12).
+     */
+    sujar() {
+      sujo = true;
+    },
     /** Fecha (salva antes). */
     async fechar() {
       if (timer) clearTimeout(timer);

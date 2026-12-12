@@ -736,7 +736,13 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
   };
   async function mesaDoToken(token: string) {
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) throw naoEncontrado("Mesa");
-    const ix = await a.semTenant((tx) => tx.selectFrom("mesa_qr_indice").select(["tenant_id", "loja_id", "mesa_id"]).where("token", "=", token).executeTakeFirst());
+    let ix = await a.semTenant((tx) => tx.selectFrom("mesa_qr_indice").select(["tenant_id", "loja_id", "mesa_id"]).where("token", "=", token).executeTakeFirst());
+    // no aparelho e no computador da loja o índice público não desce (só existe na nuvem): acha pela própria mesa, para o
+    // tablet de autoatendimento funcionar mesmo sem internet (achado no teste do tablet, 12/12)
+    if (!ix) {
+      const m = await a.semTenant((tx) => tx.selectFrom("mesa").select(["tenant_id", "loja_id", "id"]).where("token_qr", "=", token).where("apagado_em", "is", null).executeTakeFirst());
+      if (m) ix = { tenant_id: m.tenant_id, loja_id: m.loja_id, mesa_id: m.id };
+    }
     if (!ix) throw naoEncontrado("Mesa");
     const m = await a.emTenant(ix.tenant_id, (tx) => tx.selectFrom("mesa").select(["numero", "nome", "ativa", "token_qr"]).where("id", "=", ix.mesa_id).where("apagado_em", "is", null).executeTakeFirst());
     if (!m || m.ativa !== 1 || m.token_qr !== token) throw naoEncontrado("Mesa");
