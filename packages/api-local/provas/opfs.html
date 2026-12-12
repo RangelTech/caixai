@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><pre id="o">rodando…</pre>
+<script type="module">
+window.__prova = { fim: false };
+const w = new Worker("./opfs_worker.js?" + Date.now(), { type: "module" });
+w.onmessage = (e) => { if (e.data.progresso) { window.__prova.progresso = e.data.progresso; return; } window.__prova = { ...e.data, fim: true }; document.getElementById("o").textContent = JSON.stringify(e.data, null, 1); };
+w.onerror = (e) => { window.__prova = { erro: "worker: " + e.message, fim: true }; };
+w.postMessage({ run: Date.now() });
+</script>

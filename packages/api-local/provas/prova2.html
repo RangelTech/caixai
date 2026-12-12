@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Prova 2</title><pre id="o">rodando…</pre>
+<script type="module">
+const R = (window.__prova = { passos: [], erro: null });
+const t = () => Math.round(performance.now());
+const q = new URLSearchParams(location.search);
+try {
+  const G = await import("./api-local.js");
+  const t1 = t();
+  const pg = new G.PGlite("idb://gesthor-prova2-" + Date.now(), { relaxedDurability: true });
+  await pg.waitReady;
+  await pg.exec(G.gerarDdl("postgres").join(";" + String.fromCharCode(10)));
+  R.passos.push(["abrir banco e criar tabelas", t() - t1]);
+  const a = G.criarArmazem("postgres", G.kyselyPglite(pg), { no: "celular" });
+  const t2 = t();
+  const r = await G.sincronizar(a, q.get("tenant"), q.get("terminal"), G.transporteHttp({ base: location.origin, token: q.get("token") }));
+  R.passos.push(["primeira sincronização (" + r.recebidas + " linhas)", t() - t2]);
+  const conta = async (tab) => Number((await pg.query("select count(*)::int as n from " + tab)).rows[0].n);
+  R.contagem = { produto: await conta("produto"), cliente: await conta("cliente") };
+  const t3 = t();
+  const r2 = await G.sincronizar(a, q.get("tenant"), q.get("terminal"), G.transporteHttp({ base: location.origin, token: q.get("token") }));
+  R.passos.push(["sincronização seguinte (" + r2.recebidas + " linhas)", t() - t3]);
+  if (performance.memory) R.memoriaMB = Math.round(performance.memory.usedJSHeapSize / 1048576);
+} catch (err) { R.erro = String(err && err.stack || err).slice(0, 800); }
+R.fim = true; document.getElementById("o").textContent = JSON.stringify(R, null, 1);
+</script>

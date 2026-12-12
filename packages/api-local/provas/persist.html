@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><pre id="o"></pre>
+<script type="module">
+const R = (window.__prova = { passos: [] });
+const G = await import("./api-local.js");
+const nome = "idb://persist-" + Date.now();
+const modo = location.hash.slice(1) || "relaxed";
+try {
+  let pg = new G.PGlite(nome, modo.includes("relaxed") ? { relaxedDurability: true } : {});
+  await pg.waitReady;
+  await pg.exec("create role papel_teste nologin; create table t (x int); insert into t values (1),(2),(3);");
+  if (modo.includes("sync")) await pg.syncToFs();
+  await pg.close();
+  pg = new G.PGlite(nome, modo.includes("relaxed") ? { relaxedDurability: true } : {});
+  await pg.waitReady;
+  R.linhas = (await pg.query("select count(*)::int n from t")).rows[0].n;
+  R.papel = (await pg.query("select count(*)::int n from pg_roles where rolname='papel_teste'")).rows[0].n;
+} catch (e) { R.erro = String(e).slice(0, 300); }
+R.modo = modo; R.fim = true;
+</script>

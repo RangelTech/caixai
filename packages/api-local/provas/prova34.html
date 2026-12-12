@@ -1,0 +1,68 @@
+<!doctype html><meta charset="utf-8"><title>Provas 3 e 4</title><pre id="o">rodando…</pre>
+<script type="module">
+const R = (window.__prova = { passos: [], erro: null });
+const p = (x) => R.passos.push(x);
+const d = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+const G = await import("./api-local.js");
+const run = Date.now();
+const DDL = G.gerarDdl("postgres").join(";" + String.fromCharCode(10));
+let internet = true;
+const transp = (token) => {
+  const t = G.transporteHttp({ base: location.origin, token });
+  return { enviar: (l) => (internet ? t.enviar(l) : Promise.reject(new TypeError("fetch failed"))), buscar: (c) => (internet ? t.buscar(c) : Promise.reject(new TypeError("fetch failed"))) };
+};
+const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function aparelho(nome, term, novo, tokenSessao) {
+  const pg = new G.PGlite("idb://p34-" + nome + "-" + run, { relaxedDurability: true });
+  await pg.waitReady;
+  if (novo) await pg.exec(DDL);
+  const a = G.criarArmazem("postgres", G.kyselyPglite(pg), { no: term.id.replace(/-/g, "") });
+  const app = G.criarApp(a, {});
+  const sync = async () => { const r = await G.sincronizar(a, d.tenant, term.id, transp(term.token)); return r; };
+  let tk = tokenSessao;
+  if (!tk) {
+    await sync();
+    // login offline do aparelho: sessão local do dono (no app real: PIN conferido no aparelho)
+    const u = (await pg.query("select id from usuario where dono = 1 limit 1")).rows[0];
+    const b = new Uint8Array(32); crypto.getRandomValues(b);
+    tk = "cx1." + d.tenant + "." + btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    await pg.query("insert into sessao (id, tenant_id, usuario_id, token_hash, terminal_id, criado_em, expira_em, revogada_em) values ($1,$2,$3,$4,$5,$6,$7,null)", [crypto.randomUUID(), d.tenant, u.id, await sha(tk), term.id, Date.now(), Date.now() + 86400000]);
+  }
+  const req = async (m, c, b) => { const r = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: "Bearer " + tk }, ...(b ? { body: JSON.stringify(b) } : {}) }); const x = await r.text(); return { s: r.status, j: x ? JSON.parse(x) : null }; };
+  return { pg, req, sync, tk };
+}
+const vender = (ap, q) => ap.req("POST", "/v1/vendas", { id: crypto.randomUUID(), itens: [{ produto_id: d.produto, quantidade: q * 1000 }], pagamentos: [{ forma: "dinheiro", valor: 2000 * q }] });
+const nuvem = async (c) => (await fetch(location.origin + c, { headers: { authorization: "Bearer " + d.dono } })).json();
+try {
+  // ---------- prova 3: venda sem internet, fecha e reabre o app ----------
+  let A = await aparelho("A", d.A, true);
+  p(["A abriu caixa", (await A.req("POST", "/v1/caixa/abrir", { valor_abertura: 0 })).s]);
+  internet = false;
+  p(["A vende 1 SEM internet", (await vender(A, 1)).s]);
+  try { await A.sync(); p(["A sincroniza sem internet", "não devia passar"]); } catch { p(["A sincroniza sem internet", "falhou como esperado (guardou)"]); }
+  const tk = A.tk;
+  await A.pg.close();
+  A = await aparelho("A", d.A, false, tk); // fechou e reabriu o app
+  const vs = await A.req("GET", "/v1/vendas");
+  p(["A reaberto: vendas guardadas", Array.isArray(vs.j) ? vs.j.length : (vs.j?.itens ?? vs.j?.vendas ?? []).length]);
+  p(["A vende mais 1 SEM internet", (await vender(A, 1)).s]);
+  // ---------- prova 4: B vende o mesmo produto sem internet ----------
+  internet = true;
+  const B = await aparelho("B", d.B, true);
+  p(["B abriu caixa", (await B.req("POST", "/v1/caixa/abrir", { valor_abertura: 0 })).s]);
+  internet = false;
+  p(["B vende 3 SEM internet", (await vender(B, 3)).s]);
+  // a internet volta: os dois sobem
+  internet = true;
+  const ra = await A.sync(); p(["A sobe", ra.aceitas + " aceitas, " + ra.recusadas.length + " recusadas"]);
+  const rb = await B.sync(); p(["B sobe", rb.aceitas + " aceitas, " + rb.recusadas.length + " recusadas"]);
+  await new Promise((x) => setTimeout(x, 6000)); // janela da nuvem
+  await A.sync(); await B.sync();
+  const prodNuvem = await nuvem("/v1/produtos/" + d.produto);
+  R.estoqueNuvem = prodNuvem.estoque ?? prodNuvem.saldo ?? prodNuvem;
+  const saldoLocal = async (ap) => (await ap.pg.query("select coalesce(sum(quantidade),0)::int as q from estoque_saldo where produto_id = $1", [d.produto]).catch(() => ({ rows: [{ q: "?" }] }))).rows[0].q;
+  R.estoqueA = await saldoLocal(A); R.estoqueB = await saldoLocal(B);
+  R.vendasNuvem = await nuvem("/v1/vendas").then((v) => (Array.isArray(v) ? v.length : (v.itens ?? v.vendas ?? []).length));
+} catch (err) { R.erro = String(err && err.stack || err).slice(0, 900); }
+R.fim = true; document.getElementById("o").textContent = JSON.stringify(R, null, 1);
+</script>

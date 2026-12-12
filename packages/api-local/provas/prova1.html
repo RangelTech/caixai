@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8"><title>Prova 1</title><pre id="o">rodando…</pre>
+<script type="module">
+const log = (...x) => (document.getElementById("o").textContent += "\n" + x.join(" "));
+const R = (window.__prova = { passos: [], erro: null });
+const t = () => Math.round(performance.now());
+try {
+  const t0 = t();
+  const G = await import("./api-local.js");
+  R.passos.push(["carregar pacote", t() - t0]);
+  const t1 = t();
+  const idb = location.search.includes("idb");
+  const pg = idb ? new G.PGlite("idb://gesthor-prova-" + Date.now(), { relaxedDurability: true }) : new G.PGlite();
+  await pg.waitReady;
+  R.passos.push(["abrir PGlite", t() - t1]);
+  const t2 = t();
+  await pg.exec(G.gerarDdl("postgres").join(";" + String.fromCharCode(10)));
+  R.passos.push(["criar tabelas", t() - t2]);
+  const a = G.criarArmazem("postgres", G.kyselyPglite(pg), { no: "celular" });
+  const app = G.criarApp(a, { permiteCadastro: true });
+  let tk = "";
+  const req = async (m, c, b) => { const r = await app.request(c, { method: m, headers: { "content-type": "application/json", ...(tk ? { authorization: "Bearer " + tk } : {}) }, ...(b ? { body: JSON.stringify(b) } : {}) }); const x = await r.text(); return { s: r.status, j: x ? JSON.parse(x) : null }; };
+  const t3 = t();
+  const e = await req("POST", "/v1/empresas", { empresa: "Lanchonete Prova", nome: "Dono", email: "dono@prova.com", senha: "senha-forte-1" });
+  tk = e.j.token; R.passos.push(["cadastrar empresa (" + e.s + ")", t() - t3]);
+  const t4 = t();
+  const p = await req("POST", "/v1/produtos", { descricao: "X-Salada", preco: 2500, controla_estoque: true });
+  R.passos.push(["cadastrar produto (" + p.s + ")", t() - t4]);
+  await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 });
+  const t5 = t();
+  const v = await req("POST", "/v1/vendas", { id: crypto.randomUUID(), itens: [{ produto_id: p.j.id, quantidade: 1000 }], pagamentos: [{ forma: "dinheiro", valor: 2500 }] });
+  R.passos.push(["vender (" + v.s + ")", t() - t5]);
+  const t6 = t();
+  const vs = await req("GET", "/v1/vendas");
+  R.passos.push(["listar vendas (" + vs.s + ", " + (Array.isArray(vs.j) ? vs.j.length : (vs.j?.itens?.length ?? "?")) + ")", t() - t6]);
+  if (performance.memory) R.memoriaMB = Math.round(performance.memory.usedJSHeapSize / 1048576);
+  R.ok = [e.s, p.s, v.s].every((x) => x < 300);
+  if (!R.ok) R.detalhe = { e: e.j?.erro, p: p.j, v: v.j };
+} catch (err) { R.erro = String(err && err.stack || err).slice(0, 800); }
+R.fim = true; log(JSON.stringify(R, null, 1));
+</script>
