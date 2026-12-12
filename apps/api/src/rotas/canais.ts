@@ -5,6 +5,7 @@
  */
 import QRCode from "qrcode";
 import { textoBusca, uuidv7 } from "@caixai/core";
+import type { ParteMensagem } from "../servicos/ia.js";
 import type { Tx } from "@caixai/db";
 import { randomBytes } from "node:crypto";
 import { sql } from "kysely";
@@ -24,6 +25,8 @@ export interface OpcoesCanais {
   urlPublica: string;
   /** Testes: o aviso só responde depois do atendente terminar. */
   esperarAtendente?: boolean;
+  /** Baixar o anexo do cliente (testes trocam). */
+  fetchAnexo?: typeof fetch;
 }
 
 export interface DependenciasCanais {
@@ -772,6 +775,29 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     return c.json({ ia_pausada: !e.ligada });
   });
 
+  /**
+   * Foto do cliente (spec 88 §5.3): baixa na hora (a URL do gateway expira), a visão da IA da empresa lê e só o texto fica
+   * na conversa. Lista de compras vira itens e quantidades; foto de produto vira nome e marca. Falhou: fica "[image]".
+   */
+  async function lerFotoDoCliente(tenantId: string, foto: { url?: string | null; mime?: string | null }): Promise<string> {
+    if (!foto.url) return "";
+    const modelo = await d.modeloDa(tenantId);
+    if (!modelo) return "";
+    const r = await (o.fetchAnexo ?? fetch)(foto.url, { signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) return "";
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (!bytes.byteLength || bytes.byteLength > 10 * 1024 * 1024) return "";
+    const mime = (foto.mime ?? r.headers.get("content-type") ?? "image/jpeg").split(";")[0]!.trim();
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(mime)) return "";
+    const partes: ParteMensagem[] = [
+      { type: "text", text: "Foto que um cliente mandou para a loja no WhatsApp. Diga em até 6 linhas o que ela mostra, para o atendente usar: se for lista de compras ou pedido escrito, transcreva cada item com a quantidade; se for produto, diga nome, marca e tamanho que aparecem; se for comprovante, diga valor e data. Não invente o que não dá para ler." },
+      { type: "image_url", image_url: { url: `data:${mime};base64,${Buffer.from(bytes).toString("base64")}` } },
+    ];
+    let t = "";
+    for await (const x of modelo.responder([{ role: "user", content: partes }], AbortSignal.timeout(60_000))) if (typeof x === "string") t += x;
+    return t.trim().slice(0, 1200);
+  }
+
   // ---------------- aviso do gateway ----------------
   async function aoChegarMensagem(tenantId: string, canalId: string, ev: EventoCanal) {
     if (!ev.conversation || !ev.message || ev.message.direction !== "incoming") return;
@@ -781,6 +807,11 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     if (audio && d.transcrever) {
       const t = await d.transcrever(tenantId, audio.url!, audio.mime ?? null, audio.name ?? null).catch(() => "");
       if (t) texto = [(ev.message.text ?? "").trim(), `🎤 ${t}`].filter(Boolean).join("\n");
+    }
+    const foto = ev.message.attachments?.find((x) => x.kind === "image" && x.url);
+    if (foto) {
+      const t = await lerFotoDoCliente(tenantId, foto).catch(() => "");
+      if (t) texto = [(ev.message.text ?? "").trim(), `📷 ${t}`].filter(Boolean).join("\n");
     }
     if (!texto) return;
     const contato = ev.conversation.contact ?? {};

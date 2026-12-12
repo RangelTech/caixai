@@ -57,7 +57,10 @@ function modeloAtendente() {
   const vistos: { sistema: string; ferramentas: string[] }[] = [];
   const ia: ModeloIa = {
     async *responder(msgs: MensagemModelo[], _s, ferramentas) {
-      vistos.push({ sistema: msgs[0]!.content, ferramentas: (ferramentas ?? []).map((x) => x.function.name) });
+      // visão: foto do cliente (lista de compras)
+      const primeira = msgs[0]!.content;
+      if (Array.isArray(primeira) && primeira.some((x) => x.type === "image_url")) return void (yield "Lista de compras: 2 kg de banana");
+      vistos.push({ sistema: msgs[0]!.content as string, ferramentas: (ferramentas ?? []).map((x) => x.function.name) });
       const ult = msgs.at(-1)!;
       const cliente = [...msgs].reverse().find((m) => m.role === "user")!.content.toLowerCase();
       const pedir = (nome: string, args: unknown): ChamadaFerramenta => ({ id: `c${msgs.length}`, nome, argumentos: JSON.stringify(args) });
@@ -149,7 +152,7 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
 
   beforeAll(async () => {
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => AGORA });
-    app = criarApp(a, { permiteCadastro: true, ia: m.ia, canais: { gateway: gw.gateway, chave: new Uint8Array(32).fill(3), urlPublica: "https://api.caixai.test", esperarAtendente: true }, pagamentos: { chave: new Uint8Array(32).fill(7), urlPublica: "https://api.caixai.test/", fetch: mpFalso }, voz: { stt: { url: "https://stt.test/v1", chave: "k", fetch: sttFalso } } });
+    app = criarApp(a, { permiteCadastro: true, ia: m.ia, canais: { gateway: gw.gateway, chave: new Uint8Array(32).fill(3), urlPublica: "https://api.caixai.test", esperarAtendente: true, fetchAnexo: (async () => new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), { headers: { "content-type": "image/jpeg" } })) as unknown as typeof fetch }, pagamentos: { chave: new Uint8Array(32).fill(7), urlPublica: "https://api.caixai.test/", fetch: mpFalso }, voz: { stt: { url: "https://stt.test/v1", chave: "k", fetch: sttFalso } } });
     tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Hortifruti da Maria", nome: "Maria", email: "m@h.com", senha: "senha-forte-1" }) })).json()).token;
     banana = (await req("POST", "/v1/produtos", { descricao: "Banana prata", preco: 699, por_peso: true, unidade: "KG", controla_estoque: false })).json.id;
     const cli = (await req("POST", "/v1/clientes", { nome: "Maria Souza", telefone: "(62) 99999-0000", limite_credito: 50000 })).json.id;
@@ -274,6 +277,14 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     expect(env.attachments?.[0]).toMatchObject({ kind: "image", name: expect.stringMatching(/^Pix-pedido-\d+\.png$/) });
     const img = await app.request(new URL(env.attachments![0]!.url).pathname);
     expect(img.headers.get("content-type")).toContain("image/png");
+  });
+
+  it("foto do cliente (lista de compras) vira texto pela visão e a IA atende pelo que leu", async () => {
+    const ev = { type: "message.created", conversation: { external_id: "conv-5562977776666@s.whatsapp.net", contact: { external_id: "5562977776666@s.whatsapp.net", name: "Lia" } }, message: { external_id: "m-foto-1", direction: "incoming", text: "", attachments: [{ kind: "image", mime: "image/jpeg", name: "lista.jpg", url: "https://gw.test/anexo/lista.jpg" }] } };
+    await aviso(ev);
+    const conv = ((await req("GET", "/v1/conversas")).json as { id: string; contato_ref: string }[]).find((x) => x.contato_ref.startsWith("5562977776666"))!;
+    const msgs = (await req("GET", `/v1/conversas/${conv.id}`)).json.mensagens as { direcao: string; texto: string }[];
+    expect(msgs.find((m) => m.direcao === "cliente")!.texto).toContain("📷 Lista de compras: 2 kg de banana");
   });
 
   it("reclamação passa para uma pessoa e a IA para naquela conversa", async () => {
