@@ -2,7 +2,8 @@ import { BadgeCheck, Banknote, BookOpenCheck, FileSignature, Stamp, CalendarRang
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, BASE, ErroApi, type StatusLocal } from "../api";
-import { useCaminho, useSessao } from "../app";
+import { ir, useCaminho, useSessao } from "../app";
+import { abasDoApp, noApp, telaInicialNoApp } from "../modoApp";
 import { montarMenu, ocultasDoJeito } from "../menu";
 import { cn } from "../ui/base";
 import { MeuPin } from "./MeuPin";
@@ -32,6 +33,22 @@ export function IndicadorSync({ status }: { status: StatusLocal }) {
   );
 }
 
+/** Indicador de sincronização em pílula, para o cabeçalho do app. */
+function SyncCompacto({ status }: { status: StatusLocal }) {
+  const [Icone, texto, cor] =
+    status.online === false
+      ? [CloudOff, status.pendentes ? `${status.pendentes} para enviar` : "Sem internet", "bg-amber-50 text-amber-800"]
+      : status.pendentes > 0 || status.rodando
+        ? [RefreshCw, status.pendentes ? `Enviando ${status.pendentes}` : "Sincronizando", "bg-zinc-100 text-zinc-700"]
+        : [Cloud, "Tudo enviado", "bg-emerald-50 text-emerald-800"];
+  return (
+    <span title={status.ultimoErro ?? undefined} className={cn("flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium", cor)}>
+      <Icone className={cn("size-3.5", status.rodando && "animate-spin")} aria-hidden />
+      {texto}
+    </span>
+  );
+}
+
 export function Layout({ children, status }: { children: ReactNode; status: StatusLocal | null }) {
   const { eu, sair } = useSessao();
   const caminho = useCaminho();
@@ -44,6 +61,14 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
   useEffect(() => {
     setMenuAberto(false);
   }, [caminho]);
+  // app Android (spec 97 §4): cada perfil abre na sua tela, uma vez por sessão
+  useEffect(() => {
+    if (!noApp || sessionStorage.getItem("gesthor-app-inicial")) return;
+    sessionStorage.setItem("gesthor-app-inicial", "1");
+    const destino = telaInicialNoApp(eu.telas, !!eu.usuario.dono);
+    if ((caminho === "/" || caminho === "") && destino !== "/") ir(destino);
+  }, [caminho, eu.telas, eu.usuario.dono]);
+  const abas = noApp ? abasDoApp(eu.telas, !!eu.usuario.dono) : [];
 
   return (
     <div className="flex min-h-full flex-col md:flex-row">
@@ -52,9 +77,13 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
           <img src={eu.empresa.logo ? `${BASE}${eu.empresa.logo}` : "./icone-256.png"} alt={eu.empresa.nome || "Gesthor"} className="size-8 shrink-0 rounded-lg object-contain" />
           <span className="truncate text-sm font-semibold">{eu.empresa.nome || "Gesthor"}</span>
         </div>
-        <button aria-label="Abrir menu" onClick={() => setMenuAberto(true)} className="rounded-lg p-2 text-zinc-700 hover:bg-zinc-100">
-          <Menu className="size-5" />
-        </button>
+        {noApp ? (
+          status && <SyncCompacto status={status} />
+        ) : (
+          <button aria-label="Abrir menu" onClick={() => setMenuAberto(true)} className="rounded-lg p-2 text-zinc-700 hover:bg-zinc-100">
+            <Menu className="size-5" />
+          </button>
+        )}
       </header>
       {menuAberto && <div className="fixed inset-0 z-40 bg-zinc-900/30 md:hidden" onClick={() => setMenuAberto(false)} aria-hidden />}
       <aside className={cn("fixed inset-y-0 left-0 z-50 flex h-screen w-[264px] shrink-0 flex-col border-r border-zinc-200 bg-white px-4 py-5 transition-transform duration-200 md:sticky md:top-0 md:z-auto md:w-[248px] md:translate-x-0", menuAberto ? "translate-x-0" : "-translate-x-full")}>
@@ -120,7 +149,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 px-4 py-6 md:px-12 md:py-10">
+      <main className={cn("min-w-0 flex-1 px-4 py-6 md:px-12 md:py-10", noApp && "pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10")}>
         <div className="entrar mx-auto max-w-[1040px]">
           <AvisoAssinatura />
           {eu.telas.includes("delivery") && <AvisoPedidosIfood />}
@@ -128,6 +157,30 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
           {children}
         </div>
       </main>
+      {noApp && (
+        <nav aria-label="Navegação do app" className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+          <div className="mx-auto grid max-w-md" style={{ gridTemplateColumns: `repeat(${abas.length + 1}, minmax(0, 1fr))` }}>
+            {abas.map((a) => {
+              const Icone = a.tela === "inicio" ? Home : (ICONES[a.tela] ?? Home);
+              const marcado = a.caminho === "/" ? caminho === "/" || caminho === "" : ativo(a.caminho);
+              return (
+                <a key={a.caminho} href={`#${a.caminho}`} aria-current={marcado ? "page" : undefined} className={cn("flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors active:scale-95", marcado ? "text-zinc-900" : "text-zinc-500")}>
+                  <span className={cn("flex h-7 w-12 items-center justify-center rounded-full transition-colors", marcado && "bg-zinc-100")}>
+                    <Icone className="size-5" aria-hidden />
+                  </span>
+                  {a.nome}
+                </a>
+              );
+            })}
+            <button type="button" onClick={() => setMenuAberto(true)} className="flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-zinc-500 active:scale-95">
+              <span className="flex h-7 w-12 items-center justify-center rounded-full">
+                <Menu className="size-5" aria-hidden />
+              </span>
+              Menu
+            </button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

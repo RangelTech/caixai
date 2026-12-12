@@ -78,7 +78,7 @@ export function AtivarComputador({ aoAtivar }: { aoAtivar: () => void }) {
               </option>
             ))}
           </select>
-          <span className="text-sm font-normal text-zinc-500">{INFO_FUNCAO[f.funcao].descricao} Dá para trocar depois em {noApp ? "Aparelhos" : "Computadores"}.</span>
+          <span className="text-sm font-normal text-zinc-500">{noApp ? INFO_FUNCAO[f.funcao].descricao.replace(/^Computador/, "Aparelho") : INFO_FUNCAO[f.funcao].descricao} Dá para trocar depois em {noApp ? "Aparelhos" : "Computadores"}.</span>
         </label>
         {erro && <Aviso>{erro}</Aviso>}
         <Botao type="submit" tamanho="lg" carregando={carregando}>
