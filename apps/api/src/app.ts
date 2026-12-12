@@ -588,7 +588,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     if (!alvo || !usuario || !ok || usuario.ativo !== 1) {
       registrarErro(`email:${e.email}`, 10);
       // conta encerrada (spec 81 item 25): com a senha certa, diz o que aconteceu e como voltar
-      if (!alvo && (await contaEncerradaComSenha(e.email, e.senha))) throw new ErroApi(403, "conta_encerrada", "Esta conta foi encerrada. Para reativar ou pedir a exclusão dos dados, fale com o suporte: comercial@rangeltech.net ou WhatsApp (62) 98561-3482.");
+      if (!alvo && (await contaEncerradaComSenha(e.email, e.senha))) throw new ErroApi(403, "conta_encerrada", "Esta conta foi encerrada. Para reativar ou pedir a exclusão dos dados, fale com o suporte: comercial@rangeltech.net ou WhatsApp (62) 99967-1998.");
       throw new ErroApi(401, "credenciais", "E-mail ou senha não conferem.");
     }
     tentativas.delete(`email:${e.email}`);

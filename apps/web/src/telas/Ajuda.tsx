@@ -91,7 +91,7 @@ export function Ajuda({ caminho, publico = false }: { caminho: string; publico?:
     staleTime: 5 * 60_000,
   });
   const id = caminho.replace(/^\/(ajuda|suporte)\/?/, "").split(/[/?#]/)[0] ?? "";
-  const whatsapp = cat.data?.whatsapp ?? "556299671998";
+  const whatsapp = cat.data?.whatsapp ?? "5562999671998";
   const artigo = cat.data?.artigos.find((a) => a.id === id) ?? null;
   return (
     <Lugar.Provider value={{ rota, publico, empresa }}>

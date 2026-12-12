@@ -6,8 +6,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "../ui/base";
 import { RAMOS } from "./ramos";
 
-export const WHATS_DEMO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero uma demonstração do Gesthor para o meu negócio.");
-export const WHATS_ORCAMENTO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero um orçamento do Gesthor para o meu negócio.");
+export const WHATS_DEMO = "https://wa.me/5562999671998?text=" + encodeURIComponent("Olá! Quero uma demonstração do Gesthor para o meu negócio.");
+export const WHATS_ORCAMENTO = "https://wa.me/5562999671998?text=" + encodeURIComponent("Olá! Quero um orçamento do Gesthor para o meu negócio.");
 export const DESTAQUE = "bg-[#2ECF94] text-[#0A0A0C] hover:bg-[#3BE0A3]";
 /** @deprecated use DESTAQUE */
 export const LARANJA = "bg-[#2ECF94] text-[#0A0A0C] hover:bg-[#3BE0A3]";

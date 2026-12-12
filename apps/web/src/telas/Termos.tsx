@@ -98,7 +98,7 @@ export function TermosUso() {
       <section>
         <h2>8. Suporte e prazo de atendimento</h2>
         <ul>
-          <li>Canais: WhatsApp (62) 98561-3482 e e-mail comercial@rangeltech.net. O primeiro atendimento pode ser feito pelo parceiro autorizado que vendeu o Gesthor ao cliente.</li>
+          <li>Canais: WhatsApp (62) 99967-1998 e e-mail comercial@rangeltech.net. O primeiro atendimento pode ser feito pelo parceiro autorizado que vendeu o Gesthor ao cliente.</li>
           <li>Horário: dias úteis, em horário comercial de Brasília.</li>
           <li>Começamos a tratar o pedido em até 24 horas úteis a partir do registro. O prazo de solução depende do caso e não é garantido; problemas que param a venda têm prioridade.</li>
           <li>O suporte não inclui consultoria contábil ou tributária, configuração de equipamentos de terceiros fora do combinado nem visita à loja (contratável à parte).</li>
@@ -188,7 +188,7 @@ export function PoliticaPrivacidade() {
       </section>
       <section>
         <h2>8. Contato do encarregado</h2>
-        <p>Rangel Tech, pelo e-mail comercial@rangeltech.net ou pelo WhatsApp (62) 98561-3482.</p>
+        <p>Rangel Tech, pelo e-mail comercial@rangeltech.net ou pelo WhatsApp (62) 99967-1998.</p>
       </section>
     </Pagina>
   );

@@ -80,8 +80,8 @@ const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currenc
 const adicionalServidor = (id: PlanoId, anual: boolean) => (anual ? Math.round((SERVIDOR_EXCLUSIVO[id].totalAnual - (PLANOS_CORE.find((p) => p.id === id)?.anual ?? 0)) / 12) : SERVIDOR_EXCLUSIVO[id].mensal);
 const reaisCurto = (c: number) => (c % 100 === 0 ? `R$ ${(c / 100).toLocaleString("pt-BR")}` : reais(c));
 
-const WHATS_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero falar com um especialista sobre o Gesthor com servidor exclusivo.");
-const WHATS_AGENDA_EXCLUSIVO = "https://wa.me/556299671998?text=" + encodeURIComponent("Olá! Quero agendar uma demonstração do Gesthor com servidor exclusivo.");
+const WHATS_EXCLUSIVO = "https://wa.me/5562999671998?text=" + encodeURIComponent("Olá! Quero falar com um especialista sobre o Gesthor com servidor exclusivo.");
+const WHATS_AGENDA_EXCLUSIVO = "https://wa.me/5562999671998?text=" + encodeURIComponent("Olá! Quero agendar uma demonstração do Gesthor com servidor exclusivo.");
 
 const EXCLUSIVO = [
   { icone: Server, titulo: "Instalação só sua", texto: "O Gesthor roda num servidor da sua empresa, num endereço com o nome da sua loja, sem dividir máquina nem banco de dados com ninguém." },
