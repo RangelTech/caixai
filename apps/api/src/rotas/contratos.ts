@@ -6,7 +6,7 @@
  * PAdES com o A1 da empresa (ou o da plataforma) e verificação pública pelo código.
  */
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { mascararDocumento, montarDocumentoFinal, pdfAbre, proximoEvento, selarPdf, sha256, textoParaPdf, verificarCadeia, verificarPdf, type CertificadoSelo, type EventoAssinatura } from "@caixai/assinatura";
+import { mascararDocumento, montarDocumentoFinal, pdfAbre, proximoEvento, carimbadorHttp, selarPdf, sha256, textoParaPdf, verificarCadeia, verificarPdf, type CertificadoSelo, type EventoAssinatura } from "@caixai/assinatura";
 import { CAMPOS_EMPRESA, cpfValido, MODELOS_CONTRATO, modelosDoRamo, preencherModelo, uuidv7, type ModeloContrato } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { lerPfx } from "@caixai/fiscal";
@@ -23,6 +23,8 @@ export interface OpcoesContratos {
   chaveFiscal?: Uint8Array | null;
   /** A1 da plataforma (Rangel Tech) para selar quando a empresa não tem certificado */
   selo?: CertificadoSelo | null;
+  /** TSA RFC 3161 (carimbo do tempo no selo, nível B-T); sem ela, o selo sai sem carimbo */
+  tsaUrl?: string | null;
   /** testes e desenvolvimento: recebe o código de 6 números (nunca em produção) */
   aoEnviarCodigo?: (destino: string, codigo: string) => void;
 }
@@ -489,7 +491,11 @@ export function registrarContratos({ a, rota, corpo, idDaRota, correio, whatsapp
       eventos: textoEv,
     });
     const selo = await certificadoDoSelo(tx, tenantId);
-    if (selo) pdf = await selarPdf(pdf, selo.cert, { nome: emissor, motivo: `Documento assinado pelas partes (código ${ct.codigo})` });
+    if (selo) {
+      const base = { nome: emissor, motivo: `Documento assinado pelas partes (código ${ct.codigo})` };
+      // carimbo do tempo: se a TSA falhar, o selo sai sem ele (a assinatura não pode travar por causa da TSA)
+      pdf = o.tsaUrl ? await selarPdf(pdf, selo.cert, { ...base, carimbador: carimbadorHttp(o.tsaUrl) }).catch(() => selarPdf(pdf, selo.cert, base)) : await selarPdf(pdf, selo.cert, base);
+    }
     const hashFinal = sha256(pdf);
     await tx.insertInto("ctr_arquivo").values({ id: uuidv7(), tenant_id: tenantId, contrato_id: ct.id, tipo: "final", mime: "application/pdf", conteudo: Buffer.from(pdf).toString("base64"), hash: hashFinal, ...a.controle() }).execute();
     await tx.updateTable("ctr_contrato").set({ estado: "concluido", concluido_em: a.agora(), hash_final: hashFinal, selo: selo?.descricao ?? "sem selo (sem certificado)", atualizado_em: a.agora() }).where("id", "=", ct.id).execute();
