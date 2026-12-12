@@ -10,7 +10,7 @@ import { abrirSqlite, criarArmazem } from "@caixai/db";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { aparelhosEmArquivo, bloqueioEmArquivo, configEmArquivo, kitEmArquivo, redeEmArquivo } from "./config.js";
+import { aparelhosEmArquivo, bloqueioEmArquivo, configEmArquivo, kitEmArquivo, redeEmArquivo, redeLojaEmArquivo } from "./config.js";
 import { servirEstaticos } from "@caixai/api";
 import { criarServidorLocal } from "./servidor.js";
 import { iniciarCatracas } from "./catracas.js";
@@ -38,7 +38,7 @@ const copiarBanco = async () => {
   nativo.exec(`VACUUM INTO '${destino.replace(/'/g, "''")}'`);
   return destino;
 };
-const { app, sincronizador, transmitirContingencias, verificarLicenca, cicloAtualizacao } = criarServidorLocal({ armazem, config, kit, bloqueio, copiarBanco, aparelhos: aparelhosEmArquivo(join(dados, "aparelhos.json")), rede, escuta: { host, porta }, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
+const { app, sincronizador, transmitirContingencias, verificarLicenca, cicloAtualizacao } = criarServidorLocal({ armazem, config, kit, bloqueio, copiarBanco, aparelhos: aparelhosEmArquivo(join(dados, "aparelhos.json")), rede, redeLoja: redeLojaEmArquivo(join(dados, "rede-loja.json")), escuta: { host, porta }, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
 // notas emitidas sem internet sobem sozinhas quando a rede volta
 const timerContingencia = setInterval(() => void transmitirContingencias().catch(() => 0), 120_000);
 // licença: na abertura e a cada 10 minutos (a nuvem diz se a empresa pode usar e se este computador é conhecido)

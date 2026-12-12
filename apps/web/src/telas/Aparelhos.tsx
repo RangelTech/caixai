@@ -1,5 +1,7 @@
+import { cameraDisponivel, LeitorCamera } from "../ui/LerCodigo";
+import { noApp } from "../modoApp";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, ChefHat, Copy, CreditCard, Download, LayoutGrid, MessageCircle, Monitor, QrCode, Router, ShoppingCart, Smartphone, Tablet } from "lucide-react";
+import { Bike, ChefHat, Copy, CreditCard, Download, LayoutGrid, MessageCircle, Monitor, QrCode, Router, ScanBarcode, ShoppingCart, Smartphone, Tablet, Wifi } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
@@ -125,6 +127,68 @@ function CartaoServidorLoja({ podeMexer }: { podeMexer: boolean }) {
   );
 }
 
+/**
+ * Rede da loja (spec 97 prova 5): este aparelho (celular do app ou outro computador) usa o servidor da loja quando a
+ * internet cai. Pareia lendo o QR do cartão "Servidor da loja" no computador da loja, com internet.
+ */
+function CartaoRedeLoja() {
+  const qc = useQueryClient();
+  const st = useQuery({ queryKey: ["rede-loja"], queryFn: () => api<{ url: string | null; usando_agora: boolean }>("GET", "/local/rede-loja"), retry: false, refetchInterval: 15_000 });
+  const [lendo, setLendo] = useState(false);
+  const [digitado, setDigitado] = useState("");
+  const parear = useMutation({
+    mutationFn: (url: string | null) => api<{ url: string | null }>("POST", "/local/rede-loja", { url }),
+    onSuccess: () => (setDigitado(""), void qc.invalidateQueries({ queryKey: ["rede-loja"] })),
+  });
+  const souServidor = useQuery({ queryKey: ["servidor-loja"], queryFn: () => api<ServidorLoja>("GET", "/local/servidor-loja"), retry: false, enabled: !noApp });
+  if (!st.isSuccess) return null; // só no app e no instalado
+  if (souServidor.data?.ativo_agora) return null; // o próprio servidor da loja não pareia com ele mesmo
+  const s = st.data;
+  return (
+    <Cartao
+      icone={<Wifi className="size-5" aria-hidden />}
+      titulo="Rede da loja"
+      texto={
+        s.url
+          ? s.usando_agora
+            ? "Sem internet agora: este aparelho está sincronizando com os outros pelo computador da loja. Tudo sobe para a nuvem quando a internet voltar."
+            : "Pareado com o computador da loja. Se a internet cair, este aparelho continua falando com os outros pelo Wi-Fi da loja."
+          : "Pareie com o computador da loja para continuar trabalhando junto com os outros aparelhos quando a internet cair. Com internet, abra Aparelhos no computador da loja e leia o QR do cartão Servidor da loja."
+      }
+    >
+      {s.url && <span className="flex h-11 items-center rounded-xl bg-zinc-100 px-4 text-sm text-zinc-700">{s.url}</span>}
+      {cameraDisponivel() && (
+        <button type="button" className={botao} disabled={parear.isPending} onClick={() => setLendo(true)}>
+          <ScanBarcode className="size-4" aria-hidden /> {s.url ? "Ler outro QR" : "Ler QR do computador da loja"}
+        </button>
+      )}
+      {!cameraDisponivel() && !s.url && (
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => (e.preventDefault(), digitado.trim() && parear.mutate(digitado.trim()))}>
+          <input value={digitado} onChange={(e) => setDigitado(e.target.value)} placeholder="http://192.168.0.10:4517" aria-label="Endereço do servidor da loja" className="h-11 w-64 rounded-xl border border-zinc-200 px-4 text-[15px] focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100" />
+          <button type="submit" className={botao} disabled={parear.isPending}>Parear</button>
+        </form>
+      )}
+      {s.url && (
+        <button type="button" className={botao} disabled={parear.isPending} onClick={() => parear.mutate(null)}>
+          Desparear
+        </button>
+      )}
+      {parear.isPending && <span className="flex h-11 items-center text-sm text-zinc-500">Conferindo com o computador da loja…</span>}
+      {parear.error && <span className="flex min-h-11 items-center rounded-xl bg-red-50 px-4 text-sm text-red-800">{parear.error.message}</span>}
+      {lendo && (
+        <LeitorCamera
+          titulo="Leia o QR do cartão Servidor da loja"
+          aoFechar={() => setLendo(false)}
+          aoLer={(url) => {
+            setLendo(false);
+            parear.mutate(url);
+          }}
+        />
+      )}
+    </Cartao>
+  );
+}
+
 /** Central de aparelhos e downloads: onde o dono acha o instalador do caixa, o app do garçom, a tela da cozinha e o totem. */
 export function Aparelhos() {
   const { eu } = useSessao();
@@ -135,7 +199,8 @@ export function Aparelhos() {
     <>
       <Titulo titulo="Aparelhos e downloads" descricao="Tudo o que você instala ou abre em cada aparelho da loja, num lugar só." />
       <div className="flex flex-col gap-4">
-        <CartaoServidorLoja podeMexer={eu.telas.includes("terminais")} />
+        {!noApp && <CartaoServidorLoja podeMexer={eu.telas.includes("terminais")} />}
+        <CartaoRedeLoja />
         {v.caixa && (
           <Cartao icone={<Monitor className="size-5" aria-hidden />} titulo="Computador do caixa" texto="O Gesthor instalado vende mesmo sem internet, imprime o cupom e fala com a balança. Instale e ative com o código que aparece em Computadores.">
             {d.data?.windows ? (

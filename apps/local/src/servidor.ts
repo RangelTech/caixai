@@ -15,7 +15,7 @@ import { hostname, networkInterfaces, platform, tmpdir } from "node:os";
 import { existsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { aparelhosEmMemoria, bloqueioEmMemoria, kitEmMemoria, redeEmMemoria, type Bloqueio, type GuardaBloqueio, type GuardaConfig, type GuardaKit } from "./config.js";
+import { aparelhosEmMemoria, bloqueioEmMemoria, kitEmMemoria, redeEmMemoria, redeLojaEmMemoria, type Bloqueio, type GuardaBloqueio, type GuardaConfig, type GuardaKit } from "./config.js";
 import { Sincronizador } from "./sincronizador.js";
 import { ErroTransporte, criarHubLoja, transporteHttp, type LinhaSync, type Transporte } from "@caixai/sync";
 
@@ -45,6 +45,8 @@ export interface OpcoesServidorLocal {
   aparelhos?: import("./config.js").GuardaAparelhos;
   /** Escolha "servidor da loja" (arquivo no app). */
   rede?: import("./config.js").GuardaRede;
+  /** Servidor da loja que ESTE aparelho usa sem internet (celular ou outro computador; lido do QR). */
+  redeLoja?: import("./config.js").GuardaRedeLoja;
   /** Endereço e porta em que este servidor está escutando agora. */
   escuta?: { host: string; porta: number };
 }
@@ -153,7 +155,8 @@ export function caminhoThreadTef(url = import.meta.url): string | URL {
 export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   const a = o.armazem;
   const f = o.fetch ?? fetch;
-  const sincronizador = new Sincronizador(a, o.config, o.fetch ? { fetch: o.fetch } : {});
+  const guardaRedeLoja = o.redeLoja ?? redeLojaEmMemoria();
+  const sincronizador = new Sincronizador(a, o.config, { ...(o.fetch ? { fetch: o.fetch } : {}), loja: () => guardaRedeLoja.ler().url });
   const guardaKit = o.kit ?? kitEmMemoria();
   const guardaBloqueio = o.bloqueio ?? bloqueioEmMemoria();
 
@@ -423,6 +426,16 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
 
   // ---------- NFC-e: o certificado fica só na nuvem; o caixa sobe a venda, pede a nota e guarda a nota que volta ----------
   const raiz = new Hono();
+  // celular do app (https://localhost no WebView) sincronizando por este servidor da loja: CORS só para a origem do app
+  const ORIGENS_APP = new Set(["https://localhost", "capacitor://localhost", "http://localhost"]);
+  raiz.use("/v1/sync/*", async (c, next) => {
+    const origem = c.req.header("origin");
+    if (!origem || !ORIGENS_APP.has(origem)) return next();
+    const cab = { "access-control-allow-origin": origem, "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": c.req.header("access-control-request-headers") ?? "authorization,content-type", "access-control-max-age": "600", vary: "origin" };
+    if (c.req.method === "OPTIONS") return c.body(null, 204, cab);
+    await next();
+    for (const [k, v] of Object.entries(cab)) c.res.headers.set(k, v);
+  });
   const exigirPdv = async (auth: string | undefined) => {
     const r = await api.request("/v1/eu", {
       headers: { authorization: auth ?? "" },
@@ -839,6 +852,28 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     const ativo = o.escuta?.host === "0.0.0.0";
     return c.json({ ligado: guardaRede.ler().servidor_loja, ativo_agora: ativo, porta, enderecos: ativo ? enderecosRede().map((ip) => `http://${ip}:${porta}`) : [] });
   });
+  // ---- este aparelho usando o servidor da loja de outro computador (lê o QR do cartão "Servidor da loja") ----
+  local.get("/rede-loja", (c) => c.json({ url: guardaRedeLoja.ler().url, usando_agora: !!sincronizador.estado.viaLoja }));
+  local.post("/rede-loja", async (c) => {
+    const eu = await api.request("/v1/eu", { headers: { authorization: c.req.header("authorization") ?? "" } });
+    if (eu.status !== 200) throw new ErroApi(401, "nao_autenticado", "Entre novamente.");
+    const e = (await c.req.json().catch(() => ({}))) as { url?: string | null };
+    if (e.url === null || e.url === "") {
+      guardaRedeLoja.gravar({ url: null });
+      return c.json({ url: null });
+    }
+    const m = /^https?:\/\/[\w.-]+(:\d{2,5})?(\/[\w./-]*)?$/.exec(String(e.url ?? "").trim());
+    if (!m) throw new ErroApi(422, "endereco_invalido", "Leia o QR do cartão Servidor da loja no computador da loja (algo como http://192.168.0.10:4517).");
+    const url = String(e.url).trim().replace(/\/$/, "");
+    // parear: uma rodada pelo servidor da loja; com internet ele confere este aparelho na nuvem e o guarda por 30 dias
+    try {
+      await sincronizador.pelaLoja(url);
+    } catch (err) {
+      throw new ErroApi(422, "loja_nao_respondeu", err instanceof ErroTransporte ? err.message : "O computador da loja não respondeu. Confira se este aparelho está no Wi-Fi da loja e se o servidor da loja está ligado.");
+    }
+    guardaRedeLoja.gravar({ url });
+    return c.json({ url });
+  });
   local.post("/servidor-loja", async (c) => {
     const eu = await api.request("/v1/eu", { headers: { authorization: c.req.header("authorization") ?? "" } });
     if (eu.status !== 200) throw new ErroApi(401, "nao_autenticado", "Entre novamente.");
@@ -864,7 +899,11 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     const nuvemDoAparelho = transporteHttp({ base: cfg.nuvem_url, token, ...(o.fetch ? { fetch: o.fetch } : {}) });
     const h = hashToken(token);
     // a nuvem respondeu ao aparelho: ele vale por 30 dias para quando a internet cair
-    const lembrar = () => guardaAparelhos.gravar({ ...guardaAparelhos.ler(), [h]: a.agora() });
+    const lembrar = () => {
+      guardaAparelhos.gravar({ ...guardaAparelhos.ler(), [h]: a.agora() });
+      // a nuvem respondeu pelo aparelho: a internet voltou; este computador sobe o que guardou sem esperar
+      if (sincronizador.estado.online === false) sincronizador.pedir();
+    };
     const conhecido = () => {
       const v = guardaAparelhos.ler()[h];
       return typeof v === "number" && a.agora() - v < VALIDADE_APARELHO;

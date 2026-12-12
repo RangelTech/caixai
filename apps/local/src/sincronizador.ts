@@ -12,12 +12,16 @@ export interface EstadoSync {
   /** Relógio da nuvem menos o local (ms). Acima de ±2 min o app avisa para acertar a hora. */
   diferencaRelogioMs: number | null;
   ultimoResumo: ResumoSync | null;
+  /** Sem internet, sincronizando com os outros aparelhos pelo servidor da loja (spec 97 B3). */
+  viaLoja?: boolean;
 }
 
 export interface OpcoesSincronizador {
   fetch?: typeof fetch;
   intervaloMs?: number;
   maxEsperaMs?: number;
+  /** Endereço do servidor da loja (http://IP:porta), plano B quando a nuvem não responde. */
+  loja?: () => string | null;
 }
 
 /**
@@ -75,20 +79,33 @@ export class Sincronizador {
     return this.emCurso;
   }
 
+  private transporte(base: string, token: string) {
+    return transporteHttp({
+      base,
+      token,
+      ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
+      aoMedirRelogio: (d) => (this.estado.diferencaRelogioMs = Math.round(d)),
+    });
+  }
+
+  /** Uma rodada pelo servidor da loja (parear: com internet ele confere este aparelho na nuvem e o guarda). */
+  async pelaLoja(url: string): Promise<ResumoSync> {
+    const c = this.config.ler();
+    if (!c) throw new Error("nao_ativado");
+    const r = await sincronizar(this.a, c.tenant_id, c.terminal_id, this.transporte(url, c.token_terminal));
+    this.estado.pendentes = await this.contarPendentes().catch(() => this.estado.pendentes);
+    return r;
+  }
+
   private async rodada(): Promise<EstadoSync> {
     const c = this.config.ler();
     this.estado.ativado = !!c;
     if (!c) return this.estado;
     this.estado.rodando = true;
     try {
-      const t = transporteHttp({
-        base: c.nuvem_url,
-        token: c.token_terminal,
-        ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
-        aoMedirRelogio: (d) => (this.estado.diferencaRelogioMs = Math.round(d)),
-      });
-      this.estado.ultimoResumo = await sincronizar(this.a, c.tenant_id, c.terminal_id, t);
+      this.estado.ultimoResumo = await sincronizar(this.a, c.tenant_id, c.terminal_id, this.transporte(c.nuvem_url, c.token_terminal));
       this.estado.online = true;
+      this.estado.viaLoja = false;
       this.estado.ultimaSync = this.a.agora();
       this.estado.ultimoErro = null;
       this.espera = this.o.intervaloMs ?? 10_000;
@@ -102,6 +119,20 @@ export class Sincronizador {
             : e.message
           : "Sem internet: vendas e cadastros ficam guardados e sobem quando a conexão voltar.";
       this.espera = Math.min(this.espera * 2, this.o.maxEsperaMs ?? 5 * 60_000);
+      this.estado.viaLoja = false;
+      const loja = semRede ? this.o.loja?.() : null;
+      if (loja) {
+        // sem internet: os aparelhos se falam pelo computador da loja, que sobe tudo quando a internet voltar
+        try {
+          this.estado.ultimoResumo = await sincronizar(this.a, c.tenant_id, c.terminal_id, this.transporte(loja, c.token_terminal));
+          this.estado.viaLoja = true;
+          this.estado.ultimaSync = this.a.agora();
+          this.estado.ultimoErro = "Sem internet: sincronizando pela rede da loja. Tudo sobe para a nuvem quando a internet voltar.";
+          this.espera = this.o.intervaloMs ?? 10_000;
+        } catch (e2) {
+          if (e2 instanceof ErroTransporte && e2.status === 401) this.estado.ultimoErro = "Sem internet, e o computador da loja ainda não conhece este aparelho: pareie de novo com internet.";
+        }
+      }
     } finally {
       this.estado.rodando = false;
       this.estado.pendentes = await this.contarPendentes().catch(() => this.estado.pendentes);

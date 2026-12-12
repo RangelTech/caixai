@@ -40,6 +40,9 @@ const kit = await guardaJson("kit.json");
 const bloqueio = await guardaJson("bloqueio.json");
 const aparelhos = await guardaJson("aparelhos.json");
 const aparelhosGuarda = { ler: () => aparelhos.ler() ?? {}, gravar: (v) => aparelhos.gravar(v) };
+// servidor da loja que este aparelho usa sem internet (lido do QR no computador da loja)
+const redeLojaArq = await guardaJson("rede-loja.json");
+const redeLoja = { ler: () => redeLojaArq.ler() ?? { url: null }, gravar: (v) => redeLojaArq.gravar(v) };
 const ddl = G.gerarDdl("postgres");
 let srv = null;
 const estado = (extra = {}) => postMessage({ tipo: "estado", ...(srv ? srv.sincronizador.estado : {}), ...extra });
@@ -53,7 +56,7 @@ const aparelho = await G.abrirAparelho({
   montarApp: (pg) => {
     const no = config.ler()?.terminal_id?.replace(/-/g, "") ?? "pre" + crypto.getRandomValues(new Uint32Array(2)).join("");
     const armazem = G.criarArmazem("postgres", G.kyselyPglite(pg), { no, papel: "local" });
-    srv = G.criarServidorLocal({ armazem, config, kit, bloqueio, aparelhos: aparelhosGuarda, versaoApp: self.GESTHOR_VERSAO ?? "app", tempoLoginNuvemMs: 6000 });
+    srv = G.criarServidorLocal({ armazem, config, kit, bloqueio, aparelhos: aparelhosGuarda, redeLoja, versaoApp: self.GESTHOR_VERSAO ?? "app", tempoLoginNuvemMs: 6000 });
     return srv.app;
   },
 });
@@ -80,8 +83,8 @@ setInterval(() => void transmitirContingencias(), 120_000);
 // aqui some tudo (banco, cópia, diário, configuração e certificado). Confere a cada 10 min e quando a tela pede.
 async function apagarTudo() {
   await aparelho.apagar();
-  for (const g of [config, kit, bloqueio, aparelhos]) g.apagar();
-  await Promise.all([config, kit, bloqueio, aparelhos].map((g) => g.pronto()));
+  for (const g of [config, kit, bloqueio, aparelhos, redeLojaArq]) g.apagar();
+  await Promise.all([config, kit, bloqueio, aparelhos, redeLojaArq].map((g) => g.pronto()));
   postMessage({ tipo: "estado", apagado: true });
 }
 async function conferirLicenca() {

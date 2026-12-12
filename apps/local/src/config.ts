@@ -189,3 +189,28 @@ export function redeEmMemoria(): GuardaRede {
   let v = { servidor_loja: false };
   return { ler: () => v, gravar: (n) => void (v = n) };
 }
+
+/** Endereço do servidor da loja que este aparelho usa sem internet (lido do QR do computador da loja). */
+export interface GuardaRedeLoja {
+  ler(): { url: string | null };
+  gravar(v: { url: string | null }): void;
+}
+export function redeLojaEmMemoria(): GuardaRedeLoja {
+  let v: { url: string | null } = { url: null };
+  return { ler: () => v, gravar: (n) => void (v = n) };
+}
+export function redeLojaEmArquivo(caminho: string): GuardaRedeLoja {
+  return {
+    ler() {
+      try {
+        const j = JSON.parse(readFileSync(caminho, "utf-8")) as { url?: unknown };
+        return { url: typeof j.url === "string" ? j.url : null };
+      } catch {
+        return { url: null };
+      }
+    },
+    gravar(v) {
+      writeFileSync(caminho, JSON.stringify(v));
+    },
+  };
+}
