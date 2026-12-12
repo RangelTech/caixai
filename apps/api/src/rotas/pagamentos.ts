@@ -1671,6 +1671,15 @@ export function registrarPagamentos({ a, rota, corpo, idDaRota, correio, whatsap
       await tx.updateTable("cobranca").set({ status: "expirado", atualizado_em: a.agora() }).where("tenant_id", "=", tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", pedidoId).where("status", "=", "pendente").execute();
     },
     /** Link de pagamento para o atendente (null no modo teste: lá não sai link de verdade). */
+    /** Pix com QR para mandar na conversa do atendimento (spec 88 §5.2). null quando a loja não tem Pix que sirva aqui. */
+    async pixDaConversa(tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null) {
+      try {
+        const { r } = await criarCobranca(tenantId, loja, usuarioId, { canal: "links", tipo: "pix", valor, descricao, origem_tipo: origem.tipo, origem_id: origem.id, ...(clienteId ? { cliente_id: clienteId } : {}), semAviso: true });
+        return r.qr_code ? { copia_e_cola: r.qr_code, qr_base64: r.qr_base64 } : null;
+      } catch {
+        return null;
+      }
+    },
     async linkPagamento(tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null, semAviso = false) {
       // sem conta escolhida não gera cobrança de teste (a loja só registra): devolve null
       const ok = await a.emTenant(tenantId, (tx) => tokenDa(tx, tenantId, loja));

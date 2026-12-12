@@ -3,6 +3,7 @@
  * Regras: IA desligada até o dono revisar o perfil de atendimento e ligar; o atendente nunca inventa preço nem prazo
  * (consulta o cadastro); quando a pessoa da loja responde, a IA para naquela conversa.
  */
+import QRCode from "qrcode";
 import { textoBusca, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { randomBytes } from "node:crypto";
@@ -39,6 +40,9 @@ export interface DependenciasCanais {
   /** Orçamento pela IA do atendimento (spec 88 §5): grava e o PDF vai anexo na resposta. */
   criarOrcamentoCanal?: (tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; clienteId: string | null; observacao: string; validadeDias?: number }) => Promise<{ id: string; numero: number; total: number; itens: { descricao: string; quantidade: number }[] }>;
   anexoComercial?: (tenantId: string, tipo: "pedido" | "orcamento", id: string) => Promise<AnexoGateway[]>;
+  /** Pix com QR na conversa (spec 88 §5.2): imagem + copia-e-cola. */
+  pixDaConversa?: (tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null) => Promise<{ copia_e_cola: string; qr_base64: string | null } | null>;
+  anexoImagem?: (bytes: Uint8Array, nome: string) => AnexoGateway[];
   /** Técnico em campo (spec 81 item 91): o atendente abre o chamado e ele cai na fila do despacho. */
   campo?: { abrirDeFora: (tenantId: string, loja: string, d: { cliente_nome: string; telefone: string; problema: string; endereco: string; contrato?: string }) => Promise<{ numero: number; link: string }> };
   /** Agenda (spec 67 §25): a IA marca horário pelas mesmas regras do link público. */
@@ -388,7 +392,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
   rota("PUT", "/v1/atendimento/acoes", { tela: "canais" }, async (c) => {
     const s = c.get("sessao");
     soDono(s);
-    const e = await corpo(c, z.object({ orcamento: z.boolean(), limite_orcamento: z.number().int().min(0).max(100_000_000).nullable().default(null), validade_dias: z.number().int().min(1).max(90).default(7) }));
+    const e = await corpo(c, z.object({ cobrar_pix: z.boolean().default(false), orcamento: z.boolean(), limite_orcamento: z.number().int().min(0).max(100_000_000).nullable().default(null), validade_dias: z.number().int().min(1).max(90).default(7) }));
     await a.emTenant(s.tenantId, async (tx) => {
       const ja = await tx.selectFrom("perfil_atendimento").select("id").where("tenant_id", "=", s.tenantId).executeTakeFirst();
       if (!ja) throw new ErroApi(409, "perfil_antes", "Revise o perfil de atendimento antes de escolher o que a IA pode fazer.");
@@ -605,9 +609,18 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
           await a.semTenant((tx) => tx.insertInto("entrega_indice").values({ id: uuidv7(), token: r.token!, tenant_id: cv.tenantId, entrega_id: ent.id, criado_em: a.agora() }).execute());
         }
         const link = await d.linkPagamento(cv.tenantId, cv.loja, r.dono, r.total, `Pedido ${r.numero}`, { tipo: "pedido", id: r.id }, r.clienteId).catch(() => null);
+        // Pix com QR (a loja ligou em Canais): imagem do QR junto da resposta e o copia-e-cola no texto
+        const cfgPix = await acoesIa(cv.tenantId);
+        const pix = cfgPix.cobrar_pix && d.pixDaConversa ? await d.pixDaConversa(cv.tenantId, cv.loja, r.dono, r.total, `Pedido ${r.numero}`, { tipo: "pedido", id: r.id }, r.clienteId).catch(() => null) : null;
+        let anexosPix: AnexoGateway[] = [];
+        if (pix && d.anexoImagem) {
+          const png = pix.qr_base64 ? Buffer.from(pix.qr_base64.replace(/^data:image\/png;base64,/, ""), "base64") : await QRCode.toBuffer(pix.copia_e_cola, { margin: 2, width: 480 });
+          anexosPix = d.anexoImagem(png, `Pix-pedido-${r.numero}.png`);
+        }
         return {
+          anexos: anexosPix,
           resumo: `anotou o pedido ${r.numero} (${reais(r.total)})`,
-          conteudo: JSON.stringify({ numero: r.numero, total: reais(r.total), itens: r.itens.map((i) => `${i.quantidade / 1000} x ${i.descricao}`), link_pagamento: link, entrega, acompanhar: r.token && o.urlPublica ? `${o.urlPublica.replace(/\/$/, "")}/#/e/${r.token}` : null }),
+          conteudo: JSON.stringify({ numero: r.numero, total: reais(r.total), itens: r.itens.map((i) => `${i.quantidade / 1000} x ${i.descricao}`), link_pagamento: link, pix_copia_e_cola: pix?.copia_e_cola ?? null, pix_qr: anexosPix.length ? "a imagem do QR vai junto desta resposta" : null, entrega, acompanhar: r.token && o.urlPublica ? `${o.urlPublica.replace(/\/$/, "")}/#/e/${r.token}` : null }),
         };
       } catch (e) {
         return { resumo: "pedido recusado", conteudo: e instanceof Error ? e.message : "Não deu para anotar o pedido." };
@@ -618,10 +631,10 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
 
   /** Responde o cliente: até 4 voltas de ferramenta; devolve o texto e o que foi feito. */
   /** O que a loja deixou a IA fazer pelo cliente (tela Canais). Padrão: orçamento desligado. */
-  async function acoesIa(tenantId: string): Promise<{ orcamento: boolean; limite_orcamento: number | null; validade_dias: number }> {
+  async function acoesIa(tenantId: string): Promise<{ orcamento: boolean; limite_orcamento: number | null; validade_dias: number; cobrar_pix: boolean }> {
     const r = await a.emTenant(tenantId, (tx) => tx.selectFrom("perfil_atendimento").select("acoes_json").where("tenant_id", "=", tenantId).executeTakeFirst());
-    const j = (typeof r?.acoes_json === "string" ? JSON.parse(r.acoes_json) : (r?.acoes_json ?? {})) as { orcamento?: boolean; limite_orcamento?: number | null; validade_dias?: number };
-    return { orcamento: j.orcamento === true, limite_orcamento: typeof j.limite_orcamento === "number" && j.limite_orcamento > 0 ? j.limite_orcamento : null, validade_dias: Math.min(Math.max(Number(j.validade_dias) || 7, 1), 90) };
+    const j = (typeof r?.acoes_json === "string" ? JSON.parse(r.acoes_json) : (r?.acoes_json ?? {})) as { orcamento?: boolean; limite_orcamento?: number | null; validade_dias?: number; cobrar_pix?: boolean };
+    return { cobrar_pix: j.cobrar_pix === true, orcamento: j.orcamento === true, limite_orcamento: typeof j.limite_orcamento === "number" && j.limite_orcamento > 0 ? j.limite_orcamento : null, validade_dias: Math.min(Math.max(Number(j.validade_dias) || 7, 1), 90) };
   }
 
   async function atender(cv: Conversa, historico: { de: "cliente" | "loja"; texto: string }[]): Promise<{ texto: string; acoes: string[]; anexos: AnexoGateway[] }> {

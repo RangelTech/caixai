@@ -265,6 +265,10 @@ export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }:
   });
 
   return {
+    /** Imagem (QR do Pix) como anexo do WhatsApp. */
+    anexoImagem(bytes: Uint8Array, nome: string): AnexoGateway[] {
+      return anexoWhats(bytes, nome, "image/png");
+    },
     /** PDF do orçamento/pedido como anexo do WhatsApp (o atendente da IA manda ao cliente). */
     async anexoComercial(tenantId: string, tipo: "pedido" | "orcamento", id: string): Promise<AnexoGateway[]> {
       const x = await d.pdfComercial(tenantId, tipo, id).catch(() => null);

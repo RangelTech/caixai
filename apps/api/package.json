@@ -19,9 +19,9 @@
     "iniciar": "node dist/main.js"
   },
   "dependencies": {
+    "@caixai/assinatura": "workspace:*",
     "@caixai/core": "workspace:*",
     "@caixai/db": "workspace:*",
-    "@caixai/assinatura": "workspace:*",
     "@caixai/fiscal": "workspace:*",
     "@caixai/impressao": "workspace:*",
     "@caixai/sync": "workspace:*",
@@ -29,6 +29,7 @@
     "hono": "^4.9.0",
     "kysely": "^0.28.0",
     "nodemailer": "6.9.16",
+    "qrcode": "1.5.4",
     "undici": "^7.30.5",
     "ws": "^8.23.0",
     "zod": "^4.1.0"
@@ -37,6 +38,7 @@
     "@electric-sql/pglite": "^0.6.0",
     "@types/node": "^24.0.0",
     "@types/nodemailer": "6.4.17",
+    "@types/qrcode": "1.5.5",
     "@types/ws": "^8.18.2",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"

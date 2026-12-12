@@ -77,6 +77,9 @@ importers:
       nodemailer:
         specifier: 6.9.16
         version: 6.9.16
+      qrcode:
+        specifier: 1.5.4
+        version: 1.5.4
       undici:
         specifier: ^7.30.5
         version: 7.30.5
@@ -96,6 +99,9 @@ importers:
       '@types/nodemailer':
         specifier: 6.4.17
         version: 6.4.17
+      '@types/qrcode':
+        specifier: 1.5.5
+        version: 1.5.5
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2

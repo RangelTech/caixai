@@ -42,6 +42,17 @@ function gatewayFalso() {
 }
 
 /** Modelo de mentira que usa as ferramentas do atendente como um modelo de verdade faria. */
+const TOKEN_MP = "APP_USR-1234567890123456-112726-abcdefabcdefabcdefabcdef-99887766";
+const mpFalso = (async (url: string, init?: RequestInit) => {
+  const resp = (st: number, j: unknown) => new Response(JSON.stringify(j), { status: st, headers: { "content-type": "application/json" } });
+  if (new Headers(init?.headers).get("authorization") !== `Bearer ${TOKEN_MP}`) return resp(401, { message: "invalid access token" });
+  const u = new URL(url);
+  if (u.pathname === "/users/me") return resp(200, { nickname: "HORTIFRUTI" });
+  if (u.pathname === "/v1/payments" && init?.method === "POST") return resp(201, { id: 7001, status: "pending", point_of_interaction: { transaction_data: { qr_code: "00020126PIXDOPEDIDO", qr_code_base64: "iVBORw0KGgo=", ticket_url: "https://mp/t/7001" } } });
+  if (u.pathname === "/checkout/preferences") return resp(201, { id: "pref-1", init_point: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1" });
+  return resp(404, { message: "?" });
+}) as typeof fetch;
+
 function modeloAtendente() {
   const vistos: { sistema: string; ferramentas: string[] }[] = [];
   const ia: ModeloIa = {
@@ -82,8 +93,8 @@ function modeloAtendente() {
         return;
       }
       if (nome === "anotar_pedido") {
-        const r = JSON.parse(dados) as { numero: number; total: string; link_pagamento: string | null };
-        yield `Pedido ${r.numero} anotado, total ${r.total}.${r.link_pagamento ? ` Pague aqui: ${r.link_pagamento}` : ""}`;
+        const r = JSON.parse(dados) as { numero: number; total: string; link_pagamento: string | null; pix_copia_e_cola?: string | null };
+        yield `Pedido ${r.numero} anotado, total ${r.total}.${r.pix_copia_e_cola ? ` Pix: ${r.pix_copia_e_cola}` : ""}${r.link_pagamento && !r.pix_copia_e_cola ? ` Pague aqui: ${r.link_pagamento}` : ""}`;
         return;
       }
       if (nome === "link_cardapio") {
@@ -138,7 +149,7 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
 
   beforeAll(async () => {
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => AGORA });
-    app = criarApp(a, { permiteCadastro: true, ia: m.ia, canais: { gateway: gw.gateway, chave: new Uint8Array(32).fill(3), urlPublica: "https://api.caixai.test", esperarAtendente: true }, voz: { stt: { url: "https://stt.test/v1", chave: "k", fetch: sttFalso } } });
+    app = criarApp(a, { permiteCadastro: true, ia: m.ia, canais: { gateway: gw.gateway, chave: new Uint8Array(32).fill(3), urlPublica: "https://api.caixai.test", esperarAtendente: true }, pagamentos: { chave: new Uint8Array(32).fill(7), urlPublica: "https://api.caixai.test/", fetch: mpFalso }, voz: { stt: { url: "https://stt.test/v1", chave: "k", fetch: sttFalso } } });
     tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Hortifruti da Maria", nome: "Maria", email: "m@h.com", senha: "senha-forte-1" }) })).json()).token;
     banana = (await req("POST", "/v1/produtos", { descricao: "Banana prata", preco: 699, por_peso: true, unidade: "KG", controla_estoque: false })).json.id;
     const cli = (await req("POST", "/v1/clientes", { nome: "Maria Souza", telefone: "(62) 99999-0000", limite_credito: 50000 })).json.id;
@@ -250,6 +261,21 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     await req("PUT", "/v1/atendimento/acoes", { orcamento: false });
   });
 
+  it("Pix com QR (spec 88 §5.2): ligado em Canais, o pedido anotado vai com a imagem do QR e o copia-e-cola", async () => {
+    expect((await req("PUT", "/v1/pagamentos/config", { token: TOKEN_MP })).json).toMatchObject({ modo: "mercadopago" });
+    // Pix do canal de links: a loja escolhe o Mercado Pago para "links" (a chave crua nunca vai sem operador)
+    await req("PUT", "/v1/pix/config", { canais: { links: { principal: "mercadopago", reserva: null } } });
+    await req("PUT", "/v1/atendimento/acoes", { orcamento: false, cobrar_pix: true });
+    const conv = ((await req("GET", "/v1/conversas")).json as { id: string; contato_ref: string }[]).find((x) => x.contato_ref.startsWith("5562999990000"))!.id;
+    await req("POST", `/v1/conversas/${conv}/ia`, { ligada: true });
+    await aviso(msg("quero 1 kg de banana pra entregar"));
+    const env = gw.estado.enviados.at(-1)! as unknown as { text: string; attachments?: { kind: string; name: string; url: string }[] };
+    expect(env.text).toContain("Pix: 00020126PIXDOPEDIDO");
+    expect(env.attachments?.[0]).toMatchObject({ kind: "image", name: expect.stringMatching(/^Pix-pedido-\d+\.png$/) });
+    const img = await app.request(new URL(env.attachments![0]!.url).pathname);
+    expect(img.headers.get("content-type")).toContain("image/png");
+  });
+
   it("reclamação passa para uma pessoa e a IA para naquela conversa", async () => {
     await aviso(msg("quero fazer uma reclamação"));
     expect(gw.estado.enviados.at(-1)!.text).toBe("Vou chamar alguém da loja, só um instante.");
@@ -324,4 +350,5 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     expect(pt.json.erro).toBe("perfil_nao_revisado");
     expect((await req("GET", `/v1/conversas`, undefined, tk2)).json).toHaveLength(0);
   });
+
 });

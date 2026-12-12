@@ -203,6 +203,7 @@ function Perfil({ dono }: { dono: boolean }) {
 }
 
 interface AcoesIa {
+  cobrar_pix: boolean;
   orcamento: boolean;
   limite_orcamento: number | null;
   validade_dias: number;
@@ -227,6 +228,12 @@ function AcoesDaIa({ dono }: { dono: boolean }) {
         <p className="font-semibold">O que a IA pode fazer pelo cliente</p>
         <p className="text-sm text-zinc-500">Tirar dúvida, anotar pedido e marcar horário ela já faz. Desconto nunca: isso fica com uma pessoa da loja.</p>
       </div>
+      <Interruptor
+        rotulo="Cobrar por Pix com QR"
+        ajuda="Pedido anotado pela IA já vai com a imagem do QR e o Pix copia-e-cola. Quando o pagamento cai, o pedido fica pago."
+        marcado={v.cobrar_pix}
+        aoMudar={(x) => dono && mudar({ cobrar_pix: x })}
+      />
       <Interruptor
         rotulo="Montar orçamento e mandar o PDF"
         ajuda="O cliente pede uma cotação e recebe o orçamento em PDF na conversa, com o preço do cadastro."
