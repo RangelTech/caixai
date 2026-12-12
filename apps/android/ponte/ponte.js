@@ -18,7 +18,20 @@
   const fecharAbertura = () => {
     abertura.style.opacity = "0";
     setTimeout(() => abertura.remove(), 260);
+    avisarMemoria();
   };
+  // T2 (spec 97 §4): o mínimo é 4 GB de memória. Abaixo disso o app funciona, mas avisa uma vez que pode ficar lento.
+  function avisarMemoria() {
+    const gb = navigator.deviceMemory;
+    if (!gb || gb >= 4 || localStorage.getItem("gesthor-aviso-memoria")) return;
+    localStorage.setItem("gesthor-aviso-memoria", "1");
+    const a = document.createElement("div");
+    a.setAttribute("role", "status");
+    a.style.cssText = "position:fixed;left:16px;right:16px;bottom:max(env(safe-area-inset-bottom),16px);z-index:2147483646;display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:16px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.08)";
+    a.innerHTML = '<span style="flex:1">Este aparelho tem ' + gb + ' GB de memória. O Gesthor pede no mínimo 4 GB: pode ficar lento, principalmente sem internet.</span><button type="button" style="border:0;background:none;color:#78350f;font:600 14px system-ui;padding:2px 4px">Entendi</button>';
+    a.querySelector("button").onclick = () => a.remove();
+    document.body.appendChild(a);
+  }
   const avisoPrimeira = setTimeout(() => (abertura.querySelector("small").textContent = "Preparando o aparelho. Só na primeira vez demora um pouco."), 6000);
   const motor = new Worker("./motor/motor.worker.js", { type: "module" });
   const esperando = new Map();
