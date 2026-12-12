@@ -104,6 +104,25 @@ export async function aplicarLinhas(a: Armazem, tenantId: string, acesso: Usuari
           if (atual) dados[col] = atual[col];
           else dados[col] = padrao;
         }
+        // dois garçons offline na mesma mesa (spec 97 T8): cada aparelho abriu a sua comanda. A que chega depois vira
+        // "unida" e os itens dela vão para a comanda aberta da mesa (os dois aparelhos recebem e ficam iguais).
+        if (!atual && l.tabela === "comanda" && dados.mesa_id && ["aberta", "conta"].includes(String(dados.status))) {
+          const outra = await t.selectFrom("comanda").select("id").where("tenant_id", "=", tenantId).where("mesa_id", "=", dados.mesa_id).where("status", "in", ["aberta", "conta"]).where("id", "!=", id).executeTakeFirst();
+          if (outra) {
+            dados.status = "unida";
+            dados.versao = relogio.serializar(a.relogio.tick());
+          }
+        }
+        if (l.tabela === "comanda_item" && dados.comanda_id) {
+          const cm = await t.selectFrom("comanda").select(["status", "mesa_id"]).where("tenant_id", "=", tenantId).where("id", "=", dados.comanda_id).executeTakeFirst();
+          if (cm?.status === "unida" && cm.mesa_id) {
+            const alvo = await t.selectFrom("comanda").select("id").where("tenant_id", "=", tenantId).where("mesa_id", "=", cm.mesa_id).where("status", "in", ["aberta", "conta"]).executeTakeFirst();
+            if (alvo) {
+              dados.comanda_id = alvo.id;
+              dados.versao = relogio.serializar(a.relogio.tick());
+            }
+          }
+        }
         if (!atual && l.tabela === "ordem_servico") {
           // dois aparelhos sem internet abriram a OS com o mesmo número: a que chega depois ganha o próximo
           const igual = await t.selectFrom("ordem_servico").select("id").where("tenant_id", "=", tenantId).where("loja_id", "=", dados.loja_id).where("numero", "=", dados.numero).executeTakeFirst();
