@@ -164,3 +164,28 @@ export function aparelhosEmMemoria(): GuardaAparelhos {
   let v: Record<string, number> = {};
   return { ler: () => v, gravar: (n) => void (v = n) };
 }
+
+/** Este computador como servidor da loja na rede (spec 97 B3): escolhido na tela Aparelhos, vale ao reiniciar. */
+export interface GuardaRede {
+  ler(): { servidor_loja: boolean };
+  gravar(v: { servidor_loja: boolean }): void;
+}
+export function redeEmArquivo(caminho: string): GuardaRede {
+  return {
+    ler() {
+      try {
+        return { servidor_loja: !!(JSON.parse(readFileSync(caminho, "utf-8")) as { servidor_loja?: boolean }).servidor_loja };
+      } catch {
+        return { servidor_loja: false };
+      }
+    },
+    gravar(v) {
+      mkdirSync(dirname(caminho), { recursive: true });
+      writeFileSync(caminho, JSON.stringify(v));
+    },
+  };
+}
+export function redeEmMemoria(): GuardaRede {
+  let v = { servidor_loja: false };
+  return { ler: () => v, gravar: (n) => void (v = n) };
+}

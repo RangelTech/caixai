@@ -11,11 +11,11 @@ import type { Armazem } from "@caixai/db";
 import { enviarRede, enviarSerial, enviarWindows, lerBalancaRede, lerBalancaSerial, listarImpressorasWindows, listarPortasSerie, type ProtocoloBalanca } from "@caixai/impressao";
 import { Hono, type Context } from "hono";
 import { createPrivateKey, generateKeyPairSync, sign as assinar } from "node:crypto";
-import { hostname, platform, tmpdir } from "node:os";
+import { hostname, networkInterfaces, platform, tmpdir } from "node:os";
 import { existsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { aparelhosEmMemoria, bloqueioEmMemoria, kitEmMemoria, type Bloqueio, type GuardaBloqueio, type GuardaConfig, type GuardaKit } from "./config.js";
+import { aparelhosEmMemoria, bloqueioEmMemoria, kitEmMemoria, redeEmMemoria, type Bloqueio, type GuardaBloqueio, type GuardaConfig, type GuardaKit } from "./config.js";
 import { Sincronizador } from "./sincronizador.js";
 import { ErroTransporte, criarHubLoja, transporteHttp, type LinhaSync, type Transporte } from "@caixai/sync";
 
@@ -43,6 +43,10 @@ export interface OpcoesServidorLocal {
   certificados?: import("./certificadosWindows.js").CertificadosLocais;
   /** Aparelhos já validados pela nuvem (servidor da loja aceita sem internet); arquivo no app, memória nos testes. */
   aparelhos?: import("./config.js").GuardaAparelhos;
+  /** Escolha "servidor da loja" (arquivo no app). */
+  rede?: import("./config.js").GuardaRede;
+  /** Endereço e porta em que este servidor está escutando agora. */
+  escuta?: { host: string; porta: number };
 }
 
 /** Renova o kit (certificado pode ter sido trocado na nuvem) a cada 12 h. */
@@ -823,6 +827,29 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     console.error(err);
     return c.json({ erro: "interno", mensagem: "Algo deu errado." }, 500);
   });
+  // ---------------- servidor da loja (spec 97 B3): tela Aparelhos ----------------
+  const guardaRede = o.rede ?? redeEmMemoria();
+  const enderecosRede = () =>
+    Object.values(networkInterfaces())
+      .flat()
+      .filter((i): i is NonNullable<typeof i> => !!i && i.family === "IPv4" && !i.internal)
+      .map((i) => i.address);
+  local.get("/servidor-loja", (c) => {
+    const porta = o.escuta?.porta ?? 4517;
+    const ativo = o.escuta?.host === "0.0.0.0";
+    return c.json({ ligado: guardaRede.ler().servidor_loja, ativo_agora: ativo, porta, enderecos: ativo ? enderecosRede().map((ip) => `http://${ip}:${porta}`) : [] });
+  });
+  local.post("/servidor-loja", async (c) => {
+    const eu = await api.request("/v1/eu", { headers: { authorization: c.req.header("authorization") ?? "" } });
+    if (eu.status !== 200) throw new ErroApi(401, "nao_autenticado", "Entre novamente.");
+    const telas = ((await eu.json()) as { telas?: string[] }).telas ?? [];
+    if (!telas.includes("terminais")) throw new ErroApi(403, "sem_permissao", "Quem liga o servidor da loja precisa da tela Computadores (normalmente o dono ou o gerente).");
+    const e = (await c.req.json().catch(() => ({}))) as { ligado?: boolean };
+    guardaRede.gravar({ servidor_loja: !!e.ligado });
+    const ativo = o.escuta?.host === "0.0.0.0";
+    return c.json({ ligado: !!e.ligado, reiniciar: !!e.ligado !== ativo });
+  });
+
   // ---------------- servidor da loja (spec 97 B3) ----------------
   // Celulares do app e outros computadores sincronizam por aqui quando estão na rede da loja: com internet, repassa à
   // nuvem (que confere o aparelho) e grava aqui também; sem internet, guarda como pendente e este computador sobe depois.

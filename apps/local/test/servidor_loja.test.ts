@@ -98,6 +98,17 @@ describe("servidor da loja: celular ↔ computador da loja ↔ nuvem", () => {
     internet = true;
   });
 
+  it("tela Aparelhos: ver e ligar o servidor da loja (só quem tem Computadores; vale ao reiniciar)", async () => {
+    const st = await req(loja.app as never, "GET", "/local/servidor-loja");
+    expect(st.json).toMatchObject({ ligado: false, ativo_agora: false });
+    expect((await req(loja.app as never, "POST", "/local/servidor-loja", { ligado: true })).status).toBe(401);
+    const s = await req(loja.app as never, "POST", "/v1/sessoes", { email: "ze@bar.com", senha: "senha-forte-1" });
+    expect(s.status).toBe(201);
+    const r = await req(loja.app as never, "POST", "/local/servidor-loja", { ligado: true }, s.json.token);
+    expect(r.json).toEqual({ ligado: true, reiniciar: true });
+    expect((await req(loja.app as never, "GET", "/local/servidor-loja")).json.ligado).toBe(true);
+  });
+
   it("com internet, token inválido é recusado pela nuvem", async () => {
     const r = await fetchLoja("http://loja.test/v1/sync/mudancas?desde=0", { headers: { authorization: "Bearer token-inventado" } });
     expect(r.status).toBe(401);

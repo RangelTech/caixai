@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { Bike, ChefHat, Copy, CreditCard, Download, LayoutGrid, MessageCircle, Monitor, QrCode, ShoppingCart, Smartphone, Tablet } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bike, ChefHat, Copy, CreditCard, Download, LayoutGrid, MessageCircle, Monitor, QrCode, Router, ShoppingCart, Smartphone, Tablet } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
@@ -82,6 +82,49 @@ function Cartao({ icone, titulo, texto, children, qr }: { icone: ReactNode; titu
 
 const botao = "flex h-11 items-center gap-2 rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white active:scale-[.98]";
 
+interface ServidorLoja {
+  ligado: boolean;
+  ativo_agora: boolean;
+  porta: number;
+  enderecos: string[];
+}
+
+/**
+ * Servidor da loja (spec 97 B3): só aparece no Gesthor instalado. Ligado, os celulares do app e os outros
+ * computadores continuam trabalhando pela rede da loja quando a internet cai, e a comanda sai na cozinha.
+ */
+function CartaoServidorLoja({ podeMexer }: { podeMexer: boolean }) {
+  const qc = useQueryClient();
+  const st = useQuery({ queryKey: ["servidor-loja"], queryFn: () => api<ServidorLoja>("GET", "/local/servidor-loja"), retry: false });
+  const mudar = useMutation({
+    mutationFn: (ligado: boolean) => api<{ ligado: boolean; reiniciar: boolean }>("POST", "/local/servidor-loja", { ligado }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["servidor-loja"] }),
+  });
+  if (!st.isSuccess) return null; // na nuvem (navegador) não existe
+  const s = st.data;
+  const pendente = s.ligado !== s.ativo_agora;
+  return (
+    <Cartao
+      icone={<Router className="size-5" aria-hidden />}
+      titulo="Servidor da loja"
+      texto={
+        s.ativo_agora
+          ? "Este computador é o servidor da loja: os celulares do app e os outros computadores continuam trabalhando pela rede da loja quando a internet cai, e a comanda sai na cozinha. Deixe-o ligado no horário da loja."
+          : "Ligue para os celulares do app e os outros computadores continuarem trabalhando pela rede da loja quando a internet cair. Use o computador que fica ligado o dia todo (normalmente o da cozinha ou o do caixa)."
+      }
+      {...(s.ativo_agora && s.enderecos[0] ? { qr: s.enderecos[0] } : {})}
+    >
+      {podeMexer && (
+        <button type="button" className={botao} disabled={mudar.isPending} onClick={() => mudar.mutate(!s.ligado)}>
+          <Router className="size-4" aria-hidden /> {s.ligado ? "Desligar servidor da loja" : "Ligar servidor da loja"}
+        </button>
+      )}
+      {pendente && <span className="flex h-11 items-center rounded-xl bg-amber-50 px-4 text-sm text-amber-900">Feche e abra o Gesthor para valer. O Windows pode perguntar se libera a rede: escolha "Permitir".</span>}
+      {s.ativo_agora && s.enderecos.length > 0 && <span className="flex h-11 items-center rounded-xl bg-zinc-100 px-4 text-sm text-zinc-700">{s.enderecos.join(" · ")}</span>}
+    </Cartao>
+  );
+}
+
 /** Central de aparelhos e downloads: onde o dono acha o instalador do caixa, o app do garçom, a tela da cozinha e o totem. */
 export function Aparelhos() {
   const { eu } = useSessao();
@@ -92,6 +135,7 @@ export function Aparelhos() {
     <>
       <Titulo titulo="Aparelhos e downloads" descricao="Tudo o que você instala ou abre em cada aparelho da loja, num lugar só." />
       <div className="flex flex-col gap-4">
+        <CartaoServidorLoja podeMexer={eu.telas.includes("terminais")} />
         {v.caixa && (
           <Cartao icone={<Monitor className="size-5" aria-hidden />} titulo="Computador do caixa" texto="O Gesthor instalado vende mesmo sem internet, imprime o cupom e fala com a balança. Instale e ative com o código que aparece em Computadores.">
             {d.data?.windows ? (

@@ -10,7 +10,7 @@ import { abrirSqlite, criarArmazem } from "@caixai/db";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { aparelhosEmArquivo, bloqueioEmArquivo, configEmArquivo, kitEmArquivo } from "./config.js";
+import { aparelhosEmArquivo, bloqueioEmArquivo, configEmArquivo, kitEmArquivo, redeEmArquivo } from "./config.js";
 import { servirEstaticos } from "@caixai/api";
 import { criarServidorLocal } from "./servidor.js";
 import { iniciarCatracas } from "./catracas.js";
@@ -18,7 +18,9 @@ import { criarRelayVozLocal } from "./vozLocal.js";
 
 const dados = resolve(process.env.CAIXAI_DADOS ?? "./dados");
 const porta = Number(process.env.CAIXAI_PORTA ?? 4517);
-const host = process.env.CAIXAI_HOST ?? "127.0.0.1";
+const rede = redeEmArquivo(join(resolve(process.env.CAIXAI_DADOS ?? "./dados"), "rede.json"));
+// servidor da loja (tela Aparelhos): escuta na rede; senão só neste computador. A variável de ambiente ainda manda.
+const host = process.env.CAIXAI_HOST ?? (rede.ler().servidor_loja ? "0.0.0.0" : "127.0.0.1");
 
 mkdirSync(dados, { recursive: true });
 const config = configEmArquivo(join(dados, "config.json"));
@@ -36,7 +38,7 @@ const copiarBanco = async () => {
   nativo.exec(`VACUUM INTO '${destino.replace(/'/g, "''")}'`);
   return destino;
 };
-const { app, sincronizador, transmitirContingencias, verificarLicenca, cicloAtualizacao } = criarServidorLocal({ armazem, config, kit, bloqueio, copiarBanco, aparelhos: aparelhosEmArquivo(join(dados, "aparelhos.json")), versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
+const { app, sincronizador, transmitirContingencias, verificarLicenca, cicloAtualizacao } = criarServidorLocal({ armazem, config, kit, bloqueio, copiarBanco, aparelhos: aparelhosEmArquivo(join(dados, "aparelhos.json")), rede, escuta: { host, porta }, versaoApp: process.env.CAIXAI_VERSAO ?? "dev" });
 // notas emitidas sem internet sobem sozinhas quando a rede volta
 const timerContingencia = setInterval(() => void transmitirContingencias().catch(() => 0), 120_000);
 // licença: na abertura e a cada 10 minutos (a nuvem diz se a empresa pode usar e se este computador é conhecido)
