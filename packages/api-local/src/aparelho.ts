@@ -38,7 +38,8 @@ export interface OpcoesAparelho<A> {
   abrirPg(copia: Blob | null): Promise<PgLike>;
   /** DDL do Gesthor (só no banco novo), em blocos. */
   ddl: string[];
-  /** Monta a API sobre o banco aberto. */
+  /** Monta a API sobre o banco aberto. O armazém do aparelho TEM que ser `papel: "local"` (o padrão do Postgres é
+   *  "nuvem": carimba tudo como já sincronizado e liga a segurança por linha; achado na prova 4). */
   montarApp(pg: PgLike): A & { request(caminho: string, init?: RequestInit): Response | Promise<Response> };
   /** Espera depois da última gravação antes de salvar a cópia (ms). */
   esperaCopiaMs?: number;

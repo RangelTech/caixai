@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8"><pre id="o"></pre>
+<script type="module">
+const R = (window.__prova = { passos: [], erro: null });
+const p = (...x) => R.passos.push(x);
+const d = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+const G = await import("./api-local.js?" + Date.now());
+const DDL = G.gerarDdl("postgres").join(";" + String.fromCharCode(10));
+let internet = true;
+const transp = (token) => { const t = G.transporteHttp({ base: location.origin, token }); return { enviar: (l) => (internet ? t.enviar(l) : Promise.reject(new TypeError("fetch failed"))), buscar: (c) => (internet ? t.buscar(c) : Promise.reject(new TypeError("fetch failed"))) }; };
+const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function aparelho(term) {
+  const pg = new G.PGlite(); await pg.waitReady; await pg.exec(DDL);
+  const a = G.criarArmazem("postgres", G.kyselyPglite(pg), { no: term.id.replace(/-/g, ""), papel: "local" });
+  const app = G.criarApp(a, {});
+  const sync = () => G.sincronizar(a, d.tenant, term.id, transp(term.token));
+  await sync();
+  const u = (await pg.query("select id from usuario where dono = 1 limit 1")).rows[0];
+  const b = new Uint8Array(32); crypto.getRandomValues(b);
+  const tk = "cx1." + d.tenant + "." + btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  await pg.query("insert into sessao (id, tenant_id, usuario_id, token_hash, terminal_id, criado_em, expira_em, revogada_em) values ($1,$2,$3,$4,$5,$6,$7,null)", [crypto.randomUUID(), d.tenant, u.id, await sha(tk), term.id, Date.now(), Date.now() + 86400000]);
+  const req = async (m, c, bd) => { const r = await app.request(c, { method: m, headers: { "content-type": "application/json", authorization: "Bearer " + tk }, ...(bd ? { body: JSON.stringify(bd) } : {}) }); const x = await r.text(); return { s: r.status, j: x ? JSON.parse(x) : null }; };
+  return { pg, req, sync };
+}
+const vender = (ap, q) => ap.req("POST", "/v1/vendas", { id: crypto.randomUUID(), itens: [{ produto_id: d.produto, quantidade: q * 1000 }], pagamentos: [{ forma: "dinheiro", valor: 2000 * q }] });
+try {
+  const A = await aparelho(d.A), B = await aparelho(d.B);
+  p("A abre caixa", (await A.req("POST", "/v1/caixa/abrir", { valor_abertura: 0 })).s);
+  p("B abre caixa", (await B.req("POST", "/v1/caixa/abrir", { valor_abertura: 0 })).s);
+  internet = false;
+  p("A vende 2 sem internet", (await vender(A, 2)).s);
+  const vb = await vender(B, 3); p("B vende 3 sem internet", vb.s, vb.s >= 300 ? JSON.stringify(vb.j).slice(0, 150) : "");
+  internet = true;
+  const ra = await A.sync(); p("A sobe", ra.aceitas, ra.recusadas.map((x) => x.tabela + ":" + x.motivo).join(","));
+  const rb = await B.sync(); p("B sobe", rb.aceitas, rb.recusadas.map((x) => x.tabela + ":" + x.motivo).join(","));
+  await new Promise((x) => setTimeout(x, 6000));
+  await A.sync(); await B.sync();
+  const prod = await (await fetch(location.origin + "/v1/produtos/" + d.produto, { headers: { authorization: "Bearer " + d.dono } })).json();
+  R.produtoNuvem = JSON.stringify(prod).slice(0, 400);
+  const vn = await (await fetch(location.origin + "/v1/vendas", { headers: { authorization: "Bearer " + d.dono } })).json();
+  R.vendasNuvem = Array.isArray(vn) ? vn.length : (vn.itens ?? vn.vendas ?? []).length;
+} catch (err) { R.erro = String(err && err.stack || err).slice(0, 700); }
+R.fim = true;
+</script>
