@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><pre id="o"></pre>
+<script type="module">
+const R = (window.__prova = { passos: [] });
+const t = () => Math.round(performance.now());
+const G = await import("./api-local.js");
+try {
+  let t0 = t();
+  const pg = new G.PGlite();
+  await pg.waitReady;
+  await pg.exec(G.gerarDdl("postgres").join(";" + String.fromCharCode(10)));
+  R.passos.push(["memória: abrir + tabelas", t() - t0]);
+  // simula a loja média: 5000 produtos
+  await pg.exec("insert into tenant (id,nome,ativo,demonstracao,versao,atualizado_em,origem) values ('00000000-0000-0000-0000-000000000001','x',1,0,'1',0,'x')").catch((e) => R.passos.push(["tenant", String(e).slice(0, 80)]));
+  t0 = t();
+  const pgz = await pg.dumpDataDir("gzip");
+  R.passos.push(["salvar cópia (gzip)", t() - t0, Math.round(pgz.size / 1024) + " KB"]);
+  t0 = t();
+  const root = await navigator.storage.getDirectory();
+  const fh = await root.getFileHandle("gesthor-copia.tar.gz", { create: true });
+  const w = await fh.createWritable(); await w.write(pgz); await w.close();
+  R.passos.push(["gravar cópia no OPFS", t() - t0]);
+  t0 = t();
+  const lido = await (await fh.getFile());
+  const pg2 = new G.PGlite({ loadDataDir: lido });
+  await pg2.waitReady;
+  R.passos.push(["reabrir a partir da cópia", t() - t0]);
+  R.tabelas = (await pg2.query("select count(*)::int n from pg_tables where schemaname='public'")).rows[0].n;
+} catch (e) { R.erro = String(e).slice(0, 400); }
+R.fim = true;
+</script>

@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><pre id="o"></pre>
+<script type="module">
+const R = (window.__prova = { passos: [] });
+const t = () => Math.round(performance.now());
+const G = await import("./api-local.js?" + Date.now());
+const pasta = "aparelho-" + Date.now();
+const ddl = G.gerarDdl("postgres");
+const abrir = async () => G.abrirAparelho({
+  guarda: await G.guardaOpfs(pasta), ddl, esperaCopiaMs: 600000,
+  abrirPg: async (c) => (c ? new G.PGlite({ loadDataDir: c }) : new G.PGlite()),
+  montarApp: (pg) => G.criarApp(G.criarArmazem("postgres", G.kyselyPglite(pg), { no: "celular" }), { permiteCadastro: true }),
+});
+let tk = "";
+const req = async (ap, m, c, b) => { const r = await ap.request(c, { method: m, headers: { "content-type": "application/json", ...(tk ? { authorization: "Bearer " + tk } : {}) }, ...(b ? { body: JSON.stringify(b) } : {}) }); const x = await r.text(); return { s: r.status, j: x ? JSON.parse(x) : null }; };
+const nVendas = async (ap) => { const v = (await req(ap, "GET", "/v1/vendas")).j; return Array.isArray(v) ? v.length : (v?.itens ?? v?.vendas ?? []).length; };
+try {
+  let t0 = t(); let ap = await abrir(); R.passos.push(["abrir banco novo", t() - t0]);
+  const e = await req(ap, "POST", "/v1/empresas", { empresa: "Lanche Diário", nome: "Dono", email: "d@diario.com", senha: "senha-forte-1" }); tk = e.j.token;
+  const p = await req(ap, "POST", "/v1/produtos", { descricao: "X-Diário", preco: 2000, controla_estoque: true });
+  await req(ap, "POST", "/v1/caixa/abrir", { valor_abertura: 0 });
+  t0 = t(); const v1 = await req(ap, "POST", "/v1/vendas", { id: crypto.randomUUID(), itens: [{ produto_id: p.j.id, quantidade: 1000 }], pagamentos: [{ forma: "dinheiro", valor: 2000 }] }); R.passos.push(["venda 1 (" + v1.s + ") com diário", t() - t0]);
+  t0 = t(); await ap.salvarAgora(); R.passos.push(["salvar cópia", t() - t0]);
+  const v2 = await req(ap, "POST", "/v1/vendas", { id: crypto.randomUUID(), itens: [{ produto_id: p.j.id, quantidade: 1000 }], pagamentos: [{ forma: "dinheiro", valor: 2000 }] }); R.passos.push(["venda 2 (" + v2.s + ") SEM salvar cópia", 0]);
+  // o app morre aqui: não fecha, não salva
+  t0 = t(); ap = await abrir(); R.passos.push(["reabrir depois de morrer (cópia + refaz o diário)", t() - t0]);
+  R.vendasDepoisDeMorrer = await nVendas(ap);
+  t0 = t(); await ap.fechar(); R.passos.push(["fechar (salva)", t() - t0]);
+  t0 = t(); ap = await abrir(); R.passos.push(["reabrir normal", t() - t0]);
+  R.vendasDepoisDeFechar = await nVendas(ap);
+  R.diarioSobrando = (await (await G.guardaOpfs(pasta)).diario()).length;
+  await ap.apagar(); R.apagado = (await (await G.guardaOpfs(pasta)).lerCopia()) === null;
+  R.ok = R.vendasDepoisDeMorrer === 2 && R.vendasDepoisDeFechar === 2 && R.diarioSobrando === 0;
+} catch (err) { R.erro = String(err && err.stack || err).slice(0, 700); }
+R.fim = true;
+</script>

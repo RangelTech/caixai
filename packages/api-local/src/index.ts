@@ -3,3 +3,4 @@ export { criarApp } from "@caixai/api";
 export { criarArmazem, gerarDdl, kyselyPglite } from "@caixai/db";
 export { criarHubLoja, sincronizar, transporteHttp } from "@caixai/sync";
 export { PGlite } from "@electric-sql/pglite";
+export { abrirAparelho, guardaOpfs, type Guarda, type ItemDiario } from "./aparelho.js";
