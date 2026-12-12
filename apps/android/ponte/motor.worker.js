@@ -68,14 +68,27 @@ async function sincronizar() {
 }
 setInterval(() => void sincronizar(), 10_000);
 
+// apagar remoto (spec 97 §3 item 5): o dono desativa o aparelho na tela Terminais; a nuvem responde "desconhecido" e
+// aqui some tudo (banco, cópia, diário, configuração e certificado). Confere a cada 10 min e quando a tela pede.
+async function apagarTudo() {
+  await aparelho.apagar();
+  for (const g of [config, kit, bloqueio, aparelhos]) g.apagar();
+  await Promise.all([config, kit, bloqueio, aparelhos].map((g) => g.pronto()));
+  postMessage({ tipo: "estado", apagado: true });
+}
+async function conferirLicenca() {
+  if (!config.ler()) return "nao_ativado";
+  const r = await srv.verificarLicenca().catch(() => "sem_rede");
+  if (r === "fraude") await apagarTudo();
+  return r;
+}
+setInterval(() => void conferirLicenca(), 10 * 60_000);
+
 tratar = async (e) => {
   const m = e.data;
   if (m.tipo === "fundo") return void aparelho.salvarAgora();
-  if (m.tipo === "apagar") {
-    await aparelho.apagar();
-    for (const g of [config, kit, bloqueio, aparelhos]) g.apagar();
-    return postMessage({ tipo: "estado", apagado: true });
-  }
+  if (m.tipo === "apagar") return void apagarTudo();
+  if (m.tipo === "conferir-licenca") return postMessage({ tipo: "licenca", resultado: await conferirLicenca() });
   try {
     // ativação sem endereço: a nuvem oficial
     let corpo = m.corpo;
@@ -97,3 +110,4 @@ tratar = async (e) => {
 };
 for (const e of fila.splice(0)) void tratar(e);
 estado({ pronto: true });
+setTimeout(() => void conferirLicenca(), 15_000);

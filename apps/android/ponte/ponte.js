@@ -25,8 +25,11 @@
   let seq = 0;
   motor.onmessage = (e) => {
     const m = e.data;
+    if (m.tipo === "licenca") return void window.dispatchEvent(new CustomEvent("gesthor:licenca", { detail: m.resultado }));
     if (m.tipo === "estado") {
       if (m.pronto) (clearTimeout(avisoPrimeira), fecharAbertura());
+      // aparelho desativado pelo dono: tudo apagado; volta para a ativação
+      if (m.apagado) (localStorage.clear(), sessionStorage.clear(), location.reload());
       return void window.dispatchEvent(new CustomEvent("gesthor:motor", { detail: m }));
     }
     const p = esperando.get(m.id);
