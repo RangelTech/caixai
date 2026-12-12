@@ -592,7 +592,15 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
           const cliente = fone.length >= 8 ? (await tx.selectFrom("cliente").select(["id", "telefone"]).where("tenant_id", "=", cv.tenantId).where("apagado_em", "is", null).execute()).find((x) => soDigitos(x.telefone).endsWith(fone)) : undefined;
           const bairroTxt = typeof args.bairro === "string" ? args.bairro.trim().slice(0, 80) : "";
           const taxa = entrega && bairroTxt ? await tx.selectFrom("bairro_taxa").select("taxa").where("tenant_id", "=", cv.tenantId).where("loja_id", "=", cv.loja).where("chave", "=", textoBusca(bairroTxt)).where("ativo", "=", 1).executeTakeFirst() : undefined;
-          const p = await d.criarPedidoCanal(tx, { tenantId: cv.tenantId, loja: cv.loja, usuarioId: dono.id, itens, entrega, endereco, observacao: obs, clienteId: cliente?.id ?? null, taxaEntrega: taxa?.taxa ?? 0 });
+          // sem cadastro: cria o cliente pelo telefone da conversa (o aviso "recebemos o seu pagamento" precisa dele)
+          let clienteId = cliente?.id ?? null;
+          const foneCompleto = soDigitos(cv.contatoRef).slice(-13);
+          if (!clienteId && foneCompleto.length >= 10) {
+            clienteId = uuidv7();
+            const nomeCli = nome.trim() || `Cliente ${foneCompleto.slice(-4)}`;
+            await tx.insertInto("cliente").values({ id: clienteId, tenant_id: cv.tenantId, nome: nomeCli, documento: null, telefone: foneCompleto, email: null, endereco_json: null, limite_credito: 0, bloqueado: 0, observacao: "Cadastrado pelo atendimento do WhatsApp/Instagram.", ativo: 1, busca: textoBusca(nomeCli, foneCompleto), ...a.controle() }).execute();
+          }
+          const p = await d.criarPedidoCanal(tx, { tenantId: cv.tenantId, loja: cv.loja, usuarioId: dono.id, itens, entrega, endereco, observacao: obs, clienteId, taxaEntrega: taxa?.taxa ?? 0 });
           // com entrega, o pedido entra no quadro do delivery e ganha o link de acompanhamento
           let token: string | null = null;
           if (entrega) {
@@ -602,7 +610,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
               .values({ id: uuidv7(), tenant_id: cv.tenantId, loja_id: cv.loja, pedido_id: p.id, nome: nome || null, telefone: soDigitos(cv.contatoRef).slice(-13) || null, bairro: bairroTxt || null, forma_prevista: null, troco_para: null, entregador_id: null, status: "aguardando", token, saiu_em: null, entregue_em: null, momento: a.agora(), ...a.controle() })
               .execute();
           }
-          return { ...p, total: p.total + (taxa?.taxa ?? 0), dono: dono.id, clienteId: cliente?.id ?? null, token };
+          return { ...p, total: p.total + (taxa?.taxa ?? 0), dono: dono.id, clienteId, token };
         });
         if (r.token) {
           const ent = await a.emTenant(cv.tenantId, (tx) => tx.selectFrom("entrega").select("id").where("token", "=", r.token!).executeTakeFirstOrThrow());
