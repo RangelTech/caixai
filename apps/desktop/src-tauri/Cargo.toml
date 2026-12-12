@@ -1,6 +1,6 @@
 [package]
 name = "caixai"
-version = "0.1.62"
+version = "0.1.63"
 description = "Gesthor: ERP simples para comércio"
 authors = ["Rangel Tech"]
 edition = "2021"
