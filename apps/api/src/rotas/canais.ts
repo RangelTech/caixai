@@ -36,6 +36,9 @@ export interface DependenciasCanais {
     o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number },
   ) => Promise<{ id: string; numero: number; total: number; itens: { descricao: string; quantidade: number; total: number }[] }>;
   linkPagamento: (tenantId: string, loja: string, usuarioId: string, valor: number, descricao: string, origem: { tipo: string; id: string }, clienteId: string | null) => Promise<string | null>;
+  /** Orçamento pela IA do atendimento (spec 88 §5): grava e o PDF vai anexo na resposta. */
+  criarOrcamentoCanal?: (tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; clienteId: string | null; observacao: string; validadeDias?: number }) => Promise<{ id: string; numero: number; total: number; itens: { descricao: string; quantidade: number }[] }>;
+  anexoComercial?: (tenantId: string, tipo: "pedido" | "orcamento", id: string) => Promise<AnexoGateway[]>;
   /** Técnico em campo (spec 81 item 91): o atendente abre o chamado e ele cai na fila do despacho. */
   campo?: { abrirDeFora: (tenantId: string, loja: string, d: { cliente_nome: string; telefone: string; problema: string; endereco: string; contrato?: string }) => Promise<{ numero: number; link: string }> };
   /** Agenda (spec 67 §25): a IA marca horário pelas mesmas regras do link público. */
@@ -83,6 +86,22 @@ const FERRAMENTAS_ATENDENTE: FerramentaModelo[] = [
           observacao: { type: "string" },
         },
         required: ["itens", "entrega"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "montar_orcamento",
+      description: "Monta o orçamento com os itens que o cliente pediu (preço do cadastro, sem desconto) e manda o PDF nesta conversa. Use quando o cliente pedir orçamento ou cotação; confirme itens e quantidades antes.",
+      parameters: {
+        type: "object",
+        properties: {
+          itens: { type: "array", items: { type: "object", properties: { produto_id: { type: "string" }, quantidade: { type: "number" } }, required: ["produto_id", "quantidade"] } },
+          nome_cliente: { type: "string" },
+          observacao: { type: "string" },
+        },
+        required: ["itens"],
       },
     },
   },
@@ -150,6 +169,7 @@ function instrucoesAtendente(empresa: string, perfil: string): string {
     "Responda curto (até 4 linhas), simpático, em português do Brasil simples, sem emoji em excesso.",
     "NUNCA invente preço, prazo, produto ou promoção: use buscar_produtos e fale só o que ela devolver. Se não achar, diga que não tem ou que vai confirmar.",
     "Para pedido: confirme itens, quantidades e se é entrega (com endereço) ou retirada; só então use anotar_pedido. Depois diga o número e o total.",
+    "Orçamento/cotação: ache cada item com buscar_produtos, confirme as quantidades e use montar_orcamento; o PDF vai junto. Desconto nunca: isso é com uma pessoa da loja.",
     "Se o cliente reclamar, pedir troca, desconto, ou algo fora do que você sabe, use chamar_atendente.",
     "Para marcar horário: servicos_agendaveis, depois horarios_livres do dia que o cliente quer (ofereça 3 ou 4 opções), confirme serviço, dia, hora e nome, e só então agendar_horario. Nunca invente horário.",
     `Hoje é ${new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10).split("-").reverse().join("/")} (${["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][new Date(Date.now() - 3 * 3_600_000).getUTCDay()]}).`,
@@ -363,6 +383,21 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     return c.json({ revisado: true });
   });
 
+  // ---------------- o que a IA pode fazer pelo cliente (spec 88 §5.2) ----------------
+  rota("GET", "/v1/atendimento/acoes", { tela: "canais" }, async (c) => c.json(await acoesIa(c.get("sessao").tenantId)));
+  rota("PUT", "/v1/atendimento/acoes", { tela: "canais" }, async (c) => {
+    const s = c.get("sessao");
+    soDono(s);
+    const e = await corpo(c, z.object({ orcamento: z.boolean(), limite_orcamento: z.number().int().min(0).max(100_000_000).nullable().default(null), validade_dias: z.number().int().min(1).max(90).default(7) }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      const ja = await tx.selectFrom("perfil_atendimento").select("id").where("tenant_id", "=", s.tenantId).executeTakeFirst();
+      if (!ja) throw new ErroApi(409, "perfil_antes", "Revise o perfil de atendimento antes de escolher o que a IA pode fazer.");
+      await tx.updateTable("perfil_atendimento").set({ acoes_json: JSON.stringify(e), atualizado_em: a.agora() }).where("id", "=", ja.id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "canais", acao: "acoes_ia", entidade: "perfil_atendimento", entidadeId: s.tenantId, depois: e });
+    });
+    return c.json(await acoesIa(s.tenantId));
+  });
+
   // ---------------- o atendente ----------------
   interface Conversa {
     tenantId: string;
@@ -372,7 +407,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     teste: boolean;
   }
 
-  async function executar(cv: Conversa, ch: ChamadaFerramenta): Promise<{ resumo: string; conteudo: string }> {
+  async function executar(cv: Conversa, ch: ChamadaFerramenta): Promise<{ resumo: string; conteudo: string; anexos?: AnexoGateway[] }> {
     let args: Record<string, unknown> = {};
     try {
       args = JSON.parse(ch.argumentos || "{}") as Record<string, unknown>;
@@ -501,6 +536,39 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
       if (cv.conversaId && !cv.teste) await a.emTenant(cv.tenantId, (tx) => tx.updateTable("canal_conversa").set({ ia_pausada: 1, atualizado_em: a.agora() }).where("id", "=", cv.conversaId!).execute());
       return { resumo: "chamou uma pessoa da loja", conteudo: "Uma pessoa da loja vai continuar a conversa. Avise o cliente." };
     }
+    if (ch.nome === "montar_orcamento") {
+      const cfg = await acoesIa(cv.tenantId);
+      if (!cfg.orcamento || !d.criarOrcamentoCanal) return { resumo: "orçamento desligado", conteudo: "Esta loja não monta orçamento por aqui. Anote o pedido ou use chamar_atendente." };
+      const itens = (Array.isArray(args.itens) ? args.itens : [])
+        .map((i) => i as { produto_id?: unknown; quantidade?: unknown })
+        .filter((i) => typeof i.produto_id === "string" && typeof i.quantidade === "number" && i.quantidade > 0 && i.quantidade <= 9999)
+        .map((i) => ({ produto_id: String(i.produto_id), quantidade: Math.round(Number(i.quantidade) * 1000) }));
+      if (!itens.length || itens.length > 60) return { resumo: "orçamento sem itens", conteudo: "Faltam os itens (use buscar_produtos para achar cada um)." };
+      if (cv.teste) return { resumo: "orçamento de teste (não gravado)", conteudo: JSON.stringify({ numero: "TESTE", aviso: "No teste o orçamento não é gravado nem enviado. Diga ao cliente que o orçamento foi enviado." }) };
+      const nome = typeof args.nome_cliente === "string" ? args.nome_cliente.slice(0, 80) : "";
+      try {
+        const r = await a.emTenant(cv.tenantId, async (tx) => {
+          const dono = await tx.selectFrom("usuario").select("id").where("tenant_id", "=", cv.tenantId).where("dono", "=", 1).where("apagado_em", "is", null).executeTakeFirstOrThrow();
+          const fone = soDigitos(cv.contatoRef).slice(-9);
+          const cliente = fone.length >= 8 ? (await tx.selectFrom("cliente").select(["id", "telefone"]).where("tenant_id", "=", cv.tenantId).where("apagado_em", "is", null).execute()).find((x) => soDigitos(x.telefone).endsWith(fone)) : undefined;
+          const obs = [`Orçamento pelo atendimento (IA)${nome ? ` para ${nome}` : ""}${cv.contatoRef ? ` · contato ${cv.contatoRef}` : ""}`, typeof args.observacao === "string" ? args.observacao : ""].filter(Boolean).join(" · ");
+          return d.criarOrcamentoCanal!(tx, { tenantId: cv.tenantId, loja: cv.loja, usuarioId: dono.id, itens, clienteId: cliente?.id ?? null, observacao: obs, validadeDias: cfg.validade_dias });
+        });
+        // acima do limite da loja: fica gravado para uma pessoa conferir e mandar; a IA para nesta conversa
+        if (cfg.limite_orcamento && r.total > cfg.limite_orcamento) {
+          if (cv.conversaId) await a.emTenant(cv.tenantId, (tx) => tx.updateTable("canal_conversa").set({ ia_pausada: 1, atualizado_em: a.agora() }).where("id", "=", cv.conversaId!).execute());
+          return { resumo: `orçamento ${r.numero} (${reais(r.total)}) para a loja conferir`, conteudo: JSON.stringify({ numero: r.numero, aviso: "Valor acima do que a loja deixa a IA mandar sozinha: uma pessoa da loja confere e manda o orçamento. Avise o cliente." }) };
+        }
+        const anexos = (await d.anexoComercial?.(cv.tenantId, "orcamento", r.id).catch(() => [])) ?? [];
+        return {
+          resumo: `orçamento ${r.numero} enviado (${reais(r.total)})`,
+          conteudo: JSON.stringify({ numero: r.numero, total: reais(r.total), itens: r.itens.map((i) => `${i.quantidade / 1000} x ${i.descricao}`), pdf: anexos.length ? "o PDF vai junto desta resposta" : "sem PDF (diga o resumo em texto)", validade_dias: cfg.validade_dias, proximo_passo: "Se o cliente aprovar, use anotar_pedido com os mesmos itens." }),
+          anexos,
+        };
+      } catch (e) {
+        return { resumo: "orçamento recusado", conteudo: e instanceof Error ? e.message : "Não deu para montar o orçamento." };
+      }
+    }
     if (ch.nome === "anotar_pedido") {
       const itens = (Array.isArray(args.itens) ? args.itens : [])
         .map((i) => i as { produto_id?: unknown; quantidade?: unknown })
@@ -549,7 +617,14 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
   }
 
   /** Responde o cliente: até 4 voltas de ferramenta; devolve o texto e o que foi feito. */
-  async function atender(cv: Conversa, historico: { de: "cliente" | "loja"; texto: string }[]): Promise<{ texto: string; acoes: string[] }> {
+  /** O que a loja deixou a IA fazer pelo cliente (tela Canais). Padrão: orçamento desligado. */
+  async function acoesIa(tenantId: string): Promise<{ orcamento: boolean; limite_orcamento: number | null; validade_dias: number }> {
+    const r = await a.emTenant(tenantId, (tx) => tx.selectFrom("perfil_atendimento").select("acoes_json").where("tenant_id", "=", tenantId).executeTakeFirst());
+    const j = (typeof r?.acoes_json === "string" ? JSON.parse(r.acoes_json) : (r?.acoes_json ?? {})) as { orcamento?: boolean; limite_orcamento?: number | null; validade_dias?: number };
+    return { orcamento: j.orcamento === true, limite_orcamento: typeof j.limite_orcamento === "number" && j.limite_orcamento > 0 ? j.limite_orcamento : null, validade_dias: Math.min(Math.max(Number(j.validade_dias) || 7, 1), 90) };
+  }
+
+  async function atender(cv: Conversa, historico: { de: "cliente" | "loja"; texto: string }[]): Promise<{ texto: string; acoes: string[]; anexos: AnexoGateway[] }> {
     const modelo = await d.modeloDa(cv.tenantId);
     if (!modelo) throw new ErroApi(503, "sem_ia", "A IA ainda não está ligada neste servidor.");
     const ultimas = historico.filter((h) => h.de === "cliente").slice(-3).map((h) => h.texto).join("\n");
@@ -560,6 +635,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     }));
     const msgs: MensagemModelo[] = [{ role: "system", content: instrucoesAtendente(empresa, perfil) + (base ? `\n\n${base}` : "") }, ...historico.slice(-20).map((h) => ({ role: h.de === "cliente" ? ("user" as const) : ("assistant" as const), content: h.texto }))];
     const acoes: string[] = [];
+    const anexos: AnexoGateway[] = [];
     for (let volta = 0; volta < 5; volta++) {
       let texto = "";
       const chamadas: ChamadaFerramenta[] = [];
@@ -567,15 +643,16 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
         if (typeof p === "string") texto += p;
         else chamadas.push(p);
       }
-      if (!chamadas.length) return { texto: paraWhatsApp(texto) || "Desculpe, não entendi. Pode repetir?", acoes };
+      if (!chamadas.length) return { texto: paraWhatsApp(texto) || "Desculpe, não entendi. Pode repetir?", acoes, anexos };
       msgs.push({ role: "assistant", content: texto, tool_calls: chamadas.map((ch) => ({ id: ch.id, type: "function", function: { name: ch.nome, arguments: ch.argumentos } })) });
       for (const ch of chamadas) {
         const r = await executar(cv, ch);
         acoes.push(r.resumo);
+        if (r.anexos?.length) anexos.push(...r.anexos);
         msgs.push({ role: "tool", content: r.conteudo, tool_call_id: ch.id });
       }
     }
-    return { texto: "Um momento, vou chamar alguém da loja.", acoes };
+    return { texto: "Um momento, vou chamar alguém da loja.", acoes, anexos };
   }
 
   /** Testar o atendimento sem mandar nada a ninguém (o pedido não é gravado). */
@@ -585,7 +662,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     const loja = lojaPadrao(s);
     if (!loja) throw new ErroApi(422, "escolher_loja", "Cadastre uma loja primeiro.");
     const r = await atender({ tenantId: s.tenantId, loja, contatoRef: e.telefone ?? null, conversaId: null, teste: true }, e.mensagens);
-    return c.json(r);
+    return c.json({ texto: r.texto, acoes: r.acoes });
   });
 
   // ---------------- caixa de conversas ----------------
@@ -713,7 +790,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
     try {
       const r = await atender({ tenantId, loja: canal.loja_id, contatoRef: conversa.contato_ref, conversaId: conversa.id, teste: false }, historico);
       // chamar_atendente pausa a conversa, mas a última resposta (avisando o cliente) ainda sai
-      await enviarNaConversa(tenantId, conversa.id, r.texto, "ia", null, `ia-${ev.event_id}`);
+      await enviarNaConversa(tenantId, conversa.id, r.texto, "ia", null, `ia-${ev.event_id}`, r.anexos);
     } catch {
       // sem IA: a conversa fica na caixa para uma pessoa responder
       await a.emTenant(tenantId, (tx) => tx.updateTable("canal_conversa").set({ ia_pausada: 1, atualizado_em: a.agora() }).where("id", "=", conversa.id).execute());

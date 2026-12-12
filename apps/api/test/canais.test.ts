@@ -61,6 +61,16 @@ function modeloAtendente() {
       const dados = (ult as { content: string }).content;
       const anterior = msgs.at(-2) as { tool_calls?: { function: { name: string } }[] };
       const nome = anterior.tool_calls?.[0]?.function.name;
+      if (nome === "buscar_produtos" && cliente.includes("orçamento")) {
+        const p = (JSON.parse(dados) as { produto_id: string }[])[0]!;
+        yield pedir("montar_orcamento", { itens: [{ produto_id: p.produto_id, quantidade: 3 }], nome_cliente: "Maria" });
+        return;
+      }
+      if (nome === "montar_orcamento") {
+        const r = dados.startsWith("{") ? (JSON.parse(dados) as { numero: number; total?: string; aviso?: string }) : null;
+        yield r ? (r.aviso ? `Orçamento ${r.numero}: a loja vai conferir e te mandar.` : `Orçamento ${r.numero} enviado, total ${r.total}.`) : dados;
+        return;
+      }
       if (nome === "buscar_produtos" && cliente.includes("quero")) {
         const p = (JSON.parse(dados) as { produto_id: string }[])[0]!;
         yield pedir("anotar_pedido", { itens: [{ produto_id: p.produto_id, quantidade: 2 }], entrega: true, endereco: "Rua das Flores, 10", nome_cliente: "Maria" });
@@ -213,6 +223,31 @@ describe("canais: WhatsApp pelo gateway e atendente de IA", () => {
     // número de outra pessoa não vê o crediário da Maria
     await aviso(msg("quanto eu devo?", "5511911112222@s.whatsapp.net", "João"));
     expect(gw.estado.enviados.at(-1)!.text).toBe("Não achei crediário para este número.");
+  });
+
+  it("orçamento pela IA (spec 88 §5): desligado por padrão; ligado grava e manda o PDF; acima do limite fica para a loja", async () => {
+    await aviso(msg("me faz um orçamento de 3 kg de banana"));
+    expect(gw.estado.enviados.at(-1)!.text).toContain("não monta orçamento");
+    expect((await req("PUT", "/v1/atendimento/acoes", { orcamento: true, validade_dias: 10 })).json).toMatchObject({ orcamento: true, limite_orcamento: null, validade_dias: 10 });
+    await aviso(msg("me faz um orçamento de 3 kg de banana"));
+    const env = gw.estado.enviados.at(-1)! as unknown as { text: string; attachments?: { kind: string; name: string; url: string }[] };
+    expect(env.text).toBe("Orçamento 1 enviado, total R$ 20,97.");
+    expect(env.attachments).toMatchObject([{ kind: "file", name: "Orcamento-1.pdf" }]);
+    const pdf = await app.request(new URL(env.attachments![0]!.url).pathname);
+    expect(pdf.headers.get("content-type")).toContain("pdf");
+    const orc = (await req("GET", "/v1/orcamentos")).json;
+    expect(orc[0]).toMatchObject({ numero: 1, total: 2097, status: "aberto" });
+    // acima do limite: grava, não manda e a conversa passa para uma pessoa
+    await req("PUT", "/v1/atendimento/acoes", { orcamento: true, limite_orcamento: 1000 });
+    await aviso(msg("me faz um orçamento de 3 kg de banana"));
+    const ult = gw.estado.enviados.at(-1)! as unknown as { text: string; attachments?: unknown[] };
+    expect(ult.text).toBe("Orçamento 2: a loja vai conferir e te mandar.");
+    expect(ult.attachments).toBeUndefined();
+    const daMaria = async () => ((await req("GET", "/v1/conversas")).json as { id: string; contato_ref: string; ia_pausada: boolean }[]).find((x) => x.contato_ref.startsWith("5562999990000"))!;
+    expect((await daMaria()).ia_pausada).toBe(true);
+    const conv = (await daMaria()).id;
+    await req("POST", `/v1/conversas/${conv}/ia`, { ligada: true });
+    await req("PUT", "/v1/atendimento/acoes", { orcamento: false });
   });
 
   it("reclamação passa para uma pessoa e a IA para naquela conversa", async () => {

@@ -1484,7 +1484,11 @@ export const ESQUEMA = {
     // como a IA atende os clientes desta empresa; gerado dos dados e revisado pelo dono antes de ligar
     porTenant: true,
     controle: true,
-    colunas: { id: c.uuid, tenant_id: c.uuid, texto: c.texto, revisado: c.nao, usuario_id: c.uuidNulo, momento: c.momento },
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, texto: c.texto, revisado: c.nao, usuario_id: c.uuidNulo, momento: c.momento,
+      /** O que a IA pode fazer pelo cliente (spec 88 §5.2): { orcamento, limite_orcamento (centavos), validade_dias }. */
+      acoes_json: { tipo: "json", nulo: true },
+    },
     unicos: [["tenant_id"]],
   },
   maquininha: {

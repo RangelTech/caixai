@@ -479,6 +479,18 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
         return { pdf: await pdfDocumento(tx, tenantId, tipo, r), numero: det.numero, total: det.total + (det.taxa_entrega ?? 0), clienteId: det.cliente?.id ?? null, lojaId: det.loja_id };
       });
     },
+    /** Orçamento montado pela IA do atendimento (spec 88 §5): preço do cadastro, sem desconto; validade da loja. */
+    async criarOrcamentoCanal(tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number }[]; clienteId: string | null; observacao: string; validadeDias?: number }) {
+      const { entrada, totais } = await precificar(tx, o.tenantId, o.itens, 0);
+      const id = uuidv7();
+      const numero = await proximoNumero(tx, "orcamento", o.tenantId, o.loja);
+      await tx
+        .insertInto("orcamento")
+        .values({ id, tenant_id: o.tenantId, loja_id: o.loja, numero, cliente_id: o.clienteId, vendedor_id: o.usuarioId, status: "aberto", validade: somarDiasIso(hoje(), o.validadeDias ?? 7), subtotal: totais.subtotal, desconto: 0, total: totais.total, observacao: o.observacao.slice(0, 500), pedido_id: null, momento: a.agora(), ...a.controle() })
+        .execute();
+      await gravarItens(tx, "orcamento_item", "orcamento_id", id, o.tenantId, entrada, totais);
+      return { id, numero, total: totais.total, itens: entrada.map((x) => ({ descricao: x.produto.descricao, quantidade: x.quantidade })) };
+    },
     /** Pedido anotado fora da tela (atendente do WhatsApp/Instagram): entra como "aberto" para a loja confirmar. */
     async criarPedidoCanal(tx: Tx, o: { tenantId: string; loja: string; usuarioId: string; itens: { produto_id: string; quantidade: number; adicionais?: string[] | undefined }[]; entrega: boolean; endereco: string | null; observacao: string; clienteId: string | null; taxaEntrega?: number }) {
       const { entrada, totais } = await precificar(tx, o.tenantId, o.itens, 0);

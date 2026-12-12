@@ -9,6 +9,7 @@ import { TextoIa } from "../ia/TextoIa";
 import { Modal } from "../pdv/modais";
 import { Aviso, Botao, Campo, Cartao, Selo, Titulo, cn } from "../ui/base";
 import { Interruptor } from "../ui/busca";
+import { CampoDinheiro } from "../ui/numeros";
 
 interface CanalApi {
   id: string;
@@ -201,6 +202,53 @@ function Perfil({ dono }: { dono: boolean }) {
   );
 }
 
+interface AcoesIa {
+  orcamento: boolean;
+  limite_orcamento: number | null;
+  validade_dias: number;
+}
+
+/** O que a IA pode fazer pelo cliente (spec 88 §5.2). Desconto nunca: fica com uma pessoa da loja. */
+function AcoesDaIa({ dono }: { dono: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["acoes-ia"], queryFn: () => api<AcoesIa>("GET", "/v1/atendimento/acoes") });
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const salvar = useMutation({
+    mutationFn: (v: AcoesIa) => api<AcoesIa>("PUT", "/v1/atendimento/acoes", v),
+    onSuccess: (r) => (qc.setQueryData(["acoes-ia"], r), setMsg({ tipo: "ok", texto: "Salvo." })),
+    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível salvar." }),
+  });
+  if (!q.data) return null;
+  const v = q.data;
+  const mudar = (x: Partial<AcoesIa>) => (setMsg(null), salvar.mutate({ ...v, ...x }));
+  return (
+    <Cartao className="flex flex-col gap-4 p-6">
+      <div>
+        <p className="font-semibold">O que a IA pode fazer pelo cliente</p>
+        <p className="text-sm text-zinc-500">Tirar dúvida, anotar pedido e marcar horário ela já faz. Desconto nunca: isso fica com uma pessoa da loja.</p>
+      </div>
+      <Interruptor
+        rotulo="Montar orçamento e mandar o PDF"
+        ajuda="O cliente pede uma cotação e recebe o orçamento em PDF na conversa, com o preço do cadastro."
+        marcado={v.orcamento}
+        aoMudar={(x) => dono && mudar({ orcamento: x })}
+      />
+      {v.orcamento && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <CampoDinheiro
+            rotulo="Acima deste valor, a loja confere antes"
+            ajuda="Vazio: a IA manda qualquer valor. Acima do limite, o orçamento fica gravado e uma pessoa da loja manda."
+            valor={v.limite_orcamento}
+            aoMudar={(c) => dono && mudar({ limite_orcamento: c && c > 0 ? c : null })}
+          />
+          <Campo rotulo="Validade do orçamento (dias)" type="number" min={1} max={90} value={String(v.validade_dias)} disabled={!dono} onChange={(e) => mudar({ validade_dias: Math.min(Math.max(Number(e.target.value) || 7, 1), 90) })} />
+        </div>
+      )}
+      {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+    </Cartao>
+  );
+}
+
 /** Simulador: conversa como se fosse um cliente, sem mandar nada a ninguém. */
 function Testar() {
   const [msgs, setMsgs] = useState<{ de: "cliente" | "loja"; texto: string; acoes?: string[] }[]>([]);
@@ -334,6 +382,7 @@ export function Canais() {
         })}
       </div>
       <Perfil dono={dono} />
+      <AcoesDaIa dono={dono} />
       <EnsinarIa alvoPadrao="atendente" />
       <Testar />
       {conectando && <Conectar provedor={conectando} aoFechar={() => setConectando(null)} />}

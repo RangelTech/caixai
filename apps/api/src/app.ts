@@ -1327,7 +1327,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   registrarEscolaHorario(ctx, { horario: o.horario ?? null, modeloDa: ia.modeloDa });
   registrarContratosIa(ctx, { modeloDa: ia.modeloDa, salvarTexto: contratos.salvarTexto, nomeDaEmpresa: contratos.nomeDaEmpresa });
   const iaBase = registrarIaBase(ctx, { modeloDa: ia.modeloDa, ...(o.buscarLink ? { buscarLink: o.buscarLink } : {}) });
-  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, linkPagamento: pagamentos.linkPagamento, campo, agenda, ...(o.voz?.stt ? { transcrever: async (tenantId: string, url: string, mime: string | null, nome: string | null) => {
+  const canais = registrarCanais(ctx, o.canais ?? { gateway: null, chave: new Uint8Array(32), urlPublica: "" }, { modeloDa: ia.modeloDa, aprender: iaBase.aprenderDaConversa, criarPedidoCanal: comercial.criarPedidoCanal, criarOrcamentoCanal: comercial.criarOrcamentoCanal, anexoComercial: (t: string, tipo: "pedido" | "orcamento", id: string) => envios.anexoComercial(t, tipo, id), linkPagamento: pagamentos.linkPagamento, campo, agenda, ...(o.voz?.stt ? { transcrever: async (tenantId: string, url: string, mime: string | null, nome: string | null) => {
     const r = await transcreverAudioDaUrl(o.voz!.stt!, url, mime, nome, o.voz!.stt!.fetch ?? fetch);
     await somarSegundosDeVoz(a, tenantId, r.segundos);
     return r.texto;

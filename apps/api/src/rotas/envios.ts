@@ -265,6 +265,11 @@ export function registrarEnvios({ a, rota, corpo, idDaRota, correio, whatsapp }:
   });
 
   return {
+    /** PDF do orçamento/pedido como anexo do WhatsApp (o atendente da IA manda ao cliente). */
+    async anexoComercial(tenantId: string, tipo: "pedido" | "orcamento", id: string): Promise<AnexoGateway[]> {
+      const x = await d.pdfComercial(tenantId, tipo, id).catch(() => null);
+      return x ? anexoWhats(x.pdf, `${tipo === "orcamento" ? "Orcamento" : "Pedido"}-${x.numero}.pdf`, "application/pdf") : [];
+    },
     /** Nota autorizada: manda sozinha para o cliente da venda, pelos canais que a loja deixou ligados. */
     notaAutorizada(tenantId: string, notaId: string) {
       void (async () => {
