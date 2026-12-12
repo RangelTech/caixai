@@ -132,6 +132,16 @@ describe("senha e chamada (spec 85)", () => {
     expect(at.em_atendimento.find((x: { codigo: string }) => x.codigo === codigo)).toMatchObject({ status: "chamada", ponto_nome: "Balcão de retirada" });
   });
 
+  it("food: pedido de balcão no cartão vira senha com o número do cartão (spec 85 §9.1)", async () => {
+    await req("POST", "/v1/senhas/modelo", { modelo: "food" });
+    const suco = (await req("POST", "/v1/produtos", { descricao: "Suco", preco: 900, setor: "cozinha", controla_estoque: false })).json.id;
+    expect((await req("POST", "/v1/comandas/cartao/0377/itens", { itens: [{ produto_id: suco }] })).status).toBe(201);
+    expect((await req("POST", "/v1/comandas/cartao/377/itens", { itens: [{ produto_id: suco }] })).status).toBe(201); // mesmo cartão: sem outra senha
+    const at = (await req("GET", "/v1/senhas/atendimento")).json;
+    const todas = at.filas.flatMap((f: { aguardando: { codigo: string }[] }) => f.aguardando).filter((x: { codigo: string }) => x.codigo === "P377");
+    expect(todas).toHaveLength(1);
+  });
+
   it("food desligado: o totem segue igual, sem senha", async () => {
     await req("POST", "/v1/senhas/modelo", { modelo: "balcao" });
     const agua = (await req("GET", "/v1/produtos?busca=Água")).json;

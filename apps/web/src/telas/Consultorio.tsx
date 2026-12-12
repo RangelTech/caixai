@@ -3,7 +3,7 @@
  * evolução com CID, IA de apoio); receita, atestado e pedido de exames impressos com o conselho do profissional.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Bot, FileText, Plus, Printer, Sparkles, Stethoscope, Trash2, UserCheck } from "lucide-react";
+import { AlertTriangle, Bot, FileText, Plus, Printer, Sparkles, Megaphone, Stethoscope, Trash2, UserCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ErroApi } from "../api";
 import { PublicarNaArea } from "../ui/AcessoAreaCliente";
@@ -66,6 +66,9 @@ export function ConsultorioTela() {
   const clinico = eu.telas.includes("consultorio");
   const chegou = useMutation({ mutationFn: (id: string) => api("POST", `/v1/consultorio/${id}/chegou`, {}), onSuccess: () => void qc.invalidateQueries({ queryKey: ["consultorio"] }) });
   const iniciar = useMutation({ mutationFn: (id: string) => api("POST", `/v1/consultorio/${id}/iniciar`, {}), onSuccess: (_r, id) => (setAberto(id), void qc.invalidateQueries({ queryKey: ["consultorio"] })) });
+  // Senhas ligado: chama o paciente na TV da recepção (spec 85 §9.1)
+  const [painel, setPainel] = useState<string | null>(null);
+  const chamarPainel = useMutation({ mutationFn: (id: string) => api<{ codigo: string; ponto: string }>("POST", `/v1/consultorio/${id}/chamar-painel`, {}), onSuccess: (r) => setPainel(`Senha ${r.codigo} chamada no painel: ${r.ponto}.`) });
   if (aberto) return <Atendimento id={aberto} aoFechar={() => (setAberto(null), void qc.invalidateQueries({ queryKey: ["consultorio"] }))} />;
   const lista = fila.data?.fila ?? [];
   return (
@@ -77,7 +80,8 @@ export function ConsultorioTela() {
         </Botao>
         <input type="date" value={data} onChange={(e) => setData(e.target.value || hoje())} aria-label="Dia" className="h-11 rounded-xl border border-zinc-200 bg-white px-3 text-[15px]" />
       </div>
-      {(iniciar.error || chegou.error) && <Aviso>{(iniciar.error ?? chegou.error)!.message}</Aviso>}
+      {(iniciar.error || chegou.error || chamarPainel.error) && <Aviso>{(iniciar.error ?? chegou.error ?? chamarPainel.error)!.message}</Aviso>}
+      {painel && !chamarPainel.error && <Aviso tipo="ok">{painel}</Aviso>}
       <div className="flex flex-col gap-3">
         {lista.map((x) => (
           <Cartao key={x.id} className="flex flex-wrap items-center justify-between gap-4">
@@ -100,6 +104,11 @@ export function ConsultorioTela() {
               {x.situacao === "marcado" && (
                 <Botao variante="secundario" carregando={chegou.isPending && chegou.variables === x.id} onClick={() => chegou.mutate(x.id)}>
                   <UserCheck className="size-4" aria-hidden /> Chegou
+                </Botao>
+              )}
+              {clinico && x.situacao === "aguardando" && (
+                <Botao variante="secundario" carregando={chamarPainel.isPending && chamarPainel.variables === x.id} onClick={() => (setPainel(null), chamarPainel.mutate(x.id))}>
+                  <Megaphone className="size-4" aria-hidden /> Chamar no painel
                 </Botao>
               )}
               {clinico && ["marcado", "aguardando", "em_atendimento"].includes(x.situacao) && (

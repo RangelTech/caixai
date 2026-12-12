@@ -15,6 +15,7 @@ describe("consultório: fila, evolução com CID, receita, atestado, IA de apoio
   const tk: Record<string, string> = {};
   const pedidos: string[] = [];
   let ag: string;
+  let consultaId = "", profId = "";
   let paciente: string;
   const ia: ModeloIa = {
     async *responder(msgs) {
@@ -45,6 +46,8 @@ describe("consultório: fila, evolução com CID, receita, atestado, IA de apoio
     const m = await req("recepcao", "POST", "/v1/agenda", { profissional_id: prof, servico_id: consulta, dia: "2026-12-04", hora: "10:00", cliente_nome: "Rui Barbosa", telefone: "(62) 98888-1111" });
     expect(m.status, JSON.stringify(m.json)).toBe(201);
     ag = m.json.id;
+    consultaId = consulta;
+    profId = prof;
   });
   afterAll(async () => a.fechar());
 
@@ -111,5 +114,20 @@ describe("consultório: fila, evolução com CID, receita, atestado, IA de apoio
     expect(pago.status, JSON.stringify(pago.json)).toBe(201);
     const ficha = (await req("medica", "GET", `/v1/fichas/${paciente}`)).json;
     expect(ficha.registros.map((r: { tipo: string }) => r.tipo).sort()).toEqual(["atestado", "evolucao", "exames", "receita"]);
+  });
+
+  it("Senhas ligado: a chegada gera a senha da recepção e a médica chama no painel (spec 85 §9.1)", async () => {
+    expect((await req("dono", "POST", "/v1/senhas/modelo", { modelo: "clinica" })).status).toBe(201);
+    const m = await req("recepcao", "POST", "/v1/agenda", { profissional_id: profId, servico_id: consultaId, dia: "2026-12-04", hora: "15:00", cliente_nome: "Ana Néri", telefone: "(62) 97777-2222" });
+    expect(m.status, JSON.stringify(m.json)).toBe(201);
+    expect((await req("medica", "POST", `/v1/consultorio/${m.json.id}/chamar-painel`, {})).json.erro).toBe("sem_senha");
+    const ch = await req("recepcao", "POST", `/v1/consultorio/${m.json.id}/chegou`, {});
+    expect(ch.json.senha).toMatch(/^[A-Z]\d{3}$/);
+    // chegar de novo não emite outra
+    const cham = await req("medica", "POST", `/v1/consultorio/${m.json.id}/chamar-painel`, {});
+    expect(cham.status, JSON.stringify(cham.json)).toBe(200);
+    expect(cham.json.codigo).toBe(ch.json.senha);
+    const at = (await req("dono", "GET", "/v1/senhas/atendimento")).json;
+    expect(at.em_atendimento.find((x: { codigo: string }) => x.codigo === ch.json.senha)).toMatchObject({ status: "chamada", ponto_nome: cham.json.ponto });
   });
 });

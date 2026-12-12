@@ -11,6 +11,7 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { CID10 } from "../dados/cid10.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar, logoDaEmpresa } from "../servicos/empresa.js";
+import { chamarSenhaDoHorario, senhaDoCheckin } from "../servicos/senhasFood.js";
 import { extrairTexto } from "../servicos/extrair.js";
 import type { ModeloIa } from "../servicos/ia.js";
 
@@ -142,15 +143,30 @@ export function registrarConsultorio({ a, rota, corpo, idDaRota }: Contexto, o: 
   rota("POST", "/v1/consultorio/:id/chegou", { telas: ["consultorio", "agenda"] }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    await a.emTenant(s.tenantId, async (tx) => {
+    const senha = await a.emTenant(s.tenantId, async (tx) => {
       const g = await doHorario(tx, s, id);
       if (!["marcado", "confirmado"].includes(g.status)) throw new ErroApi(409, "passo_invalido", "Esse horário não está aguardando.");
       const cli = await garantirPaciente(tx, s, g);
       await garantirConsulta(tx, s, g, cli, { chegada_em: a.agora() });
       const ctl = a.controle();
       await tx.updateTable("agendamento").set({ status: "confirmado", atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("id", "=", id).execute();
+      // check-in gera a senha da recepção quando a loja ligou Senhas (spec 85 §9.1); a TV da clínica nunca mostra o nome
+      return senhaDoCheckin(tx, a, { tenantId: s.tenantId, loja: g.loja_id, agendamentoId: id, nome: g.cliente_nome, telefone: g.telefone, clienteId: cli });
     });
-    return c.json({ ok: true });
+    return c.json({ ok: true, senha });
+  });
+
+  /** "Chamar no painel": a TV chama a senha do paciente no consultório (ponto) escolhido. */
+  rota("POST", "/v1/consultorio/:id/chamar-painel", { tela: "consultorio" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ ponto_id: z.uuid().nullable().optional() }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      await doHorario(tx, s, id);
+      return chamarSenhaDoHorario(tx, a, { tenantId: s.tenantId, agendamentoId: id, pontoId: e.ponto_id ?? null, atendenteId: s.usuarioId });
+    });
+    if (!r) throw new ErroApi(409, "sem_senha", "Esse paciente não tem senha hoje (marque a chegada com Senhas ligado) ou não há consultório cadastrado em Senhas.");
+    return c.json(r);
   });
 
   /** O profissional chama o paciente: horário em atendimento, consulta aberta. */

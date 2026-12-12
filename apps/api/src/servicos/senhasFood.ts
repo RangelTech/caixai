@@ -42,3 +42,40 @@ export async function pedidoProntoFood(tx: Tx, a: Armazem, tenantId: string, com
   const k = a.controle();
   await tx.updateTable("fila_senha").set({ status: "chamada", chamada_em: a.agora(), chamadas: s.chamadas + 1, ponto_id: p.id, ponto_nome: p.nome, atualizado_em: k.atualizado_em, versao: k.versao, origem: k.origem, sinc: k.sinc }).where("id", "=", s.id).execute();
 }
+
+/**
+ * Check-in da agenda (spec 85 §9.1): o paciente/cliente chegou → senha na primeira fila da loja (qualquer modelo com o
+ * módulo ligado), com o próximo número do dia. Uma senha por horário: chegar de novo não emite outra.
+ */
+export async function senhaDoCheckin(tx: Tx, a: Armazem, o: { tenantId: string; loja: string; agendamentoId: string; nome: string | null; telefone: string | null; clienteId: string | null }): Promise<string | null> {
+  const cf = await tx.selectFrom("fila_config").select(["modelo"]).where("tenant_id", "=", o.tenantId).where("loja_id", "=", o.loja).where("apagado_em", "is", null).executeTakeFirst();
+  if (!cf?.modelo) return null;
+  const f = await tx.selectFrom("fila").select(["id", "nome", "letra"]).where("tenant_id", "=", o.tenantId).where("loja_id", "=", o.loja).where("ativo", "=", 1).where("apagado_em", "is", null).orderBy("ordem").executeTakeFirst();
+  if (!f) return null;
+  const dia = hojeEm("America/Sao_Paulo", a.agora());
+  const ja = await tx.selectFrom("fila_senha").select("codigo").where("tenant_id", "=", o.tenantId).where("ref_tipo", "=", "agendamento").where("ref_id", "=", o.agendamentoId).where("dia", "=", dia).executeTakeFirst();
+  if (ja) return ja.codigo;
+  const ult = await tx.selectFrom("fila_senha").select((eb) => eb.fn.max("numero").as("n")).where("tenant_id", "=", o.tenantId).where("fila_emissao_id", "=", f.id).where("dia", "=", dia).executeTakeFirst();
+  const numero = Number(ult?.n ?? 0) + 1;
+  const agora = a.agora();
+  const codigo = codigoSenha(f.letra, numero);
+  await tx
+    .insertInto("fila_senha")
+    .values({ id: uuidv7(), tenant_id: o.tenantId, loja_id: o.loja, fila_id: f.id, fila_emissao_id: f.id, dia, numero, codigo, prioridade: "normal", status: "aguardando", nome: o.nome, telefone: o.telefone?.replace(/\D/g, "") || null, cliente_id: o.clienteId, meio: "agenda", emitida_em: agora, entrou_fila_em: agora, chamada_em: null, chamadas: 0, ponto_id: null, ponto_nome: null, atendente_id: null, atendimento_em: null, encerrada_em: null, token_publico: randomBytes(12).toString("base64url"), historico_json: JSON.stringify([{ etapa: f.nome, em: agora }]), ref_tipo: "agendamento", ref_id: o.agendamentoId, ...a.controle() })
+    .execute();
+  return codigo;
+}
+
+/** "Chamar no painel" do consultório: chama na TV a senha do horário (ponto escolhido ou o primeiro). Devolve o que a TV fala. */
+export async function chamarSenhaDoHorario(tx: Tx, a: Armazem, o: { tenantId: string; agendamentoId: string; pontoId?: string | null; atendenteId: string }): Promise<{ codigo: string; ponto: string } | null> {
+  const dia = hojeEm("America/Sao_Paulo", a.agora());
+  const s = await tx.selectFrom("fila_senha").select(["id", "loja_id", "codigo", "chamadas", "status"]).where("tenant_id", "=", o.tenantId).where("ref_tipo", "=", "agendamento").where("ref_id", "=", o.agendamentoId).where("dia", "=", dia).executeTakeFirst();
+  if (!s || s.status === "encerrada") return null;
+  let q = tx.selectFrom("fila_ponto").select(["id", "nome"]).where("tenant_id", "=", o.tenantId).where("loja_id", "=", s.loja_id).where("ativo", "=", 1).where("apagado_em", "is", null);
+  if (o.pontoId) q = q.where("id", "=", o.pontoId);
+  const p = await q.orderBy("ordem").executeTakeFirst();
+  if (!p) return null;
+  const k = a.controle();
+  await tx.updateTable("fila_senha").set({ status: "chamada", chamada_em: a.agora(), chamadas: s.chamadas + 1, ponto_id: p.id, ponto_nome: p.nome, atendente_id: o.atendenteId, atualizado_em: k.atualizado_em, versao: k.versao, origem: k.origem, sinc: k.sinc }).where("id", "=", s.id).execute();
+  return { codigo: s.codigo, ponto: p.nome };
+}

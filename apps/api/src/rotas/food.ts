@@ -320,6 +320,8 @@ export function registrarFood({ a, rota, corpo, idDaRota, terminalLocal }: Conte
     const e = await corpo(c, z.object({ itens: ItensPedido }));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const l = await lancar(tx, a, { tenantId: s.tenantId, loja, mesaId: null, origem: "garcom", usuarioId: s.usuarioId, itens: e.itens, cartao });
+      // balcão (spec 85 §9.1): com o modelo food ligado, o pedido do cartão vira senha com o número do cartão
+      await senhaDoPedidoFood(tx, a, { tenantId: s.tenantId, loja, comandaId: l.comandaId, numero: Number(cartao), nome: null });
       return detalheComanda(tx, s.tenantId, l.comandaId);
     });
     return c.json(r, 201);
