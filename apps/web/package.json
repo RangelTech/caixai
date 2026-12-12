@@ -12,6 +12,8 @@
   "dependencies": {
     "@caixai/core": "workspace:*",
     "@tanstack/react-query": "^5.90.0",
+    "@zxing/browser": "^0.1.5",
+    "@zxing/library": "^0.21.3",
     "clsx": "^2.1.1",
     "lucide-react": "^0.545.0",
     "qrcode": "1.5.4",

@@ -1,4 +1,5 @@
 import { TefPendentes } from "../ui/Tef";
+import { BotaoCamera } from "../ui/LerCodigo";
 import { formasLigadas, uuidv7, type Forma, type FormasCaixa } from "@caixai/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Barcode, CheckCircle2, Lock, User } from "lucide-react";
@@ -255,8 +256,8 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
     [],
   );
 
-  async function lerCodigo() {
-    const e = lerEntrada(codigo, qtdProxima ?? 1000);
+  async function lerCodigo(texto = codigo) {
+    const e = lerEntrada(texto, qtdProxima ?? 1000);
     setCodigo("");
     if (!e) return;
     try {
@@ -423,7 +424,7 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
       status={status}
       operador={eu.usuario.nome}
       acoes={
-        <div className="flex items-center gap-1.5">
+        <div className="flex w-max items-center gap-1.5">
           {podeFecharCaixa && !balcao && (
             <>
               <Botao variante="secundario" onClick={() => setJanela({ tipo: "sangria" })} disabled={carrinho.itens.length > 0}>
@@ -448,7 +449,7 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
         </div>
       }
     >
-      <div className="grid min-h-0 flex-1 grid-cols-[1fr_380px] gap-6 p-6">
+      <div className="grid min-h-0 flex-1 grid-rows-[1fr_auto] gap-3 p-3 md:gap-6 md:p-6 lg:grid-cols-[1fr_380px] lg:grid-rows-none">
         {/* itens */}
         <section className="flex min-h-0 flex-col rounded-3xl border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="border-b border-zinc-100 p-4">
@@ -461,8 +462,9 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
                 onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), void lerCodigo())}
                 placeholder={consultando ? "Consulta de preço: passe o produto" : qtdProxima ? `Quantidade ${qtd(qtdProxima)}: passe o produto` : "Passe o produto ou digite o código (3*código para 3 unidades)"}
                 aria-label="Código do produto"
-                className={cn("h-14 w-full rounded-2xl border bg-zinc-50 pl-12 pr-4 text-lg focus:bg-white focus:outline-none focus:ring-4", consultando ? "border-amber-300 focus:ring-amber-100" : "border-zinc-200 focus:border-zinc-400 focus:ring-zinc-100")}
+                className={cn("h-14 w-full rounded-2xl border bg-zinc-50 pl-12 pr-14 text-lg focus:bg-white focus:outline-none focus:ring-4", consultando ? "border-amber-300 focus:ring-amber-100" : "border-zinc-200 focus:border-zinc-400 focus:ring-zinc-100")}
               />
+              <BotaoCamera className="absolute right-1.5 top-1/2 -translate-y-1/2" aoLer={(c) => void lerCodigo(c)} />
             </div>
             {aviso && (
               <div className="mt-3">
@@ -510,10 +512,10 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
         </section>
 
         {/* total e atalhos */}
-        <aside className="flex min-h-0 flex-col gap-4">
-          <div className="rounded-3xl bg-zinc-900 p-6 text-white">
+        <aside className="flex min-h-0 flex-col gap-3 lg:gap-4">
+          <div className="rounded-3xl bg-zinc-900 p-4 text-white lg:p-6">
             <div className="text-sm text-zinc-400">Total</div>
-            <div className="mt-1 text-5xl font-bold tabular-nums tracking-tight">{reais(t?.total ?? 0)}</div>
+            <div className="mt-1 text-4xl font-bold tabular-nums tracking-tight lg:text-5xl">{reais(t?.total ?? 0)}</div>
             {t && t.descontoTotal > 0 && (
               <div className="mt-3 text-sm text-zinc-300">
                 subtotal {reais(t.subtotal)} · desconto {reais(t.descontoTotal)}
@@ -528,7 +530,7 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
               <span className="flex items-center gap-2 text-sm">
                 <User className="size-4 text-zinc-500" /> Consumidor final
               </span>
-              <span className="text-sm text-zinc-500">F4 identificar</span>
+              <span className="text-sm text-zinc-500"><span className="hidden lg:inline">F4 </span>identificar</span>
             </button>
           )}
           {carrinho.cliente && (
@@ -541,7 +543,8 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
               </button>
             </div>
           )}
-          <div className="grid grid-cols-2 gap-2">
+          {/* teclas de atalho: só no computador */}
+          <div className="hidden grid-cols-2 gap-2 lg:grid">
             {(balcao ? ATALHOS_BALCAO : ATALHOS).map(([tecla, nome]) => (
               <div key={tecla} className="flex items-center gap-2 rounded-xl border border-zinc-200/80 bg-white px-3 py-2 text-sm">
                 <kbd className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-700">{tecla}</kbd>
@@ -556,12 +559,12 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
             </div>
           )}
           {balcao ? (
-            <Botao tamanho="lg" className="mt-auto h-16 text-lg" disabled={!t || enviando} onClick={() => void enviarAoCaixa()}>
-              Enviar ao caixa (F10)
+            <Botao tamanho="lg" className="mt-auto h-14 text-lg lg:h-16" disabled={!t || enviando} onClick={() => void enviarAoCaixa()}>
+              Enviar ao caixa<span className="hidden lg:inline"> (F10)</span>
             </Botao>
           ) : (
-            <Botao tamanho="lg" className="mt-auto h-16 text-lg" disabled={!t} onClick={() => (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" }))}>
-              Finalizar (F10)
+            <Botao tamanho="lg" className="mt-auto h-14 text-lg lg:h-16" disabled={!t} onClick={() => (setErroPagamento(null), setJanela({ tipo: "pagamento", forma: "dinheiro" }))}>
+              Finalizar<span className="hidden lg:inline"> (F10)</span>
             </Botao>
           )}
         </aside>
@@ -711,9 +714,9 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
 
 function Tela({ children, status, operador, acoes }: { children: React.ReactNode; status: StatusLocal | null; operador: string; acoes?: React.ReactNode }) {
   return (
-    <div className="flex h-screen flex-col bg-zinc-100">
-      <header className="flex items-center justify-between gap-4 border-b border-zinc-200 bg-white px-6 py-3">
-        <div className="flex items-center gap-4">
+    <div className="flex h-[100dvh] flex-col bg-zinc-100">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-zinc-200 bg-white px-3 py-2 md:flex-nowrap md:px-6 md:py-3">
+        <div className="flex items-center gap-2 md:gap-4">
           <a href="#/" className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900">
             <ArrowLeft className="size-4" /> Menu
           </a>
@@ -721,14 +724,12 @@ function Tela({ children, status, operador, acoes }: { children: React.ReactNode
             Operador: <span className="font-medium text-zinc-900">{operador}</span>
           </span>
         </div>
-        <div className="flex items-center gap-3">
-          {status && (
-            <div className="w-64">
-              <IndicadorSync status={status} />
-            </div>
-          )}
-          {acoes}
-        </div>
+        {status && (
+          <div className="w-40 md:order-none md:w-64">
+            <IndicadorSync status={status} />
+          </div>
+        )}
+        {acoes && <div className="-mx-3 w-[calc(100%+1.5rem)] overflow-x-auto px-3 pb-1 [scrollbar-width:none] md:mx-0 md:w-auto md:overflow-visible md:p-0">{acoes}</div>}
       </header>
       {children}
     </div>

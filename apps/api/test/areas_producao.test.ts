@@ -13,7 +13,8 @@ describe("áreas de produção (cozinha, bar, cozinha 2...)", () => {
   };
   beforeAll(async () => {
     a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem" });
-    app = criarApp(a, { permiteCadastro: true });
+    // impressora da produção só se cadastra no computador instalado dono dela (spec 97 B1)
+    app = criarApp(a, { permiteCadastro: true, terminalLocal: () => "pc-cozinha" });
     tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Hamburgueria", nome: "Gil", email: "gil@h.com", senha: "senha-forte-1" }) })).json()).token;
   });
   afterAll(async () => a.fechar());

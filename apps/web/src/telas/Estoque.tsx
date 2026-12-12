@@ -1,3 +1,4 @@
+import { BotaoCamera } from "../ui/LerCodigo";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ClipboardList, FileCode2, PackagePlus, SlidersHorizontal, Trash2, Scissors, CalendarClock } from "lucide-react";
 import { useState } from "react";
@@ -204,7 +205,12 @@ export function Estoque() {
         {painel?.tipo === "entrada" && (
           <div className="flex flex-col gap-6">
             <div className="relative">
-              <Campo rotulo="Adicionar produto" autoFocus placeholder="Nome ou código de barras" value={buscaProduto} onChange={(e) => setBuscaProduto(e.target.value)} />
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <Campo rotulo="Adicionar produto" autoFocus placeholder="Nome ou código de barras" value={buscaProduto} onChange={(e) => setBuscaProduto(e.target.value)} />
+                </div>
+                <BotaoCamera className="mb-0.5" aoLer={setBuscaProduto} />
+              </div>
               {(sugestoes.data?.length ?? 0) > 0 && buscaProduto && (
                 <div className="absolute z-10 mt-2 w-full overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg">
                   {sugestoes.data!.map((p) => (

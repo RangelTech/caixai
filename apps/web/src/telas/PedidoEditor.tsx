@@ -1,3 +1,4 @@
+import { BotaoCamera } from "../ui/LerCodigo";
 import { NOME_FORMA, PRAZOS_COMUNS, calcularVenda, lerPrazos, precoNaQuantidade, uuidv7 } from "@caixai/core";
 import { useQuery } from "@tanstack/react-query";
 import { Barcode, Minus, Plus, Search, Trash2, Truck, UserRound, X } from "lucide-react";
@@ -193,7 +194,15 @@ export function EditorPedido({ editor, setEditor, aoSalvar }: { editor: Editor; 
           }}
           placeholder="Buscar produto: nome, código, marca, referência ou bipe"
           aria-label="Buscar produto"
-          className="h-12 w-full rounded-2xl border border-zinc-200 bg-white pl-12 pr-4 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+          className="h-12 w-full rounded-2xl border border-zinc-200 bg-white pl-12 pr-14 text-[15px] shadow-xs focus:border-zinc-400 focus:outline-none focus:ring-4 focus:ring-zinc-100"
+        />
+        <BotaoCamera
+          className="absolute right-0.5 top-1/2 -translate-y-1/2"
+          aoLer={(c) => {
+            const p = (produtos.data ?? []).find((x) => x.codigo === c);
+            if (p) adicionar(p);
+            else setBusca(c);
+          }}
         />
       </div>
       {(categorias.data?.length ?? 0) > 0 && (
