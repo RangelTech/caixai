@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, BellRing, Bike, Store, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, ErroApi } from "../api";
 import { Aviso, Botao, Cartao, cn } from "../ui/base";
 import { Interruptor } from "../ui/busca";
@@ -141,16 +142,17 @@ export function AvisoPedidosIfood() {
   }, [atual?.pedido_id]);
 
   if (!ativo || !pedidos.length) return null;
-  return (
+  // no body: dentro de um bloco com animação (transform) o fixed fica preso nele e o topo do pedido some
+  return createPortal(
     <>
       <button type="button" aria-label={`${pedidos.length} pedido(s) do iFood esperando`} onClick={() => setAberto(true)} className="fixed right-4 top-4 z-40 flex items-center gap-2 rounded-full bg-[#EA1D2C] px-4 py-2.5 text-sm font-semibold text-white shadow-lg">
         <BellRing className="size-4 animate-[balanca_1s_ease-in-out_infinite]" aria-hidden /> {pedidos.length} iFood
       </button>
       {aberto && atual && (
-        <div role="dialog" aria-modal="true" aria-label="Pedido novo do iFood" className="fixed inset-0 z-50 grid place-items-center bg-zinc-950/60 p-4 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-label="Pedido novo do iFood" className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-sm">
           <style>{"@keyframes balanca{0%,100%{transform:rotate(0)}25%{transform:rotate(14deg)}75%{transform:rotate(-14deg)}}"}</style>
-          <div className={cn("w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl ring-4 transition-colors", urgente ? "ring-red-500" : "ring-[#EA1D2C]/30")}>
-            <div className={cn("flex items-center justify-between gap-3 px-6 py-4 text-white", urgente ? "bg-red-600" : "bg-[#EA1D2C]")}>
+          <div className={cn("flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl ring-4 transition-colors", urgente ? "ring-red-500" : "ring-[#EA1D2C]/30")}>
+            <div className={cn("flex shrink-0 items-center justify-between gap-3 px-6 py-4 text-white", urgente ? "bg-red-600" : "bg-[#EA1D2C]")}>
               <div className="flex items-center gap-3">
                 <Bell className="size-6 animate-[balanca_1s_ease-in-out_infinite]" aria-hidden />
                 <div>
@@ -167,7 +169,7 @@ export function AvisoPedidosIfood() {
                 <p className="text-xs text-white/85">para aceitar</p>
               </div>
             </div>
-            <div className="flex max-h-[55dvh] flex-col gap-4 overflow-y-auto px-6 py-5">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
               <div>
                 <p className="text-[15px] font-semibold">{atual.nome}</p>
                 <p className="text-sm text-zinc-600">
@@ -197,7 +199,7 @@ export function AvisoPedidosIfood() {
               )}
               {aceitar.error && <Aviso>{aceitar.error instanceof ErroApi ? aceitar.error.message : "O iFood não respondeu. Tente de novo."}</Aviso>}
             </div>
-            <div className="grid grid-cols-[1fr_2fr] gap-3 border-t border-zinc-100 px-6 py-4">
+            <div className="grid shrink-0 grid-cols-[1fr_2fr] gap-3 border-t border-zinc-100 px-6 py-4">
               <Botao tamanho="lg" variante="secundario" onClick={() => setRecusando(atual)}>
                 Recusar
               </Botao>
@@ -213,7 +215,8 @@ export function AvisoPedidosIfood() {
         </div>
       )}
       {recusando && <CancelarIfood pedidoId={recusando.pedido_id} numero={recusando.numero_ifood ?? recusando.numero} aoFechar={() => setRecusando(null)} aoCancelar={() => (setRecusando(null), void qc.invalidateQueries({ queryKey: ["ifood-pendentes"] }))} />}
-    </>
+    </>,
+    document.body,
   );
 }
 
