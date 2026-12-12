@@ -36,7 +36,19 @@ export function BoletoAcoes({ p, aoMudar }: { p: ParcelaBoleto; aoMudar: () => v
     onSuccess: (r) => (setMsg({ tipo: r.pago ? "ok" : "info", texto: r.pago ? "Pago no banco: parcela baixada." : `Ainda não pago${r.estado ? ` (${r.estado.toLowerCase()})` : ""}.` }), r.baixou && aoMudar()),
     onError: erro,
   });
-  const cancelar = useMutation({ mutationFn: () => api("POST", `/v1/receber/titulos/${p.id}/boleto/cancelar`), onSuccess: () => (setMsg({ tipo: "ok", texto: "Boleto cancelado no banco." }), aoMudar()), onError: erro });
+  const cancelar = useMutation({
+    mutationFn: () => api<{ agendado?: boolean; mensagem?: string } | null>("POST", `/v1/receber/titulos/${p.id}/boleto/cancelar`),
+    // BB: baixa nos primeiros 30 min fica agendada e sai sozinha
+    onSuccess: (r) => (setMsg({ tipo: "ok", texto: r?.agendado ? (r.mensagem ?? "Baixa agendada.") : "Boleto cancelado no banco." }), aoMudar()),
+    onError: erro,
+  });
+  if (p.boleto_status === "baixa_agendada")
+    return (
+      <div className="flex flex-col gap-2" data-boleto={p.id}>
+        <Aviso tipo="info">Cancelamento pedido: o banco só aceita a baixa 30 minutos depois de registrar o boleto. Ela sai sozinha.</Aviso>
+        {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+      </div>
+    );
   if (p.saldo <= 0 && p.boleto_status !== "emitido") return null;
   const emitido = p.boleto_status === "emitido";
   return (

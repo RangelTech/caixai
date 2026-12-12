@@ -468,7 +468,16 @@ describe("conexão direta com a API do banco (spec 95): segunda opção ao lado 
     // cancelar e emitir de novo gera outro número
     const t2 = await titulo(3000, "2026-12-28");
     const n1 = (await req("POST", `/v1/receber/titulos/${t2}/boleto`)).json.nosso_numero;
-    await req("POST", `/v1/receber/titulos/${t2}/boleto/cancelar`);
+    // BB recusa a baixa nos primeiros 30 min ("em processamento"): fica agendada, sem novo boleto até baixar
+    const canc = await req("POST", `/v1/receber/titulos/${t2}/boleto/cancelar`);
+    expect(canc.status, JSON.stringify(canc.json)).toBe(202);
+    expect(canc.json).toMatchObject({ agendado: true });
+    expect(bf.st.bb.get(n1)!.estado).toBe(1);
+    expect((await req("POST", `/v1/receber/titulos/${t2}/boleto`)).json.erro).toBe("baixa_pendente");
+    expect(await app.bancos.baixasAgendadas()).toBe(0); // ainda dentro dos 30 min
+    relogio += 31 * 60_000;
+    expect(await app.bancos.baixasAgendadas()).toBe(1);
+    expect(bf.st.bb.get(n1)!.estado).toBe(7);
     const n2 = (await req("POST", `/v1/receber/titulos/${t2}/boleto`)).json.nosso_numero;
     expect(n2).not.toBe(n1);
     const conta = (await a.emTenant(tenant, (tx) => contaDireta(a, { chave: Buffer.alloc(32, 7), fetch: bf.f as never }, tx, tenant, ok.json.id)))!;

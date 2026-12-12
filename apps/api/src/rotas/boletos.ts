@@ -49,6 +49,10 @@ const ler = <T,>(j: unknown): T => (typeof j === "string" ? JSON.parse(j) : (j ?
 /** Boleto pelo Mercado Pago (spec 73 §9.2): devolve null quando a loja não tem conta MP. */
 export type BoletoMp = (tenantId: string, usuarioId: string, tituloId: string) => Promise<{ titulo_id: string; nosso_numero: string; linha_digitavel: string | null; url: string | null; pdf: boolean; provedor: "mercadopago" } | null>;
 
+/** Boleto com cancelamento pedido e esperando o prazo do banco (BB: 30 min depois de registrar). */
+export const BAIXA_AGENDADA = "baixa_agendada";
+export const ESPERA_BB_MS = 31 * 60_000;
+
 export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }: Contexto, bancoOp: OpcoesBanco | null, boletoMp?: BoletoMp, bancoDireto: OpcoesDireto | null = null) {
   const hoje = () => hojeEm("America/Sao_Paulo", a.agora());
 
@@ -72,6 +76,7 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
       if (!t) throw naoEncontrado("Título");
       if (t.status === "pago") throw new ErroApi(409, "ja_pago", "Este título já está pago.");
       if (t.boleto_status === "emitido") throw new ErroApi(409, "ja_emitido", "O boleto deste título já foi emitido.");
+      if (t.boleto_status === BAIXA_AGENDADA) throw new ErroApi(409, "baixa_pendente", "O boleto anterior ainda está sendo baixado no banco (até 30 minutos). Emita o novo depois.");
       const dir = await diretaDe(tx, tenantId, t.loja_id);
       if (!dir) throw new ErroApi(409, "sem_boleto", "Conecte um banco com boleto em Pagamentos > Meu banco antes de emitir.");
       const cl = await tx.selectFrom("cliente").select(["nome", "documento", "email", "endereco_json"]).where("tenant_id", "=", tenantId).where("id", "=", t.cliente_id).executeTakeFirst();
@@ -215,6 +220,7 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
       if (!t) throw naoEncontrado("Título");
       if (t.status === "pago") throw new ErroApi(409, "ja_pago", "Este título já está pago.");
       if (t.boleto_status === "emitido") throw new ErroApi(409, "ja_emitido", "O boleto deste título já foi emitido.");
+      if (t.boleto_status === BAIXA_AGENDADA) throw new ErroApi(409, "baixa_pendente", "O boleto anterior ainda está sendo baixado no banco (até 30 minutos). Emita o novo depois.");
       const ct = await contaBoletoDa(tx, tenantId, t.loja_id);
       if (!ct?.meta.boleto) throw new ErroApi(409, "sem_boleto", "Configure o boleto em Pagamentos > Meu banco antes de emitir.");
       const cl = await tx.selectFrom("cliente").select(["nome", "documento", "email", "endereco_json"]).where("tenant_id", "=", tenantId).where("id", "=", t.cliente_id).executeTakeFirst();
@@ -347,15 +353,27 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
     const id = idDaRota(c);
     const loja = await lojaDoTitulo(s, id);
     const dirC = await a.emTenant(s.tenantId, async (tx) => {
-      const t = await tx.selectFrom("titulo_receber").select(["conta_pagamento_id", "boleto_status", "boleto_ref", "status"]).where("id", "=", id).executeTakeFirstOrThrow();
+      const t = await tx.selectFrom("titulo_receber").select(["conta_pagamento_id", "boleto_status", "boleto_ref", "status", "boleto_emitido_em"]).where("id", "=", id).executeTakeFirstOrThrow();
       return t.conta_pagamento_id ? { t, dir: await diretaDe(tx, s.tenantId, loja, t.conta_pagamento_id) } : null;
     });
     if (dirC?.dir) {
       if (dirC.t.boleto_status !== "emitido" || !dirC.t.boleto_ref) throw new ErroApi(409, "nao_emitido", "Este boleto não está emitido no banco.");
       if (dirC.t.status === "pago") throw new ErroApi(409, "ja_pago", "Este título já está pago.");
+      // BB: nos primeiros 30 min o boleto está "em processamento" e o banco recusa a baixa; fica agendada (spec 95 1.5)
+      const bb = dirC.dir.meta.banco === "bb";
+      const emitido = dirC.t.boleto_emitido_em ?? 0;
+      const agendar = async () => {
+        await a.emTenant(s.tenantId, async (tx) => {
+          await tx.updateTable("titulo_receber").set({ boleto_status: BAIXA_AGENDADA, atualizado_em: a.agora() }).where("id", "=", id).execute();
+          await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: loja, tela: "contas_receber", acao: "cancelar_boleto", entidade: "titulo_receber", entidadeId: id, depois: { via: "direto", agendado: true } });
+        });
+        return c.json({ agendado: true, depois_de: Math.max(emitido + ESPERA_BB_MS, a.agora()), mensagem: "O Banco do Brasil só aceita a baixa 30 minutos depois de registrar o boleto. A baixa fica agendada e sai sozinha." }, 202);
+      };
+      if (bb && emitido && a.agora() - emitido < ESPERA_BB_MS) return agendar();
       try {
         await dirC.dir.prov.boleto!.cancelar(dirC.t.boleto_ref);
       } catch (err) {
+        if (bb && /processamento/i.test(err instanceof Error ? err.message : "")) return agendar();
         throw new ErroApi(422, "banco_recusou", `O banco não cancelou o boleto: ${err instanceof Error ? err.message : "erro"}.`);
       }
       await a.emTenant(s.tenantId, async (tx) => {
@@ -486,6 +504,37 @@ export function registrarBoletos({ a, rota, corpo, idDaRota, correio, whatsapp }
           const temConta = await a.emTenant(t.id, async (tx) => !!(await contaBoletoDa(tx, t.id, p.loja_id))?.meta.boleto || !!(await diretaDe(tx, t.id, p.loja_id))).catch(() => false);
           if (!temConta) continue;
           await emitir(t.id, dono?.id ?? "", p.id).then(() => n++).catch(() => undefined);
+        }
+      }
+      return n;
+    },
+    /** Baixas agendadas (BB, regra dos 30 min): a cada 5 min tenta a baixa dos que já passaram do prazo. */
+    async baixasAgendadas() {
+      if (!bancoDireto) return 0;
+      const ts = await a.semTenant((tx) => tx.selectFrom("tenant").select("id").where("ativo", "=", 1).execute());
+      let n = 0;
+      for (const t of ts) {
+        const lista = await a
+          .emTenant(t.id, (tx) => tx.selectFrom("titulo_receber").select(["id", "cliente_id", "loja_id", "status", "valor", "boleto_ref", "conta_pagamento_id", "boleto_emitido_em"]).where("tenant_id", "=", t.id).where("boleto_status", "=", BAIXA_AGENDADA).limit(200).execute())
+          .catch(() => []);
+        for (const tit of lista) {
+          if (a.agora() - (tit.boleto_emitido_em ?? 0) < ESPERA_BB_MS || !tit.boleto_ref) continue;
+          n += await a
+            .emTenant(t.id, async (tx) => {
+              const dir = await diretaDe(tx, t.id, tit.loja_id, tit.conta_pagamento_id);
+              if (!dir) return 0;
+              // pagou antes da baixa: vale o pagamento, não cancela
+              const q = await dir.prov.boleto!.consultar(tit.boleto_ref!).catch(() => null);
+              if (q?.status === "pago") {
+                await tx.updateTable("titulo_receber").set({ boleto_status: "emitido", atualizado_em: a.agora() }).where("id", "=", tit.id).execute();
+                await baixarPago(tx, t.id, tit, q.valorPago ?? tit.valor);
+                return 0;
+              }
+              if (q?.status !== "cancelado") await dir.prov.boleto!.cancelar(tit.boleto_ref!);
+              await tx.updateTable("titulo_receber").set({ boleto_status: "cancelado", atualizado_em: a.agora() }).where("id", "=", tit.id).execute();
+              return 1;
+            })
+            .catch(() => 0); // ainda em processamento ou banco fora: tenta na próxima volta
         }
       }
       return n;

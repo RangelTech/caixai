@@ -299,6 +299,8 @@ setInterval(() => {
 // Pix "Meu banco" pendentes: confere no banco a cada minuto (delivery, loja online e links não têm ninguém olhando)
 // boletos: emite os "a emitir" a cada 5 min; baixa os pagos às 10h, 14h, 18h e 22h (consulta não gasta cota)
 setInterval(() => void app.bancos.emitirBoletos().catch((e) => console.error("boleto emitir:", e instanceof Error ? e.message : e)), 5 * 60_000);
+// cancelamento agendado (BB só aceita baixa 30 min depois de registrar): tenta a cada 5 min
+setInterval(() => void app.bancos.baixasAgendadas().catch((e) => console.error("boleto baixa agendada:", e instanceof Error ? e.message : e)), 5 * 60_000);
 let ultimaBaixaBoleto = -1;
 setInterval(() => {
   const h = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }));
