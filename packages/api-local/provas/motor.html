@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><pre id="o"></pre>
+<script type="module">
+const R = (window.__prova = { passos: [], erro: null, logs: [] });
+const ce = console.error; console.error = (...a) => { R.logs.push(a.map((x) => String(x && x.stack || x)).join(" ").slice(0, 600)); ce(...a); };
+const p = (...x) => R.passos.push(x);
+const d = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+const G = await import("./api-local.js?" + Date.now());
+let internet = true;
+const fetchNuvem = (u, i) => (internet ? fetch(u, i) : Promise.reject(new TypeError("fetch failed")));
+try {
+  const pg = new G.PGlite(); await pg.waitReady;
+  const ddl = G.gerarDdl("postgres"); for (let i = 0; i < ddl.length; i += 40) await pg.exec(ddl.slice(i, i + 40).join(";" + String.fromCharCode(10)));
+  const armazem = G.criarArmazem("postgres", G.kyselyPglite(pg), { no: "pre" + Math.random().toString(16).slice(2, 10), papel: "local" });
+  const srv = G.criarServidorLocal({ armazem, config: G.configEmMemoria(), fetch: fetchNuvem, versaoApp: "app-prova", tempoLoginNuvemMs: 3000 });
+  const req = async (m, c, b, tk) => { const r = await srv.app.request(c, { method: m, headers: { "content-type": "application/json", ...(tk ? { authorization: "Bearer " + tk } : {}) }, ...(b ? { body: JSON.stringify(b) } : {}) }); const x = await r.text(); let j = null; try { j = x ? JSON.parse(x) : null; } catch { j = x.slice(0, 120); } return { s: r.status, j }; };
+  const at = await req("POST", "/local/ativar", { nuvem_url: location.origin, email: d.email, senha: d.senha, nome_terminal: "Celular de prova", funcao: "livre" });
+  p("ativar o aparelho na nuvem", at.s, at.s >= 300 ? JSON.stringify(at.j).slice(0, 200) : "");
+  await new Promise((x) => setTimeout(x, 6000));
+  const s1 = await srv.sincronizador.executar(); p("sincronizar", JSON.stringify(s1).slice(0, 160));
+  const l1 = await req("POST", "/v1/sessoes", { email: d.email, senha: d.senha }); p("entrar com internet", l1.s);
+  internet = false;
+  const l2 = await req("POST", "/v1/sessoes", { email: d.email, senha: d.senha }); p("entrar SEM internet (verificador local)", l2.s, l2.s >= 300 ? JSON.stringify(l2.j).slice(0, 200) : "");
+  const tk = l2.j?.token ?? l1.j?.token;
+  p("abrir caixa sem internet", (await req("POST", "/v1/caixa/abrir", { valor_abertura: 0 }, tk)).s);
+  const v = await req("POST", "/v1/vendas", { id: crypto.randomUUID(), itens: [{ produto_id: d.produto, quantidade: 3000 }], pagamentos: [{ forma: "dinheiro", valor: 6000 }] }, tk);
+  p("vender 3 sem internet", v.s, v.s >= 300 ? JSON.stringify(v.j).slice(0, 200) : "");
+  internet = true;
+  const s2 = await srv.sincronizador.executar(); p("internet voltou: sincronizar", JSON.stringify(s2).slice(0, 200));
+  await new Promise((x) => setTimeout(x, 1500));
+  const est = await (await fetch(location.origin + "/v1/estoque?produto_id=" + d.produto, { headers: { authorization: "Bearer " + d.dono } })).json();
+  R.saldoNuvem = est[0]?.saldo;
+  srv.sincronizador.parar?.();
+} catch (err) { R.erro = String(err && err.stack || err).slice(0, 900); }
+R.fim = true;
+</script>

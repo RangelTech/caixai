@@ -14,9 +14,26 @@ const calcos = {
     b.onResolve({ filter: /.*/ }, (a) => {
       const nome = a.path.replace(/^node:/, "");
       if (nome === "crypto") return { path: calco("crypto.ts") };
+      if (nome === "os") return { path: calco("os.ts") };
+      if (nome === "path" || nome === "path/posix") return { path: calco("path.ts") };
       if (nome === "buffer") return undefined; // o pacote "buffer" do npm
-      if (BUILTINS.has(a.path) || SO_NUVEM.test(a.path)) return { path: calco("soNaNuvem.cjs") };
+      // módulo nativo: um módulo com TODOS os nomes do módulo real, cada um como calço (import com nome funciona)
+      if (BUILTINS.has(a.path)) return { path: nome, namespace: "nativo" };
+      if (SO_NUVEM.test(a.path)) return { path: calco("soNaNuvem.cjs") };
       return undefined;
+    });
+    b.onLoad({ filter: /.*/, namespace: "nativo" }, async (a) => {
+      let nomes = [];
+      try {
+        nomes = Object.keys(await import(`node:${a.path}`)).filter((k) => k !== "default" && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k));
+      } catch {}
+      const linhas = [
+        `import calcoBase from ${JSON.stringify(calco("soNaNuvem.cjs").split(String.fromCharCode(92)).join("/"))};`,
+        `const m = calcoBase;`,
+        ...nomes.map((k) => `export const ${k} = m[${JSON.stringify(k)}];`),
+        `export default m;`,
+      ];
+      return { contents: linhas.join(String.fromCharCode(10)), loader: "js", resolveDir: raiz };
     });
   },
 };
