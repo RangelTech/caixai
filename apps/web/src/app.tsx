@@ -155,7 +155,8 @@ function Raiz() {
   const funcao = useQuery({
     queryKey: ["local-funcao", tem],
     queryFn: () => api<{ terminal_id: string | null; funcao: FuncaoComputador; setor: string | null }>("GET", "/local/funcao"),
-    enabled: instalado && tem,
+    // o tablet de mesa abre o cardápio da mesa sem ninguém logado: a função vale antes do login
+    enabled: instalado,
     retry: false,
     staleTime: 30_000,
     refetchInterval: 60_000,
@@ -170,6 +171,14 @@ function Raiz() {
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
   }, []);
+  // app Android (spec 97): aparelho da loja fica fixado na tela (lock task) enquanto a função vale; o PIN solta
+  const funcaoAtual = funcao.data?.funcao;
+  useEffect(() => {
+    const modo = (window as unknown as { Capacitor?: { Plugins?: { ModoLoja?: { fixar(): Promise<void>; soltar(): Promise<void> } } } }).Capacitor?.Plugins?.ModoLoja;
+    if (!modo || !funcaoAtual) return;
+    const prender = funcaoAtual !== "livre" && INFO_FUNCAO[funcaoAtual].sairComPin && !funcaoLiberada;
+    void (prender ? modo.fixar() : modo.soltar()).catch(() => undefined);
+  }, [funcaoAtual, funcaoLiberada]);
   const liberarFuncao = useCallback(() => {
     sessionStorage.setItem("caixai-funcao-liberada", "1");
     // avisa a janela do app (bandeja "Sair" só fecha depois do PIN)
@@ -247,6 +256,11 @@ function Raiz() {
       />
     );
   if (local.isLoading) return null;
+  // tablet de mesa (spec 97): fica no cardápio da mesa escolhida em Terminais (público, sem login)
+  if (instalado && funcao.data?.funcao === "mesa" && funcao.data.setor && !caminho.startsWith("/m/")) {
+    ir(`/m/${funcao.data.setor}`);
+    return null;
+  }
   // caixa travado pela nuvem (assinatura) ou desativado (fraude): nem entra
   // (trava por assinatura no caixa chega como 403 nas chamadas e no login, como na nuvem)
   const travaLocal = local.data?.bloqueio;

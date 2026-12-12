@@ -17,7 +17,7 @@ interface TerminalApi {
   setor: string | null;
 }
 
-const SISTEMA: Record<string, string> = { windows: "Windows", macos: "Mac", linux: "Linux" };
+const SISTEMA: Record<string, string> = { android: "Android", windows: "Windows", macos: "Mac", linux: "Linux" };
 
 export function quandoVisto(ms: number | null, agora = Date.now()): string {
   if (!ms) return "nunca sincronizou";
@@ -32,6 +32,8 @@ export function quandoVisto(ms: number | null, agora = Date.now()): string {
 export function Terminais() {
   const qc = useQueryClient();
   const lista = useQuery({ queryKey: ["terminais"], queryFn: () => api<TerminalApi[]>("GET", "/v1/terminais") });
+  // tablet de mesa (spec 97): a lista de mesas para escolher qual cardápio ele abre
+  const mesas = useQuery({ queryKey: ["mesas"], queryFn: () => api<{ id: string; numero: number; nome: string | null; token_qr: string; ativa: boolean }[]>("GET", "/v1/mesas"), enabled: (lista.data ?? []).some((t) => t.funcao === "mesa"), retry: false });
   const alterar = useMutation({
     mutationFn: (p: { id: string; ativo?: boolean; funcao?: FuncaoComputador; setor?: string | null }) => api("PATCH", `/v1/terminais/${p.id}`, { ativo: p.ativo, funcao: p.funcao, setor: p.setor }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["terminais"] }),
@@ -99,10 +101,26 @@ export function Terminais() {
                   className="h-10 w-40 rounded-xl border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
                 />
               )}
+              {t.ativo && t.funcao === "mesa" && (
+                <select
+                  aria-label={`Mesa do tablet ${t.nome}`}
+                  value={t.setor ?? ""}
+                  onChange={(ev) => alterar.mutate({ id: t.id, setor: ev.target.value || null })}
+                  className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+                >
+                  <option value="">Escolha a mesa</option>
+                  {(mesas.data ?? []).filter((m) => m.ativa).map((m) => (
+                    <option key={m.id} value={m.token_qr}>
+                      Mesa {m.numero}
+                      {m.nome ? ` · ${m.nome}` : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
               {t.servidor_loja && <Selo tom="marca">Servidor da loja</Selo>}
               {!t.ativo && <Selo tom="alerta">Desativado</Selo>}
               {t.ativo ? (
-                <Botao variante="perigo" carregando={alterar.isPending && alterar.variables?.id === t.id} onClick={() => confirm(`Desativar "${t.nome}"? Ele para de sincronizar na hora e só volta se for ativado de novo.`) && alterar.mutate({ id: t.id, ativo: false })}>
+                <Botao variante="perigo" carregando={alterar.isPending && alterar.variables?.id === t.id} onClick={() => confirm(`Desativar "${t.nome}"? Ele para de sincronizar na hora e só volta se for ativado de novo.${t.sistema === "android" ? " No celular/tablet, os dados e o certificado são apagados no próximo contato." : ""}`) && alterar.mutate({ id: t.id, ativo: false })}>
                   Desativar
                 </Botao>
               ) : (

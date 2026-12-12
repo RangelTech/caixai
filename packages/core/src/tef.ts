@@ -17,7 +17,8 @@ export const NOME_PROVEDOR_TEF: Record<ProvedorTef, string> = {
 /** Motores que só existem no app instalado (falam com a DLL do computador do caixa). */
 export const TEF_LOCAL: readonly ProvedorTef[] = ["paygo_dll", "sitef_dll", "tef_dial"];
 
-export type OperacaoTef = "venda" | "cancelamento" | "administrativa";
+/** instalacao: primeira vez do caixa no TEF (ponto de captura e senha técnica que o fornecedor manda). */
+export type OperacaoTef = "venda" | "cancelamento" | "administrativa" | "instalacao";
 export type FormaTef = "credito" | "debito" | "voucher" | "pix" | "qualquer";
 /** à vista; parcelado pela loja (sem juros para o cliente); parcelado pelo emissor (com juros); pré-datado. */
 export type FinanciamentoTef = "avista" | "loja" | "emissor" | "predatado";
@@ -378,7 +379,7 @@ export function parametrosPgweb(p: PedidoTef, app: { nome: string; versao: strin
     [PWINFO.AUTCAP, String(PGWEB_AUTCAP)],
   ];
   if (app.cnpj) ps.push([PWINFO.MERCHCNPJCPF, app.cnpj.replace(/\D/g, "")]);
-  if (p.operacao === "administrativa") return ps;
+  if (p.operacao === "administrativa" || p.operacao === "instalacao") return ps;
   ps.push([PWINFO.CURRENCY, "986"], [PWINFO.CURREXP, "2"]);
   if (p.valor != null) ps.push([PWINFO.TOTAMNT, String(p.valor)]);
   ps.push([PWINFO.FISCALREF, p.referencia.replace(/[^0-9A-Za-z]/g, "").slice(-12)]);
@@ -402,7 +403,7 @@ export function parametrosPgweb(p: PedidoTef, app: { nome: string; versao: strin
 }
 
 export function operacaoPgweb(o: OperacaoTef): number {
-  return o === "venda" ? PWOPER.SALE : o === "cancelamento" ? PWOPER.SALEVOID : PWOPER.ADMIN;
+  return o === "venda" ? PWOPER.SALE : o === "cancelamento" ? PWOPER.SALEVOID : o === "instalacao" ? PWOPER.INSTALL : PWOPER.ADMIN;
 }
 
 /**
@@ -543,7 +544,7 @@ export const valorControlPay = (centavos: number) => (centavos / 100).toFixed(2)
 export const SITEF_FUNCAO = { generica: 0, cheque: 1, debito: 2, credito: 3, pix: 122, administrativa: 110, cancelamento: 200, reimpressao: 112 } as const;
 
 export function funcaoSitef(p: PedidoTef): number {
-  if (p.operacao === "administrativa") return SITEF_FUNCAO.administrativa;
+  if (p.operacao === "administrativa" || p.operacao === "instalacao") return SITEF_FUNCAO.administrativa;
   if (p.operacao === "cancelamento") return SITEF_FUNCAO.cancelamento;
   return p.forma === "credito" ? SITEF_FUNCAO.credito : p.forma === "debito" ? SITEF_FUNCAO.debito : p.forma === "pix" ? SITEF_FUNCAO.pix : SITEF_FUNCAO.generica;
 }
@@ -720,7 +721,7 @@ const FIM_LINHA = String.fromCharCode(13, 10);
 
 /** Pedido do Gesthor no arquivo do TEF discado. */
 export function pedidoTefDial(p: PedidoTef, id: string): string {
-  if (p.operacao === "administrativa") return arquivoTefDial("ADM", id);
+  if (p.operacao === "administrativa" || p.operacao === "instalacao") return arquivoTefDial("ADM", id);
   const extra: Record<string, string> = { [TEFDIAL_CAMPO.documento]: p.referencia.replace(/[^0-9A-Za-z]/g, "").slice(-12), [TEFDIAL_CAMPO.valor]: String(p.valor ?? 0), [TEFDIAL_CAMPO.moeda]: "0" };
   if (p.operacao === "cancelamento" && p.original) {
     extra[TEFDIAL_CAMPO.rede] = p.original.rede ?? "";

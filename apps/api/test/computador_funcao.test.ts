@@ -57,6 +57,16 @@ describe("função do computador (spec 81 itens 12-13)", () => {
     expect(t).toMatchObject({ funcao: "caixa", setor: null });
   });
 
+  it("tablet de mesa (spec 97): guarda o QR da mesa; trocar de função apaga", async () => {
+    expect((await req("PATCH", `/v1/terminais/${terminal.id}`, { funcao: "mesa", setor: "qr-da-mesa-4-xxxxxxxxxxxx" }, dono.token)).status).toBe(200);
+    let t = (await req("GET", "/v1/terminais", undefined, dono.token)).json.find((x: { id: string }) => x.id === terminal.id);
+    expect(t).toMatchObject({ funcao: "mesa", setor: "qr-da-mesa-4-xxxxxxxxxxxx" });
+    expect((await req("PATCH", `/v1/terminais/${terminal.id}`, { funcao: "garcom" }, dono.token)).status).toBe(200);
+    t = (await req("GET", "/v1/terminais", undefined, dono.token)).json.find((x: { id: string }) => x.id === terminal.id);
+    expect(t).toMatchObject({ funcao: "garcom", setor: null });
+    await req("PATCH", `/v1/terminais/${terminal.id}`, { funcao: "caixa" }, dono.token);
+  });
+
   it("o próprio computador vê a função dele; navegador comum vê livre", async () => {
     expect((await req("GET", "/v1/computador/funcao", undefined, terminal.token)).json).toMatchObject({ terminal_id: terminal.id, funcao: "caixa" });
     expect((await req("GET", "/v1/computador/funcao", undefined, dono.token)).json).toMatchObject({ terminal_id: null, funcao: "livre" });

@@ -65,7 +65,7 @@ export function criarFabricaControlPay(o: { fetch?: typeof fetch; esperaMs?: num
           const senha = await io.perguntar({ tipo: "senha", texto: "Senha técnica do ControlPay", oculto: true, min: 4, max: 20 });
           if (senha === null) return { aprovada: false, mensagem: "OPERACAO CANCELADA", precisaConfirmar: false };
           iv = (await chamar("POST", "Venda/CancelarVenda", { intencaoVendaId: pedido.original?.nsu ?? "", terminalId: terminal, aguardarTefIniciarTransacao: true, iniciarTransacaoAutomaticamente: true, senhaTecnica: senha })).intencaoVenda;
-        } else if (pedido.operacao === "administrativa") {
+        } else if (pedido.operacao === "administrativa" || pedido.operacao === "instalacao") {
           return { aprovada: false, mensagem: "O menu administrativo fica no PayGo Windows do caixa.", precisaConfirmar: false };
         } else {
           const parcelas = pedido.forma === "credito" ? (pedido.parcelas ?? 1) : 1;

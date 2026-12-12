@@ -1118,8 +1118,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
           ...(e.nome !== undefined ? { nome: e.nome } : {}),
           ...(e.ativo !== undefined ? { ativo: e.ativo ? 1 : 0 } : {}),
           ...(e.servidor_loja !== undefined ? { servidor_loja: e.servidor_loja ? 1 : 0 } : {}),
-          ...(e.funcao !== undefined ? { funcao: e.funcao === "livre" ? null : e.funcao, ...(e.funcao !== "cozinha" ? { setor: null } : {}) } : {}),
-          ...(e.setor !== undefined && (e.funcao ?? "cozinha") === "cozinha" ? { setor: e.setor || null } : {}),
+          // setor: o da cozinha ou, no tablet de mesa (spec 97), o QR da mesa
+          ...(e.funcao !== undefined ? { funcao: e.funcao === "livre" ? null : e.funcao, ...(e.funcao !== "cozinha" && e.funcao !== "mesa" ? { setor: null } : {}) } : {}),
+          ...(e.setor !== undefined && ["cozinha", "mesa"].includes(e.funcao ?? "cozinha") ? { setor: e.setor || null } : {}),
           atualizado_em: ctl.atualizado_em,
           versao: ctl.versao,
           origem: ctl.origem,

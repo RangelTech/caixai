@@ -74,7 +74,7 @@ export function motorSimulado(o: { passoMs?: number } = {}): MotorTef {
     async iniciar(p, io) {
       const parar = () => (io.cancelou() ? negar("OPERACAO CANCELADA") : null);
       io.log(`simulador: ${p.operacao} ${p.valor ?? ""} ${p.forma ?? ""}`);
-      if (p.operacao === "administrativa") {
+      if (p.operacao === "administrativa" || p.operacao === "instalacao") {
         const op = await io.perguntar({ tipo: "menu", texto: "MENU ADMINISTRATIVO", opcoes: [{ valor: "reimpressao", texto: "Reimpressão" }, { valor: "teste", texto: "Teste de comunicação" }, { valor: "relatorio", texto: "Relatório do dia" }] });
         if (op === null) return negar("OPERACAO CANCELADA");
         io.mostrar(op === "teste" ? "COMUNICACAO OK" : "IMPRIMINDO...");

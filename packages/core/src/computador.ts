@@ -4,7 +4,7 @@
  * (abre no início, como sempre). Fonte única: API (validação), tela de Computadores, servidor local e janela do app.
  */
 
-export const FUNCOES_COMPUTADOR = ["livre", "caixa", "balcao", "totem", "ponto", "cozinha"] as const;
+export const FUNCOES_COMPUTADOR = ["livre", "caixa", "balcao", "totem", "ponto", "cozinha", "garcom", "mesa"] as const;
 export type FuncaoComputador = (typeof FUNCOES_COMPUTADOR)[number];
 
 export interface InfoFuncao {
@@ -27,6 +27,9 @@ export const INFO_FUNCAO: Record<FuncaoComputador, InfoFuncao> = {
   totem: { nome: "Totem", descricao: "Autoatendimento: o cliente pede sozinho, em tela cheia.", rota: "/totem", quiosque: true, iniciaComSistema: true, sairComPin: true },
   ponto: { nome: "Ponto", descricao: "Relógio de ponto da equipe, em tela cheia.", rota: "/ponto", quiosque: true, iniciaComSistema: true, sairComPin: true },
   cozinha: { nome: "Cozinha", descricao: "Tela da cozinha (pedidos do setor), em tela cheia.", rota: "/cozinha", quiosque: true, iniciaComSistema: true, sairComPin: true },
+  // app Android (spec 97 §3 item 6): aparelho da loja
+  garcom: { nome: "Garçom", descricao: "Celular ou tablet do garçom: abre nas mesas; cada garçom entra com o PIN dele.", rota: "/mesas", quiosque: false, iniciaComSistema: true, sairComPin: true },
+  mesa: { nome: "Mesa (autoatendimento)", descricao: "Tablet na mesa: o cliente vê o cardápio e pede direto, sem ler QR Code. Escolha a mesa depois em Aparelhos.", rota: "/m", quiosque: true, iniciaComSistema: true, sairComPin: true },
 };
 
 /** Valor gravado (ou nulo) para a função; qualquer coisa desconhecida vira "livre". */

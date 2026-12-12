@@ -145,7 +145,7 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
       c,
       z.object({
         loja_id: z.uuid().optional(),
-        operacao: z.enum(["venda", "cancelamento", "administrativa"]).default("venda"),
+        operacao: z.enum(["venda", "cancelamento", "administrativa", "instalacao"]).default("venda"),
         valor: z.number().int().min(1).max(100_000_000).optional(),
         forma: z.enum(["credito", "debito", "voucher", "pix", "qualquer"]).default("qualquer"),
         parcelas: z.number().int().min(1).max(24).default(1),
@@ -156,14 +156,14 @@ export function registrarTef({ a, rota, corpo, idDaRota, terminalLocal }: Contex
       }),
     );
     const l = lojaDe(s, e.loja_id);
-    if (e.operacao !== "administrativa" && !e.valor) throw new ErroApi(422, "valor", "Informe o valor.");
+    if (e.operacao !== "administrativa" && e.operacao !== "instalacao" && !e.valor) throw new ErroApi(422, "valor", "Informe o valor.");
     const terminal = terminalLocal() ?? s.terminalId ?? null;
     const cfg = await configDe(s.tenantId, l, terminal);
     if (!cfg || cfg.ativo !== 1) throw new ErroApi(409, "tef_sem_config", "Este caixa ainda não tem pinpad (TEF) configurado.");
     if (e.parcelas > (cfg.parcelas_max ?? 12)) throw new ErroApi(422, "parcelas", `Esta loja parcela em até ${cfg.parcelas_max}x.`);
     // aprovada sem confirmar trava a próxima venda: resolver antes (confirmar ou desfazer)
     const pend = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("tef_transacao").select(["id", "valor"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).where("status", "=", "aprovada").where((w) => (terminal ? w("terminal_id", "=", terminal) : w("terminal_id", "is", null))).executeTakeFirst());
-    if (pend && e.operacao !== "administrativa") throw new ErroApi(409, "tef_pendente", "Há um pagamento no cartão aprovado e ainda não confirmado neste caixa. Confirme ou desfaça antes de passar outro.", { id: pend.id });
+    if (pend && e.operacao !== "administrativa" && e.operacao !== "instalacao") throw new ErroApi(409, "tef_pendente", "Há um pagamento no cartão aprovado e ainda não confirmado neste caixa. Confirme ou desfaça antes de passar outro.", { id: pend.id });
     const motor = motorDa(cfg);
     const id = uuidv7();
     const agora = a.agora();
