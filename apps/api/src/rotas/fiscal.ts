@@ -13,7 +13,7 @@ import {
   inutilizar,
   ErroFiscal,
   ErroNota,
-  gerarDanfePdf,
+  gerarDanfePdf, gerarDanfcePdf,
   gerarDanfsePdf,
   enviarDpsComRepeticao,
   consultarAliquotaIss,
@@ -1601,6 +1601,10 @@ export function registrarFiscal({ a, rota, corpo, idDaRota, assinatura, ganchos 
     });
     if (!n) throw naoEncontrado("Nota");
     exigirTela(s.acesso, "notas", n.loja_id);
+    if (c.req.query("pdf") === "1" && n.modelo === 65 && n.xml) {
+      // cupom da NFC-e em PDF (loja sem impressora manda ao cliente pelo celular; vale também em contingência)
+      return c.body((await gerarDanfcePdf(n.xml)) as unknown as ArrayBuffer, 200, { "content-type": "application/pdf", "content-disposition": `inline; filename="NFCe-${n.numero}.pdf"` });
+    }
     if (c.req.query("pdf") === "1") {
       if ((n.modelo !== 55 && n.modelo !== 0) || !n.xml || (n.modelo === 0 && n.status !== "autorizada" && n.status !== "cancelada")) throw new ErroApi(409, "sem_danfe", "O PDF é da NF-e (DANFE) e da NFS-e autorizada (DANFSe).");
       return c.body((await (n.modelo === 0 ? gerarDanfsePdf(n.xml) : gerarDanfePdf(n.xml))) as unknown as ArrayBuffer, 200, { "content-type": "application/pdf", "content-disposition": `inline; filename="${n.chave}.pdf"` });

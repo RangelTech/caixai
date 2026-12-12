@@ -2,9 +2,10 @@ import { TefPendentes } from "../ui/Tef";
 import { BotaoCamera } from "../ui/LerCodigo";
 import { formasLigadas, uuidv7, type Forma, type FormasCaixa } from "@caixai/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Barcode, CheckCircle2, Lock, User } from "lucide-react";
+import { ArrowLeft, Barcode, CheckCircle2, Lock, Share2, User } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { api, ErroApi, type StatusLocal } from "../api";
+import { api, baixarGet, ErroApi, type StatusLocal } from "../api";
+import { compartilharArquivo } from "../ui/compartilhar";
 import { useSessao } from "../app";
 import { IndicadorSync } from "../telas/Layout";
 import { Aviso, Botao, cn } from "../ui/base";
@@ -139,6 +140,7 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
   const [impressao, setImpressao] = useState<{ estado: "imprimindo" | "ok" | "erro" | "sem"; texto: string } | null>(null);
   const [ultima, setUltima] = useState<string | null>(null);
   const [nota, setNota] = useState<{ estado: "emitindo" | "ok" | "erro"; texto: string } | null>(null);
+  const [cupom, setCupom] = useState<{ id: string; numero: number } | null>(null);
   /** Documentos já emitidos para a venda concluída (spec 67 §26: toda venda sai com cupom fiscal ou comprovante). */
   const [emitidos, setEmitidos] = useState<Documento[]>([]);
   const [prevenda, setPrevenda] = useState<PrevendaCarregada | null>(null);
@@ -166,8 +168,9 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
       }
       setNota({ estado: "emitindo", texto: "Emitindo o cupom fiscal (NFC-e)…" });
       try {
-        const r = await api<{ status: string; motivo?: string }>("POST", `/v1/vendas/${vendaId}/nfce`);
+        const r = await api<{ id?: string; numero?: number; status: string; motivo?: string }>("POST", `/v1/vendas/${vendaId}/nfce`);
         const saiu = r.status === "autorizada" || r.status === "contingencia";
+        if (saiu && r.id) setCupom({ id: r.id, numero: r.numero ?? 0 });
         setNota(
           r.status === "autorizada"
             ? { estado: "ok", texto: "Cupom fiscal autorizado." }
@@ -196,6 +199,7 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
   const depoisDaVenda = useCallback(
     async (vendaId: string, crediario: boolean) => {
       setNota(null);
+      setCupom(null);
       setImpressao(null);
       setEmitidos([]);
       if (crediario) await imprimir(vendaId, "termo");
@@ -701,6 +705,23 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
               </Botao>
             )}
             {nota && <p className={cn("mt-4 text-sm font-medium", nota.estado === "erro" ? "text-red-700" : nota.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{nota.texto}</p>}
+            {cupom && (
+              <Botao
+                tamanho="lg"
+                variante="secundario"
+                className="mt-3 w-full"
+                onClick={async () => {
+                  try {
+                    const pdf = await baixarGet(`/v1/notas/${cupom.id}?pdf=1`);
+                    await compartilharArquivo(`cupom-${cupom.numero}.pdf`, pdf, "Cupom fiscal");
+                  } catch (e) {
+                    setImpressao({ estado: "erro", texto: e instanceof Error ? e.message : "Não deu para enviar o cupom." });
+                  }
+                }}
+              >
+                <Share2 className="size-5" /> Enviar cupom ao cliente
+              </Botao>
+            )}
             {impressao && <p className={cn("mt-2 text-sm", impressao.estado === "erro" ? "text-red-700" : impressao.estado === "ok" ? "text-emerald-700" : "text-zinc-500")}>{impressao.texto}</p>}
             <Botao tamanho="lg" className="mt-6 w-full" variante="secundario" autoFocus onClick={() => void encerrar()}>
               {emitidos.length ? "Nova venda (Enter)" : "Nova venda com comprovante (Enter)"}

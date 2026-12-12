@@ -31,6 +31,12 @@ importers:
       '@capacitor/core':
         specifier: ^9.2.0
         version: 9.2.0
+      '@capacitor/filesystem':
+        specifier: ^9.0.0
+        version: 9.0.0(@capacitor/core@9.2.0)
+      '@capacitor/share':
+        specifier: ^9.0.2
+        version: 9.0.2(@capacitor/core@9.2.0)
       '@capgo/capacitor-updater':
         specifier: ^9.1.1
         version: 9.1.1(@capacitor/core@9.2.0)
@@ -353,6 +359,9 @@ importers:
       pdf-lib:
         specifier: 1.17.1
         version: 1.17.1
+      qrcode:
+        specifier: 1.5.4
+        version: 1.5.4
       xml-crypto:
         specifier: 6.1.2
         version: 6.1.2
@@ -363,6 +372,9 @@ importers:
       '@types/node-forge':
         specifier: 1.3.11
         version: 1.3.11
+      '@types/qrcode':
+        specifier: 1.5.5
+        version: 1.5.5
       typescript:
         specifier: ^5.9.0
         version: 5.9.3
@@ -537,6 +549,19 @@ packages:
 
   '@capacitor/core@9.2.0':
     resolution: {integrity: sha512-9vQsUqeDrHHhfZPcqbgcg2X/0QEy3rzIlt6UxL2ozgSnET3ELJBDxJedMl9bHyfeCrOnEmdYBLDyuGPgEVUiWA==}
+
+  '@capacitor/filesystem@9.0.0':
+    resolution: {integrity: sha512-+vyUuzuWFpBAhzOUF1AbfX4BqnUhRZBRrIDyYsBMjwoW9Y9PgJ/4RXDVQTm8pADasdvpGV6qF9jMJgSV+/GXCg==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
+
+  '@capacitor/share@9.0.2':
+    resolution: {integrity: sha512-xWbMyQNSSXX+FXGjJJoYClf86xFlVDjl40A6ucjJmK8h55eFwYA7DobuENOO2EGPYQwEHmPoMa/GFT1DlutAwg==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
+
+  '@capacitor/synapse@1.0.4':
+    resolution: {integrity: sha512-/C1FUo8/OkKuAT4nCIu/34ny9siNHr9qtFezu4kxm6GY1wNFxrCFWjfYx5C1tUhVGz3fxBABegupkpjXvjCHrw==}
 
   '@capgo/capacitor-updater@9.1.1':
     resolution: {integrity: sha512-KSmvnDOz0CI3E5D3jwVSjaI0YqSCHDbX7UfrSZXNchZ79PEERtaK9nWZVELM9u3IZUE1zlBLT7nKZ17tBZZQug==}
@@ -2561,6 +2586,17 @@ snapshots:
   '@capacitor/core@9.2.0':
     dependencies:
       tslib: 2.9.1
+
+  '@capacitor/filesystem@9.0.0(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
+      '@capacitor/synapse': 1.0.4
+
+  '@capacitor/share@9.0.2(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
+
+  '@capacitor/synapse@1.0.4': {}
 
   '@capgo/capacitor-updater@9.1.1(@capacitor/core@9.2.0)':
     dependencies:

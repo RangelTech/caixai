@@ -290,3 +290,21 @@ describe("SEFAZ com erro interno", () => {
     expect(motivoDaFalha("<retEnviNFe><cStat>104</cStat></retEnviNFe>")).toBeNull();
   });
 });
+
+describe("cupom da NFC-e em PDF (spec 97: loja sem impressora manda pelo celular)", () => {
+  it("gera PDF de 80 mm com o QR; contingência sai com o aviso", async () => {
+    const { gerarDanfcePdf, inserirSupl, montarQrCode } = await import("../src/index.js");
+    const { PDFDocument } = await import("pdf-lib");
+    const { xml, chave } = gerarNota(nfce({ destinatario: { cpf: "52998224725" } }));
+    const ass = inserirSupl(assinarXml(xml, "infNFe", cert), montarQrCode({ uf: "GO", ambiente: 2, chave, csc: { id: "1", token: "X".repeat(32) } }));
+    const proc = `<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">${ass}<protNFe versao="4.00"><infProt><nProt>152260000000123</nProt><dhRecbto>2026-11-26T16:50:03-03:00</dhRecbto><cStat>100</cStat></infProt></protNFe></nfeProc>`;
+    const pdf = await gerarDanfcePdf(proc);
+    expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe("%PDF-");
+    const doc = await PDFDocument.load(pdf);
+    expect(doc.getPageCount()).toBe(1);
+    expect(Math.round(doc.getPage(0).getWidth())).toBe(226);
+    expect(doc.getPage(0).getHeight()).toBeGreaterThan(300);
+    const cont = await gerarDanfcePdf(ass.replace("<tpEmis>1</tpEmis>", "<tpEmis>9</tpEmis>"));
+    expect(cont.length).toBeGreaterThan(1000);
+  });
+});

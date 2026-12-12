@@ -7,6 +7,7 @@ export * from "./sefaz.js";
 export * from "./eventos.js";
 export * from "./qrcode.js";
 export * from "./danfce.js";
+export * from "./danfcePdf.js";
 export * from "./entrada.js";
 export * from "./danfe.js";
 export * from "./sped.js";
