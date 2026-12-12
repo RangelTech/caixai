@@ -6,8 +6,10 @@ import type { NomeTabela } from "@caixai/db";
  * Tabela fora desta lista não sobe nem desce.
  */
 export interface RegraReplicacao {
-  /** Tela exigida de quem envia linhas desta tabela. */
-  tela: Tela;
+  /** Tela exigida de quem envia linhas desta tabela (lista: basta uma delas). */
+  tela: Tela | readonly Tela[];
+  /** false: só sobe (fotos pesadas ficam na nuvem; o aparelho vê as que ele mesmo tirou). */
+  desce?: boolean;
   /** O instalado pode enviar alterações desta tabela. */
   sobe: boolean;
   /** Colunas que NUNCA descem para os terminais; ao subir, nulo não apaga o valor da nuvem. */
@@ -19,6 +21,8 @@ export interface RegraReplicacao {
   /** Linha que nunca muda depois de criada (movimentos, vendas): alteração vinda do terminal é recusada. */
   imutavel?: boolean;
 }
+
+const TELAS_OS = ["ordens_servico", "reparador", "campo", "campo_despacho"] as const;
 
 export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   loja: { tela: "empresa_lojas", sobe: true },
@@ -85,6 +89,14 @@ export const REPLICACAO: Partial<Record<NomeTabela, RegraReplicacao>> = {
   funcionario_lancamento: { tela: "folha", sobe: true },
   catraca: { tela: "perifericos", sobe: true },
   acesso_passagem: { tela: "contas_receber", sobe: true, imutavel: true },
+  // OS e serviço em campo sem internet (spec 97 §3: técnico offline). Número de OS repetido entre aparelhos offline é
+  // renumerado na nuvem; o índice do link público (orçamento, acompanhamento) é criado na nuvem ao chegar.
+  ordem_servico: { tela: TELAS_OS, sobe: true },
+  os_item: { tela: TELAS_OS, sobe: true },
+  os_foto: { tela: TELAS_OS, sobe: true, desce: false, imutavel: true },
+  campo_tipo: { tela: "campo_despacho", sobe: false },
+  os_campo: { tela: ["campo", "campo_despacho"], sobe: true },
+  campo_evento: { tela: ["campo", "campo_despacho"], sobe: true, imutavel: true },
   baixa: { tela: "contas_receber", sobe: true, imutavel: true, validar: (d) => (Number(d.valor) > 0 && Number(d.total_recebido) >= Number(d.valor) ? null : "Recebimento inválido.") },
 };
 
@@ -98,6 +110,7 @@ export const ORDEM_TABELAS: NomeTabela[] = [
   "adicional", "mesa", "comanda", "comanda_item", "mesa_chamado", "entregador", "bairro_taxa", "entrega", "balanca",
   "recorrencia", "prevenda", "funcionario", "ponto_totem", "ponto_marcacao", "funcionario_lancamento", "catraca", "acesso_passagem",
   "tef_config", "tef_transacao",
+  "ordem_servico", "os_item", "os_foto", "campo_tipo", "os_campo", "campo_evento",
 ];
 
 export function regraDe(tabela: string): RegraReplicacao | undefined {

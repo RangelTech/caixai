@@ -99,6 +99,14 @@ export async function aplicarLocal(a: Armazem, tx: Tx, tenantId: string, l: Linh
     for (const s of regra?.segredos ?? []) if (dados[s] === null) delete dados[s];
     await tab(tx).updateTable(l.tabela).set(dados).where("tenant_id", "=", tenantId).where("id", "=", dados.id).execute();
   } else {
+    if (l.tabela === "ordem_servico") {
+      // OS aberta aqui sem internet com o mesmo número de outra: a daqui anda para o fim (a nuvem manda o número final)
+      const igual = await tab(tx).selectFrom("ordem_servico").select("id").where("tenant_id", "=", tenantId).where("loja_id", "=", dados.loja_id).where("numero", "=", dados.numero).executeTakeFirst();
+      if (igual) {
+        const m = await tab(tx).selectFrom("ordem_servico").select((eb: any) => eb.fn.max("numero").as("n")).where("tenant_id", "=", tenantId).where("loja_id", "=", dados.loja_id).executeTakeFirst();
+        await tab(tx).updateTable("ordem_servico").set({ numero: Number(m?.n ?? 0) + 1 }).where("tenant_id", "=", tenantId).where("id", "=", igual.id).execute();
+      }
+    }
     await tab(tx).insertInto(l.tabela).values(dados).execute();
   }
 }

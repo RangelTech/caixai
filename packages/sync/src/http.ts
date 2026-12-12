@@ -45,7 +45,7 @@ export function transporteHttp(o: OpcoesHttp): Transporte {
       return r.resultados;
     },
     async buscar(cursor: string): Promise<Mudancas> {
-      return chamar<Mudancas>(`/v1/sync/mudancas?desde=${encodeURIComponent(cursor)}`);
+      return chamar<Mudancas>(`/v1/sync/mudancas?desde=${encodeURIComponent(cursor)}&os=1`);
     },
   };
 }

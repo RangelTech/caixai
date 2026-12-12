@@ -1,4 +1,4 @@
-import { exigirTela, relogio, SemPermissao, type UsuarioAcesso } from "@caixai/core";
+import { exigirTela, relogio, SemPermissao, uuidv7, type Tela, type UsuarioAcesso } from "@caixai/core";
 import { colunasDe, type Armazem, type NomeTabela, type Tx } from "@caixai/db";
 import { ORDEM_TABELAS, regraDe, type LinhaSync, type ResultadoLinha } from "./replicacao.js";
 
@@ -14,6 +14,25 @@ const tab = (tx: Tx, t: NomeTabela) => tx as unknown as {
   insertInto: (t: string) => any;
   updateTable: (t: string) => any;
 };
+
+/** Índice sem tenant do link público: o aparelho cria o dele só no banco local; a nuvem cria o seu ao receber. */
+const INDICE_PUBLICO: Partial<Record<NomeTabela, { tabela: NomeTabela; os: (d: Bruto) => unknown }>> = {
+  ordem_servico: { tabela: "os_indice", os: (d) => d.id },
+  os_campo: { tabela: "campo_indice", os: (d) => d.os_id },
+};
+
+function exigirAlguma(acesso: UsuarioAcesso, telas: Tela | readonly Tela[]): void {
+  const lista = (Array.isArray(telas) ? telas : [telas]) as readonly Tela[];
+  let erro: unknown;
+  for (const t of lista) {
+    try {
+      return exigirTela(acesso, t);
+    } catch (e) {
+      erro = e;
+    }
+  }
+  throw erro;
+}
 
 function limparPara(tabela: NomeTabela, dados: Bruto): Bruto {
   const cols = colunasDe(tabela);
@@ -38,10 +57,10 @@ export async function aplicarLinhas(a: Armazem, tenantId: string, acesso: Usuari
       continue;
     }
     try {
-      exigirTela(acesso, regra.tela);
+      exigirAlguma(acesso, regra.tela);
     } catch (e) {
       if (e instanceof SemPermissao) {
-        recusa(`sem_tela:${regra.tela}`);
+        recusa(`sem_tela:${[regra.tela].flat().join("|")}`);
         continue;
       }
       throw e;
@@ -85,6 +104,16 @@ export async function aplicarLinhas(a: Armazem, tenantId: string, acesso: Usuari
           if (atual) dados[col] = atual[col];
           else dados[col] = padrao;
         }
+        if (!atual && l.tabela === "ordem_servico") {
+          // dois aparelhos sem internet abriram a OS com o mesmo número: a que chega depois ganha o próximo
+          const igual = await t.selectFrom("ordem_servico").select("id").where("tenant_id", "=", tenantId).where("loja_id", "=", dados.loja_id).where("numero", "=", dados.numero).executeTakeFirst();
+          if (igual) {
+            const m = await t.selectFrom("ordem_servico").select((eb: any) => eb.fn.max("numero").as("n")).where("tenant_id", "=", tenantId).where("loja_id", "=", dados.loja_id).executeTakeFirst();
+            dados.numero = Number(m?.n ?? 0) + 1;
+            // versão nova para o aparelho receber o número certo na descida
+            dados.versao = relogio.serializar(a.relogio.tick());
+          }
+        }
         const sinc = relogio.serializar(a.relogio.tick());
         dados.sinc = sinc;
         if (atual) await t.updateTable(l.tabela).set(dados).where("tenant_id", "=", tenantId).where("id", "=", id).execute();
@@ -92,6 +121,16 @@ export async function aplicarLinhas(a: Armazem, tenantId: string, acesso: Usuari
         return { id, tabela: l.tabela, resultado: "aceito", sinc } as const;
       });
       resultados.push(r as ResultadoLinha);
+      const ind = INDICE_PUBLICO[l.tabela];
+      if (ind && r.resultado === "aceito" && typeof l.dados.token === "string") {
+        await a.semTenant((tx) =>
+          tab(tx, ind.tabela)
+            .insertInto(ind.tabela)
+            .values({ id: uuidv7(), token: l.dados.token, tenant_id: tenantId, os_id: ind.os(l.dados), criado_em: a.agora() })
+            .onConflict((oc: any) => oc.column("token").doNothing())
+            .execute(),
+        );
+      }
     } catch (e) {
       recusa(`erro:${(e as Error).message.slice(0, 120)}`);
     }
@@ -112,11 +151,15 @@ export interface Mudancas {
 }
 
 /** Tudo o que mudou na empresa desde o cursor, em ordem de `sinc`, sem segredos. */
-export async function mudancasDesde(a: Armazem, tenantId: string, cursor: string, limite = LIMITE_PADRAO): Promise<Mudancas> {
+/** Tabelas que só descem para quem pede `os` (clientes de antes da spec 97 não sabem renumerar a OS local). */
+export const TABELAS_OS: readonly NomeTabela[] = ["ordem_servico", "os_item", "os_foto", "campo_tipo", "os_campo", "campo_evento"];
+
+export async function mudancasDesde(a: Armazem, tenantId: string, cursor: string, limite = LIMITE_PADRAO, o: { os?: boolean } = { os: true }): Promise<Mudancas> {
   const ate = teto(a.agora());
   const todas = await a.emTenant(tenantId, async (tx) => {
     const lotes: LinhaSync[] = [];
     for (const tabela of ORDEM_TABELAS) {
+      if (regraDe(tabela)?.desce === false || (!o.os && TABELAS_OS.includes(tabela))) continue;
       const rs: Bruto[] = await tab(tx, tabela)
         .selectFrom(tabela)
         .selectAll()

@@ -1159,7 +1159,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const desde = c.req.query("desde") ?? "0";
     if (desde.length > 80) throw new ErroApi(400, "cursor_invalido", "Cursor inválido.");
     const limite = Math.min(Number(c.req.query("limite") ?? 500) || 500, 500);
-    return c.json({ ...(await mudancasDesde(a, s.tenantId, desde, limite)), agora: a.agora() });
+    // os=1: cliente que conhece as tabelas de OS (spec 97); os antigos não recebem (número repetido travaria a descida)
+    return c.json({ ...(await mudancasDesde(a, s.tenantId, desde, limite, { os: c.req.query("os") === "1" })), agora: a.agora() });
   });
 
   // ---------------- módulos ----------------
