@@ -5,7 +5,7 @@
   "type": "module",
   "description": "API do Gesthor empacotada para rodar dentro do app (Web Worker + PGlite), sem Node (spec 97 §4).",
   "scripts": {
-    "build": "node scripts/empacotar.mjs",
+    "build": "node scripts/empacotar.mjs --min",
     "test": "vitest run"
   },
   "dependencies": {

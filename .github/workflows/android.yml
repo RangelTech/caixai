@@ -1,0 +1,40 @@
+name: android
+# App Android do Gesthor (spec 97 §4): telas + motor (servidor local no Web Worker) num APK Capacitor.
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "versão do app (ex.: 0.1.0)"
+        required: false
+        default: "0.1.0"
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: montar o www (telas + ponte + motor)
+        run: node apps/android/scripts/montar.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: capacitor sync
+        working-directory: apps/android
+        run: npx cap sync android
+      - name: gerar o APK
+        working-directory: apps/android/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon -PversionName=${{ inputs.versao }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gesthor-${{ inputs.versao }}-apk
+          path: apps/android/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
