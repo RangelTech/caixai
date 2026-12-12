@@ -41,6 +41,8 @@ export interface OpcoesAparelho<A> {
   /** Monta a API sobre o banco aberto. O armazém do aparelho TEM que ser `papel: "local"` (o padrão do Postgres é
    *  "nuvem": carimba tudo como já sincronizado e liga a segurança por linha; achado na prova 4). */
   montarApp(pg: PgLike): A & { request(caminho: string, init?: RequestInit): Response | Promise<Response> };
+  /** Banco vazio já com as tabelas (vem no APK): usado na primeira abertura no lugar de criar as tabelas. */
+  copiaInicial?: () => Promise<Blob | null>;
   /** Espera depois da última gravação antes de salvar a cópia (ms). */
   esperaCopiaMs?: number;
 }
@@ -49,9 +51,10 @@ const GRAVA = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export async function abrirAparelho<A>(o: OpcoesAparelho<A>) {
   const copia = await o.guarda.lerCopia();
-  let pg = await o.abrirPg(copia);
+  const inicial = copia ? null : await o.copiaInicial?.().catch(() => null);
+  let pg = await o.abrirPg(copia ?? inicial ?? null);
   await pg.waitReady;
-  if (!copia) for (let i = 0; i < o.ddl.length; i += 40) await pg.exec(o.ddl.slice(i, i + 40).join(";\n"));
+  if (!copia && !inicial) for (let i = 0; i < o.ddl.length; i += 40) await pg.exec(o.ddl.slice(i, i + 40).join(";\n"));
   let app = o.montarApp(pg);
   let seq = await o.guarda.marcador();
   let sujo = false;

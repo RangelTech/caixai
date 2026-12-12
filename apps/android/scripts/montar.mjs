@@ -9,7 +9,7 @@ for (const [p, o] of [[web, "apps/web (pnpm --filter @caixai/web build)"], [moto
 rmSync(www, { recursive: true, force: true });
 cpSync(web, www, { recursive: true });
 mkdirSync(www + "motor", { recursive: true });
-for (const f of ["api-local.js", "pglite.wasm", "pglite.data", "initdb.wasm"]) cpSync(motorDist + f, www + "motor/" + f);
+for (const f of ["api-local.js", "pglite.wasm", "pglite.data", "initdb.wasm", "banco-vazio.tar.gz"]) cpSync(motorDist + f, www + "motor/" + f);
 cpSync(aqui("../ponte/motor.worker.js"), www + "motor/motor.worker.js");
 cpSync(aqui("../ponte/ponte.js"), www + "ponte.js");
 // a ponte carrega antes do Gesthor

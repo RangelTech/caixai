@@ -47,6 +47,8 @@ const estado = (extra = {}) => postMessage({ tipo: "estado", ...(srv ? srv.sincr
 const aparelho = await G.abrirAparelho({
   guarda: await G.guardaOpfs("gesthor-banco"),
   ddl,
+  // banco vazio já com as tabelas, dentro do APK: a primeira abertura só carrega
+  copiaInicial: () => fetch("./banco-vazio.tar.gz").then((r) => (r.ok ? r.blob() : null)),
   abrirPg: async (copia) => (copia ? new G.PGlite({ loadDataDir: copia }) : new G.PGlite()),
   montarApp: (pg) => {
     const no = config.ler()?.terminal_id?.replace(/-/g, "") ?? "pre" + crypto.getRandomValues(new Uint32Array(2)).join("");
