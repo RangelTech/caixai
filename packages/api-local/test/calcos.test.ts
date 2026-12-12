@@ -22,4 +22,17 @@ describe("calço do crypto = Node", () => {
     expect(c.timingSafeEqual(Buffer.from("aa"), Buffer.from("aa"))).toBe(true);
     expect(c.timingSafeEqual(Buffer.from("aa"), Buffer.from("ab"))).toBe(false);
   });
+  it("RSA (NFC-e de contingência no aparelho): assinatura idêntica à do Node e conferência cruzada", () => {
+    const { privateKey, publicKey } = n.generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const priv = privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+    const pub = publicKey.export({ type: "spki", format: "pem" }) as string;
+    const info = "<SignedInfo>nota 35261212345678000190650010000000011000000019</SignedInfo>";
+    for (const alg of ["RSA-SHA1", "RSA-SHA256"]) {
+      const doApp = c.createSign(alg).update(info).sign(priv, "base64");
+      expect(doApp).toBe(n.createSign(alg).update(info).sign(priv, "base64"));
+      expect(n.createVerify(alg).update(info).verify(pub, doApp, "base64")).toBe(true);
+      expect(c.createVerify(alg).update(info).verify(pub, doApp, "base64")).toBe(true);
+      expect(c.createVerify(alg).update(info + "x").verify(pub, doApp, "base64")).toBe(false);
+    }
+  });
 });

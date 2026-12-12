@@ -1,8 +1,8 @@
 /**
  * Calço do `node:crypto` para a API rodar dentro do app (navegador/Web Worker), em JS puro (@noble/hashes).
  * Cobre o que a API usa no dia a dia: aleatórios, sha256/sha1/md5, HMAC, comparação em tempo constante, uuid, scrypt.
- * Assinatura/cifra com certificado ficam fora: chamar dá erro claro ("só na nuvem"); a NFC-e de contingência no
- * aparelho assina por outro caminho (prova 6).
+ * Assinatura RSA (NFC-e de contingência no aparelho, prova 6) com node-forge, também JS puro. Cifra com certificado
+ * fica fora: chamar dá erro claro ("só na nuvem").
  */
 import { Buffer } from "./buffer64url.js";
 import { hmac } from "@noble/hashes/hmac";
@@ -10,6 +10,7 @@ import { md5, sha1 } from "@noble/hashes/legacy";
 import { sha256, sha512 } from "@noble/hashes/sha2";
 import { scrypt as scryptNoble } from "@noble/hashes/scrypt";
 import { ed25519 } from "@noble/curves/ed25519";
+import forge from "node-forge";
 
 type Dado = string | Uint8Array;
 const algoritmo = (a: string) => {
@@ -120,8 +121,58 @@ export function verify(_alg: null | undefined | string, dados: Uint8Array, k: Ch
   const c = typeof k === "string" ? createPublicKey(k) : k.tipo === "privada" ? createPublicKey(k) : k;
   return ed25519.verify(assinatura, dados, c.bytes);
 }
-export const createSign = soNaNuvem("createSign");
-export const createVerify = soNaNuvem("createVerify");
+// ---- RSA (xml-crypto: createSign("RSA-SHA1").update(x).sign(pem, "base64")) ----
+type Chave = string | Uint8Array | { key: string | Uint8Array };
+const pemDe = (k: Chave): string => {
+  const v = typeof k === "object" && !(k instanceof Uint8Array) ? k.key : k;
+  return typeof v === "string" ? v : Buffer.from(v).toString("utf8");
+};
+const resumoRsa = (alg: string) => {
+  const n = alg.toLowerCase().replace(/^rsa-/, "").replace("-", "");
+  if (n === "sha1") return forge.md.sha1.create();
+  if (n === "sha256") return forge.md.sha256.create();
+  if (n === "sha512") return forge.md.sha512.create();
+  throw new Error(`Assinatura ${alg} indisponível no app.`);
+};
+function juntar(partes: Uint8Array[]): string {
+  return Buffer.concat(partes.map((p) => Buffer.from(p))).toString("binary");
+}
+export function createSign(alg: string) {
+  const partes: Uint8Array[] = [];
+  return {
+    update(d: Dado, enc?: string) {
+      partes.push(bytes(d, enc));
+      return this;
+    },
+    sign(k: Chave, enc?: string) {
+      const md = resumoRsa(alg);
+      md.update(juntar(partes));
+      const chave = forge.pki.privateKeyFromPem(pemDe(k)) as forge.pki.rsa.PrivateKey;
+      const s = Buffer.from(chave.sign(md), "binary");
+      return enc ? s.toString(enc as BufferEncoding) : s;
+    },
+  };
+}
+export function createVerify(alg: string) {
+  const partes: Uint8Array[] = [];
+  return {
+    update(d: Dado, enc?: string) {
+      partes.push(bytes(d, enc));
+      return this;
+    },
+    verify(k: Chave, assinatura: Dado, enc?: string) {
+      const pem = pemDe(k);
+      const pub = (pem.includes("CERTIFICATE") ? forge.pki.certificateFromPem(pem).publicKey : forge.pki.publicKeyFromPem(pem)) as forge.pki.rsa.PublicKey;
+      const md = resumoRsa(alg);
+      md.update(juntar(partes));
+      try {
+        return pub.verify(md.digest().bytes(), Buffer.from(bytes(assinatura, enc)).toString("binary"));
+      } catch {
+        return false;
+      }
+    },
+  };
+}
 export const createCipheriv = soNaNuvem("createCipheriv");
 export const createDecipheriv = soNaNuvem("createDecipheriv");
 export class X509Certificate {

@@ -68,6 +68,14 @@ async function sincronizar() {
 }
 setInterval(() => void sincronizar(), 10_000);
 
+// NFC-e emitida em contingência (sem internet): sobe para a nuvem transmitir à SEFAZ (prazo de 24 h), como no Windows
+async function transmitirContingencias() {
+  if (!srv || !config.ler()) return;
+  const n = await srv.transmitirContingencias().catch(() => 0);
+  if (n > 0) await aparelho.salvarAgora();
+}
+setInterval(() => void transmitirContingencias(), 120_000);
+
 // apagar remoto (spec 97 §3 item 5): o dono desativa o aparelho na tela Terminais; a nuvem responde "desconhecido" e
 // aqui some tudo (banco, cópia, diário, configuração e certificado). Confere a cada 10 min e quando a tela pede.
 async function apagarTudo() {
