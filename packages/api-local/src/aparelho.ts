@@ -49,9 +49,17 @@ export interface OpcoesAparelho<A> {
 
 const GRAVA = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+/** O PGlite decide gzip ou tar pelo tipo do Blob; lido do disco/rede o tipo some: descobre pelos primeiros bytes. */
+async function comTipo(b: Blob | null | undefined): Promise<Blob | null> {
+  if (!b) return null;
+  const inicio = new Uint8Array(await b.slice(0, 2).arrayBuffer());
+  const gzip = inicio[0] === 0x1f && inicio[1] === 0x8b;
+  return new Blob([b], { type: gzip ? "application/x-gzip" : "application/x-tar" });
+}
+
 export async function abrirAparelho<A>(o: OpcoesAparelho<A>) {
-  const copia = await o.guarda.lerCopia();
-  const inicial = copia ? null : await o.copiaInicial?.().catch(() => null);
+  const copia = await comTipo(await o.guarda.lerCopia());
+  const inicial = copia ? null : await comTipo(await o.copiaInicial?.().catch(() => null));
   let pg = await o.abrirPg(copia ?? inicial ?? null);
   await pg.waitReady;
   if (!copia && !inicial) for (let i = 0; i < o.ddl.length; i += 40) await pg.exec(o.ddl.slice(i, i + 40).join(";\n"));
@@ -78,6 +86,7 @@ export async function abrirAparelho<A>(o: OpcoesAparelho<A>) {
       await fila;
       const ate = seq;
       sujo = false;
+      // compactada: no OPFS gravar 70 MB sem compactar custa mais (11 s) que compactar (2 s); medido 12/12
       const blob = await pg.dumpDataDir("gzip");
       await o.guarda.gravarCopia(blob, ate);
       await o.guarda.zerarDiario(ate);
@@ -88,8 +97,9 @@ export async function abrirAparelho<A>(o: OpcoesAparelho<A>) {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void salvarAgora(), o.esperaCopiaMs ?? 3000);
   };
-  // banco novo (vazio do APK ou recém-criado): salva a cópia já, senão toda abertura recria tudo (achado no BlueStacks)
-  if (!copia) sujo = true;
+  // banco recém-criado aqui (sem o vazio do APK): salva a cópia já, senão toda abertura recria tudo (achado no BlueStacks).
+  // Veio intacto do APK: não precisa salvar (abrir de novo pelo vazio do APK custa o mesmo).
+  if (!copia && !inicial) sujo = true;
   if (sujo) await salvarAgora();
 
   return {
@@ -154,11 +164,17 @@ export async function guardaOpfs(pasta: string): Promise<Guarda> {
   return {
     lerCopia: () => ler(dir, "copia.tar.gz"),
     async gravarCopia(copia, marcador) {
-      // grava ao lado e troca: cópia nunca fica pela metade
+      // grava ao lado e troca: cópia nunca fica pela metade. Renomear (move) evita gravar duas vezes.
       await escrever(dir, "copia.novo", copia);
-      await escrever(dir, "copia.tar.gz", await (await dir.getFileHandle("copia.novo")).getFile());
+      const novo = (await dir.getFileHandle("copia.novo")) as FileSystemFileHandle & { move?: (nome: string) => Promise<void> };
+      if (novo.move) {
+        await dir.removeEntry("copia.tar.gz").catch(() => undefined);
+        await novo.move("copia.tar.gz");
+      } else {
+        await escrever(dir, "copia.tar.gz", await novo.getFile());
+        await dir.removeEntry("copia.novo").catch(() => undefined);
+      }
       await escrever(dir, "marcador", String(marcador));
-      await dir.removeEntry("copia.novo").catch(() => undefined);
     },
     async marcador() {
       const f = await ler(dir, "marcador");
