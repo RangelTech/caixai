@@ -964,7 +964,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     nome: z.string().trim().min(2).max(60),
     loja_id: z.uuid(),
     chave_publica: z.string().min(32).max(2000),
-    sistema: z.enum(["windows", "macos", "linux"]).optional(),
+    sistema: z.enum(["windows", "macos", "linux", "android"]).optional(),
     versao_app: z.string().max(40).optional(),
     funcao: z.enum(FUNCOES_COMPUTADOR).optional(),
     setor: z.string().trim().max(40).optional(),

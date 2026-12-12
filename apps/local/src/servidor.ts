@@ -15,8 +15,9 @@ import { hostname, platform, tmpdir } from "node:os";
 import { existsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { bloqueioEmMemoria, kitEmMemoria, type Bloqueio, type GuardaBloqueio, type GuardaConfig, type GuardaKit } from "./config.js";
+import { aparelhosEmMemoria, bloqueioEmMemoria, kitEmMemoria, type Bloqueio, type GuardaBloqueio, type GuardaConfig, type GuardaKit } from "./config.js";
 import { Sincronizador } from "./sincronizador.js";
+import { ErroTransporte, criarHubLoja, transporteHttp, type LinhaSync, type Transporte } from "@caixai/sync";
 
 export interface OpcoesServidorLocal {
   /** Motores de TEF extras ou trocados (testes: DLL falsa, gerenciador simulado). */
@@ -40,6 +41,8 @@ export interface OpcoesServidorLocal {
   copiarBanco?: () => Promise<string | null>;
   /** Certificados do Windows para assinar (diploma digital com A3); troca nos testes. */
   certificados?: import("./certificadosWindows.js").CertificadosLocais;
+  /** Aparelhos já validados pela nuvem (servidor da loja aceita sem internet); arquivo no app, memória nos testes. */
+  aparelhos?: import("./config.js").GuardaAparelhos;
 }
 
 /** Renova o kit (certificado pode ter sido trocado na nuvem) a cada 12 h. */
@@ -820,6 +823,51 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
     console.error(err);
     return c.json({ erro: "interno", mensagem: "Algo deu errado." }, 500);
   });
+  // ---------------- servidor da loja (spec 97 B3) ----------------
+  // Celulares do app e outros computadores sincronizam por aqui quando estão na rede da loja: com internet, repassa à
+  // nuvem (que confere o aparelho) e grava aqui também; sem internet, guarda como pendente e este computador sobe depois.
+  const guardaAparelhos = o.aparelhos ?? aparelhosEmMemoria();
+  const VALIDADE_APARELHO = 30 * 86_400_000;
+  const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+  const hubDoPedido = async (c: { req: { header(n: string): string | undefined } }) => {
+    const cfg = o.config.ler();
+    if (!cfg) throw new ErroApi(409, "nao_ativado", "Este computador ainda não foi ativado como servidor da loja.");
+    const token = (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+    if (!token) throw new ErroApi(401, "sem_token", "Aparelho sem credencial.");
+    const nuvemDoAparelho = transporteHttp({ base: cfg.nuvem_url, token, ...(o.fetch ? { fetch: o.fetch } : {}) });
+    const h = hashToken(token);
+    // a nuvem respondeu ao aparelho: ele vale por 30 dias para quando a internet cair
+    const lembrar = () => guardaAparelhos.gravar({ ...guardaAparelhos.ler(), [h]: a.agora() });
+    const conhecido = () => {
+      const v = guardaAparelhos.ler()[h];
+      return typeof v === "number" && a.agora() - v < VALIDADE_APARELHO;
+    };
+    // sem internet a nuvem não confere o aparelho: só passa (e só grava) aparelho que a nuvem já aceitou antes
+    const semRedeOuDesconhecido = (e: unknown): never => {
+      const rede = !(e instanceof ErroTransporte) || e.status === 0 || e.status >= 500;
+      if (rede && !conhecido()) throw new ErroTransporte(401, "aparelho_desconhecido", "Aparelho ainda não conferido pela nuvem: conecte-o à internet uma vez.");
+      throw e;
+    };
+    const comLembranca: Transporte = {
+      enviar: (l) => nuvemDoAparelho.enviar(l).then((r) => (lembrar(), r), semRedeOuDesconhecido),
+      buscar: (cur) => nuvemDoAparelho.buscar(cur).then((r) => (lembrar(), r), semRedeOuDesconhecido),
+    };
+    return criarHubLoja({ a, tenantId: cfg.tenant_id, nuvem: comLembranca });
+  };
+  const respostaErro = (e: unknown) => {
+    if (e instanceof ErroTransporte) throw new ErroApi(([400, 401, 403, 404, 409, 422, 429] as const).find((x) => x === e.status) ?? 503, e.codigo, e.message);
+    throw e;
+  };
+  raiz.post("/v1/sync/linhas", async (c) => {
+    const corpo = (await c.req.json().catch(() => ({}))) as { linhas?: LinhaSync[] };
+    const h = await hubDoPedido(c);
+    return c.json({ resultados: await h.enviar(corpo.linhas ?? []).catch(respostaErro), agora: a.agora() });
+  });
+  raiz.get("/v1/sync/mudancas", async (c) => {
+    const h = await hubDoPedido(c);
+    return c.json({ ...(await h.buscar(c.req.query("desde") ?? "0").catch(respostaErro)), agora: a.agora() });
+  });
+
   raiz.route("/local", local);
   raiz.route("/", api);
   return { app: raiz, api, sincronizador, verificarLicenca, cicloAtualizacao, transmitirContingencias: async () => { const cfg = o.config.ler(); return cfg ? transmitirContingencias(cfg) : 0; } };

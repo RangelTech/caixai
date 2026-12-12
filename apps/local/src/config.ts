@@ -139,3 +139,28 @@ export function bloqueioEmArquivo(caminho: string): GuardaBloqueio {
     },
   };
 }
+
+/** Aparelhos (celulares, outros computadores) que a nuvem já validou: a loja aceita sem internet por 30 dias (spec 97 B3). */
+export interface GuardaAparelhos {
+  ler(): Record<string, number>;
+  gravar(v: Record<string, number>): void;
+}
+export function aparelhosEmArquivo(caminho: string): GuardaAparelhos {
+  return {
+    ler() {
+      try {
+        return JSON.parse(readFileSync(caminho, "utf-8")) as Record<string, number>;
+      } catch {
+        return {};
+      }
+    },
+    gravar(v) {
+      mkdirSync(dirname(caminho), { recursive: true });
+      writeFileSync(caminho, JSON.stringify(v), { mode: 0o600 });
+    },
+  };
+}
+export function aparelhosEmMemoria(): GuardaAparelhos {
+  let v: Record<string, number> = {};
+  return { ler: () => v, gravar: (n) => void (v = n) };
+}

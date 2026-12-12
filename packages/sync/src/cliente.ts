@@ -86,7 +86,7 @@ export async function sincronizar(a: Armazem, tenantId: string, terminalId: stri
 }
 
 /** Aplica no instalado uma linha que desceu: último a gravar vence; segredo local não é apagado. */
-async function aplicarLocal(a: Armazem, tx: Tx, tenantId: string, l: LinhaSync): Promise<void> {
+export async function aplicarLocal(a: Armazem, tx: Tx, tenantId: string, l: LinhaSync): Promise<void> {
   const regra = regraDe(l.tabela);
   const cols = colunasDe(l.tabela as NomeTabela);
   const dados: Bruto = {};
