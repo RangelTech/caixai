@@ -9,7 +9,7 @@ await pg.waitReady;
 const ddl = gerarDdl("postgres");
 for (let i = 0; i < ddl.length; i += 40) await pg.exec(ddl.slice(i, i + 40).join(";\n"));
 const blob = await pg.dumpDataDir("gzip");
-const destino = fileURLToPath(new URL("../dist/banco-vazio.tar.gz", import.meta.url));
+const destino = fileURLToPath(new URL("../dist/banco-vazio.bin", import.meta.url));
 writeFileSync(destino, Buffer.from(await blob.arrayBuffer()));
 await pg.close();
 console.log("banco vazio:", Math.round(blob.size / 1024), "KB,", ddl.length, "comandos");

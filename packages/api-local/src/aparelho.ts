@@ -88,6 +88,8 @@ export async function abrirAparelho<A>(o: OpcoesAparelho<A>) {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void salvarAgora(), o.esperaCopiaMs ?? 3000);
   };
+  // banco novo (vazio do APK ou recém-criado): salva a cópia já, senão toda abertura recria tudo (achado no BlueStacks)
+  if (!copia) sujo = true;
   if (sujo) await salvarAgora();
 
   return {
