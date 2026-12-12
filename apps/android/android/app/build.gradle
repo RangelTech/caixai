@@ -22,10 +22,26 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // chave FIXA de assinatura (cofre: gesthor-android-upload.p12): o Android só atualiza um app assinado com a mesma
+    // chave; sem ela (build local) o release sai sem assinatura
+    def chave = System.getenv("ANDROID_KEYSTORE_FILE")
+    signingConfigs {
+        if (chave) {
+            fixa {
+                storeFile file(chave)
+                storeType "pkcs12"
+                storePassword System.getenv("ANDROID_KEYSTORE_SENHA")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "gesthor"
+                keyPassword System.getenv("ANDROID_KEYSTORE_SENHA")
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
+            // sem minificar: o Capacitor e os plugins usam reflexão
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (chave) signingConfig signingConfigs.fixa
         }
     }
 }
