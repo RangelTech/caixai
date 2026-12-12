@@ -56,6 +56,7 @@ import { registrarBalanca } from "./rotas/balanca.js";
 import { registrarCanais, type OpcoesCanais } from "./rotas/canais.js";
 import { registrarRegua } from "./rotas/regua.js";
 import { registrarDelivery } from "./rotas/delivery.js";
+import { registrarRepasseIfood } from "./rotas/ifoodRepasse.js";
 import { registrarIfood } from "./rotas/ifood.js";
 import { registrarTef, type OpcoesTef } from "./rotas/tef.js";
 import { lembrarMontagem, registrarInicio } from "./rotas/inicio.js";
@@ -1248,6 +1249,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const comercial = registrarComercial(ctx);
   const delivery = registrarDelivery(ctx, comercial, o.geo ?? geocodificadorPadrao());
   const ifood = registrarIfood(ctx, comercial, o.ifood ?? null);
+  // central do iFood para os servidores exclusivos (só onde a chave do iFood mora; o exclusivo já é repasse)
+  if (o.ifood && !("reservar" in o.ifood)) registrarRepasseIfood(ctx, o.ifood);
   registrarTef(ctx, { ...o.tef, chave: o.fiscal?.chave ?? null });
   registrarInicio(ctx);
   registrarFood(ctx);

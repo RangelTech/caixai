@@ -86,8 +86,10 @@ if grep -rn '\${' render/synapse render/registrations render/bridges >/dev/null 
 
 # Gesthor: liga canais e Shape locais e o que veio da central (troca só estas linhas)
 tira() { sed -i "/^$1=/d" caixai.env; }
-for k in CAIXAI_CANAIS_URL CAIXAI_CANAIS_TOKEN CAIXAI_SHAPE_URL CAIXAI_SHAPE_TOKEN CAIXAI_SMTP_HOST CAIXAI_SMTP_PORTA CAIXAI_SMTP_USUARIO CAIXAI_SMTP_SENHA CAIXAI_IA_CASA_URL CAIXAI_IA_CASA_CHAVE CAIXAI_IA_CASA_MODELO; do tira "$k"; done
+for k in CAIXAI_IFOOD_REPASSE_URL CAIXAI_IFOOD_REPASSE_CHAVE CAIXAI_CANAIS_URL CAIXAI_CANAIS_TOKEN CAIXAI_SHAPE_URL CAIXAI_SHAPE_TOKEN CAIXAI_SMTP_HOST CAIXAI_SMTP_PORTA CAIXAI_SMTP_USUARIO CAIXAI_SMTP_SENHA CAIXAI_IA_CASA_URL CAIXAI_IA_CASA_CHAVE CAIXAI_IA_CASA_MODELO; do tira "$k"; done
 {
+  # iFood por repasse da central (a chave do app iFood fica só na central; spec 88 §8.4)
+  if [ -f central ] && [ -f token ]; then echo "CAIXAI_IFOOD_REPASSE_URL=$(cat central)"; echo "CAIXAI_IFOOD_REPASSE_CHAVE=$(cat token)"; fi
   echo "CAIXAI_CANAIS_URL=http://rt-gateway:8100"
   echo "CAIXAI_CANAIS_TOKEN=${CHANNELS_GATEWAY_TOKEN}"
   if [ -n "$SHAPE_HOST" ]; then echo "CAIXAI_SHAPE_URL=https://${SHAPE_HOST}"; echo "CAIXAI_SHAPE_TOKEN=${SHAPE_TOKEN}"; fi

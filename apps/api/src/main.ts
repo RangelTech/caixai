@@ -255,7 +255,10 @@ const ifood =
     ? (await import("./servicos/ifoodSimulador.js")).criarSimuladorIfood()
     : process.env.CAIXAI_IFOOD_CLIENT_ID && process.env.CAIXAI_IFOOD_CLIENT_SECRET
       ? (await import("./servicos/ifood.js")).criarClienteIfood({ clientId: process.env.CAIXAI_IFOOD_CLIENT_ID, clientSecret: process.env.CAIXAI_IFOOD_CLIENT_SECRET, proxy: process.env.CAIXAI_IFOOD_PROXY || null })
-      : null;
+      : // servidor exclusivo: o iFood vem por repasse da central (a chave do iFood nunca sai de lá)
+        process.env.CAIXAI_IFOOD_REPASSE_URL && process.env.CAIXAI_IFOOD_REPASSE_CHAVE
+        ? (await import("./servicos/ifoodRepasse.js")).criarClienteRepasse({ url: process.env.CAIXAI_IFOOD_REPASSE_URL, chave: process.env.CAIXAI_IFOOD_REPASSE_CHAVE })
+        : null;
 // voz (spec 89 §9): chave de voz da casa (a mesma do Cérebro Pro, cofre 9router-voz.env) e o Whisper do plano B
 // (llm-access /v1; sem CAIXAI_STT_URL usa a IA da casa)
 const chaveVozCasa = process.env.CAIXAI_VOZ_CHAVE_FILE ? readFileSync(process.env.CAIXAI_VOZ_CHAVE_FILE, "utf8").trim() : process.env.CAIXAI_VOZ_CHAVE;

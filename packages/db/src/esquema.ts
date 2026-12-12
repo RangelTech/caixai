@@ -1360,6 +1360,14 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, merchant_id: c.texto, tenant_id: c.uuid, loja_id: c.uuid, ativo: c.sim, criado_em: c.momento },
     unicos: [["merchant_id"]],
   },
+  ifood_repasse: {
+    // spec 88 §8.4 / 97 §1.3: loja do iFood atendida por um servidor exclusivo (a chave do iFood fica só na nuvem
+    // central; o exclusivo pede por repasse e só vê os pedidos das lojas dele). Sem RLS: só a central usa.
+    porTenant: false,
+    controle: false,
+    colunas: { id: c.uuid, merchant_id: c.texto, servidor_id: c.uuid, criado_em: c.momento },
+    unicos: [["merchant_id"]],
+  },
   ifood_evento: {
     // eventos já recebidos (deduplicação antes do ACK, spec 88 §4.1); sem RLS, gravado pelo ciclo do polling
     porTenant: false,

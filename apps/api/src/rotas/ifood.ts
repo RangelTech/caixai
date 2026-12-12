@@ -79,6 +79,17 @@ export function registrarIfood({ a, rota, corpo, idDaRota }: Contexto, d: Depend
     const l = lojaDe(s, e.loja_id);
     const outro = await a.semTenant((tx) => tx.selectFrom("ifood_merchant_indice").select(["tenant_id", "loja_id"]).where("merchant_id", "=", e.merchant_id).executeTakeFirst());
     if (outro && (outro.tenant_id !== s.tenantId || outro.loja_id !== l)) throw new ErroApi(409, "merchant_em_uso", "Esta loja do iFood já está ligada a outra loja do Gesthor.");
+    // na central: loja já reservada por um servidor exclusivo
+    if (await a.semTenant((tx) => tx.selectFrom("ifood_repasse").select("id").where("merchant_id", "=", e.merchant_id).executeTakeFirst())) throw new ErroApi(409, "merchant_em_uso", "Esta loja do iFood já está ligada a outra loja do Gesthor.");
+    // no servidor exclusivo: reserva a loja na central antes de gravar (só este servidor recebe os pedidos dela)
+    if (cliente && "reservar" in cliente) {
+      try {
+        await (cliente as ClienteIfood & { reservar(m: string): Promise<void> }).reservar(e.merchant_id);
+      } catch (err) {
+        const st = (err as { status?: number }).status;
+        throw new ErroApi(st === 409 ? 409 : 503, st === 409 ? "merchant_em_uso" : "ifood_central", err instanceof Error ? err.message : "A central do iFood não respondeu.");
+      }
+    }
     const agora = a.agora();
     await a.emTenant(s.tenantId, async (tx) => {
       const ja = await tx.selectFrom("ifood_loja").select(["id", "merchant_id"]).where("tenant_id", "=", s.tenantId).where("loja_id", "=", l).executeTakeFirst();
