@@ -1,0 +1,7 @@
+{
+  "appId": "net.rangeltech.gesthor",
+  "appName": "Gesthor",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false, "captureInput": true, "webContentsDebuggingEnabled": true }
+}

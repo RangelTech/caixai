@@ -200,6 +200,17 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   const rotas: RotaRegistrada[] = [];
   const duracao = o.duracaoSessaoMs ?? SETE_DIAS;
   app.onError(tratarErro);
+  // App Android do Gesthor (spec 97 §4): a tela roda em https://localhost (Capacitor) e o motor chama a nuvem.
+  // CORS só para as origens do app; a autenticação é por token no cabeçalho (sem cookie), então não abre nada a sites.
+  const ORIGENS_APP = new Set(["https://localhost", "capacitor://localhost", "http://localhost"]);
+  app.use(async (c, next) => {
+    const origem = c.req.header("origin");
+    if (!origem || !ORIGENS_APP.has(origem)) return next();
+    const cab = { "access-control-allow-origin": origem, "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS", "access-control-allow-headers": c.req.header("access-control-request-headers") ?? "authorization,content-type", "access-control-max-age": "600", vary: "origin" };
+    if (c.req.method === "OPTIONS") return c.body(null, 204, cab);
+    await next();
+    for (const [k, v] of Object.entries(cab)) c.res.headers.set(k, v);
+  });
   if (o.aoGravar) {
     const aviso = o.aoGravar;
     app.use(async (c, next) => {

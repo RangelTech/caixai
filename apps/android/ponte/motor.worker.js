@@ -1,0 +1,96 @@
+// Motor do app (Web Worker): o servidor local do Gesthor (mesmo do Windows) sobre o banco do aparelho
+// (PGlite em memória + cópia compactada + diário no OPFS). Sincroniza com a nuvem a cada 10 s, sempre depois de
+// salvar a cópia (refazer o diário nunca duplica nada na nuvem).
+import * as G from "./api-local.js";
+
+// escuta desde o primeiro instante: pedido que chega enquanto o banco abre espera, não se perde
+let tratar = null;
+const fila = [];
+self.onmessage = (e) => (tratar ? tratar(e) : fila.push(e));
+
+// no APK a tela é https://localhost: nuvem oficial; servido por um Gesthor (teste no navegador), a nuvem é ele mesmo
+const NUVEM_PADRAO = self.location.hostname === "localhost" ? "https://gesthor.rangeltech.net" : self.location.origin;
+const raiz = await navigator.storage.getDirectory();
+const pasta = await raiz.getDirectoryHandle("gesthor", { create: true });
+
+/** Guarda em JSON no OPFS com leitura síncrona (cache em memória) e gravação em segundo plano. */
+async function guardaJson(nome) {
+  let valor = null;
+  try {
+    valor = JSON.parse(await (await (await pasta.getFileHandle(nome)).getFile()).text());
+  } catch {}
+  let gravando = Promise.resolve();
+  const gravarArquivo = (v) =>
+    (gravando = gravando.then(async () => {
+      if (v === null) return pasta.removeEntry(nome).catch(() => undefined);
+      const w = await (await pasta.getFileHandle(nome, { create: true })).createWritable();
+      await w.write(JSON.stringify(v));
+      await w.close();
+    }));
+  return {
+    ler: () => valor,
+    gravar: (v) => void gravarArquivo((valor = v ?? null)),
+    apagar: () => void gravarArquivo((valor = null)),
+    pronto: () => gravando,
+  };
+}
+
+const config = await guardaJson("config.json");
+const kit = await guardaJson("kit.json");
+const bloqueio = await guardaJson("bloqueio.json");
+const aparelhos = await guardaJson("aparelhos.json");
+const aparelhosGuarda = { ler: () => aparelhos.ler() ?? {}, gravar: (v) => aparelhos.gravar(v) };
+const ddl = G.gerarDdl("postgres");
+let srv = null;
+const estado = (extra = {}) => postMessage({ tipo: "estado", ...(srv ? srv.sincronizador.estado : {}), ...extra });
+
+const aparelho = await G.abrirAparelho({
+  guarda: await G.guardaOpfs("gesthor-banco"),
+  ddl,
+  abrirPg: async (copia) => (copia ? new G.PGlite({ loadDataDir: copia }) : new G.PGlite()),
+  montarApp: (pg) => {
+    const no = config.ler()?.terminal_id?.replace(/-/g, "") ?? "pre" + crypto.getRandomValues(new Uint32Array(2)).join("");
+    const armazem = G.criarArmazem("postgres", G.kyselyPglite(pg), { no, papel: "local" });
+    srv = G.criarServidorLocal({ armazem, config, kit, bloqueio, aparelhos: aparelhosGuarda, versaoApp: self.GESTHOR_VERSAO ?? "app", tempoLoginNuvemMs: 6000 });
+    return srv.app;
+  },
+});
+
+// sincronização: salva a cópia, depois sobe/desce
+async function sincronizar() {
+  if (!config.ler()) return;
+  await aparelho.salvarAgora();
+  await srv.sincronizador.executar().catch(() => undefined);
+  await aparelho.salvarAgora();
+  estado();
+}
+setInterval(() => void sincronizar(), 10_000);
+
+tratar = async (e) => {
+  const m = e.data;
+  if (m.tipo === "fundo") return void aparelho.salvarAgora();
+  if (m.tipo === "apagar") {
+    await aparelho.apagar();
+    for (const g of [config, kit, bloqueio, aparelhos]) g.apagar();
+    return postMessage({ tipo: "estado", apagado: true });
+  }
+  try {
+    // ativação sem endereço: a nuvem oficial
+    let corpo = m.corpo;
+    if (m.caminho === "/local/ativar" && typeof corpo === "string") {
+      const j = JSON.parse(corpo);
+      j.nuvem_url ??= NUVEM_PADRAO;
+      corpo = JSON.stringify(j);
+    }
+    const r = await aparelho.request(m.caminho, { method: m.metodo, headers: m.cabecalhos, ...(corpo != null ? { body: corpo } : {}) });
+    const cab = {};
+    r.headers.forEach((v, k) => (cab[k] = v));
+    const buf = await r.arrayBuffer();
+    postMessage({ id: m.id, status: r.status, cabecalhos: cab, corpo: buf }, [buf]);
+    if (m.caminho === "/local/ativar" && r.status < 300) void sincronizar();
+  } catch (err) {
+    postMessage({ id: m.id, erro: String(err && err.message || err) });
+  }
+};
+for (const e of fila.splice(0)) void tratar(e);
+estado({ pronto: true });
