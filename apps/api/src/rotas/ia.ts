@@ -1,3 +1,4 @@
+import { CABECALHO_IA, MARCA_IA } from "../servicos/origemIa.js";
 import { atalhoArquivo } from "../servicos/atalhoArquivo.js";
 import { hojeEm, telasDoUsuario, uuidv7 } from "@caixai/core";
 import { streamSSE } from "hono/streaming";
@@ -341,7 +342,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       const r = await interno!(
         new Request(`http://interno${caminho}`, {
           method: metodo,
-          headers: { authorization: autorizacao, "x-caixai-origem": "ia", ...(corpo !== undefined ? { "content-type": "application/json" } : {}) },
+          headers: { authorization: autorizacao, "x-caixai-origem": "ia", [CABECALHO_IA]: MARCA_IA, ...(corpo !== undefined ? { "content-type": "application/json" } : {}) },
           ...(corpo !== undefined ? { body: JSON.stringify(corpo) } : {}),
         }),
       );

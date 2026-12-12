@@ -1,3 +1,4 @@
+import { CABECALHO_IA, MARCA_IA, rodarComoIa } from "./servicos/origemIa.js";
 import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify as verificarAssinatura } from "node:crypto";
 import { assinaturaAviso } from "./servicos/bancoDireto/contas.js";
 import type { OpcoesDireto } from "./servicos/bancoDireto/index.js";
@@ -215,6 +216,8 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   app.onError(tratarErro);
   // App Android do Gesthor (spec 97 §4): a tela roda em https://localhost (Capacitor) e o motor chama a nuvem.
   // CORS só para as origens do app; a autenticação é por token no cabeçalho (sem cookie), então não abre nada a sites.
+  // gravação pela IA (marca interna do processo) fica marcada na auditoria (spec 86 §8.3)
+  app.use(async (c, next) => (c.req.header(CABECALHO_IA) === MARCA_IA ? rodarComoIa(() => next()) : next()));
   const ORIGENS_APP = new Set(["https://localhost", "capacitor://localhost", "http://localhost"]);
   app.use(async (c, next) => {
     const origem = c.req.header("origin");

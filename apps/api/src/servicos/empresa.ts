@@ -1,3 +1,4 @@
+import { pelaIaAgora } from "./origemIa.js";
 import { PERFIS_PADRAO, uuidv7 } from "@caixai/core";
 import type { Armazem, Tx } from "@caixai/db";
 import { z } from "zod";
@@ -30,7 +31,7 @@ export async function auditar(
       tenant_id: d.tenantId,
       loja_id: d.lojaId ?? null,
       usuario_id: d.usuarioId,
-      pela_ia: d.pelaIa ? 1 : 0,
+      pela_ia: d.pelaIa || pelaIaAgora() ? 1 : 0,
       autorizado_por: d.autorizadoPor ?? null,
       tela: d.tela ?? null,
       acao: d.acao,
