@@ -2,6 +2,7 @@
 #   base:    db (Postgres do Gesthor), web (Gesthor), caddy (HTTPS automático)
 #   canais:  matrix-postgres, synapse, mautrix-whatsapp, rt-gateway (WhatsApp da loja; sai pelo proxy SP)
 #   shape:   shape (app do aluno da academia), SQLite em ./shape
+#   agente:  agente de IA das tarefas grandes do Sócio (a partir de ~7 GB de memória)
 # Gerado pela nuvem do Gesthor; o instalador baixa este arquivo e o pilha.sh renderiza as configs.
 name: caixai
 
@@ -91,6 +92,23 @@ services:
     <<: *log
 
   # ---------------- Shape (perfil shape) ----------------
+  # ---------------- agente de IA (perfil agente; spec 86 §8, 97 §1.6) ----------------
+  # executor das tarefas grandes do Sócio; os dados só chegam pelo MCP do Gesthor desta máquina, com a permissão de quem pediu
+  agente:
+    profiles: [agente]
+    image: caixai-agente:atual
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL]
+    security_opt: ["no-new-privileges:true"]
+    env_file: [render/agente.env]
+    environment: { AGENTE_MAX: "2", AGENTE_TEMPO_MAX_S: "1800" }
+    volumes: [./agente:/dados]
+    depends_on: [web]
+    mem_limit: 2g
+    pids_limit: 512
+    <<: *log
+
   shape:
     profiles: [shape]
     image: shapeai:atual

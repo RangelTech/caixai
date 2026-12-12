@@ -42,6 +42,8 @@ carrega() {
 carrega caixai caixai
 case "$PERFIS" in *canais*) carrega rt-gateway rt-gateway || PERFIS="${PERFIS/--profile canais/}";; esac
 case "$PERFIS" in *shape*) carrega shapeai shapeai || PERFIS="${PERFIS/--profile shape/}";; esac
+# agente de IA (spec 97 §1.6): a partir de ~7 GB; se a central ainda não guarda a imagem, segue sem ele
+[ "$MEM" -ge 7000000 ] && carrega caixai-agente caixai-agente && PERFIS="$PERFIS --profile agente"
 V=$(cat versao)
 
 # 4) sobe

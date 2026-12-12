@@ -34,6 +34,8 @@ if [ ! -f pilha.env ]; then
     echo "SHAPE_ADMIN=$(gera 16)"
   } > pilha.env
 fi
+# agente de IA (spec 86 §8, 97 §1.6): token próprio da máquina, acrescentado também em pilha.env antiga
+grep -q '^AGENTE_TOKEN=' pilha.env || echo "AGENTE_TOKEN=$(gera)" >> pilha.env
 # o que vem da central (e-mail, IA da casa, proxy SP): sobrescreve a cada atualização
 [ -f central.env ] || : > central.env
 set -a; . ./pilha.env; . ./central.env; set +a
@@ -48,6 +50,9 @@ for s in backup atualizar; do
 done
 # o Shape roda como o usuário app (uid 10001) e grava o SQLite em ./shape
 chown 10001:999 shape 2>/dev/null || true
+# agente: pasta de trabalho por empresa e o token dele
+mkdir -p agente; printf 'AGENTE_TOKEN=%s
+' "$AGENTE_TOKEN" > render/agente.env
 VARS='${MATRIX_SERVER_NAME} ${MATRIX_SERVER_NAME_RE} ${MATRIX_POSTGRES_PASSWORD} ${SYNAPSE_REGISTRATION_SHARED_SECRET} ${SYNAPSE_MACAROON_SECRET_KEY} ${SYNAPSE_FORM_SECRET} ${GATEWAY_AS_ID} ${GATEWAY_AS_URL} ${GATEWAY_AS_TOKEN} ${GATEWAY_HS_TOKEN} ${GATEWAY_SENDER_LOCALPART} ${WHATSAPP_AS_TOKEN} ${WHATSAPP_HS_TOKEN} ${BRIDGE_PROVISIONING_SECRET} ${BRIDGE_ADMIN_MXID} ${BACKFILL_DAYS} ${SP_PROXY_URL}'
 r() { envsubst "$VARS" < "pilha/$1" > "render/$2"; }
 r synapse/homeserver.yaml.tmpl synapse/homeserver.yaml
@@ -86,10 +91,12 @@ if grep -rn '\${' render/synapse render/registrations render/bridges >/dev/null 
 
 # Gesthor: liga canais e Shape locais e o que veio da central (troca só estas linhas)
 tira() { sed -i "/^$1=/d" caixai.env; }
-for k in CAIXAI_IFOOD_REPASSE_URL CAIXAI_IFOOD_REPASSE_CHAVE CAIXAI_CANAIS_URL CAIXAI_CANAIS_TOKEN CAIXAI_SHAPE_URL CAIXAI_SHAPE_TOKEN CAIXAI_SMTP_HOST CAIXAI_SMTP_PORTA CAIXAI_SMTP_USUARIO CAIXAI_SMTP_SENHA CAIXAI_IA_CASA_URL CAIXAI_IA_CASA_CHAVE CAIXAI_IA_CASA_MODELO; do tira "$k"; done
+for k in CAIXAI_AGENTE_URL CAIXAI_AGENTE_TOKEN CAIXAI_AGENTE_MCP_URL CAIXAI_IFOOD_REPASSE_URL CAIXAI_IFOOD_REPASSE_CHAVE CAIXAI_CANAIS_URL CAIXAI_CANAIS_TOKEN CAIXAI_SHAPE_URL CAIXAI_SHAPE_TOKEN CAIXAI_SMTP_HOST CAIXAI_SMTP_PORTA CAIXAI_SMTP_USUARIO CAIXAI_SMTP_SENHA CAIXAI_IA_CASA_URL CAIXAI_IA_CASA_CHAVE CAIXAI_IA_CASA_MODELO; do tira "$k"; done
 {
   # iFood por repasse da central (a chave do app iFood fica só na central; spec 88 §8.4)
   if [ -f central ] && [ -f token ]; then echo "CAIXAI_IFOOD_REPASSE_URL=$(cat central)"; echo "CAIXAI_IFOOD_REPASSE_CHAVE=$(cat token)"; fi
+  # agente de IA local (perfil agente): sem a imagem o Gesthor só não oferece o agente
+  echo "CAIXAI_AGENTE_URL=http://agente:8095"; echo "CAIXAI_AGENTE_TOKEN=${AGENTE_TOKEN}"; echo "CAIXAI_AGENTE_MCP_URL=http://web:8080/v1/ia/mcp"
   echo "CAIXAI_CANAIS_URL=http://rt-gateway:8100"
   echo "CAIXAI_CANAIS_TOKEN=${CHANNELS_GATEWAY_TOKEN}"
   if [ -n "$SHAPE_HOST" ]; then echo "CAIXAI_SHAPE_URL=https://${SHAPE_HOST}"; echo "CAIXAI_SHAPE_TOKEN=${SHAPE_TOKEN}"; fi

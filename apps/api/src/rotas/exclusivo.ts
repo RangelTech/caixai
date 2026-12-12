@@ -262,10 +262,12 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
     const sub = await subdominioLivre(nome, (c.req.query("email") ?? "").toLowerCase() || null);
     return c.json({ valido: !!sub, subdominio: sub, endereco: sub ? `${sub}.caixai.rangeltech.net` : null, ajustado: sub !== base });
   });
+  // imagens que a máquina do cliente baixa da central (o agente de IA entrou na spec 97 §1.6)
+  const NOMES_IMAGEM = ["caixai", "rt-gateway", "shapeai", "caixai-agente"] as const;
   rota("GET", "/v1/exclusivo/versao", { publica: true }, async (c) => {
     const s = await doToken(bearer(c.req.header("authorization")));
     if (!s) return recusa();
-    const nome = c.req.query("nome") === "rt-gateway" ? "rt-gateway" : c.req.query("nome") === "shapeai" ? "shapeai" : "caixai";
+    const nome = NOMES_IMAGEM.find((x) => x === c.req.query("nome")) ?? "caixai";
     const img = imagemMaisNova(o?.artefatos ?? null, nome);
     if (!img) return c.json({ erro: "sem_imagem", mensagem: `A nuvem ainda não tem a imagem de ${nome} guardada.` }, 503);
     return c.json({ versao: img.versao, tamanho: statSync(img.arquivo).size });
@@ -273,7 +275,7 @@ export function registrarExclusivo({ a, rota, correio }: Contexto, o: OpcoesExcl
   rota("GET", "/v1/exclusivo/imagem", { publica: true }, async (c) => {
     const s = await doToken(bearer(c.req.header("authorization")));
     if (!s || s.status === "suspenso") return recusa();
-    const nome = c.req.query("nome") === "rt-gateway" ? "rt-gateway" : c.req.query("nome") === "shapeai" ? "shapeai" : "caixai";
+    const nome = NOMES_IMAGEM.find((x) => x === c.req.query("nome")) ?? "caixai";
     const img = imagemMaisNova(o?.artefatos ?? null, nome);
     if (!img) return c.json({ erro: "sem_imagem" }, 503);
     await evento(s.id, "imagem", `baixando ${nome} ${img.versao}`);

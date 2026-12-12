@@ -100,7 +100,7 @@ export async function apontarDns(chave: string, sub: string, ip: string, f: type
 }
 
 /** Versão mais nova da imagem guardada (compara número, não texto: v0.1.92 > v0.1.9). */
-export function imagemMaisNova(pasta: string | null, nome: "caixai" | "rt-gateway" | "shapeai" = "caixai"): { versao: string; arquivo: string } | null {
+export function imagemMaisNova(pasta: string | null, nome: "caixai" | "rt-gateway" | "shapeai" | "caixai-agente" = "caixai"): { versao: string; arquivo: string } | null {
   if (!pasta || !existsSync(pasta)) return null;
   const re = new RegExp(`^${nome}-v?(\\d+)\\.(\\d+)\\.(\\d+)\\.tar\\.gz$`);
   const vs = readdirSync(pasta)
