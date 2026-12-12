@@ -1,7 +1,7 @@
 import { TermosNovos } from "./ui/TermosNovos";
 import { FichasTela } from "./telas/Ficha";
 import { Vendedor } from "./telas/Vendedor";
-import { Landing } from "./telas/Landing";
+import { Landing, Recursos } from "./telas/Landing";
 import { AcompanharEntrega, CardapioDelivery, Delivery } from "./food/Delivery";
 import { Canais, Conversas } from "./telas/Canais";
 import { Pagamentos } from "./telas/Pagamentos";
@@ -197,6 +197,8 @@ function Raiz() {
   }
   // páginas por ramo do site: públicas
   if (caminho.startsWith("/solucoes/")) return <PaginaRamo id={caminho.slice(10).split(/[/?]/)[0] ?? ""} />;
+  // catálogo completo do site (o que saiu da home na reestruturação de 12/12/2026)
+  if (caminho.startsWith("/recursos")) return <Recursos />;
   // checkout transparente da assinatura: público, sem login
   if (caminho.startsWith("/checkout/")) {
     const [pl, qs] = caminho.slice(10).split("?");

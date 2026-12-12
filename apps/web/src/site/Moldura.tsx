@@ -64,19 +64,19 @@ export function Celular({ src, alt, className }: { src: string; alt: string; cla
 
 /** Recursos (menu do topo): âncoras da home ou páginas. */
 const RECURSOS: { href: string; nome: string; texto: string; icone: LucideIcon }[] = [
-  { href: "#ia", nome: "IA que faz por você", texto: "Relatório, lançamento e atendimento no WhatsApp", icone: Sparkles },
-  { href: "#maquininhas", nome: "Maquininha integrada", texto: "Stone, Cielo, Rede, Getnet, PagBank e mais", icone: CreditCard },
-  { href: "#bancos", nome: "Bancos e Pix", texto: "Pix e boleto com baixa automática", icone: Landmark },
-  { href: "#fiscal", nome: "Nota fiscal", texto: "NFC-e, NF-e e reforma tributária", icone: Receipt },
+  { href: "#/recursos?ir=ia", nome: "IA que faz por você", texto: "Relatório, lançamento e atendimento no WhatsApp", icone: Sparkles },
+  { href: "#/recursos?ir=maquininhas", nome: "Maquininha integrada", texto: "Stone, Cielo, Rede, Getnet, PagBank e mais", icone: CreditCard },
+  { href: "#/recursos?ir=bancos", nome: "Bancos e Pix", texto: "Pix e boleto com baixa automática", icone: Landmark },
+  { href: "#/recursos?ir=fiscal", nome: "Nota fiscal", texto: "NFC-e, NF-e e reforma tributária", icone: Receipt },
   { href: "#/solucoes/academia", nome: "App do aluno", texto: "Treino e dieta para os alunos da academia", icone: Dumbbell },
-  { href: "#exclusivo", nome: "Servidor exclusivo", texto: "O Gesthor só da sua empresa", icone: Server },
+  { href: "#/recursos?ir=exclusivo", nome: "Servidor exclusivo", texto: "O Gesthor só da sua empresa", icone: Server },
 ];
 
 /** Links simples do topo e do rodapé. */
 const NAV: [string, string][] = [
   ["planos", "Preços"],
   ["/suporte", "Suporte"],
-  ["sobre", "Contato"],
+  ["/recursos?ir=sobre", "Contato"],
 ];
 
 /** Âncora (#id) rola na home; rota (#/...) navega. */
@@ -216,7 +216,13 @@ export function Rodape() {
             <MarcaSimbolo className="size-8" />
             <MarcaNome tema="escuro" className="h-6" />
           </div>
-          <p className="mt-3 text-sm leading-relaxed">Um produto da Rangel Tech, software house com 12 anos de mercado.</p>
+          <p className="mt-3 text-sm leading-relaxed">
+            Um produto da{" "}
+            <a href="https://rangeltech.net" target="_blank" rel="noopener" className="font-semibold text-white underline-offset-4 hover:underline">
+              Rangel Tech
+            </a>
+            , software house com 12 anos de mercado.
+          </p>
           <p className="mt-3 text-sm leading-relaxed">Av. Rio Grande do Sul, 343, sala 03, Setor Campinas, Goiânia, GO</p>
         </div>
         <div>
