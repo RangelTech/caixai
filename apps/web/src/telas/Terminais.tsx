@@ -117,6 +117,10 @@ export function Terminais() {
                   ))}
                 </select>
               )}
+              {t.sistema === "android" && t.funcao !== "livre" && INFO_FUNCAO[t.funcao]?.sairComPin && (
+                // o Android só prende o app na tela com a "Fixação de app" ligada (achado no teste do tablet, 12/12)
+                <span className="basis-full text-sm text-zinc-500">No tablet: ligue em Configurações › Segurança › Fixação de app. Aí o Gesthor fica preso na tela e só sai com o PIN do gerente.</span>
+              )}
               {t.servidor_loja && <Selo tom="marca">Servidor da loja</Selo>}
               {!t.ativo && <Selo tom="alerta">Desativado</Selo>}
               {t.ativo ? (
