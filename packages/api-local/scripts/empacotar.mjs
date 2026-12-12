@@ -18,7 +18,7 @@ const calcos = {
       if (nome === "path" || nome === "path/posix") return { path: calco("path.ts") };
       if (nome === "buffer") return undefined; // o pacote "buffer" do npm
       // módulo nativo: um módulo com TODOS os nomes do módulo real, cada um como calço (import com nome funciona)
-      if (BUILTINS.has(a.path)) return { path: nome, namespace: "nativo" };
+      if (BUILTINS.has(a.path) || a.path.startsWith("node:")) return { path: nome, namespace: "nativo" };
       if (SO_NUVEM.test(a.path)) return { path: calco("soNaNuvem.cjs") };
       return undefined;
     });

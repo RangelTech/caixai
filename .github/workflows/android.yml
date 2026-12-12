@@ -19,6 +19,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: motor do app (api-local + banco vazio)
+        run: pnpm --filter @caixai/api-local run empacotar
       - name: montar o www (telas + ponte + motor)
         run: node apps/android/scripts/montar.mjs
       - uses: actions/setup-java@v4
