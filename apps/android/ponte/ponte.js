@@ -58,4 +58,34 @@
   // app indo para o fundo (trocou de app, bloqueou a tela): salva a cópia do banco já
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && motor.postMessage({ tipo: "fundo" }));
   window.__gesthorApp = { motor };
+
+  // ---------------- atualização (OTA, spec 97 §4.7) ----------------
+  // Telas e regras: pacote novo baixado e conferido (sha256), trocado só na PRÓXIMA abertura (nunca no meio de uma
+  // venda); se a versão nova não abrir, o atualizador volta sozinho para a anterior (notifyAppReady não chega).
+  // Casca nativa: o app avisa e abre o download do APK novo (o Android pede o toque em "Atualizar").
+  const P = window.Capacitor?.Plugins ?? {};
+  const NUVEM = location.hostname === "localhost" ? "https://gesthor.rangeltech.net" : location.origin;
+  P.CapacitorUpdater?.notifyAppReady?.().catch(() => undefined);
+  const maior = (a, b) => {
+    const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+    for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  };
+  async function conferirAtualizacao() {
+    try {
+      const novo = await (await original(`${NUVEM}/v1/app/android`)).json();
+      const nativa = (await P.App?.getInfo?.())?.version ?? "0.0.0";
+      const cur = await P.CapacitorUpdater?.current?.();
+      const web = cur?.bundle?.version && cur.bundle.version !== "builtin" ? cur.bundle.version : nativa;
+      if (novo.web && P.CapacitorUpdater && maior(novo.web.versao, web)) {
+        const b = await P.CapacitorUpdater.download({ url: novo.web.url, version: novo.web.versao, ...(novo.web.sha256 ? { checksum: novo.web.sha256 } : {}) });
+        await P.CapacitorUpdater.next({ id: b.id });
+        window.dispatchEvent(new CustomEvent("gesthor:atualizacao", { detail: { tipo: "telas", versao: novo.web.versao } }));
+      }
+      if (novo.apk && maior(novo.apk.versao, nativa)) window.dispatchEvent(new CustomEvent("gesthor:atualizacao", { detail: { tipo: "apk", versao: novo.apk.versao, url: novo.apk.url } }));
+    } catch {}
+  }
+  window.__gesthorApp.abrirApk = (url) => (P.Browser?.open ? P.Browser.open({ url }) : window.open(url, "_blank"));
+  setTimeout(conferirAtualizacao, 20_000);
+  setInterval(conferirAtualizacao, 6 * 3600_000);
 })();

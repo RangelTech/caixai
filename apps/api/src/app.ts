@@ -101,6 +101,18 @@ export interface ProvedorLogin {
   conferir(d: { tenantId: string; usuarioId: string; email: string; senha: string; hashGuardado: string | null }): Promise<boolean>;
 }
 
+export interface ArquivoApp {
+  versao: string;
+  url: string;
+  sha256: string | null;
+}
+export interface AppAndroid {
+  web: ArquivoApp | null;
+  apk: ArquivoApp | null;
+  /** Pacote de telas mais velho que ainda pode sincronizar (abaixo disso o app pede para atualizar). */
+  web_minima: string | null;
+}
+
 export interface OpcoesApp {
   /** Cobrança da Smart POS na Cakto (spec 81 itens 18 a 23): produto e oferta de R$ 45/mês. Sem isso, não cobra. */
   smartposCakto?: OpcoesSmartPosCakto;
@@ -169,7 +181,7 @@ export interface OpcoesApp {
   /** WhatsApp/Instagram pelo gateway de canais da casa (sem isto: só o teste do atendimento). */
   canais?: OpcoesCanais;
   /** Links dos instaladores do app desktop (publicados pelo CI). */
-  downloads?: { versao?: string | undefined; windows?: string | undefined; mac?: string | undefined; linux?: string | undefined; sha256?: { windows?: string | null | undefined; mac?: string | null | undefined; linux?: string | null | undefined } | undefined };
+  downloads?: { versao?: string | undefined; windows?: string | undefined; mac?: string | undefined; linux?: string | undefined; sha256?: { windows?: string | null | undefined; mac?: string | null | undefined; linux?: string | null | undefined } | undefined; android?: AppAndroid | undefined };
   /** IA por empresa no 9Router multi-tenant (spec 67 §22.5); tem preferência sobre `ia`. A chave cifra a chave de consumo. */
   roteador?: OpcoesRoteador & { chaveCofre: Uint8Array };
   /** Agente de IA (harness no contêiner caixai-agente, spec 86 §8): assume o que o laço rápido não resolve. */
@@ -341,6 +353,10 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
   rota("GET", "/v1/saude", { publica: true }, async (c) => c.json({ ok: true, dialeto: a.dialeto, no: a.no }));
 
   /** Central de aparelhos e downloads: links dos instaladores publicados (CAIXAI_DOWNLOAD_WINDOWS/MAC/LINUX e a versão). */
+  // App Android (spec 97 §4.7): versão mais nova das telas (pacote para o OTA) e do APK. Pública: o app pergunta antes
+  // de qualquer login; o pacote é conferido pelo sha256 antes de trocar.
+  rota("GET", "/v1/app/android", { publica: true }, async (c) => c.json(o.downloads?.android ?? { web: null, apk: null, web_minima: null }));
+
   rota("GET", "/v1/downloads", { autenticado: true }, async (c) => {
     const d = o.downloads ?? {};
     // sha256: o botão "Atualizar sistema" do caixa instalado confere o instalador baixado antes de abrir (spec 67 §27.2)

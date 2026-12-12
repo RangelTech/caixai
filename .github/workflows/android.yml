@@ -35,6 +35,18 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon -PversionName=${{ inputs.versao }} -PversionCode=${{ github.run_number }}
+      - name: pacote das telas para o OTA (gesthor-web-<versao>.zip)
+        run: |
+          cd apps/android/www && zip -qr ../gesthor-web-${{ inputs.versao }}.zip . && cd ..
+          sha256sum gesthor-web-${{ inputs.versao }}.zip
+          cp android/app/build/outputs/apk/debug/app-debug.apk Gesthor-${{ inputs.versao }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gesthor-${{ inputs.versao }}-pacotes
+          path: |
+            apps/android/gesthor-web-${{ inputs.versao }}.zip
+            apps/android/Gesthor-${{ inputs.versao }}.apk
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: Gesthor-${{ inputs.versao }}-apk

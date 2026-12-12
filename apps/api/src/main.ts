@@ -94,6 +94,16 @@ const downloads = {
   get linux() {
     return process.env.CAIXAI_DOWNLOAD_LINUX ?? urlDe(arquivoMaisNovo(/\.AppImage$/i) ?? arquivoMaisNovo(/\.deb$/i));
   },
+  // app Android (spec 97 §4.7): pacote das telas (gesthor-web-X.Y.Z.zip) e APK (Gesthor-X.Y.Z.apk) na mesma pasta
+  get android() {
+    const arq = (re: RegExp) => {
+      const f = arquivoMaisNovo(re);
+      const v = f ? re.exec(f)?.[1] : null;
+      const url = urlDe(f);
+      return f && v && url ? { versao: v, url, sha256: shaDe(f) } : null;
+    };
+    return { web: arq(/^gesthor-web-(\d+\.\d+\.\d+)\.zip$/i), apk: arq(/^Gesthor-(\d+\.\d+\.\d+)\.apk$/i), web_minima: process.env.CAIXAI_APP_WEB_MINIMA ?? null };
+  },
   get sha256() {
     return {
       windows: process.env.CAIXAI_DOWNLOAD_WINDOWS ? null : shaDe(arquivoMaisNovo(/setup\.exe$|\.exe$/i)),
