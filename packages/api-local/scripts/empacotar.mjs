@@ -34,7 +34,7 @@ const r = await build({
   loader: { ".wasm": "file", ".data": "file", ".tar.gz": "file" },
   assetNames: "[name]",
   minify: process.argv.includes("--min"),
-  logLevel: "warning",
+  logLevel: "error",
   define: { "process.env.NODE_ENV": '"production"' },
 }).catch((e) => {
   console.error(`falhou: ${e.errors?.length ?? 0} erros`);

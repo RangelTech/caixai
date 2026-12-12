@@ -15,7 +15,9 @@
     "@caixai/sync": "workspace:*",
     "@electric-sql/pglite": "^0.6.0",
     "@noble/hashes": "^1.8.0",
-    "buffer": "^6.0.3"
+    "buffer": "^6.0.3",
+    "@caixai/local": "workspace:*",
+    "@noble/curves": "^1.9.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
