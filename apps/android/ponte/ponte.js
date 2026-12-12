@@ -42,7 +42,8 @@
     if (m.tipo === "estado") {
       if (m.pronto) (clearTimeout(avisoPrimeira), fecharAbertura());
       // aparelho desativado pelo dono: tudo apagado; volta para a ativação
-      if (m.apagado) (localStorage.clear(), sessionStorage.clear(), location.reload());
+      // (volta para o início: sem isso ficava na rota em que estava, ex. o cardápio da mesa, com "QR não vale")
+      if (m.apagado) (localStorage.clear(), sessionStorage.clear(), location.replace(location.pathname));
       return void window.dispatchEvent(new CustomEvent("gesthor:motor", { detail: m }));
     }
     const p = esperando.get(m.id);
