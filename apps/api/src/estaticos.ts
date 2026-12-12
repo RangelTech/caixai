@@ -11,6 +11,10 @@ const TIPOS: Record<string, string> = {
   ".json": "application/json",
   ".woff2": "font/woff2",
   ".map": "application/json",
+  ".wasm": "application/wasm",
+  ".webp": "image/webp",
+  ".jpg": "image/jpeg",
+  ".webmanifest": "application/manifest+json",
 };
 
 /**
