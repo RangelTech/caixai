@@ -395,7 +395,7 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
   rota("PUT", "/v1/atendimento/acoes", { tela: "canais" }, async (c) => {
     const s = c.get("sessao");
     soDono(s);
-    const e = await corpo(c, z.object({ cobrar_pix: z.boolean().default(false), orcamento: z.boolean(), limite_orcamento: z.number().int().min(0).max(100_000_000).nullable().default(null), validade_dias: z.number().int().min(1).max(90).default(7) }));
+    const e = await corpo(c, z.object({ cobrar_pix: z.boolean().default(false), aprovar_antes: z.boolean().default(false), orcamento: z.boolean(), limite_orcamento: z.number().int().min(0).max(100_000_000).nullable().default(null), validade_dias: z.number().int().min(1).max(90).default(7) }));
     await a.emTenant(s.tenantId, async (tx) => {
       const ja = await tx.selectFrom("perfil_atendimento").select("id").where("tenant_id", "=", s.tenantId).executeTakeFirst();
       if (!ja) throw new ErroApi(409, "perfil_antes", "Revise o perfil de atendimento antes de escolher o que a IA pode fazer.");
@@ -562,9 +562,9 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
           return d.criarOrcamentoCanal!(tx, { tenantId: cv.tenantId, loja: cv.loja, usuarioId: dono.id, itens, clienteId: cliente?.id ?? null, observacao: obs, validadeDias: cfg.validade_dias });
         });
         // acima do limite da loja: fica gravado para uma pessoa conferir e mandar; a IA para nesta conversa
-        if (cfg.limite_orcamento && r.total > cfg.limite_orcamento) {
+        if (cfg.aprovar_antes || (cfg.limite_orcamento && r.total > cfg.limite_orcamento)) {
           if (cv.conversaId) await a.emTenant(cv.tenantId, (tx) => tx.updateTable("canal_conversa").set({ ia_pausada: 1, atualizado_em: a.agora() }).where("id", "=", cv.conversaId!).execute());
-          return { resumo: `orçamento ${r.numero} (${reais(r.total)}) para a loja conferir`, conteudo: JSON.stringify({ numero: r.numero, aviso: "Valor acima do que a loja deixa a IA mandar sozinha: uma pessoa da loja confere e manda o orçamento. Avise o cliente." }) };
+          return { resumo: `orçamento ${r.numero} (${reais(r.total)}) para a loja conferir`, conteudo: JSON.stringify({ numero: r.numero, aviso: cfg.aprovar_antes ? "A loja confere todo orçamento antes de mandar: uma pessoa da loja confere e manda. Avise o cliente." : "Valor acima do que a loja deixa a IA mandar sozinha: uma pessoa da loja confere e manda o orçamento. Avise o cliente." }) };
         }
         const anexos = (await d.anexoComercial?.(cv.tenantId, "orcamento", r.id).catch(() => [])) ?? [];
         return {
@@ -642,10 +642,10 @@ export function registrarCanais({ a, rota, corpo, idDaRota }: Contexto, o: Opcoe
 
   /** Responde o cliente: até 4 voltas de ferramenta; devolve o texto e o que foi feito. */
   /** O que a loja deixou a IA fazer pelo cliente (tela Canais). Padrão: orçamento desligado. */
-  async function acoesIa(tenantId: string): Promise<{ orcamento: boolean; limite_orcamento: number | null; validade_dias: number; cobrar_pix: boolean }> {
+  async function acoesIa(tenantId: string): Promise<{ orcamento: boolean; aprovar_antes: boolean; limite_orcamento: number | null; validade_dias: number; cobrar_pix: boolean }> {
     const r = await a.emTenant(tenantId, (tx) => tx.selectFrom("perfil_atendimento").select("acoes_json").where("tenant_id", "=", tenantId).executeTakeFirst());
-    const j = (typeof r?.acoes_json === "string" ? JSON.parse(r.acoes_json) : (r?.acoes_json ?? {})) as { orcamento?: boolean; limite_orcamento?: number | null; validade_dias?: number; cobrar_pix?: boolean };
-    return { cobrar_pix: j.cobrar_pix === true, orcamento: j.orcamento === true, limite_orcamento: typeof j.limite_orcamento === "number" && j.limite_orcamento > 0 ? j.limite_orcamento : null, validade_dias: Math.min(Math.max(Number(j.validade_dias) || 7, 1), 90) };
+    const j = (typeof r?.acoes_json === "string" ? JSON.parse(r.acoes_json) : (r?.acoes_json ?? {})) as { orcamento?: boolean; aprovar_antes?: boolean; limite_orcamento?: number | null; validade_dias?: number; cobrar_pix?: boolean };
+    return { cobrar_pix: j.cobrar_pix === true, aprovar_antes: j.aprovar_antes === true, orcamento: j.orcamento === true, limite_orcamento: typeof j.limite_orcamento === "number" && j.limite_orcamento > 0 ? j.limite_orcamento : null, validade_dias: Math.min(Math.max(Number(j.validade_dias) || 7, 1), 90) };
   }
 
   async function atender(cv: Conversa, historico: { de: "cliente" | "loja"; texto: string }[]): Promise<{ texto: string; acoes: string[]; anexos: AnexoGateway[] }> {

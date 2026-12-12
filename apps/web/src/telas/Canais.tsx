@@ -204,6 +204,7 @@ function Perfil({ dono }: { dono: boolean }) {
 
 interface AcoesIa {
   cobrar_pix: boolean;
+  aprovar_antes: boolean;
   orcamento: boolean;
   limite_orcamento: number | null;
   validade_dias: number;
@@ -241,6 +242,14 @@ function AcoesDaIa({ dono }: { dono: boolean }) {
         aoMudar={(x) => dono && mudar({ orcamento: x })}
       />
       {v.orcamento && (
+        <Interruptor
+          rotulo="A loja confere antes de mandar"
+          ajuda="O orçamento fica em Pedidos › Orçamentos e uma pessoa da loja manda pelo botão Enviar. A conversa passa para ela."
+          marcado={v.aprovar_antes}
+          aoMudar={(x) => dono && mudar({ aprovar_antes: x })}
+        />
+      )}
+      {v.orcamento && !v.aprovar_antes && (
         <div className="grid gap-4 sm:grid-cols-2">
           <CampoDinheiro
             rotulo="Acima deste valor, a loja confere antes"
