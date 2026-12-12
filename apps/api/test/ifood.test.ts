@@ -209,6 +209,28 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(sim.acoes.filter((x) => x.orderId === p.id).map((x) => x.acao)).not.toContain("dispatch");
     });
 
+    it("retirada (TAKEOUT): pronto avisa o iFood, sem saída para entrega; o cliente retirou e o pedido fecha como entregue", async () => {
+      await req("PUT", "/v1/ifood", { merchant_id: MERCHANT, aceite: "automatico" });
+      const p = sim.novoPedido(MERCHANT, { orderType: "TAKEOUT", delivery: { pickupCode: "4821" } as never });
+      await app.ifood.ciclo();
+      const { pedido_id } = await pedidoLocal(p.id);
+      await req("POST", `/v1/delivery/${pedido_id}/avancar`);
+      await req("POST", `/v1/delivery/${pedido_id}/avancar`);
+      await app.ifood.ciclo();
+      expect(sim.acoes.filter((x) => x.orderId === p.id).map((x) => x.acao)).toEqual(["confirm", "startPreparation", "readyToPickup"]);
+      const pronto = (await quadro()).find((x) => x.pedido_id === pedido_id)!;
+      expect(pronto.coluna).toBe("pronto");
+      // o cliente retirou no balcão: fecha direto do "pronto" (sem passar por "em rota"), pago no iFood
+      const r = await req("POST", `/v1/delivery/${pedido_id}/entregue`, { forma: "pago" });
+      expect(r.status, JSON.stringify(r.json)).toBe(200);
+      const ped = await a.semTenant((tx) => tx.selectFrom("pedido").select(["status", "venda_id"]).where("id", "=", pedido_id).executeTakeFirstOrThrow());
+      expect(ped.status).toBe("entregue");
+      expect(ped.venda_id).toBeTruthy();
+      sim.evento(p.id, "CONCLUDED");
+      await app.ifood.ciclo();
+      expect(sim.acoes.filter((x) => x.orderId === p.id).map((x) => x.acao)).not.toContain("dispatch");
+    });
+
     it("cardápio: envia o marcado com categoria e adicionais (ids UUID v4), reenvio mantém ids, desmarcado é pausado", async () => {
       const cat = (await req("POST", "/v1/categorias", { nome: "Lanches" })).json.id;
       const xb = (await req("GET", "/v1/produtos?q=X-Burger")).json;

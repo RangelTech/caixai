@@ -328,6 +328,16 @@ function Quadro({ entregadores }: { entregadores: Entregador[] }) {
                       {c.codigo_coleta ? ` · código ${c.codigo_coleta}` : ""}
                     </p>
                   )}
+                  {col.id === "pronto" && c.via === "ifood" && c.ifood_tipo === "TAKEOUT" && (
+                    // retirada: o cliente buscou no balcão e o pedido fecha daqui (antes ficava parado em "pronto")
+                    <button
+                      type="button"
+                      onClick={() => (c.forma_prevista === "pago" || c.pago_online ? acao.mutate({ id: c.pedido_id, caminho: "entregue", corpo: { forma: "pago" } }) : setRecebendo(c))}
+                      className="h-12 rounded-xl bg-zinc-900 text-[15px] font-medium text-white active:scale-[.98]"
+                    >
+                      {c.forma_prevista === "pago" ? "Retirado (pago no iFood)" : c.pago_online ? "Retirado (já pago online)" : `Retirado: receber ${reais(c.total)}`}
+                    </button>
+                  )}
                   {c.ifood_erro && <p className="text-xs text-red-700">iFood: {c.ifood_erro}</p>}
                   {col.id === "pronto" && !(c.via === "ifood" && (c.ifood_entregador === "IFOOD" || c.ifood_tipo === "TAKEOUT")) && (
                     <div className="flex flex-col gap-2">

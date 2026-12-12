@@ -491,8 +491,11 @@ export function registrarDelivery({ a, rota, corpo, idDaRota }: Contexto, d: Dep
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const en = await entregaDoPedido(tx, s.tenantId, id);
       lojaDe(s, en.loja_id);
-      if (en.status !== "em_rota") throw new ErroApi(409, "nao_saiu", "Marque a saída do entregador antes.");
-      const p = await tx.selectFrom("pedido").select(["total", "taxa_entrega", "status", "via"]).where("id", "=", id).executeTakeFirstOrThrow();
+      const p = await tx.selectFrom("pedido").select(["total", "taxa_entrega", "status", "via", "transporte"]).where("id", "=", id).executeTakeFirstOrThrow();
+      // retirada (iFood TAKEOUT ou pedido "retira"): o cliente busca no balcão, não há saída de entregador
+      const ifoodTipo = p.via === "ifood" ? (await tx.selectFrom("ifood_pedido").select("tipo").where("tenant_id", "=", s.tenantId).where("pedido_id", "=", id).executeTakeFirst())?.tipo : null;
+      const retirada = ifoodTipo === "TAKEOUT" || p.transporte === "retira";
+      if (!(en.status === "em_rota" || (retirada && en.status === "aguardando" && p.status === "pronto"))) throw new ErroApi(409, "nao_saiu", retirada ? "Marque o pedido como pronto antes." : "Marque a saída do entregador antes.");
       // pago pelo celular (Pix ou cartão online): a forma vem da cobrança, não do entregador
       const online = await tx.selectFrom("cobranca").select("tipo").where("tenant_id", "=", s.tenantId).where("origem_tipo", "=", "pedido").where("origem_id", "=", id).where("status", "=", "pago").executeTakeFirst();
       // pago no iFood: o dinheiro vem no repasse do iFood, não passa pelo entregador
