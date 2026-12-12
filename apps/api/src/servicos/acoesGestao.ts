@@ -7,6 +7,7 @@
  */
 import type { FerramentaModelo } from "./ia.js";
 import type { ChamarApi } from "./ferramentas.js";
+import { executarGestao2, FERRAMENTAS_GESTAO_2, NOMES_GESTAO_2 } from "./acoesGestao2.js";
 
 const CONFIRMADO = { type: "boolean", description: "false = só mostrar o que vai ser feito (não grava). true = executar; use SÓ depois que o usuário disse sim ao resumo." };
 const obj = (props: Record<string, unknown>, obrig: string[] = [], acao = true) => ({
@@ -40,6 +41,8 @@ export const FERRAMENTAS_GESTAO: FerramentaModelo[] = [
   fn("pagar_conta", "Marca como paga uma conta a pagar em aberto (procura pela descrição ou fornecedor).", obj({ conta: { type: "string" }, forma: { type: "string", enum: ["dinheiro", "pix", "cartao_debito", "cartao_credito", "boleto", "outro"] } }, ["conta", "forma"])),
   fn("movimentar_caixa", "Sangria (tira dinheiro do caixa) ou suprimento (põe troco) no caixa aberto.", obj({ tipo: { type: "string", enum: ["sangria", "suprimento"] }, valor: reais, motivo: { type: "string" } }, ["tipo", "valor"])),
   fn("abrir_ordem_servico", "Abre uma ordem de serviço: cliente, o que entrou (carro, aparelho...) e o defeito relatado.", obj({ cliente: { type: "string" }, equipamento: { type: "string" }, defeito: { type: "string" }, placa: { type: "string" } }, ["cliente", "equipamento", "defeito"])),
+  // segundo pacote (spec 97 §1.4)
+  ...FERRAMENTAS_GESTAO_2,
 ];
 export const NOMES_GESTAO = new Set(FERRAMENTAS_GESTAO.map((f) => f.function.name));
 
@@ -230,5 +233,6 @@ export async function executarGestao(nome: string, argumentosJson: string, chama
       return r.status >= 300 ? falhou(o_que, r) : feito(`ordem de serviço aberta`, r.json);
     }
   }
+  if (NOMES_GESTAO_2.has(nome)) return executarGestao2(nome, a, chamar);
   return resp(`ferramenta ${nome}`, { erro: "Ferramenta desconhecida." });
 }

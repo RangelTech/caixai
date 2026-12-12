@@ -15,7 +15,7 @@ function api() {
 
 describe("pacote de ferramentas do dia a dia", () => {
   it("toda ferramenta que grava pede confirmado", () => {
-    const leitura = new Set(["detalhe_nota", "situacao_fiscal", "buscar_venda"]);
+    const leitura = new Set(["detalhe_nota", "situacao_fiscal", "buscar_venda", "sugestao_compra", "fluxo_caixa_projetado", "extrato_a_identificar", "notas_recebidas", "regua_cobranca"]);
     for (const f of FERRAMENTAS_GESTAO) expect((f.function.parameters as { required: string[] }).required.includes("confirmado"), f.function.name).toBe(!leitura.has(f.function.name));
   });
   it("cancelar NFC-e: mostra antes, grava só no sim", async () => {
