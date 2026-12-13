@@ -7,7 +7,7 @@ import { reais } from "../ui/numeros";
 import { CartaoDigitado } from "../ui/Cartao";
 import { CobrancaNaTela, formaParaMaquininha, type Cobranca } from "../ui/Pix";
 import { ListaCardapio, RevisaoSacola } from "./Cardapio";
-import { contarItens, itensParaApi, somar, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
+import { contarItens, itensParaApi, ofertasPara, somar, totalSacola, type GrupoCardapio, type Sacola } from "./sacola";
 import { CobrarNaPoint } from "../ui/Maquininha";
 import { DialogoTef, useTefConfig, type TransacaoTef } from "../ui/Tef";
 import { TotemConta } from "./TotemConta";
@@ -52,7 +52,7 @@ function TecladoTela({ valor, aoMudar }: { valor: string; aoMudar: (v: string) =
  */
 export function Totem({ loja }: { loja: string }) {
   const cardapio = useQuery({ queryKey: ["cardapio"], queryFn: () => api<GrupoCardapio[]>("GET", "/v1/cardapio"), refetchInterval: 60_000 });
-  const [etapa, setEtapa] = useState<"inicio" | "cardapio" | "revisar" | "nome" | "pagar" | "cobrando" | "cartao" | "tef" | "senha">("inicio");
+  const [etapa, setEtapa] = useState<"inicio" | "cardapio" | "revisar" | "oferta" | "nome" | "pagar" | "cobrando" | "cartao" | "tef" | "senha">("inicio");
   const tefCfg = useTefConfig();
   const temTef = !!tefCfg.data?.config?.ativo;
   const [formaTef, setFormaTef] = useState<"debito" | "credito" | "voucher">("debito");
@@ -188,10 +188,10 @@ export function Totem({ loja }: { loja: string }) {
   return (
     <div className="flex min-h-dvh flex-col bg-zinc-50">
       <header className="flex items-center justify-between gap-4 bg-white px-8 py-5 shadow-xs">
-        <button type="button" disabled={etapa === "cobrando"} onClick={etapa === "cardapio" ? recomecar : () => setEtapa(etapa === "pagar" ? "nome" : etapa === "nome" ? "revisar" : "cardapio")} className="flex h-14 items-center gap-2 rounded-2xl px-4 text-xl font-medium disabled:opacity-0 active:bg-zinc-100">
+        <button type="button" disabled={etapa === "cobrando"} onClick={etapa === "cardapio" ? recomecar : () => setEtapa(etapa === "pagar" ? "nome" : etapa === "nome" ? "revisar" : etapa === "oferta" ? "revisar" : "cardapio")} className="flex h-14 items-center gap-2 rounded-2xl px-4 text-xl font-medium disabled:opacity-0 active:bg-zinc-100">
           <ChevronLeft className="size-7" aria-hidden /> {etapa === "cardapio" ? "Cancelar" : "Voltar"}
         </button>
-        <div className="text-2xl font-bold tracking-tight">{etapa === "cardapio" ? "Escolha o que vai querer" : etapa === "revisar" ? "Confira o seu pedido" : etapa === "nome" ? "Para quem é o pedido?" : "Como vai pagar?"}</div>
+        <div className="text-2xl font-bold tracking-tight">{etapa === "cardapio" ? "Escolha o que vai querer" : etapa === "revisar" ? "Confira o seu pedido" : etapa === "oferta" ? "Quase lá" : etapa === "nome" ? "Para quem é o pedido?" : "Como vai pagar?"}</div>
         <div className="w-32" />
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-8 py-6 pb-40">
@@ -207,6 +207,25 @@ export function Totem({ loja }: { loja: string }) {
           </>
         )}
         {etapa === "revisar" && <RevisaoSacola sacola={sacola} aoMudar={setSacola} />}
+        {etapa === "oferta" && (
+          // "leva uma água?": o que o dono marcou para oferecer antes de pagar e ainda não está na sacola (spec 99 §4.1)
+          <div className="mx-auto flex max-w-4xl flex-col items-center gap-8">
+            <p className="text-3xl font-bold tracking-tight">Leva também?</p>
+            <div className="grid w-full gap-4 sm:grid-cols-3">
+              {ofertasPara(cardapio.data ?? [], sacola).map((p) => (
+                <button key={p.id} type="button" onClick={() => setSacola(somar(sacola, p))} className="flex flex-col items-center gap-3 rounded-3xl border-2 border-zinc-200 bg-white p-6 text-center active:scale-[.98]">
+                  {p.foto ? <img src={p.foto} alt="" className="size-32 rounded-2xl object-cover" /> : <div className="size-32 rounded-2xl bg-zinc-100" />}
+                  <span className="text-xl font-semibold">{p.descricao}</span>
+                  <span className="text-2xl font-bold tabular-nums">{reais(p.preco)}</span>
+                  <span className="rounded-2xl bg-emerald-600 px-6 py-3 text-xl font-bold text-white">Adicionar</span>
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => setEtapa("nome")} className="text-2xl font-medium text-zinc-500 underline underline-offset-8">
+              Não, obrigado
+            </button>
+          </div>
+        )}
         {etapa === "nome" && (
           <div className="flex flex-col items-center gap-6">
             <div className="flex h-20 w-full max-w-xl items-center justify-center rounded-3xl border-2 border-zinc-300 bg-white text-4xl font-bold">{nome || <span className="text-zinc-300">Seu nome</span>}</div>
@@ -312,8 +331,13 @@ export function Totem({ loja }: { loja: string }) {
             </button>
           )}
           {etapa === "revisar" && (
-            <button type="button" disabled={!qtd} onClick={() => setEtapa("nome")} className="h-20 rounded-3xl bg-zinc-900 px-12 text-2xl font-bold text-white disabled:opacity-30 active:scale-[.98]">
+            <button type="button" disabled={!qtd} onClick={() => setEtapa(ofertasPara(cardapio.data ?? [], sacola).length ? "oferta" : "nome")} className="h-20 rounded-3xl bg-zinc-900 px-12 text-2xl font-bold text-white disabled:opacity-30 active:scale-[.98]">
               Está certo
+            </button>
+          )}
+          {etapa === "oferta" && (
+            <button type="button" onClick={() => setEtapa("nome")} className="h-20 rounded-3xl bg-zinc-900 px-12 text-2xl font-bold text-white active:scale-[.98]">
+              Continuar
             </button>
           )}
           {etapa === "nome" && (

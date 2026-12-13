@@ -10,6 +10,8 @@ export interface ProdutoCardapio {
   por_peso: boolean;
   /** Endereço da foto (cardápio/totem); null = sem foto. */
   foto?: string | null;
+  /** Oferecer no totem antes de pagar (spec 99 §4.1). */
+  oferta?: boolean;
   /** Extras pagos (bacon, queijo...). */
   adicionais?: { id: string; nome: string; preco: number; grupo?: string | null; grupo_min?: number | null; grupo_max?: number | null }[];
 }
@@ -98,4 +100,10 @@ export function haQuanto(momento: number, agora = Date.now()): string {
 /** Unidades a partir dos milésimos da API ("2", "0,5"). */
 export function qtdTela(mil: number): string {
   return (mil / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+}
+
+/** Ofertas do totem antes de pagar (spec 99 §4.1): produtos marcados que ainda não estão na sacola, no máximo 3. */
+export function ofertasPara(grupos: GrupoCardapio[], s: Sacola): ProdutoCardapio[] {
+  const tem = new Set(s.map((i) => i.produto.id));
+  return grupos.flatMap((g) => g.produtos).filter((p) => p.oferta && !tem.has(p.id) && !p.por_peso).slice(0, 3);
 }

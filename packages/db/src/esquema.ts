@@ -169,6 +169,8 @@ export const ESQUEMA = {
       no_cardapio: c.sim,
       /** Disponível no iFood (spec 88 §4): entra no cardápio enviado ao iFood; o externalCode é o código do produto. */
       no_ifood: { tipo: "booleano", nulo: true },
+      /** Food (spec 99 §4.1): oferecer no totem antes de pagar ("leva uma água?") quando não está na sacola. */
+      oferta_totem: { tipo: "booleano", nulo: true },
       /** Distribuidora, autopeças, material: marca, referência do fabricante e onde fica na loja. */
       marca: c.textoNulo, referencia: c.textoNulo, localizacao: c.textoNulo,
       /** Quantas unidades vêm na caixa/fardo do fornecedor (ex.: 12). Informativo e para a entrada por caixa. */
