@@ -8,13 +8,16 @@
   "android": {
     "allowMixedContent": true,
     "captureInput": true,
-    "webContentsDebuggingEnabled": true
+    "webContentsDebuggingEnabled": false
   },
   "plugins": {
     "CapacitorUpdater": {
       "autoUpdate": false,
       "appReadyTimeout": 20000,
-      "resetWhenUpdate": true
+      "resetWhenUpdate": true,
+      "statsUrl": "",
+      "updateUrl": "",
+      "channelUrl": ""
     }
   }
 }

@@ -7,6 +7,10 @@ on:
         description: "versão do app (ex.: 0.1.0)"
         required: false
         default: "0.1.0"
+      teste:
+        description: "build de teste: DevTools do WebView ligado (BlueStacks/CDP). Nunca distribuir."
+        type: boolean
+        default: false
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -27,6 +31,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: depuração do WebView só no build de teste (em produção, sessão e certificado não ficam expostos ao ADB)
+        working-directory: apps/android
+        env:
+          TESTE: ${{ inputs.teste }}
+        run: |
+          node -e 'const f="capacitor.config.json",c=JSON.parse(require("fs").readFileSync(f));c.android.webContentsDebuggingEnabled=process.env.TESTE==="true";require("fs").writeFileSync(f,JSON.stringify(c,null,2))'
+          grep webContentsDebuggingEnabled capacitor.config.json
       - name: capacitor sync
         working-directory: apps/android
         run: npx cap sync android
@@ -46,18 +57,18 @@ jobs:
           "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | head -3
       - name: pacote das telas para o OTA (gesthor-web-<versao>.zip)
         run: |
-          cd apps/android/www && zip -qr ../gesthor-web-${{ inputs.versao }}.zip . && cd ..
-          sha256sum gesthor-web-${{ inputs.versao }}.zip
-          cp android/app/build/outputs/apk/release/app-release.apk Gesthor-${{ inputs.versao }}.apk
+          cd apps/android/www && zip -qr ../gesthor-web-${{ inputs.versao }}${{ inputs.teste && '-teste' || '' }}.zip . && cd ..
+          sha256sum gesthor-web-${{ inputs.versao }}${{ inputs.teste && '-teste' || '' }}.zip
+          cp android/app/build/outputs/apk/release/app-release.apk Gesthor-${{ inputs.versao }}${{ inputs.teste && '-teste' || '' }}.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Gesthor-${{ inputs.versao }}-pacotes
+          name: Gesthor-${{ inputs.versao }}${{ inputs.teste && '-teste' || '' }}-pacotes
           path: |
-            apps/android/gesthor-web-${{ inputs.versao }}.zip
-            apps/android/Gesthor-${{ inputs.versao }}.apk
+            apps/android/gesthor-web-${{ inputs.versao }}${{ inputs.teste && '-teste' || '' }}.zip
+            apps/android/Gesthor-${{ inputs.versao }}${{ inputs.teste && '-teste' || '' }}.apk
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: Gesthor-${{ inputs.versao }}-apk
+          name: Gesthor-${{ inputs.versao }}${{ inputs.teste && '-teste' || '' }}-apk
           path: apps/android/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14

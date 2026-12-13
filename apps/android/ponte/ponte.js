@@ -83,6 +83,15 @@
   const P = window.Capacitor?.Plugins ?? {};
   const NUVEM = location.hostname === "localhost" ? "https://gesthor.rangeltech.net" : location.origin;
   P.CapacitorUpdater?.notifyAppReady?.().catch(() => undefined);
+  // Pacote agendado e o app foi fechado à força (ou o Android o matou) sem passar pelo segundo plano: o plugin só
+  // troca no segundo plano, então a troca nunca acontecia. Aplica aqui, ainda na abertura (antes de qualquer venda).
+  (async () => {
+    try {
+      const prox = await P.CapacitorUpdater?.getNextBundle?.();
+      const cur = await P.CapacitorUpdater?.current?.();
+      if (prox?.id && prox.id !== "builtin" && prox.id !== cur?.bundle?.id && prox.status !== "error") await P.CapacitorUpdater.set({ id: prox.id });
+    } catch {}
+  })();
   const maior = (a, b) => {
     const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
     for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
