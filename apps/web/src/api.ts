@@ -164,6 +164,8 @@ export interface StatusLocal {
   ultimoErro: string | null;
   diferencaRelogioMs: number | null;
   empresa: string | null;
+  /** App Android abaixo da versão mínima: a nuvem recusou sincronizar (spec 97 T18). */
+  atualizarApp?: boolean;
   /** Caixa travado (assinatura ou computador desconhecido). */
   bloqueio?: { motivo: "assinatura" | "fraude"; mensagem: string; checkout?: Record<string, string> | null; plano?: string | null } | null;
 }

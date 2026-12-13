@@ -211,6 +211,8 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
       const u = await a.emTenant(c.tenant_id, (tx) =>
         tx.selectFrom("usuario").select("id").where("tenant_id", "=", c.tenant_id).where("email", "=", email).where("apagado_em", "is", null).executeTakeFirst(),
       );
+      // app velho demais (T18): a nuvem recusou sincronizar e os usuários nunca chegaram; "senha errada" enganaria
+      if (!u && sincronizador.estado.atualizarApp) throw new ErroApi(426, "app_desatualizado", "Esta versão do app Gesthor ficou antiga. Atualize o app para entrar.");
       return u ? [{ tenant_id: c.tenant_id, usuario_id: u.id, nome: c.empresa }] : [];
     },
     async conferir(d) {

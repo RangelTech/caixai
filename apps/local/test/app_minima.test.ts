@@ -46,6 +46,9 @@ describe("app Android abaixo da versão mínima", () => {
     expect(e.atualizarApp).toBe(true);
     expect(e.online).toBe(true);
     expect(e.ultimoErro).toMatch(/Atualize o app/);
+    // os usuários nunca chegaram: o login explica que é a versão, não "senha errada"
+    const l = await req(cel.app as never, "POST", "/v1/sessoes", { email: "ze@bar.com", senha: "senha-forte-1" });
+    expect([l.status, l.json.erro]).toEqual([426, "app_desatualizado"]);
   });
 
   it("0.1.12 (a mínima) sincroniza normalmente", async () => {

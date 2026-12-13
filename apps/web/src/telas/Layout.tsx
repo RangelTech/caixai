@@ -16,8 +16,9 @@ export const ICONES: Record<string, typeof Home> = { relatorios: BarChart3, orde
 /** Indicador fixo de conexão e fila de sincronização (spec §12). */
 export function IndicadorSync({ status }: { status: StatusLocal }) {
   const relogio = status.diferencaRelogioMs !== null && Math.abs(status.diferencaRelogioMs) > 120_000;
-  const [Icone, texto, cor] =
-    status.online === false
+  const [Icone, texto, cor] = status.atualizarApp
+    ? [CloudOff, status.pendentes ? `Atualize o app · ${status.pendentes} guardados` : "Atualize o app para sincronizar", "bg-red-50 text-red-800 border-red-200"]
+    : status.online === false
       ? [CloudOff, status.pendentes ? `Sem internet · ${status.pendentes} para enviar` : "Sem internet", "bg-amber-50 text-amber-800 border-amber-200"]
       : status.pendentes > 0 || status.rodando
         ? [RefreshCw, status.pendentes ? `Enviando ${status.pendentes}` : "Sincronizando", "bg-zinc-50 text-zinc-700 border-zinc-200"]
@@ -38,8 +39,16 @@ function AvisoAtualizacaoApp() {
   const [aviso, setAviso] = useState<{ tipo: "telas" | "apk" | "obrigatoria"; versao: string; url?: string } | null>(null);
   useEffect(() => {
     const f = (e: Event) => setAviso((e as CustomEvent).detail);
+    // versão recusada pela nuvem (T18): segue o estado do motor (chega a cada 10 s), não um evento único que
+    // podia sair antes desta tela existir; some sozinho quando a sincronização volta
+    const m = (e: Event) => {
+      const d = (e as CustomEvent<{ atualizarApp?: boolean }>).detail;
+      if (d?.atualizarApp) setAviso((a) => (a?.tipo === "apk" ? a : { tipo: "obrigatoria", versao: "" }));
+      else if (d?.atualizarApp === false) setAviso((a) => (a?.tipo === "obrigatoria" ? null : a));
+    };
     window.addEventListener("gesthor:atualizacao", f);
-    return () => window.removeEventListener("gesthor:atualizacao", f);
+    window.addEventListener("gesthor:motor", m);
+    return () => (window.removeEventListener("gesthor:atualizacao", f), window.removeEventListener("gesthor:motor", m));
   }, []);
   if (!aviso) return null;
   const app = (window as unknown as { __gesthorApp?: { abrirApk?: (u: string) => void } }).__gesthorApp;
@@ -69,8 +78,9 @@ function AvisoAtualizacaoApp() {
 
 /** Indicador de sincronização em pílula, para o cabeçalho do app. */
 function SyncCompacto({ status }: { status: StatusLocal }) {
-  const [Icone, texto, cor] =
-    status.online === false
+  const [Icone, texto, cor] = status.atualizarApp
+    ? [CloudOff, "Atualize o app", "bg-red-50 text-red-800"]
+    : status.online === false
       ? [CloudOff, status.pendentes ? `${status.pendentes} para enviar` : "Sem internet", "bg-amber-50 text-amber-800"]
       : status.pendentes > 0 || status.rodando
         ? [RefreshCw, status.pendentes ? `Enviando ${status.pendentes}` : "Sincronizando", "bg-zinc-100 text-zinc-700"]
