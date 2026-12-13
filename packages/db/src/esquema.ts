@@ -1196,8 +1196,28 @@ export const ESQUEMA = {
       /** tabela própria de frete: [{nome, ufs?, cep_de?, cep_ate?, valor, prazo_dias}] */
       frete_tabela_json: c.textoNulo, frete_gratis_acima: c.inteiroNulo, pedido_minimo: c.inteiroNulo,
       publicada_em: c.momentoNulo,
+      /** Mensagens automáticas da loja (spec 99 §6.1): {"carrinho":true,"pos_compra":true,"reconquista":false} */
+      reguas_json: c.textoNulo,
     },
     unicos: [["tenant_id", "loja_id"]],
+  },
+  vitrine_carrinho: {
+    // carrinho do cliente identificado na loja online (spec 99 §6.1): base do aviso de carrinho esquecido
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, cliente_id: c.uuid, itens_json: c.texto, atualizado: c.momento,
+      /** 0 nenhum aviso, 1 avisou com 1 h, 2 avisou com 24 h */ etapa: c.inteiro, fechado: c.nao,
+    },
+    indices: [["tenant_id", "cliente_id"]],
+    unicos: [["tenant_id", "loja_id", "cliente_id"]],
+  },
+  loja_regua_envio: {
+    // o que cada régua já mandou (não repete): pos_compra por pedido, reconquista por cliente a cada 90 dias
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, cliente_id: c.uuid, tipo: c.texto, referencia: c.textoNulo, momento: c.momento },
+    indices: [["tenant_id", "cliente_id", "tipo"]],
   },
   loja_online_tema_hist: {
     // cada publicação do tema (para desfazer)

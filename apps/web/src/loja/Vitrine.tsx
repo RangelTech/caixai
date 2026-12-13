@@ -58,6 +58,8 @@ import {
   type ProdutoLoja,
 } from "./dados";
 
+let timerCarrinho: ReturnType<typeof setTimeout> | undefined;
+
 const msgErro = (e: unknown) =>
   e instanceof ErroApi ? e.message : "Algo deu errado. Tente de novo.";
 const zap = (n: string | null, texto = "") =>
@@ -172,7 +174,14 @@ export function VitrineVisual({
   );
   const setCarrinho = (c: ItemCarrinho[]) => {
     setCarrinhoBruto(c);
-    if (!previa) gravarCarrinho(d.apelido, c);
+    if (!previa) {
+      gravarCarrinho(d.apelido, c);
+      // cliente identificado: a loja guarda o carrinho para o aviso de "esqueceu algo?" (spec 99 §6.1)
+      if (sessaoCliente.ler(d.apelido)) {
+        clearTimeout(timerCarrinho);
+        timerCarrinho = setTimeout(() => void apiLoja(d.apelido, "POST", "/v1/vitrine/carrinho", { itens: c }).catch(() => undefined), 1500);
+      }
+    }
   };
   const qtdCarrinho = carrinho.reduce((s, i) => s + i.quantidade, 0);
   const [aviso, setAviso] = useState<string | null>(null);

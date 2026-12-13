@@ -295,6 +295,11 @@ setInterval(() => {
   if (h >= 8 && h < 20) void app.regua().catch((e) => console.error("regua:", e instanceof Error ? e.message : e));
 }, 60 * 60_000);
 
+// loja online, mensagens automáticas (spec 99 §6.1): carrinho esquecido, pós-compra e reconquista, de hora em hora 9h–20h
+setInterval(() => {
+  const h = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }));
+  if (h >= 9 && h < 20) void app.lojaOnline.reguas().catch((e) => console.error("reguas loja:", e instanceof Error ? e.message : e));
+}, 60 * 60_000);
 // loja online: pedido não pago em 30 min cai e o estoque reservado volta (a vitrine também limpa ao abrir)
 // Pix "Meu banco" pendentes: confere no banco a cada minuto (delivery, loja online e links não têm ninguém olhando)
 // boletos: emite os "a emitir" a cada 5 min; baixa os pagos às 10h, 14h, 18h e 22h (consulta não gasta cota)

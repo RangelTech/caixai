@@ -304,6 +304,7 @@ function VisaoGeral({ p, irPara }: { p: Painel; irPara: (a: Aba) => void }) {
         </Cartao>
       </div>
       <div className="flex flex-col gap-4">
+        <ReguasLoja />
         <Cartao className="flex flex-col items-center gap-3 text-center">
           {qr && (
             <div
@@ -1424,5 +1425,40 @@ function Textos({ p }: { p: Painel }) {
         Salvar textos
       </Botao>
     </div>
+  );
+}
+
+/**
+ * Mensagens automáticas da loja (spec 99 §6.1): carrinho esquecido (1 h e 24 h), obrigado + comprar de novo (3 dias depois
+ * de entregue) e reconquista (60 dias sem comprar). Saem pelo WhatsApp da loja; sem WhatsApp, por e-mail. 9h às 20h.
+ */
+function ReguasLoja() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["loja-reguas"], queryFn: () => api<{ carrinho: boolean; pos_compra: boolean; reconquista: boolean }>("GET", "/v1/loja-online/reguas") });
+  const salvar = useMutation({ mutationFn: (r: { carrinho: boolean; pos_compra: boolean; reconquista: boolean }) => api("PUT", "/v1/loja-online/reguas", r), onSuccess: () => void qc.invalidateQueries({ queryKey: ["loja-reguas"] }) });
+  if (!q.data) return null;
+  const r = q.data;
+  const itens = [
+    ["carrinho", "Carrinho esquecido", "Avisa 1 hora e 24 horas depois quem pôs no carrinho e não comprou."],
+    ["pos_compra", "Obrigado pela compra", "3 dias depois de entregue: agradece e convida a comprar de novo."],
+    ["reconquista", "Sentimos sua falta", "Para quem não compra há 60 dias. Uma vez a cada 90 dias."],
+  ] as const;
+  return (
+    <Cartao className="flex flex-col gap-3">
+      <div>
+        <p className="font-semibold text-zinc-900">Mensagens automáticas</p>
+        <p className="text-sm text-zinc-500">Pelo WhatsApp da loja (ou e-mail), das 9h às 20h. Só para quem entrou com e-mail ou WhatsApp na loja.</p>
+      </div>
+      {itens.map(([k, nome, ajuda]) => (
+        <label key={k} className="flex items-start justify-between gap-3 text-sm">
+          <span>
+            <span className="block font-medium text-zinc-900">{nome}</span>
+            <span className="block text-zinc-500">{ajuda}</span>
+          </span>
+          <input type="checkbox" className="mt-1 size-5 shrink-0" checked={r[k]} disabled={salvar.isPending} onChange={(e) => salvar.mutate({ ...r, [k]: e.target.checked })} aria-label={nome} />
+        </label>
+      ))}
+      {salvar.error && <Aviso>{salvar.error instanceof ErroApi ? salvar.error.message : "Não deu certo."}</Aviso>}
+    </Cartao>
   );
 }

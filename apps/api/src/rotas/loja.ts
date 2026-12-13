@@ -2178,6 +2178,25 @@ export function registrarLoja(
     };
   }
 
+  /**
+   * Carrinho do cliente identificado (spec 99 §6.1): a vitrine guarda aqui o que ele pôs no carrinho; se não comprar, a
+   * régua "carrinho esquecido" avisa (se a loja ligou). Sem cliente identificado não guarda nada.
+   */
+  rota("POST", "/v1/vitrine/carrinho", { publica: true }, async (c) => {
+    const lj = await lojaPublica(c);
+    const sc = await sessaoCliente(c, lj.tenantId).catch(() => null);
+    if (!sc?.cliente) return c.body(null, 204);
+    const cliente = sc.cliente;
+    const e = await corpo(c, z.object({ itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(1).max(999) })).max(100) }));
+    await a.emTenant(lj.tenantId, async (tx) => {
+      const ja = await tx.selectFrom("vitrine_carrinho").select(["id"]).where("tenant_id", "=", lj.tenantId).where("loja_id", "=", lj.loja).where("cliente_id", "=", cliente.id).executeTakeFirst();
+      const dados = { itens_json: JSON.stringify(e.itens), atualizado: a.agora(), etapa: 0, fechado: e.itens.length ? 0 : 1 };
+      if (ja) await tx.updateTable("vitrine_carrinho").set({ ...dados, ...a.controle() } as never).where("id", "=", ja.id).execute();
+      else await tx.insertInto("vitrine_carrinho").values({ id: uuidv7(), tenant_id: lj.tenantId, loja_id: lj.loja, cliente_id: cliente.id, ...dados, ...a.controle() }).execute();
+    });
+    return c.body(null, 204);
+  });
+
   rota("POST", "/v1/vitrine/frete", { publica: true }, async (c) => {
     const lj = await lojaPublica(c);
     limitar(
@@ -2360,6 +2379,12 @@ export function registrarLoja(
         .execute(),
     );
     esquecerCatalogo(lj.tenantId);
+    // comprou: o carrinho guardado fecha (não manda "esqueceu algo?" depois)
+    await a
+      .emTenant(lj.tenantId, (tx) =>
+        tx.updateTable("vitrine_carrinho").set({ fechado: 1, ...a.controle() } as never).where("tenant_id", "=", lj.tenantId).where("cliente_id", "=", cliente.id).execute(),
+      )
+      .catch(() => null);
     if (e.pagamento === "na_entrega")
       void avisarCliente(lj.tenantId, r.id, "recebido").catch(() => null);
     return c.json({ numero: r.numero, total: r.total + r.taxa, token }, 201);
@@ -3053,7 +3078,97 @@ export function registrarLoja(
     });
   }
 
+  // ================= mensagens automáticas da loja (spec 99 §6.1) =================
+  type Reguas = { carrinho: boolean; pos_compra: boolean; reconquista: boolean };
+  const REGUAS_PADRAO: Reguas = { carrinho: false, pos_compra: false, reconquista: false };
+  const lerReguas = (j: string | null): Reguas => ({ ...REGUAS_PADRAO, ...(j ? (JSON.parse(j) as Partial<Reguas>) : {}) });
+
+  rota("GET", "/v1/loja-online/reguas", { tela: "loja_online" }, async (c) => {
+    const s = c.get("sessao");
+    const loja = s.acesso.lojas[0];
+    const r = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("loja_online").select("reguas_json").where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja ?? "").executeTakeFirst());
+    return c.json(lerReguas(r?.reguas_json ?? null));
+  });
+  rota("PUT", "/v1/loja-online/reguas", { tela: "loja_online" }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ carrinho: z.boolean(), pos_compra: z.boolean(), reconquista: z.boolean() }));
+    const loja = s.acesso.lojas[0];
+    const n = await a.emTenant(s.tenantId, (tx) => tx.updateTable("loja_online").set({ reguas_json: JSON.stringify(e), ...a.controle() } as never).where("tenant_id", "=", s.tenantId).where("loja_id", "=", loja ?? "").executeTakeFirst());
+    if (!Number(n.numUpdatedRows)) throw new ErroApi(409, "loja_inativa", "Ative a loja online antes.");
+    return c.json(e);
+  });
+
+  /**
+   * Passa as réguas de todas as lojas online (de hora em hora, 9h às 20h): carrinho esquecido (1 h e 24 h depois),
+   * pós-compra (3 dias depois de entregue: obrigado + comprar de novo) e reconquista (60 dias sem comprar, uma vez a cada
+   * 90 dias). WhatsApp da loja quando conectado; senão e-mail. Devolve quantas mensagens saíram.
+   */
+  async function executarReguas(): Promise<number> {
+    const agora = a.agora();
+    const H = 3_600_000, D = 86_400_000;
+    const lojas = await a.semTenant((tx) => tx.selectFrom("loja_online").select(["tenant_id", "loja_id", "apelido", "reguas_json"]).where("ativa", "=", 1).where("reguas_json", "is not", null).execute());
+    let enviadas = 0;
+    for (const lo of lojas) {
+      const rg = lerReguas(lo.reguas_json);
+      if (!rg.carrinho && !rg.pos_compra && !rg.reconquista) continue;
+      const empresa = (await a.semTenant((tx) => tx.selectFrom("tenant").select("nome").where("id", "=", lo.tenant_id).executeTakeFirst()))?.nome ?? "A loja";
+      const mandar = async (clienteId: string, titulo: string, linha: string, pagina = "") => {
+        const cli = await a.emTenant(lo.tenant_id, (tx) => tx.selectFrom("cliente").select(["nome", "email", "telefone"]).where("tenant_id", "=", lo.tenant_id).where("id", "=", clienteId).where("apagado_em", "is", null).executeTakeFirst());
+        if (!cli) return false;
+        const url = urlDa(lo.apelido, pagina);
+        const foiZap = await whatsapp.avisar(lo.tenant_id, clienteId, cli.telefone, `${empresa}: ${linha}\n${url}`).catch(() => false);
+        if (!foiZap && emailValido(cli.email)) {
+          enviarEmSegundoPlano(correio, { para: cli.email!.trim(), loja: empresa, assunto: `${titulo} - ${empresa}`, titulo, linhas: [`Olá, ${cli.nome.split(" ")[0]}!`, linha], botao: { texto: "Abrir a loja", url } });
+          return true;
+        }
+        return !!foiZap;
+      };
+      if (rg.carrinho) {
+        const carts = await a.emTenant(lo.tenant_id, (tx) => tx.selectFrom("vitrine_carrinho").select(["id", "cliente_id", "itens_json", "atualizado", "etapa"]).where("tenant_id", "=", lo.tenant_id).where("loja_id", "=", lo.loja_id).where("fechado", "=", 0).where("etapa", "<", 2).where("atualizado", ">", agora - 3 * D).execute());
+        for (const ct of carts) {
+          const idade = agora - ct.atualizado;
+          const etapa = ct.etapa === 0 && idade >= H ? 1 : ct.etapa === 1 && idade >= D ? 2 : 0;
+          if (!etapa) continue;
+          const itens = JSON.parse(ct.itens_json) as { produto_id: string; quantidade: number }[];
+          if (!itens.length) continue;
+          const nomes = await a.emTenant(lo.tenant_id, (tx) => tx.selectFrom("produto").select(["descricao"]).where("tenant_id", "=", lo.tenant_id).where("id", "in", itens.map((i) => i.produto_id)).execute());
+          const lista = nomes.map((n) => n.descricao).slice(0, 3).join(", ") + (nomes.length > 3 ? "..." : "");
+          const ok = await mandar(ct.cliente_id, etapa === 1 ? "Esqueceu algo no carrinho?" : "Seu carrinho ainda está aqui", etapa === 1 ? `Você deixou no carrinho: ${lista}. Quer terminar o pedido?` : `Seu carrinho com ${lista} ainda está guardado. É só abrir e finalizar.`, "/carrinho");
+          await a.emTenant(lo.tenant_id, (tx) => tx.updateTable("vitrine_carrinho").set({ etapa, ...a.controle() } as never).where("id", "=", ct.id).execute());
+          if (ok) enviadas++;
+        }
+      }
+      if (rg.pos_compra) {
+        const peds = await a.emTenant(lo.tenant_id, (tx) => tx.selectFrom("pedido").select(["id", "cliente_id", "numero", "entregue_em"]).where("tenant_id", "=", lo.tenant_id).where("loja_id", "=", lo.loja_id).where("via", "=", "online").where("status", "=", "entregue").where("entregue_em", "<", agora - 3 * D).where("entregue_em", ">", agora - 10 * D).execute());
+        for (const p of peds) {
+          if (!p.cliente_id) continue;
+          const ja = await a.emTenant(lo.tenant_id, (tx) => tx.selectFrom("loja_regua_envio").select("id").where("tenant_id", "=", lo.tenant_id).where("tipo", "=", "pos_compra").where("referencia", "=", p.id).executeTakeFirst());
+          if (ja) continue;
+          const ok = await mandar(p.cliente_id, "Obrigado pela compra", `Obrigado pelo pedido nº ${p.numero}! Deu tudo certo? Se precisar de algo, é só responder. Quando quiser de novo, a loja está aqui.`);
+          await a.emTenant(lo.tenant_id, (tx) => tx.insertInto("loja_regua_envio").values({ id: uuidv7(), tenant_id: lo.tenant_id, cliente_id: p.cliente_id!, tipo: "pos_compra", referencia: p.id, momento: agora, ...a.controle() }).execute());
+          if (ok) enviadas++;
+        }
+      }
+      if (rg.reconquista) {
+        const ultimos = await a.emTenant(lo.tenant_id, (tx) =>
+          tx.selectFrom("pedido").select(["cliente_id", sql<number>`max(momento)`.as("ultimo")]).where("tenant_id", "=", lo.tenant_id).where("loja_id", "=", lo.loja_id).where("via", "=", "online").where("cliente_id", "is not", null).where("status", "!=", "cancelado").groupBy("cliente_id").execute(),
+        );
+        for (const u of ultimos) {
+          const ultimo = Number(u.ultimo);
+          if (!u.cliente_id || ultimo > agora - 60 * D || ultimo < agora - 120 * D) continue;
+          const ja = await a.emTenant(lo.tenant_id, (tx) => tx.selectFrom("loja_regua_envio").select("id").where("tenant_id", "=", lo.tenant_id).where("tipo", "=", "reconquista").where("cliente_id", "=", u.cliente_id!).where("momento", ">", agora - 90 * D).executeTakeFirst());
+          if (ja) continue;
+          const ok = await mandar(u.cliente_id, "Sentimos sua falta", "Faz tempo que você não passa por aqui. Chegaram novidades na loja: dá uma olhada.");
+          await a.emTenant(lo.tenant_id, (tx) => tx.insertInto("loja_regua_envio").values({ id: uuidv7(), tenant_id: lo.tenant_id, cliente_id: u.cliente_id!, tipo: "reconquista", referencia: null, momento: agora, ...a.controle() }).execute());
+          if (ok) enviadas++;
+        }
+      }
+    }
+    return enviadas;
+  }
+
   return {
+    executarReguas,
     /** Pagamento confirmado (aviso do Mercado Pago ou simulado): avisa o cliente com o link do pedido. */
     pedidoPago(tenantId: string, pedidoId: string) {
       esquecerCatalogo(tenantId);

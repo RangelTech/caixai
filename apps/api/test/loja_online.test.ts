@@ -888,6 +888,28 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       ).toBe(403);
     });
 
+    it("mensagens automáticas (spec 99 §6.1): carrinho guardado, aviso com 1 h e 24 h, compra fecha o carrinho", async () => {
+      expect((await req("PUT", "/v1/loja-online/reguas", { carrinho: true, pos_compra: true, reconquista: false })).status).toBe(200);
+      expect((await req("GET", "/v1/loja-online/reguas")).json).toEqual({ carrinho: true, pos_compra: true, reconquista: false });
+      expect((await site("POST", "/v1/vitrine/carrinho", { itens: [{ produto_id: caneca, quantidade: 2 }] })).status).toBe(204);
+      // sem cliente identificado não guarda nada
+      expect((await site("POST", "/v1/vitrine/carrinho", { itens: [{ produto_id: caneca, quantidade: 1 }] }, null)).status).toBe(204);
+      const etapa = async () => (await a.semTenant((tx) => tx.selectFrom("vitrine_carrinho").select(["etapa", "fechado"]).execute()))[0];
+      await app.lojaOnline.reguas();
+      expect((await etapa())?.etapa).toBe(0); // ainda não deu 1 hora
+      agora += 61 * 60_000;
+      await app.lojaOnline.reguas();
+      expect((await etapa())?.etapa).toBe(1);
+      agora += 25 * 3_600_000;
+      await app.lojaOnline.reguas();
+      expect((await etapa())?.etapa).toBe(2);
+      await app.lojaOnline.reguas();
+      expect((await etapa())?.etapa).toBe(2); // não repete
+      // mexeu no carrinho de novo: recomeça
+      await site("POST", "/v1/vitrine/carrinho", { itens: [{ produto_id: caneca, quantidade: 1 }] });
+      expect(await etapa()).toMatchObject({ etapa: 0, fechado: 0 });
+    });
+
     it("tirar do ar fecha o site", async () => {
       expect(
         (await req("POST", "/v1/loja-online/ativar", { ativa: false })).json
