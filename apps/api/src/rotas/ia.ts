@@ -20,6 +20,7 @@ import { abrirSessaoAgente, fecharSessaoAgente, responderMcp, rodarAgente, sessa
 import { avaliarLaco, classificar, disseQueFez, ehDificil, PEDE_OK, textoMotivo, type MotivoAgente } from "../servicos/porteiro.js";
 import { instrucoesSistema, textoContexto, tituloConversa, type ChamadaFerramenta, type MensagemModelo, type ModeloIa } from "../servicos/ia.js";
 import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores, modeloDoTenant, ponteMotor, provisionarTenant, removerProvedor, usoDoTenant, type OpcoesRoteador } from "../servicos/roteador.js";
+import { ehImagemDeVerdade, NAO_E_FOTO } from "../servicos/imagemReal.js";
 
 const HISTORICO = 20;
 
@@ -269,6 +270,54 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
   });
 
   /** Pergunta (nova conversa ou continuação). Resposta em fluxo (SSE): inicio → texto… → fim (ou erro). */
+  /**
+   * Comprovante de Pix por foto (spec 99 §1.1): o modelo que enxerga imagem lê E2E, valor, data e quem pagou; depois o
+   * conferidor (/v1/pix/conferir) procura no banco, no extrato e nos Pix do Gesthor. O que o caixa digitou vale mais que a leitura.
+   */
+  rota("POST", "/v1/pix/comprovante", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(
+      c,
+      z.object({
+        imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie a foto do comprovante (JPEG, PNG ou WebP).").max(8_000_000, "Foto grande demais.").refine(ehImagemDeVerdade, NAO_E_FOTO),
+        valor: z.number().int().min(1).optional(),
+        aceitar: z.object({ origem_tipo: z.string().max(30), origem_id: z.uuid().optional() }).optional(),
+      }),
+    );
+    if (!interno) throw new ErroApi(503, "ia_desligada", "Conferência por foto indisponível neste servidor.");
+    const base = await modeloDa(s.tenantId);
+    if (!base) throw new ErroApi(503, "ia_desligada", "O Sócio não está ligado nesta empresa.");
+    const m = planejador ? comReserva(planejador.modelo(s.tenantId), base) : base;
+    const instrucao =
+      'Você lê comprovantes de Pix brasileiros. Responda SÓ um JSON: {"e2e": "código E2E/ID da transação que começa com E e tem 32 caracteres, ou null", "valor": "valor em reais com ponto decimal, ex. 58.90", "data": "AAAA-MM-DD", "hora": "HH:MM", "pagador": "nome de quem pagou", "banco_pagador": "banco de quem pagou", "recebedor": "nome de quem recebeu", "agendado": true se for agendamento e não pagamento feito}. Não invente: campo que não aparece vai null.';
+    let t = "";
+    for await (const p of m.responder([{ role: "system", content: instrucao }, { role: "user", content: [{ type: "image_url", image_url: { url: e.imagem } }, { type: "text", text: "Leia este comprovante." }] }])) if (typeof p === "string") t += p;
+    let lido: { e2e?: string | null; valor?: string | number | null; data?: string | null; hora?: string | null; pagador?: string | null; banco_pagador?: string | null; recebedor?: string | null; agendado?: boolean | null } = {};
+    try {
+      lido = JSON.parse(/\{[\s\S]*\}/.exec(t)?.[0] ?? "{}");
+    } catch {
+      lido = {};
+    }
+    const valorLido = lido.valor != null ? Math.round(Number(String(lido.valor).replace(/[^\d.,]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")) * 100) : 0;
+    const valor = e.valor ?? (valorLido > 0 ? valorLido : 0);
+    if (!valor) throw new ErroApi(422, "comprovante_ilegivel", "Não consegui ler o valor no comprovante. Digite o valor e tente de novo.");
+    if (lido.agendado) return c.json({ situacao: "nao_achado", onde: "", mensagem: "Isso é um AGENDAMENTO, não um Pix pago. Só vale quando o dinheiro cair.", lido });
+    const e2e = lido.e2e && /^E\d{8}\d{12}[A-Za-z0-9]{11}$/.test(lido.e2e.replace(/\s+/g, "")) ? lido.e2e.replace(/\s+/g, "").toUpperCase() : undefined;
+    const data = lido.data && /^\d{4}-\d{2}-\d{2}$/.test(lido.data) ? lido.data : undefined;
+    const r = await interno(
+      new Request("http://interno/v1/pix/conferir", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: c.req.header("authorization") ?? "" },
+        body: JSON.stringify({ ...(e2e ? { e2e } : {}), valor, ...(data ? { data } : {}), ...(lido.pagador ? { pagador: String(lido.pagador).slice(0, 120) } : {}), ...(e.aceitar ? { aceitar: e.aceitar } : {}) }),
+      }),
+    );
+    const conf = (await r.json()) as Record<string, unknown>;
+    if (!r.ok) return c.json(conf, r.status as 400);
+    // valor do print diferente do que o caixa digitou: avisa (golpe comum é editar o valor)
+    const divergente = e.valor && valorLido && valorLido !== e.valor;
+    return c.json({ ...conf, lido: { e2e: e2e ?? null, valor: valorLido || null, data: data ?? null, hora: lido.hora ?? null, pagador: lido.pagador ?? null, banco: lido.banco_pagador ?? null, recebedor: lido.recebedor ?? null }, ...(divergente ? { alerta: `O comprovante mostra ${(valorLido / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, diferente do valor digitado.` } : {}) });
+  });
+
   rota("POST", "/v1/ia/perguntar", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
     let modelo: ModeloIa | null;

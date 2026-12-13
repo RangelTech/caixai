@@ -47,6 +47,8 @@ export const FERRAMENTAS_GESTAO_3: FerramentaModelo[] = [
   fn("situacao_pedido", "Muda a etapa do pedido: em_separacao, pronto, em_rota, entregue ou cancelado (com motivo).", obj({ pedido: { type: "integer" }, para: { type: "string", enum: ["aberto", "em_separacao", "pronto", "em_rota", "entregue", "cancelado"] }, motivo: { type: "string" } }, ["pedido", "para"])),
   // ---------- imposto ----------
   fn("faturamento_e_imposto", "Quanto a loja faturou no ano e nos últimos 12 meses (pelas vendas lançadas) e o que isso significa: MEI = quanto falta para o teto; Simples = faixa e alíquota efetiva estimada.", obj({ atividade: { type: "string", enum: ["comercio", "servico"], description: "Padrão: comércio" } }, [], false)),
+  // ---------- Pix ----------
+  fn("conferir_pix", "Confere se um Pix caiu de verdade (print que o cliente mandou): procura no banco ligado pelo código E2E do comprovante, no extrato e nos Pix do Gesthor. Diz se caiu, se é provável ou se não achou, e se o comprovante já foi usado.", obj({ e2e: { type: "string", description: "Código E2E/ID da transação (começa com E, 32 caracteres), se aparecer" }, valor: { type: "number", description: "Valor em reais" }, data: DIA, pagador: { type: "string" } }, ["valor"], false)),
   // ---------- escola ----------
   fn("recado_escola", "Manda um recado para a escola toda (aparece no app dos responsáveis e vai pelo WhatsApp).", obj({ titulo: { type: "string" }, texto: { type: "string" }, whatsapp: { type: "boolean" } }, ["titulo", "texto"])),
 ];
@@ -329,6 +331,12 @@ export async function executarGestao3(nome: string, a: Record<string, unknown>, 
       });
     }
 
+    // ================= Pix =================
+    case "conferir_pix": {
+      const r = await chamar("/v1/pix/conferir", "POST", { ...(s("e2e") ? { e2e: s("e2e") } : {}), valor: Math.round(n("valor") * 100), ...(s("data") ? { data: s("data") } : {}), ...(s("pagador") ? { pagador: s("pagador") } : {}) });
+      const j = r.json as { situacao?: string; mensagem?: string } | null;
+      return r.status >= 300 ? falhou("conferir o Pix", r) : resp(`Pix: ${j?.situacao ?? "?"}`, j);
+    }
     // ================= escola =================
     case "recado_escola": {
       const o_que = `mandar o recado "${s("titulo")}" para a escola toda${a.whatsapp === false ? " (só no app)" : " (app e WhatsApp dos responsáveis)"}`;

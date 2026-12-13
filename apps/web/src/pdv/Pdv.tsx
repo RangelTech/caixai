@@ -16,6 +16,7 @@ import { AdicionaisCaixa, BuscaProduto, Desconto, EscolherCliente, FecharCaixa, 
 import { comAdicionais } from "../food/sacola";
 import { ReceitaModal, type ReceitaCaixa } from "./receita";
 import { CaixaPausado, MovimentoCaixa, pausaGravada, pausar, TrocarOperador, useTemPin } from "./operadores";
+import { ConferirPix } from "../ui/ConferirPix";
 
 /** Rascunho do carrinho por empresa: no mesmo navegador, outra empresa (ou outra conta) não herda a venda em andamento. */
 const chaveCarrinho = (empresa: string) => `caixai.pdv.carrinho:${empresa}`;
@@ -439,6 +440,7 @@ export function Pdv({ status, modo = "caixa" }: { status: StatusLocal | null; mo
               </Botao>
             </>
           )}
+          <ConferirPix botao={(abrir) => <Botao variante="secundario" onClick={abrir}>Conferir Pix</Botao>} />
           <Botao variante="secundario" onClick={() => setJanela({ tipo: "operador" })} disabled={carrinho.itens.length > 0}>
             Trocar operador
           </Botao>

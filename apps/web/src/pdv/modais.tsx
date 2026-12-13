@@ -1,6 +1,6 @@
 import { DialogoTef, useTefConfig } from "../ui/Tef";
 import { alternarEscolha, faltando, gruposDe, textoLimite } from "../food/combo";
-import { FORMAS, NOME_FORMA, formasCaixaPadrao, formasLigadas, type FormasCaixa, type Forma } from "@caixai/core";
+import { FORMAS, NOME_FORMA, formasCaixaPadrao, formasAceitas, formasLigadas, type FormasCaixa, type Forma } from "@caixai/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -319,7 +319,7 @@ export function Pagamento({
   erro: string | null;
 }) {
   const cfg = formasCaixa ?? formasCaixaPadrao();
-  const botoes = formasLigadas(cfg);
+  const botoes = formasAceitas(cfg);
   const [pags, setPags] = useState<{ forma: Forma; valor: number; tef?: string; detalhe?: string }[]>([]);
   // vale-troca (spec 99 §8): o código impresso na troca; o saldo vem da nuvem/servidor da loja
   const [codigoVale, setCodigoVale] = useState("");

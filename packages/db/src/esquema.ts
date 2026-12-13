@@ -1077,6 +1077,17 @@ export const ESQUEMA = {
     colunas: { id: c.uuid, momento: c.momento, cnpj: c.texto, servico: c.texto, metodo: c.texto, ok: c.sim, http: c.inteiro, mensagem: c.textoNulo, ms: c.inteiro },
     indices: [["momento"], ["cnpj", "momento"]],
   },
+  comprovante_pix: {
+    // comprovante de Pix já aceito (spec 99 §1.1): o mesmo print/E2E não paga duas vendas
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, e2e: c.texto, valor: c.inteiro, data: c.textoNulo, pagador: c.textoNulo,
+      origem_tipo: c.textoNulo, origem_id: c.uuidNulo, situacao: c.texto, usuario_id: c.uuid, momento: c.momento,
+    },
+    indices: [["tenant_id", "e2e"]],
+    unicos: [["tenant_id", "e2e"]],
+  },
   extrato_lancamento: {
     // lançamento do extrato do banco importado para conciliar (spec 72 §7); identificador do banco evita duplicar
     porTenant: true,

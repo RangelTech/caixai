@@ -5,7 +5,7 @@
  * Bancos com extrato: BB, Inter, Sicoob, Sicredi, C6, Asaas. Nos que usam certificado, o arquivo é enviado ao suporte
  * da NeXT (a API não recebe o certificado do extrato).
  */
-import { centavosDoIni, dataDoIni, hojeEm, lerIni, lerOfx, semAcento, uuidv7 } from "@caixai/core";
+import { centavosDoIni, dataDoIni, hojeEm, lerIni, lerOfx, podeAcessar, semAcento, uuidv7 } from "@caixai/core";
 import type { Tx } from "@caixai/db";
 import { z } from "zod";
 import type { Contexto } from "../contexto.js";
@@ -222,6 +222,76 @@ export function registrarConciliacao({ a, rota, corpo, idDaRota }: Contexto, ban
     });
     return { novos, casados, erro };
   }
+
+  // ---------- Conferir comprovante de Pix (spec 99 §1.1) ----------
+  // O cliente mostra o print: confere no banco ligado (pelo E2E, o código que todo Pix tem), no extrato importado e nos
+  // Pix cobrados pelo próprio Gesthor. "confirmado" = achou o E2E; "provavel" = achou o valor no dia (sem o código);
+  // "ja_usado" = esse comprovante já pagou outra coisa. Aceitar grava o E2E (o mesmo print não paga duas vendas).
+  const TELAS_PIX = ["pdv", "contas_receber", "vendas", "delivery", "mesas_comandas", "fluxo_caixa"] as const;
+  rota("POST", "/v1/pix/conferir", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    if (!TELAS_PIX.some((t) => podeAcessar(s.acesso, t))) throw new ErroApi(403, "sem_permissao", "Sem acesso para conferir Pix.");
+    const e = await corpo(
+      c,
+      z.object({
+        e2e: z.string().trim().max(40).optional(),
+        valor: z.number().int().min(1),
+        data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        pagador: z.string().trim().max(120).optional(),
+        aceitar: z.object({ origem_tipo: z.string().max(30), origem_id: z.uuid().optional() }).optional(),
+      }),
+    );
+    const e2e = (e.e2e ?? "").replace(/\s+/g, "").toUpperCase();
+    const e2eValido = /^E\d{8}\d{12}[A-Z0-9]{11}$/.test(e2e);
+    if (e.e2e && !e2eValido) throw new ErroApi(422, "e2e_invalido", "Esse código não parece um E2E de Pix (começa com E e tem 32 letras e números).");
+    // o E2E carrega a data (posições 10 a 17)
+    const data = e.data ?? (e2eValido ? `${e2e.slice(9, 13)}-${e2e.slice(13, 15)}-${e2e.slice(15, 17)}` : hojeEm("America/Sao_Paulo", a.agora()));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      if (e2eValido) {
+        const ja = await tx.selectFrom("comprovante_pix").select(["origem_tipo", "momento"]).where("tenant_id", "=", s.tenantId).where("e2e", "=", e2e).executeTakeFirst();
+        if (ja) return { situacao: "ja_usado" as const, onde: "Gesthor", mensagem: `Esse comprovante já foi usado em ${new Date(ja.momento).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}${ja.origem_tipo ? ` (${ja.origem_tipo})` : ""}. Não aceite de novo.` };
+      }
+      // extrato já importado (OFX, Next ou banco direto)
+      const imp = await tx.selectFrom("extrato_lancamento").select(["identificador", "valor", "contraparte", "descricao"]).where("tenant_id", "=", s.tenantId).where("credito", "=", 1).where("data", "=", data).where("valor", "=", e.valor).execute();
+      const impE2e = e2eValido ? imp.find((x) => x.identificador.toUpperCase().includes(e2e)) : undefined;
+      if (impE2e) return { situacao: "confirmado" as const, onde: "extrato do banco", mensagem: `Caiu: ${(e.valor / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${impE2e.contraparte ? ` de ${impE2e.contraparte}` : ""}.` };
+      // Pix cobrado pelo próprio Gesthor e pago
+      const cob = await tx.selectFrom("cobranca").select(["id", "valor", "descricao", "atualizado_em"]).where("tenant_id", "=", s.tenantId).where("tipo", "=", "pix").where("status", "=", "pago").where("valor", "=", e.valor).execute();
+      const cobDia = cob.filter((x) => hojeEm("America/Sao_Paulo", Number(x.atualizado_em)) === data);
+      return { situacao: null, imp, cobDia };
+    });
+    let res: { situacao: "confirmado" | "provavel" | "nao_achado" | "ja_usado"; onde: string; mensagem: string };
+    if (r.situacao) res = r as typeof res;
+    else {
+      // banco ligado direto: lê o extrato do dia e procura o E2E
+      let achado: { e2e: boolean; contraparte: string | null } | null = null;
+      if (bancoDireto) {
+        const contas = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("conta_pagamento").select(["id", "banco_json"]).where("tenant_id", "=", s.tenantId).where("provedor", "=", PROVEDOR_DIRETO).where("apagado_em", "is", null).execute());
+        for (const k of contas.filter((x) => ler<{ extrato?: { ativo?: boolean } }>(x.banco_json).extrato?.ativo)) {
+          const dir = await a.emTenant(s.tenantId, (tx) => contaDireta(a, bancoDireto, tx, s.tenantId, k.id)).catch(() => null);
+          const lancs = dir?.prov.extrato ? await dir.prov.extrato(data, data).catch(() => []) : [];
+          const porE2e = e2eValido ? lancs.find((l) => l.credito && (l.e2e ?? "").toUpperCase() === e2e) : undefined;
+          if (porE2e) { achado = { e2e: true, contraparte: porE2e.contraparte }; break; }
+          const porValor = lancs.find((l) => l.credito && l.valor === e.valor);
+          if (porValor && !achado) achado = { e2e: false, contraparte: porValor.contraparte };
+        }
+      }
+      const reais = (e.valor / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      if (achado?.e2e) res = { situacao: "confirmado", onde: "banco", mensagem: `Caiu: ${reais}${achado.contraparte ? ` de ${achado.contraparte}` : ""}.` };
+      else if (achado || r.imp.length || r.cobDia.length) {
+        const quem = achado?.contraparte ?? r.imp[0]?.contraparte ?? null;
+        res = { situacao: "provavel", onde: achado ? "banco" : r.imp.length ? "extrato do banco" : "Pix do Gesthor", mensagem: `Entrou ${reais} nesse dia${quem ? ` de ${quem}` : ""}, mas sem o código do comprovante para bater 100%. Confira o nome de quem pagou.` };
+      } else res = { situacao: "nao_achado", onde: "", mensagem: `Não achei ${reais} entrando em ${data.split("-").reverse().join("/")}. Não entregue a mercadoria até o dinheiro aparecer no banco.` };
+    }
+    // aceitar: grava o E2E para não servir de novo (só quando o dinheiro foi achado)
+    if (e.aceitar && e2eValido && (res.situacao === "confirmado" || res.situacao === "provavel")) {
+      const aceitar = e.aceitar;
+      await a.emTenant(s.tenantId, (tx) =>
+        tx.insertInto("comprovante_pix").values({ id: uuidv7(), tenant_id: s.tenantId, e2e, valor: e.valor, data, pagador: e.pagador ?? null, origem_tipo: aceitar.origem_tipo, origem_id: aceitar.origem_id ?? null, situacao: res.situacao, usuario_id: s.usuarioId, momento: a.agora(), ...a.controle() }).execute(),
+      );
+    }
+    return c.json({ ...res, e2e: e2eValido ? e2e : null, data, valor: e.valor, aceito: !!(e.aceitar && e2eValido && (res.situacao === "confirmado" || res.situacao === "provavel")) });
+  });
 
   rota("POST", "/v1/conciliacao/importar", { tela: "fluxo_caixa" }, async (c) => {
     const s = c.get("sessao");

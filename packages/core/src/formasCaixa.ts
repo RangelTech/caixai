@@ -17,8 +17,8 @@ export interface FormasCaixa {
   cartao: ModoCartaoCaixa;
 }
 
-export const ORDEM_FORMAS_CAIXA: readonly Forma[] = ["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario", "vale_refeicao", "vale_alimentacao", "cheque", "vale_troca", "boleto", "outro"];
-const LIGADAS_PADRAO: ReadonlySet<Forma> = new Set(["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario", "vale_troca"]);
+export const ORDEM_FORMAS_CAIXA: readonly Forma[] = ["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario", "vale_refeicao", "vale_alimentacao", "cheque", "boleto", "outro"];
+const LIGADAS_PADRAO: ReadonlySet<Forma> = new Set(["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario"]);
 
 export function formasCaixaPadrao(): FormasCaixa {
   return { formas: ORDEM_FORMAS_CAIXA.map((forma) => ({ forma, ligada: LIGADAS_PADRAO.has(forma) })), pix: "configurado", cartao: "point" };
@@ -55,6 +55,12 @@ export function formasDoCaixa(daLoja: unknown, doTerminal: unknown): FormasCaixa
 }
 
 export const formasLigadas = (f: FormasCaixa): Forma[] => f.formas.filter((x) => x.ligada).map((x) => x.forma);
+
+/**
+ * Formas que o caixa aceita de fato: as ligadas pelo dono e o vale-troca (spec 99 §8), que é crédito do próprio cliente
+ * na loja e não um meio de pagamento que se liga ou desliga. Fica sempre no fim.
+ */
+export const formasAceitas = (f: FormasCaixa): Forma[] => [...formasLigadas(f).filter((x) => x !== "vale_troca"), "vale_troca"];
 
 /** Problema da configuração (ou null). */
 export function conferirFormasCaixa(f: FormasCaixa): string | null {

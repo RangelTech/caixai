@@ -33,7 +33,7 @@ import { auditar } from "../servicos/empresa.js";
 import { emAbertoPorCliente, sessaoAberta as sessaoAbertaDe } from "../servicos/caixa.js";
 import { detalheVenda, gravarVenda } from "../servicos/vendas.js";
 import { formasEfetivas } from "./caixa.js";
-import { formasLigadas } from "@caixai/core";
+import { formasAceitas, formasLigadas } from "@caixai/core";
 import { palavrasDaBusca } from "./cadastros.js";
 import { devolverVales } from "./trocas.js";
 
@@ -341,7 +341,7 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
         if (pv.status !== "aberta") throw new ErroApi(409, "prevenda_fechada", "Essa pré-venda já foi paga ou cancelada.");
       }
       // forma desligada neste caixa não entra (spec 73 §3.2)
-      const ligadas = new Set(formasLigadas(await formasEfetivas(tx, s.tenantId, loja, terminalLocal())));
+      const ligadas = new Set(formasAceitas(await formasEfetivas(tx, s.tenantId, loja, terminalLocal())));
       const fora = e.pagamentos.find((p) => !ligadas.has(p.forma));
       if (fora) throw new ErroApi(422, "forma_desligada", `${fora.forma === "outro" ? "Essa forma" : fora.forma.replace(/_/g, " ")} não está ligada neste caixa. Ligue em Pagamentos > Formas no caixa.`);
 
