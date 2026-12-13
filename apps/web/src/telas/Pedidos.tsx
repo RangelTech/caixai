@@ -16,6 +16,7 @@ import { dataBr } from "./Receber";
 import { baixarArquivo } from "./Notas";
 import { ReceberAgora } from "../ui/ReceberAgora";
 import { EditorPedido, nomeForma, type ClienteMini, type Editor } from "./PedidoEditor";
+import { ConferirPedido } from "../ui/ConferirPedido";
 
 export { EditorPedido, type ClienteMini, type Editor, type Linha, type ProdutoCat } from "./PedidoEditor";
 
@@ -272,6 +273,7 @@ function AcoesOnline({ v, aoMudar }: { v: Detalhe & { pago_online?: boolean }; a
           Separar
         </Botao>
       )}
+      {v.status === "em_separacao" && <ConferirPedido pedidoId={v.id} aoConferido={() => ir("pronto")} />}
       {v.status === "em_separacao" && (
         <Botao tamanho="lg" carregando={acao.isPending} onClick={() => ir("pronto")}>
           {retirada ? "Pronto para retirar (avisa o cliente)" : "Pronto para enviar"}
@@ -578,6 +580,7 @@ function DetalhePainel({ alvo, empresa, aoFechar, aoMudar, aoIrPara }: { alvo: {
             {ehPedido && v.via === "online" && <AcoesOnline v={v} aoMudar={() => (aoMudar(), void d.refetch(), void venda.refetch())} />}
             {!acao && ehPedido && v.via !== "online" && (
               <div className="flex flex-col gap-2">
+                {v.status === "em_separacao" && !soVendedor && <ConferirPedido pedidoId={v.id} aoConferido={() => executar.mutate("pronto")} />}
                 {prox && prox !== "faturado" && !soVendedor && (
                   <Botao tamanho="lg" carregando={executar.isPending && executar.variables === prox} onClick={() => executar.mutate(prox)}>
                     {prox === "em_rota" ? "Saiu para entrega" : `→ ${NOME_STATUS_PEDIDO[prox]}`}

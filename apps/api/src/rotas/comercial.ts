@@ -365,6 +365,57 @@ export function registrarComercial({ a, rota, corpo, idDaRota, terminalLocal }: 
     return c.json(r);
   });
 
+  // ---- Conferência da expedição com o leitor de código (spec 99 §4.3): bate item a item antes de liberar ----
+  async function itensParaConferir(tx: Tx, tenantId: string, pedidoId: string) {
+    const itens = await tx.selectFrom("pedido_item").select(["produto_id", "descricao", "unidade", "quantidade"]).where("tenant_id", "=", tenantId).where("pedido_id", "=", pedidoId).execute();
+    const ids = [...new Set(itens.map((i) => i.produto_id))];
+    const prods = ids.length ? await tx.selectFrom("produto").select(["id", "codigo"]).where("tenant_id", "=", tenantId).where("id", "in", ids).execute() : [];
+    const extras = ids.length ? await tx.selectFrom("produto_codigo").select(["produto_id", "codigo"]).where("tenant_id", "=", tenantId).where("produto_id", "in", ids).where("apagado_em", "is", null).execute() : [];
+    const porProduto = new Map<string, { produto_id: string; descricao: string; unidade: string; quantidade: number; codigos: string[] }>();
+    for (const i of itens) {
+      const x = porProduto.get(i.produto_id) ?? { produto_id: i.produto_id, descricao: i.descricao, unidade: i.unidade, quantidade: 0, codigos: [...new Set([prods.find((p) => p.id === i.produto_id)?.codigo, ...extras.filter((e) => e.produto_id === i.produto_id).map((e) => e.codigo)].filter((c): c is string => !!c))] };
+      x.quantidade += i.quantidade;
+      porProduto.set(i.produto_id, x);
+    }
+    return [...porProduto.values()];
+  }
+
+  rota("GET", "/v1/pedidos/:id/conferencia", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const p = await tx.selectFrom("pedido").select(["loja_id", "status", "conferido_em"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Pedido");
+      exigirTela(s.acesso, "pedidos", p.loja_id);
+      return { status: p.status, conferido_em: p.conferido_em, itens: await itensParaConferir(tx, s.tenantId, id) };
+    });
+    return c.json(r);
+  });
+
+  rota("POST", "/v1/pedidos/:id/conferencia", { tela: "pedidos" }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const e = await corpo(c, z.object({ itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(0) })).max(500) }));
+    const r = await a.emTenant(s.tenantId, async (tx) => {
+      const p = await tx.selectFrom("pedido").select(["loja_id", "status", "numero"]).where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
+      if (!p) throw naoEncontrado("Pedido");
+      exigirTela(s.acesso, "pedidos", p.loja_id);
+      if (!["aberto", "em_separacao"].includes(p.status)) throw new ErroApi(409, "pedido_ja_saiu", "Só confere pedido em separação.");
+      const esperado = await itensParaConferir(tx, s.tenantId, id);
+      const dif = esperado
+        .map((x) => ({ descricao: x.descricao, pedido: x.quantidade, lido: e.itens.find((i) => i.produto_id === x.produto_id)?.quantidade ?? 0 }))
+        .filter((x) => x.pedido !== x.lido);
+      const estranhos = e.itens.filter((i) => i.quantidade > 0 && !esperado.some((x) => x.produto_id === i.produto_id));
+      if (dif.length || estranhos.length)
+        throw new ErroApi(422, "conferencia_divergente", `Não bate: ${[...dif.map((d) => `${d.descricao} (pedido ${d.pedido / 1000}, lido ${d.lido / 1000})`), ...(estranhos.length ? [`${estranhos.length} produto(s) que não são do pedido`] : [])].join("; ")}.`, { diferencas: dif, estranhos: estranhos.length });
+      const ctl = a.controle();
+      await tx.updateTable("pedido").set({ conferido_em: a.agora(), conferido_por: s.usuarioId, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, lojaId: p.loja_id, tela: "pedidos", acao: "conferir_expedicao", entidade: "pedido", entidadeId: id, depois: { numero: p.numero } });
+      return { conferido: true };
+    });
+    return c.json(r);
+  });
+
   rota("POST", "/v1/pedidos/:id/status", { tela: "pedidos" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);

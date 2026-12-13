@@ -607,6 +607,8 @@ export const ESQUEMA = {
       mod_frete: c.inteiroNulo, volumes: c.inteiroNulo, peso_bruto_g: c.inteiroNulo,
       /** Como o cliente combinou pagar: {"forma":"boleto","prazos":[30,60]} (vem preenchido ao faturar). */
       pagamento_json: c.textoNulo,
+      /** Conferência da expedição com o leitor (spec 99 §4.3): quando e quem bateu item a item. */
+      conferido_em: c.momentoNulo, conferido_por: c.uuidNulo,
       /** Por onde chegou: null = balcão/equipe; "online" = loja online (spec 67 §29). Nunca usar "origem" (é coluna de controle). */
       via: c.textoNulo,
       /** Loja online: forma de entrega escolhida (retirada | entrega_propria | tabela), nome mostrado e prazo em dias úteis. */
