@@ -166,6 +166,8 @@ export interface StatusLocal {
   empresa: string | null;
   /** App Android abaixo da versão mínima: a nuvem recusou sincronizar (spec 97 T18). */
   atualizarApp?: boolean;
+  /** Sem internet, sincronizando com os outros aparelhos pelo servidor da loja (spec 97 B3/T6). */
+  viaLoja?: boolean;
   /** Caixa travado (assinatura ou computador desconhecido). */
   bloqueio?: { motivo: "assinatura" | "fraude"; mensagem: string; checkout?: Record<string, string> | null; plano?: string | null } | null;
 }

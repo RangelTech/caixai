@@ -1,4 +1,4 @@
-import { BadgeCheck, Banknote, BookOpenCheck, FileSignature, Stamp, CalendarRange, MessagesSquare, School, BarChart3, Bike, Boxes, Briefcase, Building2, Calculator, CalendarClock, CalendarDays, Car, ChefHat, ClipboardList, Clock, Cloud, CloudOff, Coins, CreditCard, Download, FileCheck2, FileCog, FileHeart, HandCoins, HardHat, Home, IdCard, LayoutGrid, LifeBuoy, ListChecks, LogOut, Megaphone, Menu, MessageCircle, Monitor, Package, Printer, Receipt, RefreshCw, Route, ScanBarcode, ShieldCheck, ShoppingBasket, Sparkles, Stethoscope, Store, Tag, TrendingUp, Truck, Tv, UserRound, Users, Wallet, Wrench, Cog, GraduationCap, TabletSmartphone } from "lucide-react";
+import { BadgeCheck, Banknote, BookOpenCheck, FileSignature, Stamp, CalendarRange, MessagesSquare, School, BarChart3, Bike, Boxes, Briefcase, Building2, Calculator, CalendarClock, CalendarDays, Car, ChefHat, ClipboardList, Clock, Cloud, CloudOff, Coins, CreditCard, Download, FileCheck2, FileCog, FileHeart, HandCoins, HardHat, Home, IdCard, LayoutGrid, LifeBuoy, ListChecks, LogOut, Megaphone, Menu, MessageCircle, Monitor, Package, Printer, Receipt, RefreshCw, Route, ScanBarcode, ShieldCheck, ShoppingBasket, Sparkles, Stethoscope, Store, Tag, TrendingUp, Truck, Tv, Wifi, UserRound, Users, Wallet, Wrench, Cog, GraduationCap, TabletSmartphone } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, BASE, ErroApi, type StatusLocal } from "../api";
@@ -18,7 +18,9 @@ export function IndicadorSync({ status }: { status: StatusLocal }) {
   const relogio = status.diferencaRelogioMs !== null && Math.abs(status.diferencaRelogioMs) > 120_000;
   const [Icone, texto, cor] = status.atualizarApp
     ? [CloudOff, status.pendentes ? `Atualize o app · ${status.pendentes} guardados` : "Atualize o app para sincronizar", "bg-red-50 text-red-800 border-red-200"]
-    : status.online === false
+    : status.online === false && status.viaLoja
+      ? [Wifi, status.pendentes ? `Na rede da loja · ${status.pendentes} para a nuvem` : "Na rede da loja", "bg-sky-50 text-sky-800 border-sky-200"]
+      : status.online === false
       ? [CloudOff, status.pendentes ? `Sem internet · ${status.pendentes} para enviar` : "Sem internet", "bg-amber-50 text-amber-800 border-amber-200"]
       : status.pendentes > 0 || status.rodando
         ? [RefreshCw, status.pendentes ? `Enviando ${status.pendentes}` : "Sincronizando", "bg-zinc-50 text-zinc-700 border-zinc-200"]
@@ -80,7 +82,9 @@ function AvisoAtualizacaoApp() {
 function SyncCompacto({ status }: { status: StatusLocal }) {
   const [Icone, texto, cor] = status.atualizarApp
     ? [CloudOff, "Atualize o app", "bg-red-50 text-red-800"]
-    : status.online === false
+    : status.online === false && status.viaLoja
+      ? [Wifi, "Na rede da loja", "bg-sky-50 text-sky-800"]
+      : status.online === false
       ? [CloudOff, status.pendentes ? `${status.pendentes} para enviar` : "Sem internet", "bg-amber-50 text-amber-800"]
       : status.pendentes > 0 || status.rodando
         ? [RefreshCw, status.pendentes ? `Enviando ${status.pendentes}` : "Sincronizando", "bg-zinc-100 text-zinc-700"]

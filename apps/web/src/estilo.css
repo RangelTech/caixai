@@ -45,7 +45,9 @@ select:focus-visible {
 }
 
 .entrar {
-  animation: entrar 240ms ease-out both;
+  /* backwards, não both: no WebView do Android (131) o fim "none" com fill both fica matrix(1,0,0,1,0,0) e prende os
+     position:fixed da página (o "Quem está usando?" virava uma faixa de 32 px; T6, 13/12). Terminada, não sobra nada. */
+  animation: entrar 240ms ease-out backwards;
 }
 
 @keyframes crescer {
