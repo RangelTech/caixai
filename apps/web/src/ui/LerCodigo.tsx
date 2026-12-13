@@ -3,8 +3,9 @@ import { ScanBarcode, X } from "lucide-react";
 import { contextoDeSom } from "./som";
 
 /**
- * Ler código de barras pela câmera (spec 97 §4: app Android). Usa o leitor nativo do aparelho (BarcodeDetector) e,
- * onde não existe, o ZXing em JS puro (funciona sem internet: vai junto no pacote, carregado só quando abre).
+ * Ler código de barras pela câmera (spec 97 §4: app Android). Usa o leitor nativo do aparelho (BarcodeDetector) e o
+ * ZXing em JS puro (funciona sem internet: vai junto no pacote, carregado só quando abre): sozinho onde o nativo não
+ * existe, e junto com ele quando o nativo não leu nada em 1,5 s.
  */
 
 const FORMATOS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "qr_code"];
@@ -88,12 +89,16 @@ export function LeitorCamera({ aoLer, aoFechar, titulo = "Aponte para o código 
           quadro = requestAnimationFrame(() => void olhar());
         };
         void olhar();
-        return;
+        // o leitor nativo existe mas pode não ler nada (Android sem os serviços do Google, ou o módulo de leitura
+        // ainda não baixado: achado no BlueStacks, T15). Se em 1,5 s não leu, o ZXing entra junto; vale o primeiro.
+        await new Promise((r) => setTimeout(r, 1500));
+        if (!vivo) return;
       }
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
       if (!vivo) return;
       const leitor = new BrowserMultiFormatReader();
       const controle = await leitor.decodeFromVideoElement(v, (r) => r && lido(r.getText()));
+      if (!vivo) return controle.stop();
       pararZxing = () => controle.stop();
     })();
     return () => {
