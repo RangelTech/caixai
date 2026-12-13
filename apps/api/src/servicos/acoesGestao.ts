@@ -240,3 +240,32 @@ export async function executarGestao(nome: string, argumentosJson: string, chama
   if (NOMES_GESTAO_3.has(nome)) return executarGestao3(nome, a, chamar);
   return resp(`ferramenta ${nome}`, { erro: "Ferramenta desconhecida." });
 }
+
+/**
+ * Ações pequenas e reversíveis que o Sócio pode fazer sem perguntar quando o dono liga a autonomia (spec 99 §5). Tudo o que
+ * mexe em dinheiro, nota fiscal, estoque ou apaga/cancela continua pedindo "sim". `args` decide os casos de meio-termo.
+ */
+export function acaoPequena(nome: string, args: Record<string, unknown>): boolean {
+  const para = String(args.para ?? args.acao ?? args.etapa ?? "");
+  switch (nome) {
+    case "lancar_na_mesa":
+    case "transferir_mesa":
+    case "remarcar_agendamento":
+    case "marcar_agendamento":
+    case "cadastrar_cliente":
+    case "editar_cliente":
+    case "criar_orcamento":
+    case "itens_ordem_servico":
+      return true;
+    case "situacao_agendamento":
+      return para === "confirmado" || para === "em_atendimento" || para === "concluido";
+    case "situacao_pedido":
+      return para === "em_separacao" || para === "pronto";
+    case "andamento_delivery":
+      return para === "avancar" || para === "saiu";
+    case "etapa_ordem_servico":
+      return para === "execucao" || para === "pronta" || para === "orcamento";
+    default:
+      return false;
+  }
+}

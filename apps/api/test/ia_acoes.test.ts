@@ -129,3 +129,22 @@ describe("histórico da conversa leva o rastro das ferramentas", () => {
     await a.fechar();
   });
 });
+
+describe("autonomia do Sócio (spec 99 §5)", () => {
+  it("ligada pelo dono: o pequeno vai direto; o grande continua pedindo sim", async () => {
+    const ia = modeloRoteiro({
+      "cliente novo": { nome: "cadastrar_cliente", args: { nome: "Paula Reis", telefone: "62988887777", confirmado: false } },
+      "conta de luz": { nome: "lancar_conta_pagar", args: { descricao: "Luz", valor: 300, vencimento: "2026-12-20", confirmado: false } },
+    });
+    const a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => AGORA });
+    const app = criarApp(a, { permiteCadastro: true, ia });
+    const tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Loja", nome: "Ana", email: "ana@m.com", senha: "senha-forte-1" }) })).json()).token;
+    const h = { "content-type": "application/json", authorization: `Bearer ${tk}` };
+    const pedir = async (mensagem: string) => eventos(await (await app.request("/v1/ia/perguntar", { method: "POST", headers: h, body: JSON.stringify({ mensagem }) })).text()).find((e) => e.tipo === "consulta")?.resumo as string;
+    expect(await pedir("cliente novo")).toMatch(/^vou /); // desligada: prévia
+    expect((await app.request("/v1/ia/autonomia", { method: "PUT", headers: h, body: JSON.stringify({ pequenas: true }) })).status).toBe(200);
+    expect(await pedir("cliente novo")).toMatch(/^feito/);
+    expect(await pedir("conta de luz")).toMatch(/^vou /); // dinheiro: sempre pede
+    await a.fechar();
+  });
+});

@@ -11,7 +11,7 @@ import { executarFerramenta, executarLembrar, executarMontar, FERRAMENTA_LEMBRAR
 import { contextoBase } from "./iaBase.js";
 import { executarAcao, FERRAMENTAS_ACAO, NOMES_ACAO } from "../servicos/acoes.js";
 import { SKILLS_PUBLICAS } from "../dados/skillsPublicas.js";
-import { executarGestao, FERRAMENTAS_GESTAO, NOMES_GESTAO } from "../servicos/acoesGestao.js";
+import { acaoPequena, executarGestao, FERRAMENTAS_GESTAO, NOMES_GESTAO } from "../servicos/acoesGestao.js";
 import { atalhoProdutos } from "../servicos/atalhoProdutos.js";
 import { atalhoFoto } from "../servicos/atalhoFoto.js";
 import { comReserva, criarPlanejador, type OpcoesPlanejador } from "../servicos/planejador.js";
@@ -274,6 +274,23 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
    * Comprovante de Pix por foto (spec 99 §1.1): o modelo que enxerga imagem lê E2E, valor, data e quem pagou; depois o
    * conferidor (/v1/pix/conferir) procura no banco, no extrato e nos Pix do Gesthor. O que o caixa digitou vale mais que a leitura.
    */
+  /** Autonomia do Sócio (spec 99 §5): só o dono liga ou desliga. */
+  rota("GET", "/v1/ia/autonomia", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const t = await a.emTenant(s.tenantId, (tx) => tx.selectFrom("tenant").select("ia_autonomia").where("id", "=", s.tenantId).executeTakeFirst());
+    return c.json({ pequenas: t?.ia_autonomia === 1, pode_mudar: !!s.acesso.dono });
+  });
+  rota("PUT", "/v1/ia/autonomia", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    if (!s.acesso.dono) throw new ErroApi(403, "so_dono", "Só o dono decide o que o Sócio faz sem perguntar.");
+    const e = await corpo(c, z.object({ pequenas: z.boolean() }));
+    await a.emTenant(s.tenantId, async (tx) => {
+      await tx.updateTable("tenant").set({ ia_autonomia: e.pequenas ? 1 : 0 } as never).where("id", "=", s.tenantId).execute();
+      await auditar(a, tx, { tenantId: s.tenantId, usuarioId: s.usuarioId, tela: "ia", acao: "autonomia_socio", entidade: "tenant", entidadeId: s.tenantId, depois: { pequenas: e.pequenas } });
+    });
+    return c.json({ pequenas: e.pequenas });
+  });
+
   rota("POST", "/v1/pix/comprovante", { autenticado: true }, async (c) => {
     const s = c.get("sessao");
     const e = await corpo(
@@ -436,6 +453,17 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
       return achada ? { resumo: `skill: ${achada.nome}`, conteudo: achada.conteudo.slice(0, 20_000) } : { resumo: `skill "${nome}" (não existe)`, conteudo: JSON.stringify({ erro: "Essa skill não existe. Use um nome da lista ou siga sem skill." }) };
     };
 
+    // autonomia (spec 99 §5): ação pequena e reversível vai direto, sem a prévia, se o dono ligou
+    const autonomia = (await a.emTenant(s.tenantId, (tx) => tx.selectFrom("tenant").select("ia_autonomia").where("id", "=", s.tenantId).executeTakeFirst()))?.ia_autonomia === 1;
+    const autonomo = (nome: string, argumentos: string) => {
+      if (!autonomia) return argumentos;
+      try {
+        const args = JSON.parse(argumentos || "{}") as Record<string, unknown>;
+        return acaoPequena(nome, args) ? JSON.stringify({ ...args, confirmado: true }) : argumentos;
+      } catch {
+        return argumentos;
+      }
+    };
     return streamSSE(c, async (sse) => {
       const enviar = (o: object) => sse.writeSSE({ data: JSON.stringify(o) });
       await enviar({ tipo: "inicio", conversa_id: prep.convId, caminho: prep.caminho });
@@ -498,7 +526,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
               }
               mensagens.push({ role: "assistant", content: "", tool_calls: pedidas.map((p, i) => ({ id: p.id || `chamada_${rodada}_${i}`, type: "function" as const, function: { name: p.nome, arguments: p.argumentos || "{}" } })) });
               for (const [i, p] of pedidas.entries()) {
-                const r = NOMES_GESTAO.has(p.nome) ? await executarGestao(p.nome, p.argumentos, chamar) : p.nome === "abrir_skill" ? await abrirSkill(p.argumentos) : p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, p.argumentos, chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
+                const r = NOMES_GESTAO.has(p.nome) ? await executarGestao(p.nome, autonomo(p.nome, p.argumentos), chamar) : p.nome === "abrir_skill" ? await abrirSkill(p.argumentos) : p.nome === "lembrar" ? await executarLembrar(p.argumentos, chamar) : p.nome === "montar_relatorio" ? await executarMontar(p.argumentos, chamar) : p.nome === "exportar_lista" ? await executarExportar(p.argumentos, chamar, s.tenantId) : NOMES_ACAO.has(p.nome) ? await executarAcao(p.nome, autonomo(p.nome, p.argumentos), chamar) : await executarFerramenta(p.nome, p.argumentos, chamar);
                 consultas.push(r.resumo);
                 if (r.resumo.startsWith("feito: ")) feitos++;
                 else if (NOMES_ACAO.has(p.nome) || NOMES_GESTAO.has(p.nome)) previas++;

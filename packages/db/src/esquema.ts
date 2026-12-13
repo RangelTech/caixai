@@ -55,6 +55,8 @@ export const ESQUEMA = {
       demonstracao: c.nao,
       /** Telas que o dono tirou do menu (spec 77): JSON de ids. Só esconde do menu; o acesso continua pelo perfil. */
       telas_ocultas: c.textoNulo,
+      /** Sócio faz sozinho o que é pequeno e reversível (spec 99 §5): lançar na mesa, remarcar, cadastro. Dinheiro, nota e apagar sempre pedem "sim". */
+      ia_autonomia: { tipo: "booleano", nulo: true },
       /** Onboarding (spec 89 §3): ramo, pessoa (CPF) ou empresa (CNPJ), respostas das perguntas do ramo, quando terminou. */
       ramo: c.textoNulo,
       perfil_negocio: c.textoNulo,

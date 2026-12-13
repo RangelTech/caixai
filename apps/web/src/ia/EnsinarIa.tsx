@@ -302,3 +302,26 @@ function Memorias({ memorias, aoMudar, aoErro }: { memorias: Memoria[]; aoMudar:
     </div>
   );
 }
+
+/**
+ * Autonomia do Sócio (spec 99 §5): ligado, ele faz sozinho o que é pequeno e reversível (lançar na mesa, remarcar, cadastro,
+ * mudar etapa do pedido); dinheiro, nota fiscal, estoque e cancelar continuam pedindo "sim". Só o dono muda.
+ */
+export function AutonomiaSocio() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["ia-autonomia"], queryFn: () => api<{ pequenas: boolean; pode_mudar: boolean }>("GET", "/v1/ia/autonomia") });
+  const mudar = useMutation({ mutationFn: (pequenas: boolean) => api("PUT", "/v1/ia/autonomia", { pequenas }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["ia-autonomia"] }) });
+  if (!q.data) return null;
+  return (
+    <Cartao className="flex flex-col gap-3 p-6">
+      <label className="flex items-start justify-between gap-4">
+        <span>
+          <span className="block text-lg font-semibold">O Sócio faz sozinho as coisas pequenas</span>
+          <span className="block text-[15px] text-zinc-500">Lançar na mesa, remarcar horário, cadastrar cliente, mudar a etapa do pedido ou da OS. Dinheiro, nota fiscal, estoque e cancelamentos continuam pedindo o seu "sim".</span>
+        </span>
+        <input type="checkbox" className="mt-1 size-6 shrink-0" checked={q.data.pequenas} disabled={!q.data.pode_mudar || mudar.isPending} onChange={(e) => mudar.mutate(e.target.checked)} aria-label="O Sócio faz sozinho as coisas pequenas" />
+      </label>
+      {!q.data.pode_mudar && <p className="text-sm text-zinc-500">Só o dono da empresa muda isso.</p>}
+    </Cartao>
+  );
+}

@@ -37,7 +37,7 @@ export function ehConversaSimples(msg: string): boolean {
 
 /** Pedido que exige raciocínio (comparar, planejar, imposto, diagnóstico) ou tem muita coisa junta: vai para o modelo forte. */
 const DIFICIL =
-  /\b(impostos?|tribut\p{L}*|cr[ée]ditos? de icms|compens[ae]|estrat[ée]gi\p{L}*|planej\p{L}*|proje[çc][ãa]o|previs[ãa]o|anal[ií]s\p{L}*|compar[ae]\p{L}*|margem|margens|lucro|lucrativ\p{L}*|vender mais|aumentar|receita|diagn[óo]stic\p{L}*|simul\p{L}*|vale a pena|melhor fornecedor|por que|por qu[êe]|cons[eu]lh\p{L}*|reforma)(?![\p{L}])/iu;
+  /\b(impostos?|tribut\p{L}*|cr[ée]ditos? de icms|compens[ae]|estrat[ée]gi\p{L}*|planej\p{L}*|proje[çc][ãa]o|previs[ãa]o|anal[ií]s\p{L}*|compar[ae]\p{L}*|margem|margens|lucro|lucrativ\p{L}*|vender mais|aumentar|receita|diagn[óo]stic\p{L}*|simul\p{L}*|vale a pena|melhor fornecedor|por que|por qu[êe]|cons[eu]lh\p{L}*|reforma|pensa melhor|capricha|com calma|caprich\p{L}*)(?![\p{L}])/iu;
 export function ehDificil(msg: string): boolean {
   const t = msg.trim();
   if (t.length > 320) return true;
