@@ -13,6 +13,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { conferirSenha, hashSenha, hashToken } from "../seguranca.js";
 import { auditar } from "../servicos/empresa.js";
 import { comFoto } from "./fotos.js";
+import { ehImagemDeVerdade, NAO_E_FOTO } from "../servicos/imagemReal.js";
 
 const JORNADA_PADRAO: JornadaPonto = { entrada: "08:00", saida: "17:00", intervalo_min: 60, dias: [1, 2, 3, 4, 5] };
 const OFFSET = 3 * 3_600_000;
@@ -38,7 +39,7 @@ const jornadaDe = (j: string | null): JornadaPonto => {
   }
 };
 /** Foto do ponto: JPEG/PNG em data URL, até ~200 KB. */
-const Foto = z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Foto inválida.").max(280_000);
+const Foto = z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Foto inválida.").max(280_000).refine(ehImagemDeVerdade, NAO_E_FOTO);
 
 /** Categoria das contas de salário que a folha gera (spec 81 item 30). */
 export const CATEGORIA_FOLHA = "Folha de pagamento";

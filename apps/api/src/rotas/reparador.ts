@@ -12,6 +12,7 @@ import type { Contexto } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import type { ModeloIa, ParteMensagem } from "../servicos/ia.js";
+import { ehImagemDeVerdade, NAO_E_FOTO } from "../servicos/imagemReal.js";
 
 export interface Veiculo {
   placa?: string | null;
@@ -95,7 +96,7 @@ export function registrarReparador({ a, rota, corpo }: Contexto, o: { modeloDa: 
         placa: z.string().trim().max(10).optional(),
         veiculo: z.object({ modelo: z.string().trim().max(80).optional(), ano: z.string().trim().max(9).optional(), motor: z.string().trim().max(40).optional() }).optional(),
         pergunta: z.string().trim().min(3, "Diga o sintoma ou o que precisa fazer.").max(2000),
-        fotos: z.array(z.string().regex(/^data:image\/(jpeg|png|webp);base64,/, "Foto inválida.").max(2_000_000, "Foto grande demais.")).max(3).default([]),
+        fotos: z.array(z.string().regex(/^data:image\/(jpeg|png|webp);base64,/, "Foto inválida.").max(2_000_000, "Foto grande demais.").refine(ehImagemDeVerdade, NAO_E_FOTO)).max(3).default([]),
       }),
     );
     const modelo = await o.modeloDa(s.tenantId);

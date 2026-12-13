@@ -12,9 +12,10 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { configDaEscola } from "./escola.js";
 import { alunosDaArea, autorizadosImagem } from "./escolaPais.js";
+import { ehImagemDeVerdade, NAO_E_FOTO } from "../servicos/imagemReal.js";
 
 type Area = { id: string; tenant_id: string; cliente_id: string };
-const FOTO = z.string().regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/, "Foto inválida.").max(700_000, "Foto grande demais: reduza antes de enviar.");
+const FOTO = z.string().regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/, "Foto inválida.").max(700_000, "Foto grande demais: reduza antes de enviar.").refine(ehImagemDeVerdade, NAO_E_FOTO);
 
 export function registrarEscolaMural({ a, rota, corpo, idDaRota }: Contexto, o: { exigirSessao: (token: string, sessao: string | undefined) => Promise<Area> }) {
   const EQUIPE = { telas: ["escola", "escola_diario", "escola_recados"] } as const;

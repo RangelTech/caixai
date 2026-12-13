@@ -5,8 +5,8 @@ import { executarAcao } from "../src/servicos/acoes.js";
 
 // 04/12/2026 09:00 em Brasília
 const AGORA = Date.UTC(2026, 11, 4, 12, 0);
-const FOTO = `data:image/jpeg;base64,${Buffer.from("foto").toString("base64")}`;
-const ASSINATURA = `data:image/png;base64,${Buffer.from("assinatura").toString("base64")}`;
+const FOTO = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("foto-de-teste-jpeg")]).toString("base64")}`;
+const ASSINATURA = `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("assinatura-de-teste")]).toString("base64")}`;
 const end = { logradouro: "Rua 10", numero: "250", bairro: "Setor Oeste", cidade: "Goiânia", uf: "GO", referencia: "portão azul" };
 
 describe("técnico em campo: chamado, despacho, passo a passo, evidências, cobrança e acompanhamento (spec 81 itens 85 a 95)", () => {

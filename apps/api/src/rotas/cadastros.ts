@@ -7,6 +7,7 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { saldos } from "./estoque.js";
+import { ehImagemDeVerdade, NAO_E_FOTO } from "../servicos/imagemReal.js";
 
 const centavos = z.number().int().min(0).max(1_000_000_000_00);
 
@@ -232,7 +233,7 @@ export function registrarCadastros({ a, rota, corpo, idDaRota }: Contexto) {
   rota("PUT", "/v1/produtos/:id/foto", { tela: "produtos" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.").max(700_000, "Foto grande demais.") }));
+    const e = await corpo(c, z.object({ imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.").max(700_000, "Foto grande demais.").refine(ehImagemDeVerdade, NAO_E_FOTO) }));
     await a.emTenant(s.tenantId, async (tx) => {
       const p = await tx.selectFrom("produto").select("id").where("tenant_id", "=", s.tenantId).where("id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
       if (!p) throw naoEncontrado("Produto");

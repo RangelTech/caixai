@@ -2027,6 +2027,8 @@ export const ESQUEMA = {
     colunas: {
       id: c.uuid, tenant_id: c.uuid, usuario_id: c.uuid, token_hash: c.texto, terminal_id: c.uuidNulo,
       criado_em: c.momento, expira_em: c.momento, revogada_em: c.momentoNulo,
+      /** De onde entrou ("Chrome no Windows", "App Android"): lista "Meus aparelhos" e aviso de aparelho novo (spec 99 §2). */
+      aparelho: c.textoNulo,
     },
     unicos: [["token_hash"]],
   },

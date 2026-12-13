@@ -13,6 +13,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { sessaoAberta } from "../servicos/caixa.js";
 import { auditar } from "../servicos/empresa.js";
 import { gravarVenda } from "../servicos/vendas.js";
+import { ehImagemDeVerdade, NAO_E_FOTO } from "../servicos/imagemReal.js";
 
 export const STATUS_OS = ["aberta", "orcamento", "aprovada", "recusada", "execucao", "pronta", "entregue", "cancelada"] as const;
 export type StatusOs = (typeof STATUS_OS)[number];
@@ -224,7 +225,7 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
   rota("POST", "/v1/os/:id/fotos", { tela: "ordens_servico" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.").max(900_000, "Foto grande demais."), legenda: z.string().trim().max(120).optional() }));
+    const e = await corpo(c, z.object({ imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.").max(900_000, "Foto grande demais.").refine(ehImagemDeVerdade, NAO_E_FOTO), legenda: z.string().trim().max(120).optional() }));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       await carregar(tx, s, id);
       const n = await tx.selectFrom("os_foto").select((eb) => eb.fn.countAll().as("n")).where("tenant_id", "=", s.tenantId).where("os_id", "=", id).where("apagado_em", "is", null).executeTakeFirst();
@@ -262,7 +263,7 @@ export function registrarOs({ a, rota, corpo, idDaRota, terminalLocal }: Context
       c,
       z.object({
         recebido_por: z.string().trim().min(2, "Quem está retirando?").max(120),
-        assinatura: z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/, "Falta a assinatura.").max(400_000),
+        assinatura: z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/, "Falta a assinatura.").max(400_000).refine(ehImagemDeVerdade, NAO_E_FOTO),
         pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: centavos.min(1), detalhe: z.string().max(100).optional() })).max(10).default([]),
       }),
     );

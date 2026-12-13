@@ -22,6 +22,7 @@ import type { Contexto, Sessao } from "../contexto.js";
 import { ErroApi, naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
 import { saldos } from "./estoque.js";
+import { ehImagemDeVerdade, NAO_E_FOTO } from "../servicos/imagemReal.js";
 
 const centavos = z.number().int().min(0).max(10_000_000_000);
 const FIPE = "https://parallelum.com.br/fipe/api/v1";
@@ -230,7 +231,7 @@ export function registrarVeiculos({ a, rota, corpo, idDaRota }: Contexto) {
   rota("POST", "/v1/veiculos/:id/fotos", { tela: "veiculos" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.").max(900_000, "Foto grande demais.") }));
+    const e = await corpo(c, z.object({ imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.").max(900_000, "Foto grande demais.").refine(ehImagemDeVerdade, NAO_E_FOTO) }));
     const fotoId = uuidv7();
     await a.emTenant(s.tenantId, async (tx) => {
       await existe(tx, s.tenantId, id);

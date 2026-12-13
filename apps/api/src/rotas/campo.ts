@@ -14,6 +14,7 @@ import { ErroApi, naoEncontrado } from "../erros.js";
 import { palavrasDe } from "../servicos/busca.js";
 import { auditar } from "../servicos/empresa.js";
 import { gravarVenda } from "../servicos/vendas.js";
+import { ehImagemDeVerdade, NAO_E_FOTO } from "../servicos/imagemReal.js";
 
 export const ETAPAS_CAMPO = ["agendada", "aceita", "a_caminho", "no_local", "concluida", "nao_atendida"] as const;
 export type EtapaCampo = (typeof ETAPAS_CAMPO)[number];
@@ -466,7 +467,7 @@ export function registrarCampo({ a, rota, corpo, idDaRota, whatsapp }: Contexto,
   rota("POST", "/v1/campo/os/:id/fotos", { tela: "campo" }, async (c) => {
     const s = c.get("sessao");
     const id = idDaRota(c);
-    const e = await corpo(c, z.object({ tipo: z.enum(TIPOS_FOTO_CAMPO), imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.").max(900_000, "Foto grande demais."), legenda: z.string().trim().max(120).optional(), ...coord }));
+    const e = await corpo(c, z.object({ tipo: z.enum(TIPOS_FOTO_CAMPO), imagem: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Envie uma foto JPEG, PNG ou WebP.").max(900_000, "Foto grande demais.").refine(ehImagemDeVerdade, NAO_E_FOTO), legenda: z.string().trim().max(120).optional(), ...coord }));
     const r = await a.emTenant(s.tenantId, async (tx) => {
       const { etapa } = await carregar(tx, s, id);
       if (etapa === "concluida") throw new ErroApi(409, "concluida", "Atendimento já concluído.");
@@ -548,7 +549,7 @@ export function registrarCampo({ a, rota, corpo, idDaRota, whatsapp }: Contexto,
       c,
       z.object({
         laudo: z.string().trim().max(4000).optional(),
-        assinatura: z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).max(400_000).optional(),
+        assinatura: z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).max(400_000).refine(ehImagemDeVerdade, NAO_E_FOTO).optional(),
         assinatura_nome: z.string().trim().max(120).optional(),
         assinatura_doc: z.string().trim().max(20).optional(),
         pagamentos: z.array(z.object({ forma: z.enum(FORMAS), valor: z.number().int().min(1).max(100_000_000), detalhe: z.string().max(100).optional() })).max(5).default([]),

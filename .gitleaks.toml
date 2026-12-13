@@ -1,0 +1,11 @@
+# Varredura de segredo (spec 99 §2): o repositório é público. Regras padrão do gitleaks; dados falsos de teste ficam fora.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "dados de teste (chaves e certificados falsos gerados nos testes)"
+paths = [
+  '''(^|/)test/''',
+  '''\.test\.ts$''',
+  '''(^|/)fixtures?/''',
+]

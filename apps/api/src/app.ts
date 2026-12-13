@@ -7,6 +7,7 @@ import { DIAS_TESTE_GRATIS, OFERTAS_TESTE_CARTAO, PLANOS, type PlanoId, FUNCOES_
 import type { Armazem, Tx } from "@caixai/db";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
+import { aparelhoDe } from "./servicos/navegador.js";
 import { carregarAcesso } from "./acesso.js";
 import { avisarCobrancaTeste, avisoPagamento, bloqueio, criarControleAssinatura } from "./servicos/assinatura.js";
 import { limiteVozTeste, segundosDeVozHoje, somarSegundosDeVoz, transcreverAudio, transcreverAudioDaUrl } from "./servicos/voz.js";
@@ -342,15 +343,37 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return esquema.parse(bruto);
   };
 
-  async function abrirSessao(tenantId: string, usuarioId: string, terminalId: string | null, validade = duracao) {
+  async function abrirSessao(tenantId: string, usuarioId: string, terminalId: string | null, validade = duracao, aparelho: string | null = null) {
     const { token, hash } = gerarToken(tenantId);
     await a.emTenant(tenantId, (tx) =>
       tx
         .insertInto("sessao")
-        .values({ id: uuidv7(), tenant_id: tenantId, usuario_id: usuarioId, token_hash: hash, terminal_id: terminalId, criado_em: a.agora(), expira_em: a.agora() + validade, revogada_em: null })
+        .values({ id: uuidv7(), tenant_id: tenantId, usuario_id: usuarioId, token_hash: hash, terminal_id: terminalId, criado_em: a.agora(), expira_em: a.agora() + validade, revogada_em: null, aparelho })
         .execute(),
     );
     return token;
+  }
+
+  /**
+   * Entrou com e-mail e senha num aparelho que essa pessoa não usou nos últimos 90 dias: avisa por e-mail (spec 99 §2,
+   * sessão roubada). Primeira entrada da conta não avisa. Falha no envio não atrapalha o login.
+   */
+  async function avisarAparelhoNovo(tenantId: string, usuarioId: string, aparelho: string) {
+    if (!o.correio) return;
+    const r = await a.emTenant(tenantId, async (tx) => {
+      const antes = await tx.selectFrom("sessao").select(["aparelho"]).where("tenant_id", "=", tenantId).where("usuario_id", "=", usuarioId).where("terminal_id", "is", null).where("criado_em", ">", a.agora() - 90 * 86_400_000).execute();
+      const u = await tx.selectFrom("usuario").select(["nome", "email"]).where("tenant_id", "=", tenantId).where("id", "=", usuarioId).executeTakeFirst();
+      return { antes, u };
+    });
+    // a sessão que acabou de abrir já está na lista: só ela com esse aparelho = aparelho novo
+    if (r.antes.length <= 1 || r.antes.filter((x) => x.aparelho === aparelho).length > 1 || !r.u?.email) return;
+    const quando = new Date(a.agora()).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    await o.correio
+      .enviar({
+        para: r.u.email, loja: "Gesthor", assunto: "Novo acesso à sua conta do Gesthor", titulo: "Entraram na sua conta por um aparelho novo",
+        linhas: [`Olá, ${r.u.nome.split(" ")[0]}.`, `Aparelho: ${aparelho}`, `Quando: ${quando}`, "Se foi você, pode ignorar.", "Se não foi: entre no Gesthor, abra Meus aparelhos e toque em \"Sair de todos os aparelhos\". Depois troque a sua senha."],
+      })
+      .catch(() => undefined);
   }
 
   // ---------------- saúde ----------------
@@ -442,7 +465,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     }
     // quem já assinou na Cakto com este e-mail entra com o plano ativo
     await assinaturas.aplicar(e.email.trim().toLowerCase());
-    const token = await abrirSessao(r.tenantId, r.usuarioId, null);
+    const token = await abrirSessao(r.tenantId, r.usuarioId, null, duracao, aparelhoDe(c.req.header("user-agent"), c.req.header("x-gesthor-app")));
     return c.json({ ...r, token }, 201);
   });
 
@@ -530,7 +553,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
         await tx.insertInto("termos_aceite").values({ id: uuidv7(), tenant_id: r.tenantId, usuario_id: r.usuarioId, email, documento: doc, versao: TERMOS_VERSAO, ip, momento: agora }).execute();
     });
     cobranca.esquecer(r.tenantId);
-    const token = await abrirSessao(r.tenantId, r.usuarioId, null);
+    const token = await abrirSessao(r.tenantId, r.usuarioId, null, duracao, aparelhoDe(c.req.header("user-agent"), c.req.header("x-gesthor-app")));
     return c.json({ ...r, token, precisa_cartao: true }, 201);
   });
 
@@ -593,7 +616,9 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     }
     tentativas.delete(`email:${e.email}`);
     await exigirLiberado(alvo.tenant_id);
-    const token = await abrirSessao(alvo.tenant_id, usuario.id, null);
+    const aparelho = aparelhoDe(c.req.header("user-agent"), c.req.header("x-gesthor-app"));
+    const token = await abrirSessao(alvo.tenant_id, usuario.id, null, duracao, aparelho);
+    void avisarAparelhoNovo(alvo.tenant_id, usuario.id, aparelho).catch(() => undefined);
     return c.json({ token, tenant_id: alvo.tenant_id, usuario_id: usuario.id }, 201);
   });
 
@@ -612,7 +637,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     }
     tentativas.delete(chave);
     await exigirLiberado(e.tenant_id);
-    const token = await abrirSessao(e.tenant_id, u.id, null, 12 * 60 * 60 * 1000);
+    const token = await abrirSessao(e.tenant_id, u.id, null, 12 * 60 * 60 * 1000, aparelhoDe(c.req.header("user-agent"), c.req.header("x-gesthor-app")));
     return c.json({ token, tenant_id: e.tenant_id, usuario_id: u.id }, 201);
   });
 
@@ -635,6 +660,36 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     const s = c.get("sessao");
     await a.emTenant(s.tenantId, (tx) => tx.updateTable("sessao").set({ revogada_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("id", "=", s.sessaoId).execute());
     return c.body(null, 204);
+  });
+
+  // ---- Meus aparelhos (spec 99 §2): onde a conta está aberta, encerrar um ou todos. Computador do caixa fica em Aparelhos.
+  rota("GET", "/v1/eu/sessoes", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const l = await a.emTenant(s.tenantId, (tx) =>
+      tx.selectFrom("sessao").select(["id", "aparelho", "criado_em", "expira_em"]).where("tenant_id", "=", s.tenantId).where("usuario_id", "=", s.usuarioId).where("terminal_id", "is", null).where("revogada_em", "is", null).where("expira_em", ">", a.agora()).orderBy("criado_em", "desc").limit(50).execute(),
+    );
+    return c.json(l.map((x) => ({ id: x.id, aparelho: x.aparelho ?? "Aparelho sem nome", desde: x.criado_em, ate: x.expira_em, este: x.id === s.sessaoId })));
+  });
+
+  rota("DELETE", "/v1/eu/sessoes/:id", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const id = idDaRota(c);
+    const n = await a.emTenant(s.tenantId, (tx) =>
+      tx.updateTable("sessao").set({ revogada_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("usuario_id", "=", s.usuarioId).where("terminal_id", "is", null).where("id", "=", id).where("revogada_em", "is", null).executeTakeFirst(),
+    );
+    if (!Number(n.numUpdatedRows)) throw new ErroApi(404, "nao_encontrado", "Esse acesso já foi encerrado.");
+    return c.body(null, 204);
+  });
+
+  rota("POST", "/v1/eu/sessoes/sair-de-todos", { autenticado: true }, async (c) => {
+    const s = c.get("sessao");
+    const e = await corpo(c, z.object({ incluir_este: z.boolean().default(false) }));
+    const n = await a.emTenant(s.tenantId, (tx) => {
+      let q = tx.updateTable("sessao").set({ revogada_em: a.agora() }).where("tenant_id", "=", s.tenantId).where("usuario_id", "=", s.usuarioId).where("terminal_id", "is", null).where("revogada_em", "is", null);
+      if (!e.incluir_este) q = q.where("id", "!=", s.sessaoId);
+      return q.executeTakeFirst();
+    });
+    return c.json({ encerradas: Number(n.numUpdatedRows) });
   });
 
   rota("GET", "/v1/eu", { autenticado: true }, async (c) => {

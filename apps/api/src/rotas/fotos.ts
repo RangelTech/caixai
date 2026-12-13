@@ -8,8 +8,9 @@ import type { Tx } from "@caixai/db";
 import type { Contexto } from "../contexto.js";
 import { naoEncontrado } from "../erros.js";
 import { auditar } from "../servicos/empresa.js";
+import { ehImagemDeVerdade, NAO_E_FOTO } from "../servicos/imagemReal.js";
 
-export const FotoCadastro = z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Foto inválida.").max(400_000);
+export const FotoCadastro = z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Foto inválida.").max(400_000).refine(ehImagemDeVerdade, NAO_E_FOTO);
 const TIPO = { cliente: { tabela: "cliente", telas: ["clientes", "contas_receber"] }, funcionario: { tabela: "funcionario", telas: ["equipe", "ponto"] } } as const;
 type Tipo = keyof typeof TIPO;
 
