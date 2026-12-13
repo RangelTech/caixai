@@ -111,3 +111,21 @@ describe("IA que faz: ações com confirmação e permissão de quem pede", () =
     expect(l.dados.link ?? l.dados.pix_copia_e_cola).toBeTruthy();
   });
 });
+
+describe("histórico da conversa leva o rastro das ferramentas", () => {
+  it("a resposta anterior vai ao modelo com o que as ferramentas fizeram (sem isso ele se corrigia à toa)", async () => {
+    const vistas: string[][] = [];
+    const base = modeloRoteiro({ "luz?": { nome: "lancar_conta_pagar", args: { descricao: "Energia elétrica", valor: 1840, vencimento: "2026-12-04", confirmado: false } } });
+    const ia: ModeloIa = { async *responder(msgs, ...r) { vistas.push(msgs.map((m) => `${m.role}:${typeof m.content === "string" ? m.content : ""}`)); yield* base.responder(msgs, ...r); } };
+    const a = criarArmazem("sqlite", (await abrirSqliteNode(":memory:")).db, { no: "nuvem", agora: () => AGORA });
+    const app = criarApp(a, { permiteCadastro: true, ia });
+    const tk = (await (await app.request("/v1/empresas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empresa: "Mercado", nome: "Ana", email: "ana@m.com", senha: "senha-forte-1" }) })).json()).token;
+    const pedir = async (mensagem: string, conversa_id?: string) => eventos(await (await app.request("/v1/ia/perguntar", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tk}` }, body: JSON.stringify({ mensagem, ...(conversa_id ? { conversa_id } : {}) }) })).text());
+    const ev = await pedir("luz?");
+    const conv = ev.find((e) => e.conversa_id)?.conversa_id as string;
+    await pedir("e agora?", conv);
+    const anterior = vistas.at(-1)!.find((m) => m.startsWith("assistant:RESULTADO"));
+    expect(anterior, JSON.stringify(vistas.at(-1))).toMatch(/\(ferramentas usadas nesta resposta, só para você saber; não repita: vou lançar a conta "Energia elétrica"/);
+    await a.fechar();
+  });
+});

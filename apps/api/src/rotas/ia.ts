@@ -23,6 +23,23 @@ import { adicionarProvedor, CATALOGO_PROVEDORES, ErroRoteador, listarProvedores,
 
 const HISTORICO = 20;
 
+/**
+ * Resposta anterior do Sócio com o rastro do que as ferramentas fizeram naquela vez. Sem isso o modelo via números e
+ * "feito" no histórico sem nenhuma consulta e passava a se corrigir a cada resposta ("não chamei nenhuma ferramenta",
+ * prova do pacote 3 em produção, 13/12/2026).
+ */
+function comRastro(texto: string, contextoJson: string | null): string {
+  try {
+    const c = contextoJson ? (JSON.parse(contextoJson) as { consultas?: string[] }) : null;
+    const l = (c?.consultas ?? []).filter((x) => typeof x === "string" && x).slice(-8);
+    return l.length ? `${texto}
+
+(ferramentas usadas nesta resposta, só para você saber; não repita: ${l.map((x) => x.slice(0, 160)).join(" | ")})` : texto;
+  } catch {
+    return texto;
+  }
+}
+
 export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, modeloFixo: ModeloIa | null, roteador: (OpcoesRoteador & { chaveCofre: Uint8Array }) | null = null, interno: ((r: Request) => Promise<Response>) | null = null, agente: OpcoesAgente | null = null, opPlanejador: OpcoesPlanejador | null = null) {
   const planejador = opPlanejador ? criarPlanejador(a, opPlanejador) : null;
   /** O modelo da empresa: no 9Router, a chave de consumo dela (criada no primeiro uso); sem roteador, o modelo fixo. */
@@ -332,7 +349,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
           ]
         : [
             { role: "system", content: instrucoesSistema({ empresa: prep.empresa, usuario: prep.usuario, hoje, telas, contexto: textoContexto(e.contexto ?? null, telas) }) + (prep.base ? `\n\n${prep.base}` : "") },
-            ...prep.anteriores.map((m) => ({ role: m.papel === "usuario" ? ("user" as const) : ("assistant" as const), content: m.texto })),
+            ...prep.anteriores.map((m) => ({ role: m.papel === "usuario" ? ("user" as const) : ("assistant" as const), content: m.papel === "usuario" ? m.texto : comRastro(m.texto, m.contexto_json) })),
             { role: "user", content: e.mensagem },
           ];
 
