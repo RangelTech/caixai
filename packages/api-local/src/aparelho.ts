@@ -120,7 +120,8 @@ export async function abrirAparelho<A>(o: OpcoesAparelho<A>) {
       fila = r.catch(() => undefined);
       // login e ativação geram token aleatório: refazer pelo diário daria outro token e o app (com o primeiro) cairia
       // na tela de Entrar. Achado no BlueStacks (12/12): só responde depois de salvar a cópia.
-      if (metodo === "POST" && /^\/(v1\/sessoes|local\/ativar)(\?|$)/.test(caminho)) {
+      // (troca de garçom pelo PIN também: /v1/sessoes/pin ficava de fora e o app caía no Entrar; T4, 13/12)
+      if (metodo === "POST" && /^\/(v1\/sessoes(\/pin)?|local\/ativar)(\?|$)/.test(caminho)) {
         const resp = await r;
         if (resp.ok) await salvarAgora().catch(() => undefined);
         return resp;
