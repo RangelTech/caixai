@@ -31,6 +31,8 @@ jobs:
             # AppImage (linuxdeploy) falha no runner; o .deb basta para Ubuntu/Mint
             extra: --bundles deb
     runs-on: ${{ matrix.os }}
+    # a Bamboo revisa cada versão nova à mão (2 a 5 h): o job usa quase o limite do GitHub (6 h)
+    timeout-minutes: 358
     permissions:
       contents: write
     steps:

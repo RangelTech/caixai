@@ -37,10 +37,12 @@ if (process.argv[1] && basename(process.argv[1]) === "assinar.mjs") {
   const t0 = Date.now();
   try {
     // a CLI envia (inclusive arquivo grande, em partes), espera o escaneamento e a assinatura e troca o arquivo no lugar.
-    // App novo passa por revisão humana na Bamboo ("awaiting operator review"): espera até 60 min.
+    // Cada versão nova passa por revisão humana na Bamboo ("operator_review"): medido 2 h (0.1.62) e 5 h20 (0.1.63).
+    // Espera até 170 min por arquivo (sidecar + instalador cabem nas 6 h do job do GitHub); ASSINAR_ESPERA_MIN muda.
     // no Windows o npx é um .cmd (precisa do shell): o caminho vai entre aspas
     const win = process.platform === "win32";
-    execFileSync(win ? "npx.cmd" : "npx", ["-y", CLI, "sign", win ? `"${copia}"` : copia, "--timeout", "3600", "--interval", "20"], { stdio: "inherit", shell: win, env: process.env, timeout: 70 * 60_000 });
+    const espera = Math.max(5, Number(process.env.ASSINAR_ESPERA_MIN) || 170);
+    execFileSync(win ? "npx.cmd" : "npx", ["-y", CLI, "sign", win ? `"${copia}"` : copia, "--timeout", String(espera * 60), "--interval", "30"], { stdio: "inherit", shell: win, env: process.env, timeout: (espera + 10) * 60_000 });
     copyFileSync(copia, arquivo);
     console.log(`assinatura: ${basename(arquivo)} assinado como ${basename(copia)} (${Math.round(statSync(arquivo).size / 1e6)} MB, ${Math.round((Date.now() - t0) / 1000)} s)`);
   } catch (e) {
