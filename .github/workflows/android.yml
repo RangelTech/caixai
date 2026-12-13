@@ -26,6 +26,8 @@ jobs:
       - name: motor do app (api-local + banco vazio)
         run: pnpm --filter @caixai/api-local run empacotar
       - name: montar o www (telas + ponte + motor)
+        env:
+          GESTHOR_VERSAO: ${{ inputs.versao }}
         run: node apps/android/scripts/montar.mjs
       - uses: actions/setup-java@v4
         with:

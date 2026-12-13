@@ -19,6 +19,8 @@ export interface OpcoesHttp {
   fetch?: typeof fetch;
   /** Recebe a diferença entre o relógio da nuvem e o local (ms), para avisar relógio errado. */
   aoMedirRelogio?: (diferencaMs: number) => void;
+  /** Cabeçalhos extras em toda chamada (ex.: x-gesthor-app: android/0.1.12, para a nuvem recusar versão velha). */
+  cabecalhos?: Record<string, string>;
 }
 
 /** Transporte do app instalado: fala com /v1/sync/* da nuvem (ou do servidor da loja). */
@@ -29,7 +31,7 @@ export function transporteHttp(o: OpcoesHttp): Transporte {
     const inicio = Date.now();
     const r = await f(`${base}${caminho}`, {
       ...init,
-      headers: { "content-type": "application/json", authorization: `Bearer ${o.token}`, ...(init?.headers ?? {}) },
+      headers: { "content-type": "application/json", authorization: `Bearer ${o.token}`, ...(o.cabecalhos ?? {}), ...(init?.headers ?? {}) },
     });
     const corpo = (await r.json().catch(() => ({}))) as { erro?: string; mensagem?: string; agora?: number };
     if (!r.ok) throw new ErroTransporte(r.status, corpo.erro ?? "http", corpo.mensagem ?? `HTTP ${r.status}`);

@@ -14,6 +14,8 @@ export interface EstadoSync {
   ultimoResumo: ResumoSync | null;
   /** Sem internet, sincronizando com os outros aparelhos pelo servidor da loja (spec 97 B3). */
   viaLoja?: boolean;
+  /** A nuvem recusou esta versão do app (426): só volta a sincronizar depois de atualizar (spec 97 T18). */
+  atualizarApp?: boolean;
 }
 
 export interface OpcoesSincronizador {
@@ -22,6 +24,8 @@ export interface OpcoesSincronizador {
   maxEsperaMs?: number;
   /** Endereço do servidor da loja (http://IP:porta), plano B quando a nuvem não responde. */
   loja?: () => string | null;
+  /** Cabeçalhos extras nas chamadas de sincronização (o app Android manda a versão). */
+  cabecalhos?: Record<string, string>;
 }
 
 /**
@@ -84,6 +88,7 @@ export class Sincronizador {
       base,
       token,
       ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
+      ...(this.o.cabecalhos ? { cabecalhos: this.o.cabecalhos } : {}),
       aoMedirRelogio: (d) => (this.estado.diferencaRelogioMs = Math.round(d)),
     });
   }
@@ -108,8 +113,10 @@ export class Sincronizador {
       this.estado.viaLoja = false;
       this.estado.ultimaSync = this.a.agora();
       this.estado.ultimoErro = null;
+      this.estado.atualizarApp = false;
       this.espera = this.o.intervaloMs ?? 10_000;
     } catch (e) {
+      this.estado.atualizarApp = e instanceof ErroTransporte && e.status === 426;
       const semRede = !(e instanceof ErroTransporte);
       this.estado.online = semRede ? false : true;
       this.estado.ultimoErro =

@@ -56,7 +56,7 @@ const aparelho = await G.abrirAparelho({
   montarApp: (pg) => {
     const no = config.ler()?.terminal_id?.replace(/-/g, "") ?? "pre" + crypto.getRandomValues(new Uint32Array(2)).join("");
     const armazem = G.criarArmazem("postgres", G.kyselyPglite(pg), { no, papel: "local" });
-    srv = G.criarServidorLocal({ armazem, config, kit, bloqueio, aparelhos: aparelhosGuarda, redeLoja, versaoApp: self.GESTHOR_VERSAO ?? "app", tempoLoginNuvemMs: 6000 });
+    srv = G.criarServidorLocal({ armazem, config, kit, bloqueio, aparelhos: aparelhosGuarda, redeLoja, versaoApp: self.GESTHOR_VERSAO ?? "app", appAndroid: true, tempoLoginNuvemMs: 6000 });
     return srv.app;
   },
 });

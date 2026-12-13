@@ -27,6 +27,8 @@ export interface OpcoesServidorLocal {
   /** fetch usado para falar com a nuvem (troca nos testes). */
   fetch?: typeof fetch;
   versaoApp?: string;
+  /** App Android: a sincronização manda x-gesthor-app: android/<versão> (a nuvem recusa abaixo da mínima). */
+  appAndroid?: boolean;
   /** Troca o envio à impressora (testes). */
   imprimir?: (impressora: { tipo: string; endereco: string }, dados: Uint8Array) => Promise<void>;
   /** Troca balança e listas do Windows (testes). */
@@ -156,7 +158,7 @@ export function criarServidorLocal(o: OpcoesServidorLocal): ServidorLocal {
   const a = o.armazem;
   const f = o.fetch ?? fetch;
   const guardaRedeLoja = o.redeLoja ?? redeLojaEmMemoria();
-  const sincronizador = new Sincronizador(a, o.config, { ...(o.fetch ? { fetch: o.fetch } : {}), loja: () => guardaRedeLoja.ler().url });
+  const sincronizador = new Sincronizador(a, o.config, { ...(o.fetch ? { fetch: o.fetch } : {}), loja: () => guardaRedeLoja.ler().url, ...(o.appAndroid && o.versaoApp ? { cabecalhos: { "x-gesthor-app": `android/${o.versaoApp}` } } : {}) });
   const guardaKit = o.kit ?? kitEmMemoria();
   const guardaBloqueio = o.bloqueio ?? bloqueioEmMemoria();
 

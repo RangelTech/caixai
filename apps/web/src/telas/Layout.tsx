@@ -35,7 +35,7 @@ export function IndicadorSync({ status }: { status: StatusLocal }) {
 
 /** Avisos do OTA do app (spec 97 §4.7): telas novas valem na próxima abertura; APK novo abre o download. */
 function AvisoAtualizacaoApp() {
-  const [aviso, setAviso] = useState<{ tipo: "telas" | "apk"; versao: string; url?: string } | null>(null);
+  const [aviso, setAviso] = useState<{ tipo: "telas" | "apk" | "obrigatoria"; versao: string; url?: string } | null>(null);
   useEffect(() => {
     const f = (e: Event) => setAviso((e as CustomEvent).detail);
     window.addEventListener("gesthor:atualizacao", f);
@@ -45,8 +45,16 @@ function AvisoAtualizacaoApp() {
   const app = (window as unknown as { __gesthorApp?: { abrirApk?: (u: string) => void } }).__gesthorApp;
   return (
     <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm shadow-xs">
-      <span className="text-zinc-700">{aviso.tipo === "apk" ? `Nova versão do app (${aviso.versao}). Baixe e toque em Atualizar.` : `Atualização ${aviso.versao} pronta. Vale na próxima vez que abrir o app.`}</span>
-      {aviso.tipo === "apk" && aviso.url ? (
+      <span className="text-zinc-700">
+        {aviso.tipo === "obrigatoria"
+          ? "Esta versão do app ficou antiga e parou de sincronizar. O que você lançar continua guardado aqui; atualize para enviar."
+          : aviso.tipo === "apk"
+            ? `Nova versão do app (${aviso.versao}). Baixe e toque em Atualizar.`
+            : `Atualização ${aviso.versao} pronta. Vale na próxima vez que abrir o app.`}
+      </span>
+      {aviso.tipo === "obrigatoria" ? (
+        <span className="text-xs font-medium text-zinc-500">Procurando a atualização…</span>
+      ) : aviso.tipo === "apk" && aviso.url ? (
         <button type="button" onClick={() => app?.abrirApk?.(aviso.url!)} className="h-10 rounded-xl bg-zinc-900 px-4 font-semibold text-white active:scale-[.98]">
           Baixar atualização
         </button>

@@ -1149,8 +1149,22 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
     return terminalId;
   };
 
+  /** App Android abaixo da versão mínima (CAIXAI_APP_WEB_MINIMA) não sincroniza: pede para atualizar (spec 97 T18). */
+  const exigirAppAtual = (c: { req: { header: (n: string) => string | undefined } }) => {
+    const minima = o.downloads?.android?.web_minima;
+    const m = /^android\/(\d+)\.(\d+)\.(\d+)$/.exec(c.req.header("x-gesthor-app") ?? "");
+    if (!minima || !m) return;
+    const v = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const n = minima.split(".").map((x) => Number(x) || 0);
+    for (let i = 0; i < 3; i++) {
+      if (v[i]! > (n[i] ?? 0)) return;
+      if (v[i]! < (n[i] ?? 0)) throw new ErroApi(426, "app_desatualizado", "Esta versão do app Gesthor ficou antiga e parou de sincronizar. Atualize o app para continuar.");
+    }
+  };
+
   rota("POST", "/v1/sync/linhas", { tela: "terminais" }, async (c) => {
     const s = c.get("sessao");
+    exigirAppAtual(c);
     await exigirTerminal(s);
     const e = await corpo(c, z.object({ linhas: z.array(z.object({ tabela: z.string(), dados: z.record(z.string(), z.unknown()) })).max(500) }));
     const resultados = await aplicarLinhas(a, s.tenantId, s.acesso, e.linhas as LinhaSync[]);
@@ -1159,6 +1173,7 @@ export function criarApp(a: Armazem, o: OpcoesApp) {
 
   rota("GET", "/v1/sync/mudancas", { tela: "terminais" }, async (c) => {
     const s = c.get("sessao");
+    exigirAppAtual(c);
     await exigirTerminal(s);
     const desde = c.req.query("desde") ?? "0";
     if (desde.length > 80) throw new ErroApi(400, "cursor_invalido", "Cursor inválido.");

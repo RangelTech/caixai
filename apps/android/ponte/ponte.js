@@ -35,6 +35,7 @@
   const avisoPrimeira = setTimeout(() => (abertura.querySelector("small").textContent = "Preparando o aparelho. Só na primeira vez demora um pouco."), 6000);
   const motor = new Worker("./motor/motor.worker.js", { type: "module" });
   const esperando = new Map();
+  let avisouVelha = false;
   let seq = 0;
   motor.onmessage = (e) => {
     const m = e.data;
@@ -44,6 +45,13 @@
       // aparelho desativado pelo dono: tudo apagado; volta para a ativação
       // (volta para o início: sem isso ficava na rota em que estava, ex. o cardápio da mesa, com "QR não vale")
       if (m.apagado) (localStorage.clear(), sessionStorage.clear(), location.replace(location.pathname));
+      // a nuvem recusou esta versão (T18): avisa uma vez e já procura a atualização
+      if (m.atualizarApp && !avisouVelha) {
+        avisouVelha = true;
+        window.dispatchEvent(new CustomEvent("gesthor:atualizacao", { detail: { tipo: "obrigatoria", versao: "" } }));
+        setTimeout(() => void conferirAtualizacao(), 0);
+      }
+      if (m.atualizarApp === false) avisouVelha = false;
       return void window.dispatchEvent(new CustomEvent("gesthor:motor", { detail: m }));
     }
     const p = esperando.get(m.id);
