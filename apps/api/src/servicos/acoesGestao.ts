@@ -8,6 +8,7 @@
 import type { FerramentaModelo } from "./ia.js";
 import type { ChamarApi } from "./ferramentas.js";
 import { executarGestao2, FERRAMENTAS_GESTAO_2, NOMES_GESTAO_2 } from "./acoesGestao2.js";
+import { executarGestao3, FERRAMENTAS_GESTAO_3, NOMES_GESTAO_3 } from "./acoesGestao3.js";
 
 const CONFIRMADO = { type: "boolean", description: "false = só mostrar o que vai ser feito (não grava). true = executar; use SÓ depois que o usuário disse sim ao resumo." };
 const obj = (props: Record<string, unknown>, obrig: string[] = [], acao = true) => ({
@@ -43,6 +44,8 @@ export const FERRAMENTAS_GESTAO: FerramentaModelo[] = [
   fn("abrir_ordem_servico", "Abre uma ordem de serviço: cliente, o que entrou (carro, aparelho...) e o defeito relatado.", obj({ cliente: { type: "string" }, equipamento: { type: "string" }, defeito: { type: "string" }, placa: { type: "string" } }, ["cliente", "equipamento", "defeito"])),
   // segundo pacote (spec 97 §1.4)
   ...FERRAMENTAS_GESTAO_2,
+  // terceiro pacote (spec 97 §1.4.3): food, delivery, agenda, orçamento e pedido, imposto, escola
+  ...FERRAMENTAS_GESTAO_3,
 ];
 export const NOMES_GESTAO = new Set(FERRAMENTAS_GESTAO.map((f) => f.function.name));
 
@@ -234,5 +237,6 @@ export async function executarGestao(nome: string, argumentosJson: string, chama
     }
   }
   if (NOMES_GESTAO_2.has(nome)) return executarGestao2(nome, a, chamar);
+  if (NOMES_GESTAO_3.has(nome)) return executarGestao3(nome, a, chamar);
   return resp(`ferramenta ${nome}`, { erro: "Ferramenta desconhecida." });
 }
