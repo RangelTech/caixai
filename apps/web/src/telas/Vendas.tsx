@@ -13,6 +13,7 @@ import { PainelLateral } from "../ui/painel";
 import { SITUACAO } from "./Notas";
 import { useContextoIa } from "../ia/contexto";
 import { dataBr } from "./Receber";
+import { TrocaVenda, TrocasDaVenda } from "../ui/TrocaVenda";
 
 interface VendaLista {
   id: string;
@@ -246,6 +247,7 @@ export function Vendas() {
                   )}
                 </>
               )}
+              {eu.telas.includes("vendas") && <TrocaVenda vendaId={v.id} itens={v.itens} aoTerminar={() => void qc.invalidateQueries({ queryKey: ["venda", aberta] })} />}
               <Botao variante="perigo" onClick={() => setCancelando(true)}>
                 Cancelar venda
               </Botao>
@@ -257,6 +259,7 @@ export function Vendas() {
           <div className="flex flex-col gap-6">
             {v.status === "cancelada" && <Aviso>Cancelada: {v.motivo_cancelamento}</Aviso>}
             <EstornoTef vendaId={v.id} />
+            <TrocasDaVenda vendaId={v.id} />
             {[v.nota, v.nfse].map(
               (n) =>
                 n && (

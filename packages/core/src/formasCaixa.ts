@@ -17,8 +17,8 @@ export interface FormasCaixa {
   cartao: ModoCartaoCaixa;
 }
 
-export const ORDEM_FORMAS_CAIXA: readonly Forma[] = ["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario", "vale_refeicao", "vale_alimentacao", "cheque", "boleto", "outro"];
-const LIGADAS_PADRAO: ReadonlySet<Forma> = new Set(["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario"]);
+export const ORDEM_FORMAS_CAIXA: readonly Forma[] = ["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario", "vale_refeicao", "vale_alimentacao", "cheque", "vale_troca", "boleto", "outro"];
+const LIGADAS_PADRAO: ReadonlySet<Forma> = new Set(["dinheiro", "pix", "cartao_debito", "cartao_credito", "crediario", "vale_troca"]);
 
 export function formasCaixaPadrao(): FormasCaixa {
   return { formas: ORDEM_FORMAS_CAIXA.map((forma) => ({ forma, ligada: LIGADAS_PADRAO.has(forma) })), pix: "configurado", cartao: "point" };

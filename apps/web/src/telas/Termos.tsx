@@ -114,6 +114,17 @@ export function TermosUso() {
         <p>Os dados cadastrados (produtos, clientes, vendas, notas) são do cliente. A qualquer momento o dono pode baixar os dados (botão "Baixar meus dados"). Depois de encerrada, a conta fica guardada pelos prazos da Política de Privacidade (item 5), definidos por tipo de dado e pela base legal de cada um; passado o prazo, os dados são anonimizados. O tratamento de dados pessoais segue a Política de Privacidade.</p>
       </section>
       <section>
+        <h2>10-A. Tratamento dos dados dos clientes da loja (acordo de operador)</h2>
+        <p>Para os dados pessoais dos clientes, pacientes, alunos e funcionários da loja, o cliente é o controlador e a Rangel Tech é a operadora (LGPD, art. 39). Por isso a fornecedora:</p>
+        <ul>
+          <li>trata esses dados só para prestar o Gesthor e conforme as instruções do cliente dadas pelo próprio sistema;</li>
+          <li>mantém sigilo e só dá acesso a quem precisa (equipe técnica e o parceiro que atende o cliente), registrando acessos e alterações;</li>
+          <li>usa estes suboperadores, que podem mudar com aviso no sistema: Contabo (servidores), Hostinger (domínio e e-mail), Cakto (assinatura), Mercado Pago, ConnectTEF e os bancos que o cliente ligar (pagamentos), Meta/WhatsApp e iFood (quando o cliente ligar), SEFAZ e prefeituras (notas), Anthropic e servidores de inteligência artificial em GPU alugada (o Sócio, só o necessário para responder);</li>
+          <li>ajuda o cliente a responder pedidos dos titulares (acesso, correção, exclusão) e avisa o cliente sobre incidente de segurança que envolva os dados dele, em até 3 dias úteis;</li>
+          <li>no fim do contrato, entrega os dados pelo "Baixar meus dados" e depois os apaga ou anonimiza, guardando só o que a lei manda (Política de Privacidade, item 5).</li>
+        </ul>
+      </section>
+      <section>
         <h2>11. Limite de responsabilidade</h2>
         <p>A fornecedora responde pelos danos diretos causados por falha comprovada do serviço, limitados ao valor pago pelo cliente nos 12 meses anteriores. Não responde por lucros cessantes nem por danos causados por dados errados cadastrados pelo cliente, por uso indevido de senhas, por serviços de terceiros ou por força maior.</p>
       </section>

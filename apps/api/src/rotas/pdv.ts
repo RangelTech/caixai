@@ -35,6 +35,7 @@ import { detalheVenda, gravarVenda } from "../servicos/vendas.js";
 import { formasEfetivas } from "./caixa.js";
 import { formasLigadas } from "@caixai/core";
 import { palavrasDaBusca } from "./cadastros.js";
+import { devolverVales } from "./trocas.js";
 
 /** Desconto acima disto (em % do subtotal) pede autorização de quem tem a tela "Autorizações do caixa". */
 export const TETO_DESCONTO_PB = 1000; // 10%
@@ -439,6 +440,9 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
       if (v.status === "cancelada") throw new ErroApi(409, "ja_cancelada", "Esta venda já foi cancelada.");
       // Nota fiscal viva: cancelar só a venda deixaria a nota valendo na SEFAZ (achado na NFC-e real de 13/12).
       // Primeiro cancela a nota (POST /v1/notas/:id/cancelar; a tela de Vendas faz as duas coisas num botão).
+      // teve troca: o cliente já recebeu vale/dinheiro por parte dela; cancelar devolveria de novo
+      if (await tx.selectFrom("troca").select("id").where("tenant_id", "=", s.tenantId).where("venda_id", "=", id).executeTakeFirst())
+        throw new ErroApi(409, "venda_com_troca", "Esta venda já teve troca. Para desfazer o resto, faça outra troca dos itens que faltam.");
       const viva = await tx.selectFrom("nota_fiscal").select(["modelo", "numero", "status"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", id).where("status", "in", ["autorizada", "pendente", "contingencia"]).executeTakeFirst();
       if (viva) {
         const nome = viva.modelo === 65 ? "NFC-e" : viva.modelo === 55 ? "NF-e" : "NFS-e";
@@ -446,6 +450,8 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
       }
       const ctl = a.controle();
       await tx.updateTable("venda").set({ status: "cancelada", cancelada_em: a.agora(), cancelada_por: s.usuarioId, motivo_cancelamento: e.motivo, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
+      // o que foi pago com vale-troca volta para o saldo do vale
+      await devolverVales(a, tx, s.tenantId, id);
       // devolve ao estoque o que a venda tirou
       const saidas = await tx.selectFrom("estoque_mov").select(["produto_id", "quantidade", "loja_id", "lote_id"]).where("tenant_id", "=", s.tenantId).where("origem_id", "=", id).where("tipo", "=", "venda").execute();
       for (const m of saidas) {

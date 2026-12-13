@@ -517,6 +517,34 @@ export const ESQUEMA = {
     },
     indices: [["tenant_id", "loja_id", "momento"], ["sessao_id"], ["cliente_id"]],
   },
+  troca: {
+    // troca/devolução de itens de uma venda (spec 99 §8): o que voltou, quanto valia e o destino do dinheiro
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, venda_id: c.uuid, numero: c.inteiro, cliente_id: c.uuidNulo, motivo: c.texto,
+      /** vale (vale-troca) | dinheiro | pix | cartao | outro: como o cliente recebeu o valor de volta */
+      destino: c.texto, valor: c.inteiro, vale_id: c.uuidNulo, usuario_id: c.uuid, autorizado_por: c.uuidNulo, momento: c.momento,
+    },
+    indices: [["venda_id"], ["tenant_id", "loja_id", "momento"]],
+  },
+  troca_item: {
+    porTenant: true,
+    controle: true,
+    colunas: { id: c.uuid, tenant_id: c.uuid, troca_id: c.uuid, venda_item_id: c.uuid, produto_id: c.uuid, descricao: c.texto, quantidade: c.inteiro, valor: c.inteiro, voltou_estoque: c.inteiro },
+    indices: [["troca_id"], ["venda_item_id"]],
+  },
+  vale_troca: {
+    // crédito da loja para o cliente (spec 99 §8): usa como forma de pagamento "vale_troca" com o código; saldo cai a cada uso
+    porTenant: true,
+    controle: true,
+    colunas: {
+      id: c.uuid, tenant_id: c.uuid, loja_id: c.uuid, codigo: c.texto, cliente_id: c.uuidNulo, valor: c.inteiro, saldo: c.inteiro,
+      valido_ate: c.momento, origem_troca_id: c.uuidNulo, momento: c.momento, cancelado_em: c.momentoNulo,
+    },
+    indices: [["tenant_id", "codigo"], ["cliente_id"]],
+    unicos: [["tenant_id", "codigo"]],
+  },
   venda_item: {
     porTenant: true,
     controle: true,

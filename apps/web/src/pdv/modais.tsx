@@ -4,7 +4,7 @@ import { FORMAS, NOME_FORMA, formasCaixaPadrao, formasLigadas, type FormasCaixa,
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { api, BASE } from "../api";
+import { api, BASE, ErroApi } from "../api";
 import { Aviso, Botao, Campo, cn } from "../ui/base";
 import { CampoDinheiro, lerQuantidade, reais } from "../ui/numeros";
 import { CobrancaNaTela } from "../ui/Pix";
@@ -281,10 +281,11 @@ const CURTO: Record<Forma, string> = {
   vale_refeicao: "Vale-refeição",
   vale_alimentacao: "Vale-alim.",
   cheque: "Cheque",
+  vale_troca: "Vale-troca",
 };
 
 export interface ResultadoPagamento {
-  pagamentos: { forma: Forma; valor: number }[];
+  pagamentos: { forma: Forma; valor: number; detalhe?: string }[];
   /** Transações do TEF aprovadas nesta cobrança: o PDV confirma depois de gravar a venda (ou desfaz se ela falhar). */
   tef?: string[];
   crediario?: { parcelas: number; primeiro_vencimento: string };
@@ -319,7 +320,10 @@ export function Pagamento({
 }) {
   const cfg = formasCaixa ?? formasCaixaPadrao();
   const botoes = formasLigadas(cfg);
-  const [pags, setPags] = useState<{ forma: Forma; valor: number; tef?: string }[]>([]);
+  const [pags, setPags] = useState<{ forma: Forma; valor: number; tef?: string; detalhe?: string }[]>([]);
+  // vale-troca (spec 99 §8): o código impresso na troca; o saldo vem da nuvem/servidor da loja
+  const [codigoVale, setCodigoVale] = useState("");
+  const [conferindoVale, setConferindoVale] = useState(false);
   const tefCfg = useTefConfig();
   const temTef = !!tefCfg.data?.config?.ativo;
   const [noPinpad, setNoPinpad] = useState<{ valor: number; forma: Forma } | null>(null);
@@ -352,8 +356,29 @@ export function Pagamento({
     refValor.current?.querySelector("input")?.focus();
   }, [forma, pags.length]);
 
+  async function lancarVale() {
+    const cod = codigoVale.trim().toUpperCase();
+    if (!cod) return setAviso("Digite o código do vale-troca.");
+    if (pags.some((p) => p.forma === "vale_troca" && p.detalhe === cod)) return setAviso("Esse vale já entrou nesta venda.");
+    setConferindoVale(true);
+    try {
+      const vale = await api<{ saldo: number; valido_ate: number }>("GET", `/v1/vales/${encodeURIComponent(cod)}`);
+      if (vale.saldo <= 0) return setAviso("Esse vale não tem mais saldo.");
+      const v = Math.min(valor ?? falta, vale.saldo, falta);
+      if (v <= 0) return;
+      setPags([...pags, { forma: "vale_troca", valor: v, detalhe: cod }]);
+      setCodigoVale("");
+      if (vale.saldo > v) setAviso(`Usado ${reais(v)} do vale. Sobra ${reais(vale.saldo - v)} no mesmo código.`);
+    } catch (e) {
+      setAviso(e instanceof ErroApi ? e.message : "Não deu para conferir o vale agora.");
+    } finally {
+      setConferindoVale(false);
+    }
+  }
+
   function lancar() {
     setAviso(null);
+    if (forma === "vale_troca") return void lancarVale();
     const v = valor ?? 0;
     if (v <= 0) return;
     if (forma !== "dinheiro" && semDinheiro + v > total) return setAviso(`${NOME_FORMA[forma]} não pode passar do que falta (${reais(falta)}).`);
@@ -370,7 +395,7 @@ export function Pagamento({
   function finalizar() {
     if (pago < total) return setAviso(`Falta receber ${reais(falta)}.`);
     aoConfirmar({
-      pagamentos: pags.map(({ forma, valor }) => ({ forma, valor })),
+      pagamentos: pags.map(({ forma, valor, detalhe }) => ({ forma, valor, ...(detalhe ? { detalhe } : {}) })),
       ...(tefDe(pags).length ? { tef: tefDe(pags) } : {}),
       ...(temCrediario ? { crediario: { parcelas, primeiro_vencimento: vencimento } } : {}),
     });
@@ -485,6 +510,11 @@ export function Pagamento({
             ))}
           </div>
           <div ref={refValor} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), pago >= total ? finalizar() : lancar())}>
+            {forma === "vale_troca" && (
+              <div className="mb-3">
+                <Campo rotulo="Código do vale-troca" autoFocus placeholder="Ex.: VT7K2M9Q" value={codigoVale} onChange={(e) => setCodigoVale(e.target.value.toUpperCase())} disabled={conferindoVale} />
+              </div>
+            )}
             <CampoDinheiro
               rotulo={`Valor em ${NOME_FORMA[forma].toLowerCase()}`}
               valor={valor}
