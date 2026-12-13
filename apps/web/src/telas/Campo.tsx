@@ -375,7 +375,7 @@ function Atendimento({ id, aoVoltar }: { id: string; aoVoltar: () => void }) {
 
   return (
     <TelaCheia titulo={`OS ${o.numero} · ${o.cliente_nome}`} subtitulo={`${ETAPA_NOME[o.etapa]}${o.janela_ini ? ` · ${o.janela_ini} às ${o.janela_fim}` : ""}`} aoFechar={aoVoltar}>
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-4 pb-24">
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-24 pt-4 sm:px-6">
         <FaixaFila />
         {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
         <Cartao className="flex flex-col gap-3">

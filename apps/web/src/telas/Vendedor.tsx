@@ -53,7 +53,7 @@ function MeuMesCartoes() {
       <Cartao>
         <div className="text-sm text-zinc-500">Vendido no mês</div>
         <div className="mt-1 text-[26px] font-bold tabular-nums">{reais(m?.vendido ?? 0)}</div>
-        <div className="text-xs text-zinc-500">{m?.pedidos ?? 0} pedidos · {m?.clientes_atendidos ?? 0} clientes</div>
+        <div className="text-xs text-zinc-500">{m?.pedidos ?? 0} {(m?.pedidos ?? 0) === 1 ? "pedido" : "pedidos"} · {m?.clientes_atendidos ?? 0} {(m?.clientes_atendidos ?? 0) === 1 ? "cliente" : "clientes"}</div>
       </Cartao>
       <Cartao>
         <div className="flex items-center gap-1.5 text-sm text-zinc-500"><Target className="size-4" aria-hidden /> Meta</div>

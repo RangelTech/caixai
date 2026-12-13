@@ -606,7 +606,7 @@ function MesaAberta({ mesa, todas, aoVoltar, cartao }: { mesa: MesaResumo; todas
       )}
 
       {/* sticky (e não fixed): o conteúdo anima com transform, que prende o fixed ao container */}
-      <div className="sticky bottom-0 z-20 -mx-4 mt-auto border-t border-zinc-200 bg-white/95 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur md:-mx-12 md:px-12">
+      <div className="sticky bottom-[var(--abas,0px)] z-20 -mx-4 mt-auto border-t border-zinc-200 bg-white/95 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur md:-mx-12 md:px-12">
         <div className="mx-auto grid max-w-3xl grid-cols-3 gap-2">
           {modo === "lancar" || modo === "revisar" ? (
             <>

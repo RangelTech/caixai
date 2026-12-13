@@ -8,7 +8,7 @@
     #gesthor-abertura{position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#fafafa;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;transition:opacity .25s ease}
     #gesthor-abertura img{width:72px;height:72px;border-radius:20px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
     #gesthor-abertura p{margin:0;color:#52525b;font-size:15px}
-    #gesthor-abertura small{color:#a1a1aa;font-size:13px}
+    #gesthor-abertura small{color:#a1a1aa;font-size:13px;padding:0 24px;text-align:center}
     #gesthor-abertura i{display:block;width:160px;height:3px;border-radius:3px;background:#e4e4e7;overflow:hidden;position:relative}
     #gesthor-abertura i::after{content:"";position:absolute;inset:0;width:40%;background:#18181b;border-radius:3px;animation:ga 1.1s ease-in-out infinite}
     @keyframes ga{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}

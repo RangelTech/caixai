@@ -53,7 +53,7 @@ export function TelaCheia({ titulo, subtitulo, aoFechar, acoes, children, rotulo
     return () => window.removeEventListener("keydown", f);
   }, [aoFechar]);
   return createPortal(
-    <div ref={ref} data-tela-cheia role="dialog" aria-modal="true" aria-label={rotulo ?? titulo} className="fixed inset-0 z-40 flex flex-col bg-zinc-50">
+    <div ref={ref} data-tela-cheia role="dialog" aria-modal="true" aria-label={rotulo ?? titulo} className="fixed inset-0 z-40 flex flex-col bg-zinc-50 [--abas:0px]">
       <header className="flex shrink-0 items-center gap-3 border-b border-zinc-200/80 bg-white px-4 py-3 sm:px-8">
         <button type="button" onClick={aoFechar} aria-label="Voltar" className="rounded-xl p-2.5 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900">
           <ArrowLeft className="size-5" />

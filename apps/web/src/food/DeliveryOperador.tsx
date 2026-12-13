@@ -228,7 +228,7 @@ export function NovoDeliveryTela({ aoFechar, aoCriar }: { aoFechar: () => void; 
         </div>
         <div className={cn("min-w-0", verCardapio && "hidden lg:block")}>{dados}</div>
       </div>
-      <div className="sticky bottom-0 flex gap-2 border-t border-zinc-200 bg-white p-3 lg:hidden">
+      <div className="sticky bottom-[var(--abas,0px)] flex gap-2 border-t border-zinc-200 bg-white p-3 lg:hidden">
         <Botao variante={verCardapio ? "primario" : "secundario"} className="flex-1" onClick={() => setVerCardapio(true)}>
           Cardápio · {contarItens(sacola)}
         </Botao>

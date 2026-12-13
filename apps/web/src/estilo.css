@@ -44,6 +44,14 @@ select:focus-visible {
   }
 }
 
+/* altura da barra de navegação do app no celular (Layout, md:hidden): barras de ação que grudam no rodapé (garçom,
+   pedido da força de venda, delivery) sobem acima dela em vez de ficarem escondidas atrás (achado no celular, 13/12) */
+@media (max-width: 767px) {
+  html.app-abas {
+    --abas: calc(4rem + env(safe-area-inset-bottom));
+  }
+}
+
 .entrar {
   /* backwards, não both: no WebView do Android (131) o fim "none" com fill both fica matrix(1,0,0,1,0,0) e prende os
      position:fixed da página (o "Quem está usando?" virava uma faixa de 32 px; T6, 13/12). Terminada, não sobra nada. */

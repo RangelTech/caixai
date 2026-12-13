@@ -5,7 +5,8 @@ import { api, BASE, ErroApi, type StatusLocal } from "../api";
 import { ir, useCaminho, useSessao } from "../app";
 import { abasDoApp, noApp, telaInicialNoApp } from "../modoApp";
 import { montarMenu, ocultasDoJeito } from "../menu";
-import { cn } from "../ui/base";
+import { Botao, cn } from "../ui/base";
+import { Modal } from "../pdv/modais";
 import { MeuPin } from "./MeuPin";
 import { AvisoPedidosIfood } from "../food/Ifood";
 import { PedirExclusao } from "../ui/PedirExclusao";
@@ -111,12 +112,20 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
   }, [caminho]);
   // app Android (spec 97 §4): cada perfil abre na sua tela, uma vez por sessão
   useEffect(() => {
-    if (!noApp || sessionStorage.getItem("gesthor-app-inicial")) return;
-    sessionStorage.setItem("gesthor-app-inicial", "1");
+    // uma vez por sessão E por pessoa: no aparelho compartilhado o 2º a entrar caía no Início (achado no celular, 13/12)
+    const chave = `gesthor-app-inicial:${eu.usuario.id}`;
+    if (!noApp || sessionStorage.getItem(chave)) return;
+    sessionStorage.setItem(chave, "1");
     const destino = telaInicialNoApp(eu.telas, !!eu.usuario.dono);
     if ((caminho === "/" || caminho === "") && destino !== "/") ir(destino);
-  }, [caminho, eu.telas, eu.usuario.dono]);
+  }, [caminho, eu.telas, eu.usuario.dono, eu.usuario.id]);
   const abas = noApp ? abasDoApp(eu.telas, !!eu.usuario.dono) : [];
+  const [confirmarSair, setConfirmarSair] = useState(false);
+  // a barra de abas do app existe: as barras de ação que grudam no rodapé sobem acima dela (estilo.css, --abas)
+  useEffect(() => {
+    document.documentElement.classList.toggle("app-abas", noApp);
+    return () => document.documentElement.classList.remove("app-abas");
+  }, []);
 
   return (
     <div className="flex min-h-full flex-col md:flex-row">
@@ -192,9 +201,24 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
               )}
             />
           )}
-          <button onClick={() => void sair()} className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900">
+          {/* no celular o Sair fica onde está a aba de baixo com o menu aberto: confirma antes (sair do aparelho pede
+              e-mail e senha de novo; achado no celular, 13/12) */}
+          <button onClick={() => (noApp ? setConfirmarSair(true) : void sair())} className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900">
             <LogOut className="size-4" aria-hidden /> Sair
           </button>
+          {confirmarSair && (
+            <Modal titulo="Sair deste aparelho?" aoFechar={() => setConfirmarSair(false)}>
+              <p className="text-[15px] text-zinc-600">Para entrar de novo vai precisar do e-mail e da senha. Para trocar de pessoa, use o PIN.</p>
+              <div className="mt-6 flex gap-2">
+                <Botao variante="secundario" className="flex-1" onClick={() => setConfirmarSair(false)}>
+                  Continuar aqui
+                </Botao>
+                <Botao className="flex-1" onClick={() => void sair()}>
+                  Sair
+                </Botao>
+              </div>
+            </Modal>
+          )}
         </div>
       </aside>
       <main className={cn("min-w-0 flex-1 px-4 py-6 md:px-12 md:py-10", noApp && "pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10")}>

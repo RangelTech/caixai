@@ -234,11 +234,32 @@ export function QuemUsa({ tela, atual, nome, inativoMin, children }: { tela: Tel
   });
   const compartilhada = (ops.data?.operadores.length ?? 0) >= 2;
   useEffect(() => {
-    if (!liberado || !inativoMin) return;
-    let t = setTimeout(() => setLiberado(false), inativoMin * 60_000);
+    if (!liberado) return;
+    // a liberação vale até o tempo de inatividade, também ao sair da tela e voltar (no celular o garçom ia ao Menu e
+    // voltava e o PIN era pedido de novo; achado no celular, 13/12). Sem inatividade (caixa): vale o turno (8 h).
+    const janela = (inativoMin ?? 8 * 60) * 60_000;
+    const guardar = () => {
+      try {
+        sessionStorage.setItem("caixai.pin_ok", JSON.stringify({ u: atual, ate: Date.now() + janela }));
+      } catch {
+        /* sem armazenamento: pede o PIN ao voltar */
+      }
+    };
+    guardar();
+    if (!inativoMin) return;
+    const expirar = () => {
+      try {
+        sessionStorage.removeItem("caixai.pin_ok");
+      } catch {
+        /* nada guardado */
+      }
+      setLiberado(false);
+    };
+    let t = setTimeout(expirar, janela);
     const mexeu = () => {
       clearTimeout(t);
-      t = setTimeout(() => setLiberado(false), inativoMin * 60_000);
+      guardar();
+      t = setTimeout(expirar, janela);
     };
     window.addEventListener("pointerdown", mexeu);
     window.addEventListener("keydown", mexeu);
@@ -247,7 +268,7 @@ export function QuemUsa({ tela, atual, nome, inativoMin, children }: { tela: Tel
       window.removeEventListener("pointerdown", mexeu);
       window.removeEventListener("keydown", mexeu);
     };
-  }, [liberado, inativoMin]);
+  }, [liberado, inativoMin, atual]);
   if (ops.isLoading) return null;
   if (!compartilhada || liberado) return <>{children}</>;
   return (
