@@ -437,6 +437,13 @@ export function registrarPdv({ a, rota, corpo, idDaRota, terminalLocal, correio,
       if (!v) throw naoEncontrado("Venda");
       exigirTela(s.acesso, "vendas", v.loja_id);
       if (v.status === "cancelada") throw new ErroApi(409, "ja_cancelada", "Esta venda já foi cancelada.");
+      // Nota fiscal viva: cancelar só a venda deixaria a nota valendo na SEFAZ (achado na NFC-e real de 13/12).
+      // Primeiro cancela a nota (POST /v1/notas/:id/cancelar; a tela de Vendas faz as duas coisas num botão).
+      const viva = await tx.selectFrom("nota_fiscal").select(["modelo", "numero", "status"]).where("tenant_id", "=", s.tenantId).where("venda_id", "=", id).where("status", "in", ["autorizada", "pendente", "contingencia"]).executeTakeFirst();
+      if (viva) {
+        const nome = viva.modelo === 65 ? "NFC-e" : viva.modelo === 55 ? "NF-e" : "NFS-e";
+        throw new ErroApi(409, "nota_viva", viva.status === "autorizada" ? `Esta venda tem a ${nome} nº ${viva.numero} autorizada. Cancele a nota antes de cancelar a venda.` : `A ${nome} nº ${viva.numero} desta venda ainda está sendo processada. Espere a resposta da SEFAZ e tente de novo.`);
+      }
       const ctl = a.controle();
       await tx.updateTable("venda").set({ status: "cancelada", cancelada_em: a.agora(), cancelada_por: s.usuarioId, motivo_cancelamento: e.motivo, atualizado_em: ctl.atualizado_em, versao: ctl.versao, origem: ctl.origem, sinc: ctl.sinc }).where("tenant_id", "=", s.tenantId).where("id", "=", id).execute();
       // devolve ao estoque o que a venda tirou

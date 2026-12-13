@@ -154,6 +154,21 @@ for (const [nome, fabrica] of Object.entries(bancos)) {
       expect(lista.filter((v) => v.status === "cancelada")).toHaveLength(1);
     });
 
+    it("venda com nota fiscal autorizada só cancela depois da nota (NFC-e real de 13/12 ficou valendo)", async () => {
+      const vid = uuidv7();
+      expect((await req("POST", "/v1/vendas", { id: vid, itens: [{ produto_id: refri }], pagamentos: [{ forma: "dinheiro", valor: 949 }] })).status).toBe(201);
+      const notaId = uuidv7();
+      await a.emTenant(dono.tenantId, (tx) =>
+        tx.insertInto("nota_fiscal").values({ id: notaId, tenant_id: dono.tenantId, loja_id: dono.lojaId, venda_id: vid, pedido_id: null, modelo: 65, serie: 1, numero: 77, chave: "5".repeat(44), ambiente: 2, status: "autorizada", cstat: "100", motivo: null, protocolo: "1", total: 949, xml: null, usuario_id: gerente.id, momento: Date.now(), autorizada_em: Date.now(), cancelada_em: null, finalidade: 1, ref_chave: null, ...a.controle() } as never).execute(),
+      );
+      const r = await req("POST", `/v1/vendas/${vid}/cancelar`, { motivo: "cliente desistiu" }, dono.token);
+      expect([r.status, r.json.erro]).toEqual([409, "nota_viva"]);
+      expect(r.json.mensagem).toMatch(/NFC-e nº 77 autorizada/);
+      // nota cancelada (aqui direto no banco; na vida real pela SEFAZ): a venda cancela
+      await a.emTenant(dono.tenantId, (tx) => tx.updateTable("nota_fiscal").set({ status: "cancelada" }).where("id", "=", notaId).execute());
+      expect((await req("POST", `/v1/vendas/${vid}/cancelar`, { motivo: "cliente desistiu" }, dono.token)).status).toBe(200);
+    });
+
     it("fechamento cego: esperado x declarado", async () => {
       // dinheiro na gaveta: 100 (abertura) + 15,18 + 9,00 (vendas, a 1ª foi cancelada) + 50 (suprimento) - 30 (sangria) = 144,18
       const r = await req("POST", "/v1/caixa/fechar", { declarado: { dinheiro: 14400, pix: 1385 } });

@@ -78,17 +78,25 @@ export function Vendas() {
   const [motivo, setMotivo] = useState("");
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
 
+  // Nota autorizada desta venda: o cancelamento vai junto (primeiro a nota na SEFAZ, depois a venda).
+  const notasVivas = [detalhe.data?.nota, detalhe.data?.nfse].filter((n): n is NonNullable<typeof n> => !!n && n.status === "autorizada");
   const cancelar = useMutation({
-    mutationFn: () => api("POST", `/v1/vendas/${aberta}/cancelar`, { motivo }),
+    mutationFn: async () => {
+      for (const n of notasVivas) await api("POST", `/v1/notas/${n.id}/cancelar`, { motivo });
+      return api("POST", `/v1/vendas/${aberta}/cancelar`, { motivo });
+    },
     onSuccess: () => {
       setCancelando(false);
       setMotivo("");
-      setMsg({ tipo: "ok", texto: "Venda cancelada. O estoque voltou e as parcelas do crediário foram canceladas." });
+      setMsg({ tipo: "ok", texto: `Venda cancelada${notasVivas.length ? " e a nota cancelada na SEFAZ" : ""}. O estoque voltou e as parcelas do crediário foram canceladas.` });
       void qc.invalidateQueries({ queryKey: ["vendas"] });
       void qc.invalidateQueries({ queryKey: ["vendas-resumo"] });
       void qc.invalidateQueries({ queryKey: ["venda", aberta] });
     },
-    onError: (e) => setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível cancelar." }),
+    onError: (e) => {
+      setMsg({ tipo: "erro", texto: e instanceof ErroApi ? e.message : "Não foi possível cancelar." });
+      void qc.invalidateQueries({ queryKey: ["venda", aberta] });
+    },
   });
   const reimprimir = useMutation({
     mutationFn: (documento: "auto" | "comprovante" | "termo") => api<{ impressora: string }>("POST", `/v1/impressao/venda/${aberta}`, { segunda_via: true, documento, abrir_gaveta: false }),
@@ -324,12 +332,19 @@ export function Vendas() {
             )}
             {cancelando && (
               <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-4">
-                <Campo rotulo="Motivo do cancelamento" autoFocus placeholder="Cliente desistiu, erro de digitação..." value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+                <Campo
+                  rotulo="Motivo do cancelamento"
+                  autoFocus
+                  placeholder="Cliente desistiu, erro de digitação..."
+                  value={motivo}
+                  onChange={(e) => setMotivo(e.target.value)}
+                  {...(notasVivas.length ? { ajuda: `A ${notasVivas.map((n) => (n.modelo === 65 ? "NFC-e" : n.modelo === 55 ? "NF-e" : "NFS-e") + " nº " + n.numero).join(" e a ")} desta venda será cancelada na SEFAZ junto (motivo com pelo menos 15 letras).` } : {})}
+                />
                 <div className="flex justify-end gap-2">
                   <Botao variante="secundario" onClick={() => setCancelando(false)}>
                     Voltar
                   </Botao>
-                  <Botao variante="perigo" disabled={motivo.trim().length < 3} carregando={cancelar.isPending} onClick={() => cancelar.mutate()}>
+                  <Botao variante="perigo" disabled={motivo.trim().length < (notasVivas.length ? 15 : 3)} carregando={cancelar.isPending} onClick={() => cancelar.mutate()}>
                     Confirmar cancelamento
                   </Botao>
                 </div>
