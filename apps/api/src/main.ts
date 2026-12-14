@@ -386,6 +386,32 @@ app.get("/ajuda-arquivos/*", (c) => {
     },
   });
 });
+// SEO (spec 99 §6.2): robots.txt e sitemap.xml de verdade (antes caíam no index.html). Vale para o site do Gesthor e para
+// cada loja online (subdomínio); as páginas internas usam # e não entram no Google, então o mapa leva a página principal.
+const hostDe = (c: { req: { header: (n: string) => string | undefined } }) => (c.req.header("x-forwarded-host") ?? c.req.header("host") ?? "").split(":")[0]!.toLowerCase();
+app.get("/robots.txt", (c) => {
+  const host = hostDe(c);
+  return c.text(`User-agent: *
+Allow: /
+Disallow: /v1/
+Disallow: /local/
+Disallow: /baixar/
+
+Sitemap: https://${host}/sitemap.xml
+`, 200, { "cache-control": "public, max-age=3600" });
+});
+app.get("/sitemap.xml", async (c) => {
+  const host = hostDe(c);
+  const meta = await app.lojaOnline.meta(host).catch(() => null);
+  const hoje = new Date().toISOString().slice(0, 10);
+  const urls = [`https://${host}/`];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((u) => `  <url><loc>${escHtml(u)}</loc><lastmod>${hoje}</lastmod><changefreq>${meta ? "daily" : "weekly"}</changefreq></url>`).join(String.fromCharCode(10))}
+</urlset>
+`;
+  return c.body(xml, 200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" });
+});
 app.get("*", async (c, next) => {
   // caminho de API nunca vira tela: senão o navegador recebe o index.html no lugar de um 404
   if (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/")) return next();

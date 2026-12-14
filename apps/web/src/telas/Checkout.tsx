@@ -341,6 +341,7 @@ export function Checkout({ plano, periodoInicial, servidorInicial }: { plano: st
               <button type="submit" disabled={enviando || !dados?.ativo} className={cn("mt-2 h-14 rounded-2xl text-[16px] font-bold transition disabled:opacity-60", LARANJA)}>
                 {enviando ? "Processando…" : `Pagar ${p ? reais(valor) : ""}`}
               </button>
+              <p className="text-center text-sm font-medium text-emerald-700">Garantia de 7 dias: se não gostar, devolvemos o valor pago.</p>
               <p className="flex items-center justify-center gap-1.5 text-center text-xs text-zinc-500">
                 <Lock className="size-3.5" aria-hidden /> Os dados do cartão vão direto para a processadora (Cakto). O Gesthor não guarda o número do cartão.
               </p>
