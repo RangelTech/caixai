@@ -20,7 +20,7 @@ export function TermosNovos({ versao, aoAceitar, aoSair }: { versao: string; aoA
         </div>
         <h1 className="text-2xl font-bold tracking-tight">Atualizamos os termos</h1>
         <p className="mt-3 text-[15px] leading-relaxed text-zinc-600">
-          Os termos de uso e a política de privacidade mudaram em {data}. Entraram o teste grátis com cartão, o Sócio, a área do cliente e quanto tempo guardamos cada dado.
+          Os termos de uso e a política de privacidade mudaram em {data}. A novidade: como cuidamos dos dados dos seus clientes (quem nos ajuda a prestar o serviço e o que fazemos em caso de incidente).
         </p>
         <div className="mt-5 grid gap-2 text-[15px]">
           <a href="#/termos" target="_blank" rel="noreferrer" className="font-medium text-zinc-900 underline underline-offset-4">
