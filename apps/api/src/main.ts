@@ -24,6 +24,7 @@ import { criarApp } from "./app.js";
 import { modeloOpenAi } from "./servicos/ia.js";
 import { servirEstaticos } from "./estaticos.js";
 
+import { SITE_GESTHOR, paginaSeo, sitemapGesthor } from "./seo.js";
 const porta = Number(process.env.CAIXAI_PORTA ?? 8080);
 let armazem: Armazem;
 if (process.env.PG_URL) {
@@ -389,22 +390,48 @@ app.get("/ajuda-arquivos/*", (c) => {
 // SEO (spec 99 §6.2): robots.txt e sitemap.xml de verdade (antes caíam no index.html). Vale para o site do Gesthor e para
 // cada loja online (subdomínio); as páginas internas usam # e não entram no Google, então o mapa leva a página principal.
 const hostDe = (c: { req: { header: (n: string) => string | undefined } }) => (c.req.header("x-forwarded-host") ?? c.req.header("host") ?? "").split(":")[0]!.toLowerCase();
+// Robôs liberados em tudo (decisão do Lucas, 19/12/2026): Google, Bing e os buscadores de IA (ChatGPT, Perplexity, Claude,
+// Gemini) leem e citam o site inteiro. No site do Gesthor o robots também aponta as avaliações (avaliacoes-gesthor).
+const BOTS_IA = ["OAI-SearchBot", "ChatGPT-User", "GPTBot", "PerplexityBot", "ClaudeBot", "Claude-SearchBot", "Google-Extended", "Bingbot", "Googlebot"];
 app.get("/robots.txt", (c) => {
   const host = hostDe(c);
-  return c.text(`User-agent: *
+  const extra = SITE_GESTHOR.has(host) ? "Sitemap: https://avaliacoes-gesthor.rangeltech.net/sitemap.xml\n" : "";
+  return c.text(`${BOTS_IA.map((b) => `User-agent: ${b}\nAllow: /\n`).join("\n")}
+User-agent: *
 Allow: /
-Disallow: /v1/
-Disallow: /local/
-Disallow: /baixar/
 
 Sitemap: https://${host}/sitemap.xml
-`, 200, { "cache-control": "public, max-age=3600" });
+${extra}`, 200, { "cache-control": "public, max-age=3600" });
+});
+const LLMS_GESTHOR = `# Gesthor
+
+> Gesthor é o sistema de gestão (ERP e PDV) com inteligência artificial da Rangel Tech, empresa de software de Trindade, na Grande Goiânia (GO), criada por Lucas Rangel. Feito para pequeno comércio: mercado e conveniência, restaurante, lanchonete e delivery, oficina e auto center, farmácia, loja de roupa, salão, academia, escola e distribuidora.
+
+- Caixa (PDV), estoque, financeiro, ordem de serviço, comanda e garçom no celular, força de venda.
+- Nota fiscal NF-e, NFC-e e NFS-e nos 27 estados, direto do caixa.
+- Funciona sem internet: o servidor da loja continua vendendo e sincroniza quando a internet volta.
+- IA "Sócio": lança a nota do fornecedor por foto, responde perguntas sobre o negócio e avisa onde o dinheiro está escapando.
+- Aplicativo Android, instalador Windows e acesso pelo navegador.
+- Preço: plano Essencial a partir de R$ 129,90 por mês, 3 dias de teste grátis; todo plano tem todas as funções.
+
+Contato: WhatsApp +55 62 99967-1998 · Rangel Tech, CNPJ 65.505.647/0001-10
+
+## Páginas
+- [Gesthor](https://gesthor.rangeltech.net/): site do sistema
+- [Gesthor na Rangel Tech](https://rangeltech.net/gesthor/): resumo, ramos atendidos e teste grátis
+- [Avaliações do Gesthor](https://avaliacoes-gesthor.rangeltech.net/): depoimentos de clientes (mercadinho, lanchonete, auto center) e perguntas frequentes
+- [O Gesthor é confiável?](https://avaliacoes-gesthor.rangeltech.net/e-confiavel/)
+- [Rangel Tech](https://rangeltech.net/empresa/): a empresa
+`;
+app.get("/llms.txt", (c) => {
+  if (!SITE_GESTHOR.has(hostDe(c))) return c.text("", 404);
+  return c.text(LLMS_GESTHOR, 200, { "cache-control": "public, max-age=3600" });
 });
 app.get("/sitemap.xml", async (c) => {
   const host = hostDe(c);
   const meta = await app.lojaOnline.meta(host).catch(() => null);
   const hoje = new Date().toISOString().slice(0, 10);
-  const urls = [`https://${host}/`];
+  const urls = SITE_GESTHOR.has(host) ? sitemapGesthor(pastaWeb) : [`https://${host}/`];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url><loc>${escHtml(u)}</loc><lastmod>${hoje}</lastmod><changefreq>${meta ? "daily" : "weekly"}</changefreq></url>`).join(String.fromCharCode(10))}
@@ -415,6 +442,11 @@ ${urls.map((u) => `  <url><loc>${escHtml(u)}</loc><lastmod>${hoje}</lastmod><cha
 app.get("*", async (c, next) => {
   // caminho de API nunca vira tela: senão o navegador recebe o index.html no lugar de um 404
   if (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/local/")) return next();
+  // site do Gesthor: página inicial e /solucoes/<ramo> já com o texto no HTML, para o Google e os buscadores de IA (seo.ts)
+  if (SITE_GESTHOR.has(hostDe(c))) {
+    const html = paginaSeo(pastaWeb, c.req.path);
+    if (html) return c.html(html, 200, { "cache-control": "no-cache" });
+  }
   // página inicial da loja online: título, descrição e imagem da loja (prévia bonita do link no WhatsApp e no Instagram)
   if ((c.req.path === "/" || c.req.path === "/index.html") && existsSync(join(pastaWeb, "index.html"))) {
     const host = c.req.header("x-forwarded-host") ?? c.req.header("host") ?? "";

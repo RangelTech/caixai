@@ -82,7 +82,8 @@ import { PoliticaPrivacidade, TermosUso } from "./telas/Termos";
 
 // ---------- rotas por hash (funciona igual no navegador e no app instalado) ----------
 function lerCaminho() {
-  return window.location.hash.replace(/^#/, "") || "/";
+  // /solucoes/<ramo> sem # (endereço que o Google indexa, servido pela API com o texto no HTML) abre a mesma página do ramo
+  return window.location.hash.replace(/^#/, "") || (window.location.pathname.startsWith("/solucoes/") ? window.location.pathname : "/");
 }
 export function useCaminho() {
   const [c, setC] = useState(lerCaminho);
