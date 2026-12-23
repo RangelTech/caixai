@@ -55,7 +55,10 @@ describe("conferir comprovante de Pix", () => {
     const dif = await req("POST", "/v1/pix/comprovante", { imagem: JPEG, valor: 6890 });
     expect(dif.json.alerta).toMatch(/diferente do valor digitado/);
     leitura = JSON.stringify({ valor: "58.90", agendado: true });
-    expect((await req("POST", "/v1/pix/comprovante", { imagem: JPEG })).json.mensagem).toMatch(/AGENDAMENTO/);
+    const ag = await req("POST", "/v1/pix/comprovante", { imagem: JPEG });
+    expect(ag.json.mensagem).toMatch(/AGENDAMENTO/);
+    // a tela formata lido.valor como centavos: o agendado tem de vir no mesmo formato do Pix comum (antes vinha "58.90" e o caixa ficava em branco)
+    expect(ag.json).toMatchObject({ situacao: "nao_achado", lido: { valor: 5890 } });
     expect(E2E.length).toBe(32);
   });
 });

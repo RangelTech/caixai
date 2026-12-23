@@ -318,9 +318,11 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     const valorLido = lido.valor != null ? Math.round(Number(String(lido.valor).replace(/[^\d.,]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")) * 100) : 0;
     const valor = e.valor ?? (valorLido > 0 ? valorLido : 0);
     if (!valor) throw new ErroApi(422, "comprovante_ilegivel", "Não consegui ler o valor no comprovante. Digite o valor e tente de novo.");
-    if (lido.agendado) return c.json({ situacao: "nao_achado", onde: "", mensagem: "Isso é um AGENDAMENTO, não um Pix pago. Só vale quando o dinheiro cair.", lido });
     const e2e = lido.e2e && /^E\d{8}\d{12}[A-Za-z0-9]{11}$/.test(lido.e2e.replace(/\s+/g, "")) ? lido.e2e.replace(/\s+/g, "").toUpperCase() : undefined;
     const data = lido.data && /^\d{4}-\d{2}-\d{2}$/.test(lido.data) ? lido.data : undefined;
+    // o que a tela mostra como "Lido no print": valor sempre em centavos, nos dois caminhos (agendado e Pix comum)
+    const lidoTela = { e2e: e2e ?? null, valor: valorLido || null, data: data ?? null, hora: lido.hora ?? null, pagador: lido.pagador ?? null, banco: lido.banco_pagador ?? null, recebedor: lido.recebedor ?? null };
+    if (lido.agendado) return c.json({ situacao: "nao_achado", onde: "", e2e: null, mensagem: "Isso é um AGENDAMENTO, não um Pix pago. Só vale quando o dinheiro cair.", lido: lidoTela });
     const r = await interno(
       new Request("http://interno/v1/pix/conferir", {
         method: "POST",
@@ -332,7 +334,7 @@ export function registrarIa({ a, rota, corpo, idDaRota, assinatura }: Contexto, 
     if (!r.ok) return c.json(conf, r.status as 400);
     // valor do print diferente do que o caixa digitou: avisa (golpe comum é editar o valor)
     const divergente = e.valor && valorLido && valorLido !== e.valor;
-    return c.json({ ...conf, lido: { e2e: e2e ?? null, valor: valorLido || null, data: data ?? null, hora: lido.hora ?? null, pagador: lido.pagador ?? null, banco: lido.banco_pagador ?? null, recebedor: lido.recebedor ?? null }, ...(divergente ? { alerta: `O comprovante mostra ${(valorLido / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, diferente do valor digitado.` } : {}) });
+    return c.json({ ...conf, lido: lidoTela, ...(divergente ? { alerta: `O comprovante mostra ${(valorLido / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, diferente do valor digitado.` } : {}) });
   });
 
   rota("POST", "/v1/ia/perguntar", { autenticado: true }, async (c) => {
