@@ -36,6 +36,11 @@ function reduzir(arquivo: File): Promise<string> {
   });
 }
 
+/** Corpo para pôr a peça sugerida na OS: a OS conta quantidade em milésimos (1000 = 1 unidade); a IA devolve unidades. */
+export function corpoPecaOs(p: { produto: { id: string } | null; quantidade: number }) {
+  return { produto_id: p.produto!.id, quantidade: Math.max(1000, Math.round(p.quantidade * 1000)) };
+}
+
 export function Reparador() {
   const os = new URLSearchParams(location.hash.split("?")[1] ?? "").get("os");
   const [placa, setPlaca] = useState("");
@@ -54,7 +59,7 @@ export function Reparador() {
     onSuccess: () => (setFeito("laudo"), void detalheOs.refetch()),
   });
   const adicionar = useMutation({
-    mutationFn: (p: Resposta["pecas"][number]) => api("POST", `/v1/os/${os}/itens`, { produto_id: p.produto!.id, quantidade: p.quantidade }),
+    mutationFn: (p: Resposta["pecas"][number]) => api("POST", `/v1/os/${os}/itens`, corpoPecaOs(p)),
     onSuccess: () => setFeito("pecas"),
   });
   const r = perguntar.data?.resposta ?? null;
